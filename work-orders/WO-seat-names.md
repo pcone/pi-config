@@ -27,7 +27,7 @@ Every session has a chat name that one rule decides, for every way a session joi
 
    Slug: lowercase; each run of characters outside `[a-z0-9._-]` becomes `-`; leading and trailing `-` are trimmed. These are errors, each naming its input: a `PI_PEER_NAME` that is set but invalid, a name that slugs to nothing, and a name a live session holds (refused at `hello`, as today). `<host>-<pid>` is removed.
 2. **Directories.** `~/Developer/tfd` → `~/Developer/tfd-delta`, followed by `git -C ~/Developer/tfd-delta worktree repair`. Then `tfd-d` → `tfd-sigma` and `tfd-threading` → `tfd-theta`. `tfd-triage` keeps its name. Each lane's pi session is quit, and restarted after its move with `pi --session <id> --name <lane>`.
-3. **Dispatcher.** The owner starts it with `claude --name charlie`.
+3. **Dispatcher.** The owner starts it with `claude --name charlie` in `~/Developer/tfd-charlie`, its own clone of `pcone/tfd` on the default branch, never worked in. It reads landed records, not a lane's branch.
 4. **Roles (005/2, 005/3).** `charlie` dispatches from records only. A design session writes briefs and rulings and never dispatches. Rooms are per topic, `design-<topic>` and `implement-<topic>`, created by whoever opens the topic (005/6).
 5. **Docs.** `docs/design/chat.md` § names becomes the table above. The `docs/design/seat-sync.md` examples use the new paths.
 
@@ -47,3 +47,4 @@ The naming rule today has two producers: `chatIdentity` for pi, and the hook's `
 - An unnamed pi session has the same name across two restarts.
 - `rg -n 'hostname\(\)' extensions/chat apps/chatd` → 0.
 - After the move, `chat who` lists `delta`, `sigma`, `theta`, `charlie` and `bug-triage`.
+- **Charlie's folder** (owner 2026-11-29, in the terminal): offered its own clone kept on the default branch, so it reads landed records and no lane's branch: "yeah that sounds good".
