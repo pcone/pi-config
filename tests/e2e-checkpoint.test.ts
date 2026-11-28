@@ -1557,9 +1557,10 @@ describe("checkpoint: the injection is what answers", () => {
 	});
 	afterAll(async () => env.cleanup());
 
-	// Known failure (owner 2026-11-29): deepseek-v4.1-flash re-reads the injected files after
-	// compaction; handed to bug-triage. `it.failing` turns red once the re-read is fixed: drop it then.
-	it.failing("M10: answers all 5 needles with no post-compaction read, needle never in the kept tail", async () => {
+	// Known failure (owner 2026-11-29): on deepseek-v4.1-flash the row fails three ways, the re-read
+	// of injected files (gh #27) among them, so `it.failing` would not measure #27. #27's tripwire is
+	// pinned on the injection label instead; the prompt contradiction is gh #28. Unskip with both fixes.
+	it.skip("M10: answers all 5 needles with no post-compaction read, needle never in the kept tail", async () => {
 		const { session, sessionManager } = env;
 
 		// Read a window containing each needle, without putting it in any text.
