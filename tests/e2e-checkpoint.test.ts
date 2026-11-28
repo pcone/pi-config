@@ -1532,6 +1532,27 @@ describe("checkpoint: file injection (deterministic, captured handlers)", () => 
 			await rm(cwd, { recursive: true, force: true });
 		}
 	}, 30_000);
+
+	it("M15: the injection says the contents are current, so a re-read is unnecessary (gh #27)", async () => {
+		const { h, cwd, ctx } = await injectionFixture();
+		try {
+			await emitRead(h, ctx, "haystack_1.ts", { offset: 1, limit: 50 });
+
+			const { followUp: text } = await checkpointAndInject(h, ctx, { relevantPaths: ["haystack_1.ts"] });
+
+			// M14 pins provenance. This pins authority: the bytes are the file as it
+			// stands now, so the model need not go to disk. The other three buckets
+			// each say "re-read", so without this sentence the only instruction the
+			// model reads is on the buckets that were skipped, dropped or omitted.
+			const header = text.split("\n")[0];
+			expect(header).toMatch(
+				/(no need|need not|do not need|don't need|not necessary) to re-read|re-read(ing)? (is )?not (needed|necessary)|no re-read/i,
+			);
+			expect(header).toContain("line numbers may have shifted");
+		} finally {
+			await rm(cwd, { recursive: true, force: true });
+		}
+	}, 30_000);
 });
 
 // ---------------------------------------------------------------------------
