@@ -73,6 +73,7 @@ function probeFrom(map: Map<number, string | null>): OwnerProbe {
 	return {
 		exists: (pid: number) => map.has(pid),
 		startToken: (pid: number) => map.get(pid) ?? null,
+		isZombie: () => false,
 	};
 }
 

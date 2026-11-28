@@ -326,7 +326,7 @@ describe("listInFlightSubagents — adoption gate + state", () => {
 		write("own-dead", { ownerPid: 424242, ownerStartToken: "other", parentSessionId: "session-mine" });
 		writeFileSync(join(dir, "pi-subagent-own-dead.log"), "── Turn 1 ──\n");
 
-		const probe = { exists: () => false, startToken: () => null };
+		const probe = { exists: () => false, startToken: () => null, isZombie: () => false };
 		const ids = listInFlightSubagents({ dir, selfSessionId: "session-mine", probe })
 			.map((entry) => entry.sid)
 			.sort();

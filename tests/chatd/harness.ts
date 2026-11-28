@@ -38,6 +38,8 @@ export async function connectPeer(
 		session: `${name}-session`,
 		cwd: "/w",
 		...(kind === "claude" ? { claudePid: process.pid } : {}),
+		// A subagent's hello names its process (015/41); this test process is alive for as long as the peer is.
+		...(kind === "subagent" ? { pid: process.pid } : {}),
 		...extra,
 	});
 	return {

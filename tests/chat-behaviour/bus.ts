@@ -38,6 +38,8 @@ export interface ConnectOptions {
 	inject?: (text: string, deliverAs: "steer" | "followUp") => void;
 	/** pi: make `getSessionId` throw, an init failure. */
 	failInit?: boolean;
+	/** pi: the session's mode; `tui` (the default) is interactive, anything else is scripted or RPC. */
+	mode?: string;
 }
 
 export interface CliResult {

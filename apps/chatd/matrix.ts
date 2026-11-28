@@ -152,8 +152,26 @@ export class Homeserver {
 		return this.call("POST", `/_matrix/client/v3/rooms/${q(room)}/invite`, { as, body: { user_id: user } });
 	}
 
-	leave(as: string, room: string): Promise<unknown> {
-		return this.call("POST", `/_matrix/client/v3/rooms/${q(room)}/leave`, { as, body: {} });
+	unban(as: string, room: string, user: string): Promise<unknown> {
+		return this.call("POST", `/_matrix/client/v3/rooms/${q(room)}/unban`, { as, body: { user_id: user } });
+	}
+
+	kick(as: string, room: string, user: string, reason: string): Promise<unknown> {
+		return this.call("POST", `/_matrix/client/v3/rooms/${q(room)}/kick`, { as, body: { user_id: user, reason } });
+	}
+
+	/** Every account's current membership event in the room (join, invite, leave, ban), read as `as`. */
+	async memberships(as: string, room: string): Promise<Record<string, { membership: string; sender: string; reason?: string }>> {
+		const r = await this.call<{ chunk: { state_key: string; sender: string; content: { membership: string; reason?: string } }[] }>(
+			"GET",
+			`/_matrix/client/v3/rooms/${q(room)}/members`,
+			{ as },
+		);
+		return Object.fromEntries(r.chunk.map((e) => [e.state_key, { membership: e.content.membership, sender: e.sender, reason: e.content.reason }]));
+	}
+
+	leave(as: string, room: string, reason?: string): Promise<unknown> {
+		return this.call("POST", `/_matrix/client/v3/rooms/${q(room)}/leave`, { as, body: reason === undefined ? {} : { reason } });
 	}
 
 	async send(as: string, room: string, content: Record<string, unknown>, txnId: string, type = "m.room.message"): Promise<string> {

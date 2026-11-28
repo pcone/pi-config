@@ -17,6 +17,8 @@ export interface Hello {
 	cwd: string;
 	model?: string;
 	claudePid?: number;
+	/** A scripted or RPC pi session's own pid (015/41): an unnamed one is finished when this process has exited. */
+	pid?: number;
 	/** False: attach to an existing registration only (every CLI subcommand but the registering hooks). */
 	register?: boolean;
 }

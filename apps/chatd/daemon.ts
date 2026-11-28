@@ -9,110 +9,28 @@
  * all rebuilt from the homeserver and the clients after a restart.
  */
 
-import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { chmodSync, existsSync, statSync, unlinkSync } from "node:fs";
 import { createConnection, createServer, type Server, type Socket } from "node:net";
 import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { defaultOwnerProbe } from "../../extensions/lib/subagent-state.ts";
-import { type Level, type PeerKind, type Recipient, bodyMentions, classify, escapeRegExp } from "./classify.ts";
+import { type PeerKind, type Recipient, classify, escapeRegExp } from "./classify.ts";
 import type { Config } from "./config.ts";
 import { Homeserver, HomeserverError, type MatrixEvent, replyToOf } from "./matrix.ts";
 import { SYSTEM_LOCALPART, SYSTEM_NAME, localOf, localpart, peerName, userId, validatePeerName } from "./names.ts";
-import {
-	type AckResult,
-	ChatError,
-	type ClientKind,
-	type Hello,
-	type HelloResult,
-	type PeerEntry,
-	type Pushed,
-	WAITING_TYPES,
-	type WaitResult,
-	whereToRead,
-} from "./protocol.ts";
+import { Finisher, STALE_SWEEP_MS, isUnnamed, isWatchedKind } from "./finish.ts";
+import { MIRROR_SWEEP_MS, OwnedRooms } from "./owned.ts";
+import { type AckResult, ChatError, type Hello, type HelloResult, type PeerEntry, type Pushed } from "./protocol.ts";
+import { type Conn, type Core, DAY_MS, DEFERRED, type Deps, type Queued, type Registration, SHARED_HISTORY } from "./types.ts";
+import { Verbs } from "./verbs.ts";
+import { Waits } from "./waits.ts";
 
-const DAY_MS = 86_400_000;
+export type { Deps } from "./types.ts";
+
 export const PRESENCE_PASS_MS = 30_000;
-export const MIRROR_SWEEP_MS = 3_600_000;
-export const MIRROR_KEEP_MS = 7 * DAY_MS;
-export const CERT_MIN_DAYS = 20;
 /** Transaction event ids remembered for idempotency; older ones are re-checked against the marker instead. */
 const PROCESSED_CAP = 10_000;
-/** Rooms chatd and agents create keep their history readable to later members (WO-2026-107 departure 4). */
-const SHARED_HISTORY = [{ type: "m.room.history_visibility", state_key: "", content: { history_visibility: "shared" } }];
-
-export interface Deps {
-	now?: () => number;
-	/** The homeserver certificate's notAfter. */
-	checkCertificate: () => Promise<Date>;
-	log?: (line: string) => void;
-	/** Test seam: runs after a mirror copy is posted, before the transaction is answered. */
-	afterMirrorCopy?: () => void;
-	/** Test seams for the schedules. */
-	presencePassMs?: number;
-	sweepMs?: number;
-	/** Test seam: hold each ack this long, so two readers can take one event. */
-	ackDelayMs?: number;
-}
-
-interface Conn {
-	id: number;
-	socket: Socket;
-	reg?: Registration;
-	closed: boolean;
-	send(msg: unknown): void;
-}
-
-interface Queued {
-	event: MatrixEvent;
-	pushed: Pushed;
-}
-
-interface Registration {
-	peer: string;
-	userId: string;
-	kind: ClientKind;
-	session: string;
-	sessionFile?: string;
-	cwd: string;
-	model?: string;
-	claudePid?: number;
-	/** The Claude process's start token at registration: a reused pid is not the session. */
-	claudeStart?: string | null;
-	displayName: string;
-	autoreply: boolean;
-	conn?: Conn;
-	queue: Queued[];
-	/** Event ids a reply-wait handed to its waiter, with the waiter's connection; hidden from prompt and watch until acked or that connection closes. */
-	claimed: Map<string, Conn>;
-	/** Per room, the newest acked event: it and older events are never queued again. */
-	markers: Map<string, { id: string; ts: number }>;
-	mdirect: Record<string, string[]>;
-	directRooms: Set<string>;
-	/** Rooms joined. */
-	rooms: Set<string>;
-	/** Rooms holding an invite to the puppet. */
-	invited: Set<string>;
-	levels: Map<string, Level>;
-	syncing: boolean;
-	buffer: MatrixEvent[];
-	watch?: { conn: Conn; id: number };
-	notified: Set<string>;
-	lastCorrespondent?: string;
-}
-
-interface WaitRec {
-	conn: Conn;
-	id: number;
-	waiter: Registration;
-	ask: string;
-	room: string;
-	askTs: number;
-	target?: string;
-	minutes?: number;
-	timer?: ReturnType<typeof setTimeout>;
-}
 
 function sha(s: string): Buffer {
 	return createHash("sha256").update(s).digest();
@@ -129,13 +47,17 @@ function repoName(cwd: string): string {
 	}
 }
 
-export class Chatd {
+export class Chatd implements Core {
 	readonly hs: Homeserver;
-	private readonly now: () => number;
-	private readonly log: (line: string) => void;
-	private readonly systemUser: string;
+	readonly now: () => number;
+	readonly log: (line: string) => void;
+	readonly systemUser: string;
+	/** The socket verbs, the reply-wait registry and chatd's own rooms: modules over this `Core`. */
+	private readonly verbs: Verbs;
+	private readonly waits: Waits;
+	private readonly owned: OwnedRooms;
+	private readonly finisher: Finisher;
 	private regs = new Map<string, Registration>();
-	private waits = new Set<WaitRec>();
 	private processed = new Set<string>();
 	/** Serialized sections, by key: DM creation per pair, `m.direct` writes per user. */
 	private locks = new Map<string, Promise<unknown>>();
@@ -143,13 +65,10 @@ export class Chatd {
 	private building = new Map<string, Promise<Registration>>();
 	private kinds = new Map<string, PeerKind>();
 	private roomLabels = new Map<string, string>();
-	private dmPairs = new Map<string, [string, string] | null>();
 	private encryptedNotified = new Set<string>();
 	private systemDirect: Record<string, string[]> = {};
 	/** Matrix presence chatd wants per puppet, and whether the last write landed. */
 	private presence = new Map<string, { want: "online" | "offline"; status: string; written?: string }>();
-	/** Day of the last owner DM per key, kept in `@pi-system`'s account data `dev.pi.daily_dms` so a restart does not repeat it. */
-	private dailyDms: Record<string, number> = {};
 	private connSeq = 0;
 	private conns = new Set<Conn>();
 	peersRoom = "";
@@ -160,13 +79,17 @@ export class Chatd {
 
 	constructor(
 		readonly config: Config,
-		private readonly deps: Deps,
+		readonly deps: Deps,
 	) {
 		this.hs = new Homeserver(config.homeserver, config.asToken);
 		this.now = deps.now ?? Date.now;
 		this.log = deps.log ?? ((line) => console.error(line));
 		this.systemUser = userId(SYSTEM_LOCALPART, config.serverName);
 		this.kinds.set(this.systemUser, "system");
+		this.owned = new OwnedRooms(this);
+		this.finisher = new Finisher(this);
+		this.verbs = new Verbs(this, this.owned);
+		this.waits = new Waits(this);
 	}
 
 	// ── lifecycle ─────────────────────────────────────────────────────────
@@ -177,9 +100,10 @@ export class Chatd {
 		await this.hs.setDisplayName(this.systemUser, "pi-system");
 		await this.hs.setProfileField(this.systemUser, "dev.pi.kind", "system");
 		this.systemDirect = (await this.hs.accountData<Record<string, string[]>>(this.systemUser, "m.direct")) ?? {};
-		this.dailyDms = (await this.hs.accountData<Record<string, number>>(this.systemUser, "dev.pi.daily_dms")) ?? {};
-		this.peersRoom = await this.ownedRoom("peers", [this.config.owner]);
-		this.mirrorRoom = await this.ownedRoom("dm-mirror", [this.config.owner]);
+		await this.owned.loadDailyDms();
+		this.peersRoom = await this.owned.room("peers", [this.config.owner]);
+		await this.owned.reconcilePeers();
+		this.mirrorRoom = await this.owned.room("dm-mirror", [this.config.owner]);
 		this.http = Bun.serve({
 			hostname: this.config.listen.host,
 			port: this.config.listen.port,
@@ -189,8 +113,34 @@ export class Chatd {
 		this.timers.push(setInterval(() => void this.presencePass(), this.deps.presencePassMs ?? PRESENCE_PASS_MS));
 		this.timers.push(setInterval(() => void this.sweepMirror(), this.deps.sweepMs ?? MIRROR_SWEEP_MS));
 		this.timers.push(setInterval(() => void this.certificateWatch(), DAY_MS));
+		this.timers.push(setInterval(() => void this.finisher.sweepStale().catch((err) => this.log(`chatd: stale sweep failed; the next pass retries: ${(err as Error).message}`)), this.deps.staleSweepMs ?? STALE_SWEEP_MS));
 		void this.certificateWatch();
 		this.log(`chatd: listening on ${this.config.socket} and ${this.config.listen.host}:${this.config.listen.port}`);
+	}
+
+	/** Test and ops entry points: the mirror sweep and the certificate watch run on their own timers too. */
+	sweepMirror(): Promise<number> {
+		return this.owned.sweepMirror();
+	}
+
+	certificateWatch(): Promise<void> {
+		return this.owned.certificateWatch();
+	}
+
+	/** Both finish passes at once (015/41): the test entry point. Process exits run in each presence pass, the 3-day mark hourly. */
+	finishSweep(): Promise<void> {
+		return this.finisher.sweepAll();
+	}
+
+	/** Stamp a puppet that is still in `#peers`: one a finish has removed since is not stamped again. Runs under its finish key. */
+	private async stampMember(user: string): Promise<void> {
+		const m = await this.hs.stateEvent<{ membership: string }>(this.systemUser, this.peersRoom, "m.room.member", user);
+		if (m?.membership === "join") await this.stamp(user);
+		else this.log(`chatd: ${user} is not in #peers; its last_seen is not stamped`);
+	}
+
+	stamp(user: string): Promise<void> {
+		return this.hs.setProfileField(user, "dev.pi.last_seen", String(this.now())).then(() => {});
 	}
 
 	async stop(): Promise<void> {
@@ -198,22 +148,6 @@ export class Chatd {
 		this.http?.stop(true);
 		for (const c of this.conns) c.socket.destroy();
 		await new Promise<void>((resolve) => (this.server ? this.server.close(() => resolve()) : resolve()));
-	}
-
-	/** Find a room chatd owns by its alias, or create it as `@pi-system`. Never encrypted (015/29). */
-	private async ownedRoom(alias: string, invite: string[]): Promise<string> {
-		const full = `#${alias}:${this.config.serverName}`;
-		const found = await this.hs.resolveAlias(full);
-		if (found) return found;
-		const room = await this.hs.createRoom(this.systemUser, {
-			room_alias_name: alias,
-			name: alias,
-			preset: "private_chat",
-			invite,
-			initial_state: SHARED_HISTORY,
-		});
-		this.log(`chatd: created ${full}`);
-		return room;
 	}
 
 	private async claimSocket(): Promise<void> {
@@ -284,7 +218,7 @@ export class Chatd {
 	private async onEvent(e: MatrixEvent): Promise<void> {
 		if (e.type === "m.room.member") await this.onMember(e);
 		if (e.type === "m.room.encrypted") await this.onEncrypted(e);
-		if (e.type === "m.room.message") await this.mirror(e);
+		if (e.type === "m.room.message") await this.owned.mirror(e);
 		for (const reg of this.regs.values()) {
 			if (reg.syncing) {
 				reg.buffer.push(e);
@@ -293,11 +227,13 @@ export class Chatd {
 			const invited = e.type === "m.room.member" && e.state_key === reg.userId;
 			if (reg.rooms.has(e.room_id) || invited) await this.offer(reg, e);
 		}
-		this.matchWaits(e);
+		this.waits.match(e);
 	}
 
 	private async onMember(e: MatrixEvent): Promise<void> {
 		const target = e.state_key ?? "";
+		// 015/41: a puppet that left or was banned from `#peers`, or the owner who left, is put back in this transaction.
+		if (e.room_id === this.peersRoom) await this.owned.undoRemoval(e);
 		const local = localOf(target, this.config.serverName);
 		if (!local || !local.startsWith("pi-") || target === this.systemUser) return;
 		const membership = e.content.membership;
@@ -331,7 +267,7 @@ export class Chatd {
 	private async onEncrypted(e: MatrixEvent): Promise<void> {
 		this.log(`chatd: encrypted event in ${e.room_id} not delivered (agent rooms are unencrypted, 015/29)`);
 		if (this.encryptedNotified.has(e.room_id)) return;
-		await this.systemDm(
+		await this.owned.systemDm(
 			this.config.owner,
 			`An encrypted message was sent in ${await this.roomLabel(e.room_id)} (${e.room_id}). Agent rooms are unencrypted and agents cannot read encrypted messages, so it was not delivered.`,
 		);
@@ -366,14 +302,14 @@ export class Chatd {
 		this.wakeWatch(reg);
 	}
 
-	private senderLabel(id: string): string {
+	senderLabel(id: string): string {
 		if (id === this.config.owner) return "owner";
 		if (id === this.systemUser) return SYSTEM_NAME;
 		const local = localOf(id, this.config.serverName);
 		return (local && peerName(local)) ?? id;
 	}
 
-	private async render(reg: Registration, e: MatrixEvent): Promise<Pushed> {
+	async render(reg: Registration, e: MatrixEvent): Promise<Pushed> {
 		const c = e.content;
 		const expectReply = c["dev.pi.expect_reply"] === true;
 		const delivery = expectReply || c["dev.pi.delivery"] === "followUp" ? "followUp" : "steer";
@@ -397,7 +333,7 @@ export class Chatd {
 	}
 
 	/** `#alias`, else the room's name, else its id; read as the first of `readers` that can see the room. */
-	private async roomLabel(room: string, ...readers: string[]): Promise<string> {
+	async roomLabel(room: string, ...readers: string[]): Promise<string> {
 		const cached = this.roomLabels.get(room);
 		if (cached) return cached;
 		for (const as of [...readers, this.systemUser]) {
@@ -415,15 +351,9 @@ export class Chatd {
 		return room;
 	}
 
-	/** Whether a live reply-wait of `reg` would end on this event. */
-	private ownedByWait(reg: Registration, e: MatrixEvent): boolean {
-		for (const w of this.waits) if (w.waiter === reg && this.ends(w, e)) return true;
-		return false;
-	}
-
 	/** What a prompt or a watch may take now: not claimed by a wait, not owned by a live one. */
 	private visible(reg: Registration): Pushed[] {
-		return reg.queue.filter((q) => !reg.claimed.has(q.event.event_id) && !this.ownedByWait(reg, q.event)).map((q) => q.pushed);
+		return reg.queue.filter((q) => !reg.claimed.has(q.event.event_id) && !this.waits.owns(reg, q.event)).map((q) => q.pushed);
 	}
 
 	private wakeWatch(reg: Registration): void {
@@ -608,12 +538,16 @@ export class Chatd {
 
 	// ── registry ─────────────────────────────────────────────────────────
 
-	private regByUser(id: string): Registration | undefined {
+	regByName(peer: string): Registration | undefined {
+		return this.regs.get(peer);
+	}
+
+	regByUser(id: string): Registration | undefined {
 		for (const r of this.regs.values()) if (r.userId === id) return r;
 		return undefined;
 	}
 
-	private online(reg: Registration | undefined): boolean {
+	online(reg: Registration | undefined): boolean {
 		if (!reg) return false;
 		if (reg.kind === "claude") {
 			const pid = reg.claudePid;
@@ -634,13 +568,31 @@ export class Chatd {
 		return kind;
 	}
 
-	private async hello(conn: Conn, h: Hello): Promise<HelloResult> {
-		const peer = validatePeerName(String(h.peer ?? ""));
+	/** A name a client may act as or name in a verb that acts on a session: valid, and not `@pi-system`'s. */
+	private clientPeerName(raw: unknown): string {
+		const peer = validatePeerName(String(raw ?? ""));
 		if (peer === SYSTEM_NAME) throw new ChatError("system is @pi-system's name; no client speaks as it", "refused");
+		return peer;
+	}
+
+	/** The pid and start token of a watched session's process, or null for a session that is not watched. A token that cannot be read refuses the hello. */
+	private watchedProcess(peer: string, h: Hello): { pid: string; start: string } | null {
+		if (!isWatchedKind(peer, h.kind) || h.pid === undefined) return null;
+		if (!(Number.isInteger(h.pid) && h.pid > 0)) throw new ChatError("hello: pid must be a positive integer");
+		const start = defaultOwnerProbe.startToken(h.pid);
+		if (start === null) throw new ChatError(`hello: no start token can be read for pid ${h.pid}; ${peer} is not registered`, "refused");
+		return { pid: String(h.pid), start };
+	}
+
+	private async hello(conn: Conn, h: Hello): Promise<HelloResult> {
+		const peer = this.clientPeerName(h.peer);
 		if (!["pi", "claude", "subagent"].includes(h.kind)) throw new ChatError(`hello: unknown kind ${JSON.stringify(h.kind)}`);
 		if (h.kind === "claude" && !(Number.isInteger(h.claudePid) && (h.claudePid as number) > 0)) {
 			throw new ChatError("hello: a claude peer needs claudePid");
 		}
+		// A subagent and an unnamed scripted session are watched by their process (015/41): a hello names it, with a start token chatd can read.
+		if (h.kind === "subagent" && !(Number.isInteger(h.pid) && (h.pid as number) > 0)) throw new ChatError("hello: a subagent needs pid");
+		this.watchedProcess(peer, h);
 		// A Claude session's hooks may overlap; a second pi session of one name is refused.
 		// Re-checked after each wait: a third hello may have started building meanwhile.
 		for (let building = this.building.get(peer); building; building = this.building.get(peer)) {
@@ -673,6 +625,25 @@ export class Chatd {
 	}
 
 	private async register(conn: Conn, peer: string, h: Hello): Promise<Registration> {
+		// The finish key is held until the registry holds the registration (a finish then sees it) and no longer: the backlog runs outside it.
+		const reg = await this.finisher.exclusive(userId(localpart(peer), this.config.serverName), () => this.buildRegistration(conn, peer, h));
+		try {
+			await this.backlog(reg);
+			for (const e of reg.buffer.splice(0)) {
+				const invited = e.type === "m.room.member" && e.state_key === reg.userId;
+				if (reg.rooms.has(e.room_id) || invited) await this.offer(reg, e, false);
+			}
+		} catch (err) {
+			this.regs.delete(peer);
+			throw err;
+		}
+		reg.syncing = false;
+		this.setPresence(reg, "online");
+		if (reg.conn) for (const q of reg.queue) reg.conn.send({ push: q.pushed });
+		return reg;
+	}
+
+	private async buildRegistration(conn: Conn, peer: string, h: Hello): Promise<Registration> {
 		const user = userId(localpart(peer), this.config.serverName);
 		await this.hs.register(localpart(peer));
 		const reg: Registration = {
@@ -707,12 +678,11 @@ export class Chatd {
 		await this.hs.setProfileField(user, "dev.pi.session", reg.session);
 		await this.hs.setProfileField(user, "dev.pi.session_file", reg.sessionFile ?? "");
 		await this.hs.setProfileField(user, "dev.pi.cwd", reg.cwd);
+		await this.stamp(user);
+		// A watched session's process: it finishes when the process exits (015/41). The token was checked readable at hello.
+		await this.finisher.recordProcess(user, this.watchedProcess(peer, h));
 		if (h.model) await this.hs.setProfileField(user, "dev.pi.model", h.model);
-		const members = await this.hs.joinedMembers(this.systemUser, this.peersRoom);
-		if (!members[user]) {
-			await this.hs.invite(this.systemUser, this.peersRoom, user);
-			await this.hs.join(user, this.peersRoom);
-		}
+		await this.owned.ensurePeers(user);
 		reg.mdirect = (await this.hs.accountData<Record<string, string[]>>(user, "m.direct")) ?? {};
 		for (const rooms of Object.values(reg.mdirect)) for (const r of rooms) reg.directRooms.add(r);
 		for (const rule of (await this.hs.pushRules(user)).global?.room ?? []) {
@@ -722,19 +692,6 @@ export class Chatd {
 		reg.autoreply = (await this.hs.accountData<{ on?: boolean }>(user, "dev.pi.autoreply"))?.on !== false;
 		this.regs.set(peer, reg);
 		conn.reg = reg;
-		try {
-			await this.backlog(reg);
-			for (const e of reg.buffer.splice(0)) {
-				const invited = e.type === "m.room.member" && e.state_key === reg.userId;
-				if (reg.rooms.has(e.room_id) || invited) await this.offer(reg, e, false);
-			}
-		} catch (err) {
-			this.regs.delete(peer);
-			throw err;
-		}
-		reg.syncing = false;
-		this.setPresence(reg, "online");
-		if (reg.conn) for (const q of reg.queue) reg.conn.send({ push: q.pushed });
 		return reg;
 	}
 
@@ -767,10 +724,8 @@ export class Chatd {
 			reg.watch.conn.send({ id: reg.watch.id, ok: false, code: "gone", error: `${reg.peer}'s session is gone (${why})` });
 			reg.watch = undefined;
 		}
-		for (const w of [...this.waits]) {
-			if (w.waiter === reg) this.dropWait(w);
-			else if (w.target === reg.userId && w.minutes !== undefined) this.endWait(w, { outcome: "offline", target: reg.peer });
-		}
+		this.waits.registrationEnded(reg);
+		if (isUnnamed(reg.peer)) void this.finisher.exclusive(reg.userId, () => this.stampMember(reg.userId)).catch((err) => this.log(`chatd: last_seen of ${reg.userId} not written: ${(err as Error).message}`));
 	}
 
 	private setPresence(reg: Registration, want: "online" | "offline"): void {
@@ -794,12 +749,13 @@ export class Chatd {
 	async presencePass(): Promise<void> {
 		for (const reg of [...this.regs.values()]) if (reg.kind === "claude") this.online(reg);
 		for (const user of this.presence.keys()) await this.writePresence(user);
+		await this.finisher.sweepExits().catch((err) => this.log(`chatd: exit sweep failed; the next pass retries: ${(err as Error).message}`));
 	}
 
 	// ── rooms and DMs ────────────────────────────────────────────────────
 
 	/** Run `fn` after every earlier holder of `key`: one find-or-create at a time. */
-	private serial<T>(key: string, fn: () => Promise<T>): Promise<T> {
+	serial<T>(key: string, fn: () => Promise<T>): Promise<T> {
 		const prev = this.locks.get(key) ?? Promise.resolve();
 		const next = prev.catch(() => {}).then(fn);
 		this.locks.set(key, next);
@@ -836,7 +792,7 @@ export class Chatd {
 	}
 
 	/** The DM room `from` holds with `to`, created on first need and recorded in `m.direct`. One creation per pair at a time. */
-	private directRoom(from: string, to: string): Promise<string> {
+	directRoom(from: string, to: string): Promise<string> {
 		return this.serial(`dm ${[from, to].sort().join(" ")}`, async () => {
 			const existing = (await this.directOf(from))[to]?.[0];
 			if (existing) return existing;
@@ -847,103 +803,15 @@ export class Chatd {
 				await this.hs.register(toLocal);
 				await this.hs.join(to, room);
 				await this.recordDirect(to, from, room);
-				if (from !== this.systemUser && to !== this.systemUser) this.dmPairs.set(room, [from, to]);
+				if (from !== this.systemUser && to !== this.systemUser) this.owned.notePair(room, [from, to]);
 			}
 			return room;
 		});
 	}
 
-	async systemDm(to: string, text: string): Promise<void> {
-		const room = await this.directRoom(this.systemUser, to);
-		await this.hs.send(this.systemUser, room, { msgtype: "m.text", body: text }, randomUUID());
-	}
-
-	/** One at a time: the watch at start and a later run must not both pass the day check. */
-	private dailyOwnerDm(key: string, text: string): Promise<void> {
-		return this.serial("daily-dm", async () => {
-			const day = Math.floor(this.now() / DAY_MS);
-			if (this.dailyDms[key] === day) return;
-			await this.systemDm(this.config.owner, text);
-			this.dailyDms = { ...this.dailyDms, [key]: day };
-			await this.hs.putAccountData(this.systemUser, "dev.pi.daily_dms", this.dailyDms);
-		});
-	}
-
-	/** Whether the room is a DM between two agent puppets (015/32), with the pair. */
-	private async agentPair(room: string, sender: string): Promise<[string, string] | null> {
-		if (this.dmPairs.has(room)) return this.dmPairs.get(room)!;
-		let pair: [string, string] | null = null;
-		const members = Object.keys(await this.hs.joinedMembers(sender, room));
-		const puppets = members.filter((m) => m !== this.systemUser && localOf(m, this.config.serverName)?.startsWith("pi-"));
-		if (members.length === 2 && puppets.length === 2) {
-			const direct = (await this.hs.accountData<Record<string, string[]>>(sender, "m.direct")) ?? {};
-			const other = puppets.find((p) => p !== sender)!;
-			if (direct[other]?.includes(room)) pair = [sender, other];
-		}
-		// A room with one member so far may still become a DM: decide again later.
-		if (members.length >= 2) this.dmPairs.set(room, pair);
-		return pair;
-	}
-
-	private async mirror(e: MatrixEvent): Promise<void> {
-		if (e.room_id === this.mirrorRoom || e.sender === this.systemUser) return;
-		if (!localOf(e.sender, this.config.serverName)?.startsWith("pi-")) return;
-		const pair = await this.agentPair(e.room_id, e.sender);
-		if (!pair) return;
-		const to = pair[0] === e.sender ? pair[1] : pair[0];
-		const body = `${this.senderLabel(e.sender)} → ${this.senderLabel(to)}: ${String(e.content.body ?? "")}\nhttps://matrix.to/#/${e.room_id}/${e.event_id}`;
-		await this.hs.send(this.systemUser, this.mirrorRoom, { msgtype: "m.notice", body, "dev.pi.original": e.event_id }, `mirror-${e.event_id}`);
-		this.deps.afterMirrorCopy?.();
-	}
-
-	/** Redact `#dm-mirror` copies older than 7 days. Its next hourly run is the retry. */
-	async sweepMirror(): Promise<number> {
-		let redacted = 0;
-		try {
-			const cutoff = this.now() - MIRROR_KEEP_MS;
-			let from: string | undefined;
-			for (;;) {
-				const page = await this.hs.messages(this.systemUser, this.mirrorRoom, from);
-				for (const e of page.chunk) {
-					if (e.type !== "m.room.message" || e.sender !== this.systemUser) continue;
-					if (e.origin_server_ts >= cutoff || Object.keys(e.content).length === 0) continue;
-					await this.hs.redact(this.systemUser, this.mirrorRoom, e.event_id, `sweep-${e.event_id}`);
-					redacted++;
-				}
-				if (!page.end || page.chunk.length === 0) break;
-				from = page.end;
-			}
-		} catch (err) {
-			this.log(`chatd: mirror sweep failed; the next run retries: ${(err as Error).message}`);
-		}
-		return redacted;
-	}
-
-	/** At start and daily: fewer than 20 days on the homeserver's certificate, or a failed check, DMs the owner. */
-	async certificateWatch(): Promise<void> {
-		try {
-			let notAfter: Date;
-			try {
-				notAfter = await this.deps.checkCertificate();
-			} catch (err) {
-				await this.dailyOwnerDm("cert-failed", `The certificate check for ${this.config.serverName} failed: ${(err as Error).message}`);
-				return;
-			}
-			const days = (notAfter.getTime() - this.now()) / DAY_MS;
-			if (days < CERT_MIN_DAYS) {
-				await this.dailyOwnerDm(
-					"cert",
-					`${this.config.serverName}'s certificate expires ${notAfter.toISOString()}: ${Math.floor(days)} days left (fewer than ${CERT_MIN_DAYS}).`,
-				);
-			}
-		} catch (err) {
-			this.log(`chatd: certificate watch could not DM the owner; tomorrow's run retries: ${(err as Error).message}`);
-		}
-	}
-
 	// ── peers ────────────────────────────────────────────────────────────
 
-	private async peerNames(): Promise<Map<string, string>> {
+	async peerNames(): Promise<Map<string, string>> {
 		const members = await this.hs.joinedMembers(this.systemUser, this.peersRoom);
 		const names = new Map<string, string>();
 		for (const id of Object.keys(members)) {
@@ -956,7 +824,7 @@ export class Chatd {
 	}
 
 	/** An exact name, else a unique tail of at least 8 characters, among `#peers` members. */
-	private async resolvePeer(to: string): Promise<{ name: string; userId: string }> {
+	async resolvePeer(to: string): Promise<{ name: string; userId: string }> {
 		const names = await this.peerNames();
 		const exact = names.get(to);
 		if (exact) return { name: to, userId: exact };
@@ -968,7 +836,7 @@ export class Chatd {
 	}
 
 	/** A peer's session, log, cwd, kind and auto-reply: the registration's, else the puppet's profile and account data. */
-	private async statusOf(name: string, user: string): Promise<Omit<PeerEntry, "name" | "online" | "displayName">> {
+	async statusOf(name: string, user: string): Promise<Omit<PeerEntry, "name" | "online" | "displayName">> {
 		const reg = this.regs.get(name);
 		if (reg) {
 			const auto = reg.kind === "claude" ? undefined : reg.autoreply;
@@ -1023,7 +891,7 @@ export class Chatd {
 		socket.on("close", () => {
 			conn.closed = true;
 			this.conns.delete(conn);
-			for (const w of [...this.waits]) if (w.conn === conn) this.dropWait(w);
+			this.waits.connectionClosed(conn);
 			const reg = conn.reg;
 			// A waiter that went without acking hands its claimed events back.
 			if (reg) for (const [id, c] of reg.claimed) if (c === conn) reg.claimed.delete(id);
@@ -1066,18 +934,18 @@ export class Chatd {
 			case "hello":
 				return this.hello(conn, req as unknown as Hello);
 			case "send":
-				return this.send(this.registered(conn), req);
+				return this.verbs.send(this.registered(conn), req);
 			case "read":
-				return this.read(this.registered(conn), req);
+				return this.verbs.read(this.registered(conn), req);
 			case "rooms":
-				return this.rooms(this.registered(conn), req);
+				return this.verbs.rooms(this.registered(conn), req);
 			case "who":
 				this.registered(conn);
 				return this.who();
 			case "ack":
 				return this.ack(this.registered(conn), req.event_ids);
 			case "wait":
-				return this.wait(conn, this.registered(conn), req);
+				return this.waits.wait(conn, this.registered(conn), req);
 			case "watch":
 				return this.watch(conn, this.registered(conn), req.id);
 			case "pending": {
@@ -1098,182 +966,12 @@ export class Chatd {
 				return { autoreply: req.on };
 			}
 			case "notify":
-				return this.notify(this.registered(conn), String(req.type ?? ""), String(req.message ?? ""));
+				return this.verbs.notify(this.registered(conn), String(req.type ?? ""), String(req.message ?? ""));
 			case "system_mail":
-				return this.systemMail(this.registered(conn), req);
+				return this.verbs.systemMail(this.registered(conn), req);
 			default:
 				throw new ChatError(`unknown verb ${JSON.stringify(req.verb)}`);
 		}
-	}
-
-	private async roomOf(reg: Registration, room: string): Promise<string> {
-		if (room === "owner") return this.directRoom(reg.userId, this.config.owner);
-		if (room.startsWith("!")) return room;
-		if (room.startsWith("#")) {
-			const full = room.includes(":") ? room : `${room}:${this.config.serverName}`;
-			const id = await this.hs.resolveAlias(full);
-			if (!id) throw new ChatError(`no room ${room}`);
-			return id;
-		}
-		const target = await this.resolvePeer(validatePeerName(room));
-		return this.directRoom(reg.userId, target.userId);
-	}
-
-	private async send(reg: Registration, p: Record<string, unknown>): Promise<{ event_id: string; room: string; to: string; online?: boolean }> {
-		const to = String(p.to ?? "");
-		const text = String(p.text ?? "");
-		if (!text) throw new ChatError("send: empty message");
-		let room: string;
-		let label: string;
-		let online: boolean | undefined;
-		if (to === "owner") {
-			room = await this.directRoom(reg.userId, this.config.owner);
-			label = "owner";
-		} else if (to.startsWith("#")) {
-			room = await this.roomOf(reg, to);
-			if (!(await this.hs.joinedRooms(reg.userId)).includes(room)) throw new ChatError(`${reg.peer} is not in ${to} — not sent`, "refused");
-			label = to;
-		} else {
-			const target = await this.resolvePeer(validatePeerName(to));
-			online = this.online(this.regs.get(target.name));
-			if (p.requireOnline === true && !online) {
-				throw new ChatError(`peer "${target.name}" is offline and requireOnline is set — not sent`, "offline");
-			}
-			room = await this.directRoom(reg.userId, target.userId);
-			label = target.name;
-		}
-		const names = await this.peerNames();
-		const userIds = new Set<string>();
-		for (const m of text.matchAll(/(?:^|[^A-Za-z0-9._@-])@([A-Za-z0-9][A-Za-z0-9._-]*)/g)) {
-			const token = m[1].replace(/[.]+$/, "");
-			if (token === "room") continue;
-			const id = names.get(token);
-			if (id) userIds.add(id);
-		}
-		const roomMention = bodyMentions(text, "@room");
-		if (to.startsWith("#")) {
-			const members = await this.hs.joinedMembers(reg.userId, room);
-			for (const id of userIds) if (!members[id]) await this.hs.invite(reg.userId, room, id);
-		}
-		const expectReply = p.expectReply === true;
-		const content: Record<string, unknown> = {
-			msgtype: "m.text",
-			body: text,
-			"m.mentions": roomMention ? { user_ids: [...userIds], room: true } : { user_ids: [...userIds] },
-			"dev.pi.delivery": expectReply || p.whenIdle === true ? "followUp" : "steer",
-			"dev.pi.expect_reply": expectReply,
-		};
-		if (typeof p.replyTo === "string" && p.replyTo) content["m.relates_to"] = { "m.in_reply_to": { event_id: p.replyTo } };
-		const event_id = await this.hs.send(reg.userId, room, content, randomUUID());
-		return { event_id, room, to: label, online };
-	}
-
-	private async read(reg: Registration, p: Record<string, unknown>): Promise<{ room: string; events: Pushed[] }> {
-		const room = await this.roomOf(reg, String(p.room ?? ""));
-		const limit = Math.min(Number(p.limit ?? 20) || 20, 200);
-		const since = typeof p.since === "string" ? p.since : undefined;
-		const page = await this.hs.messages(reg.userId, room, undefined, Math.max(limit * 2, 50));
-		const out: MatrixEvent[] = [];
-		for (const e of page.chunk) {
-			if (since && e.event_id === since) break;
-			if (e.type === "m.room.message") out.unshift({ ...e, room_id: room });
-			if (out.length >= limit) break;
-		}
-		const events: Pushed[] = [];
-		for (const e of out) events.push(await this.render(reg, e));
-		const newest = out.at(-1);
-		if (newest) await this.hs.readMarkers(reg.userId, room, newest.event_id);
-		return { room: await this.roomLabel(room, reg.userId), events };
-	}
-
-	private async rooms(reg: Registration, p: Record<string, unknown>): Promise<unknown> {
-		const action = String(p.action ?? "list");
-		if (action === "list") {
-			const sync = await this.hs.sync(reg.userId);
-			const joined = [];
-			for (const [id, r] of Object.entries(sync.rooms?.join ?? {})) {
-				const topic = (await this.hs.stateEvent<{ topic?: string }>(reg.userId, id, "m.room.topic"))?.topic ?? "";
-				const level = reg.levels.get(id) ?? "all";
-				joined.push({
-					room: await this.roomLabel(id, reg.userId),
-					room_id: id,
-					topic,
-					level,
-					direct: reg.directRooms.has(id),
-					unread: level === "all" ? (r.unread_notifications?.notification_count ?? 0) : undefined,
-				});
-			}
-			const invites = Object.entries(sync.rooms?.invite ?? {}).map(([id, r]) => {
-				const ev = r.invite_state?.events ?? [];
-				const alias = ev.find((x) => x.type === "m.room.canonical_alias")?.content.alias as string | undefined;
-				const name = ev.find((x) => x.type === "m.room.name")?.content.name as string | undefined;
-				const inviter = ev.find((x) => x.type === "m.room.member" && x.state_key === reg.userId)?.sender;
-				return { room: alias?.split(":")[0] ?? name ?? id, room_id: id, inviter: inviter ? this.senderLabel(inviter) : undefined };
-			});
-			return { joined, invites };
-		}
-		if (action === "create") {
-			const name = String(p.name ?? "").replace(/^#/, "");
-			if (!/^[a-z0-9][a-z0-9._-]*$/.test(name)) throw new ChatError(`rooms create: ${JSON.stringify(name)} is not a room name ([a-z0-9._-])`);
-			const invite = [];
-			for (const n of (p.invite as string[] | undefined) ?? []) invite.push((await this.resolvePeer(validatePeerName(n))).userId);
-			const room = await this.hs.createRoom(reg.userId, {
-				room_alias_name: name,
-				name,
-				topic: typeof p.topic === "string" ? p.topic : undefined,
-				preset: "private_chat",
-				invite,
-				initial_state: SHARED_HISTORY,
-			});
-			reg.rooms.add(room);
-			return { room: `#${name}`, room_id: room };
-		}
-		const room = await this.roomOf(reg, String(p.room ?? ""));
-		if (action === "join") {
-			await this.hs.join(reg.userId, room);
-			reg.rooms.add(room);
-			reg.invited.delete(room);
-			return { room_id: room };
-		}
-		if (action === "leave") {
-			await this.hs.leave(reg.userId, room);
-			reg.rooms.delete(room);
-			return { room_id: room };
-		}
-		if (action === "level") {
-			const level = p.level;
-			// The agent's own request (015/28): chatd sets no level on its own.
-			if (level === "all") await this.hs.deleteRoomRule(reg.userId, room);
-			else if (level === "mentions") await this.hs.putRoomRule(reg.userId, room);
-			else throw new ChatError("rooms level: level is all or mentions");
-			if (level === "all") reg.levels.delete(room);
-			else reg.levels.set(room, "mentions");
-			return { room_id: room, level };
-		}
-		throw new ChatError(`rooms: unknown action ${JSON.stringify(action)}`);
-	}
-
-	private async systemMail(reg: Registration, p: Record<string, unknown>): Promise<{ sent: string[] }> {
-		const text = String(p.text ?? "");
-		const to = (p.to as string[] | undefined) ?? [];
-		if (!text || to.length === 0) throw new ChatError("system_mail: to and text are required");
-		const sent: string[] = [];
-		for (const name of to) {
-			const user = name === "owner" ? this.config.owner : (await this.resolvePeer(validatePeerName(name))).userId;
-			if (user === reg.userId) throw new ChatError("system_mail: a session never mails itself");
-			await this.systemDm(user, text);
-			sent.push(name);
-		}
-		return { sent };
-	}
-
-	private async notify(reg: Registration, type: string, message: string): Promise<{ sent: boolean }> {
-		if (!(WAITING_TYPES as readonly string[]).includes(type)) return { sent: false };
-		if (reg.notified.has(type)) return { sent: false };
-		const room = await this.directRoom(reg.userId, this.config.owner);
-		await this.hs.send(reg.userId, room, { msgtype: "m.text", body: `${reg.displayName} is waiting: ${message}` }, randomUUID());
-		reg.notified.add(type);
-		return { sent: true };
 	}
 
 	private watch(conn: Conn, reg: Registration, id: number): unknown {
@@ -1283,93 +981,4 @@ export class Chatd {
 		this.wakeWatch(reg);
 		return DEFERRED;
 	}
-
-	// ── reply-waits (015/33) ─────────────────────────────────────────────
-
-	private ends(w: WaitRec, e: MatrixEvent): boolean {
-		if (replyToOf(e.content) === w.ask) return true;
-		return (
-			w.target !== undefined &&
-			e.type === "m.room.message" &&
-			e.sender === w.target &&
-			e.room_id === w.room &&
-			e.origin_server_ts > w.askTs
-		);
-	}
-
-	private async wait(conn: Conn, reg: Registration, p: Record<string, unknown>): Promise<unknown> {
-		const ask = String(p.event_id ?? "");
-		const room = String(p.room ?? "");
-		if (!ask || !room) throw new ChatError("wait: event_id and room are required");
-		const minutes = p.minutes === undefined ? undefined : Number(p.minutes);
-		if (minutes !== undefined && !(minutes > 0)) throw new ChatError("wait: minutes must be positive");
-		const askEvent = await this.hs.event(reg.userId, room, ask);
-		const target = Object.entries(reg.mdirect).find(([, rooms]) => rooms.includes(room))?.[0];
-		const w: WaitRec = { conn, id: p.id as number, waiter: reg, ask, room, askTs: askEvent.origin_server_ts, target, minutes };
-		const targetName = target ? this.senderLabel(target) : room;
-		this.waits.add(w);
-		// A reply sent before the wait registered, or while chatd was down, still ends it.
-		const replies = (await this.hs.relations(reg.userId, room, ask)).filter((e) => this.ends(w, { ...e, room_id: e.room_id ?? room }));
-		let found = replies.sort((a, b) => a.origin_server_ts - b.origin_server_ts)[0];
-		if (!found && target) {
-			// Back to the ask, however many pages: the first DM after it is the reply.
-			const after: MatrixEvent[] = [];
-			let from: string | undefined;
-			paging: for (;;) {
-				const page = await this.hs.messages(reg.userId, room, from);
-				for (const e of page.chunk) {
-					if (e.event_id === ask || e.origin_server_ts < w.askTs) break paging;
-					after.push({ ...e, room_id: room });
-				}
-				if (!page.end || page.chunk.length === 0) break;
-				from = page.end;
-			}
-			found = after.filter((e) => this.ends(w, e)).sort((a, b) => a.origin_server_ts - b.origin_server_ts)[0];
-		}
-		if (found) {
-			await this.endWithReply(w, found);
-			return DEFERRED;
-		}
-		// A wait re-registered after chatd restarted gives its target time to reconnect too:
-		// every target is offline the moment chatd comes back.
-		if (minutes !== undefined && target && p.resumed !== true && !this.online(this.regByUser(target))) {
-			this.endWait(w, { outcome: "offline", target: targetName });
-			return DEFERRED;
-		}
-		if (minutes !== undefined) {
-			w.timer = setTimeout(async () => {
-				const status = target ? whereToRead(await this.statusOf(targetName, target)) : "";
-				this.endWait(w, { outcome: "checkin", target: targetName, status });
-			}, minutes * 60_000);
-		}
-		return DEFERRED;
-	}
-
-	private matchWaits(e: MatrixEvent): void {
-		for (const w of [...this.waits]) if (this.ends(w, e)) void this.endWithReply(w, e);
-	}
-
-	private async endWithReply(w: WaitRec, e: MatrixEvent): Promise<void> {
-		if (!this.waits.has(w)) return;
-		this.waits.delete(w);
-		const reg = w.waiter;
-		const i = reg.queue.findIndex((q) => q.event.event_id === e.event_id);
-		const events = i < 0 ? [] : reg.queue.slice(0, i + 1).filter((q) => q.event.room_id === e.room_id).map((q) => q.pushed);
-		if (reg.kind === "claude") for (const x of events) reg.claimed.set(x.event_id, w.conn);
-		const reply = i < 0 ? await this.render(reg, e) : reg.queue[i].pushed;
-		this.endWait(w, { outcome: "reply", reply, events });
-	}
-
-	private endWait(w: WaitRec, result: WaitResult): void {
-		this.waits.delete(w);
-		if (w.timer) clearTimeout(w.timer);
-		w.conn.send({ id: w.id, ok: true, result });
-	}
-
-	private dropWait(w: WaitRec): void {
-		this.waits.delete(w);
-		if (w.timer) clearTimeout(w.timer);
-	}
 }
-
-const DEFERRED = Symbol("deferred");

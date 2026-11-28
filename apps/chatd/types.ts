@@ -1,0 +1,108 @@
+/**
+ * The shapes chatd's modules share: the registration, the connection, the
+ * deps, and `Core`, the part of `Chatd` the verbs, the reply-wait registry
+ * and the rooms chatd owns call back into.
+ */
+
+import type { Socket } from "node:net";
+import type { Level } from "./classify.ts";
+import type { Config } from "./config.ts";
+import type { Homeserver, MatrixEvent } from "./matrix.ts";
+import type { ClientKind, PeerEntry, Pushed } from "./protocol.ts";
+
+export const DAY_MS = 86_400_000;
+/** Rooms chatd and agents create keep their history readable to later members (WO-2026-107 departure 4). */
+export const SHARED_HISTORY = [{ type: "m.room.history_visibility", state_key: "", content: { history_visibility: "shared" } }];
+/** The reason on the removal that finishes a session's puppet (015/41); the reconcile and the leave handler skip it. */
+export const FINISH_REASON = "session finished";
+/** A verb's answer that is sent later, by the wait or the watch that holds the request. */
+export const DEFERRED = Symbol("deferred");
+
+export interface Deps {
+	now?: () => number;
+	/** The homeserver certificate's notAfter. */
+	checkCertificate: () => Promise<Date>;
+	log?: (line: string) => void;
+	/** Test seam: runs after a mirror copy is posted, before the transaction is answered. */
+	afterMirrorCopy?: () => void;
+	/** Test seams for the schedules. */
+	presencePassMs?: number;
+	sweepMs?: number;
+	/** Test seam: hold each ack this long, so two readers can take one event. */
+	ackDelayMs?: number;
+	/** Test seam: the interval of the 3-day sweep. */
+	staleSweepMs?: number;
+	/** Test seam: hold every finish key this long once taken, so a hello and a finish can meet on it. */
+	keyHoldMs?: number;
+}
+
+export interface Conn {
+	id: number;
+	socket: Socket;
+	reg?: Registration;
+	closed: boolean;
+	send(msg: unknown): void;
+}
+
+export interface Queued {
+	event: MatrixEvent;
+	pushed: Pushed;
+}
+
+export interface Registration {
+	peer: string;
+	userId: string;
+	kind: ClientKind;
+	session: string;
+	sessionFile?: string;
+	cwd: string;
+	model?: string;
+	claudePid?: number;
+	/** The Claude process's start token at registration: a reused pid is not the session. */
+	claudeStart?: string | null;
+	displayName: string;
+	autoreply: boolean;
+	conn?: Conn;
+	queue: Queued[];
+	/** Event ids a reply-wait handed to its waiter, with the waiter's connection; hidden from prompt and watch until acked or that connection closes. */
+	claimed: Map<string, Conn>;
+	/** Per room, the newest acked event: it and older events are never queued again. */
+	markers: Map<string, { id: string; ts: number }>;
+	mdirect: Record<string, string[]>;
+	directRooms: Set<string>;
+	/** Rooms joined. */
+	rooms: Set<string>;
+	/** Rooms holding an invite to the puppet. */
+	invited: Set<string>;
+	levels: Map<string, Level>;
+	syncing: boolean;
+	buffer: MatrixEvent[];
+	watch?: { conn: Conn; id: number };
+	notified: Set<string>;
+	lastCorrespondent?: string;
+}
+
+/** What the modules take from `Chatd`. */
+export interface Core {
+	readonly hs: Homeserver;
+	readonly config: Config;
+	readonly deps: Deps;
+	readonly systemUser: string;
+	readonly now: () => number;
+	readonly log: (line: string) => void;
+	readonly peersRoom: string;
+	readonly mirrorRoom: string;
+	senderLabel(id: string): string;
+	render(reg: Registration, e: MatrixEvent): Promise<Pushed>;
+	roomLabel(room: string, ...readers: string[]): Promise<string>;
+	online(reg: Registration | undefined): boolean;
+	regByName(peer: string): Registration | undefined;
+	regByUser(id: string): Registration | undefined;
+	statusOf(name: string, user: string): Promise<Omit<PeerEntry, "name" | "online" | "displayName">>;
+	directRoom(from: string, to: string): Promise<string>;
+	serial<T>(key: string, fn: () => Promise<T>): Promise<T>;
+	peerNames(): Promise<Map<string, string>>;
+	resolvePeer(to: string): Promise<{ name: string; userId: string }>;
+	/** Mark the peer's `dev.pi.last_seen` profile field: the stale pass counts from it. */
+	stamp(user: string): Promise<void>;
+}

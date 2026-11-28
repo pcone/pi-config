@@ -10,7 +10,7 @@ feature: chat
 
 Peers talk through Matrix on `chat.sjmcd.me` (decision external-tools/015, cited 015/N). `chatd` on the dev box is the homeserver's application service: one Matrix account (puppet) per peer, one Unix socket for local sessions. pi sessions use `extensions/chat/`; Claude Code sessions use the `chat` CLI from their hooks and Bash tool. Matrix is the one message bus; the file mailbox is gone (015/15).
 
-Code: `apps/chatd/` (`daemon.ts`, `classify.ts`, `names.ts`, `matrix.ts`, `config.ts`, `protocol.ts`, `client.ts`, `cli.ts`, `main.ts`, `chatd.service`), `extensions/chat/`. Order: `work-orders/WO-2026-107-chatd-cutover.md`; "departure N" below cites its § Code review departures (owner 2026-11-28). Homeserver facts: infra `docs/tuwunel.md`.
+Code: `apps/chatd/` (`daemon.ts`, `verbs.ts`, `waits.ts`, `owned.ts`, `finish.ts`, `types.ts`, `classify.ts`, `names.ts`, `matrix.ts`, `config.ts`, `protocol.ts`, `client.ts`, `cli.ts`, `main.ts`, `chatd.service`), `extensions/chat/`. Order: `work-orders/WO-2026-107-chatd-cutover.md`; "departure N" below cites its § Code review departures (owner 2026-11-28). Homeserver facts: infra `docs/tuwunel.md`.
 
 ## Configuration
 
@@ -46,6 +46,31 @@ Each puppet shows a readable display name (015/20): the session's name, or for a
 ## Rooms chatd owns
 
 `@pi-system` finds them by alias at start, else creates them: `#peers` (invite-only, owner invited) and `#dm-mirror` (invite-only, the owner its only invitee). A puppet joins `#peers` at its first `hello`, at the default level, "all messages" (015/17). No room chatd creates is encrypted (015/29).
+
+`#peers` holds the puppet of every session that is not finished, and the owner holds an invite whenever he is not a member (015/40, 015/41). One function, `ensurePeers`, is the only path in: it unbans, invites when the account is not already invited, and joins a puppet; for the owner it only invites, since chatd cannot join him. Three callers:
+
+- `hello` calls it for the registering puppet.
+- A `leave` or `ban` of a puppet in `#peers`, or the owner's leave or ban, seen in a transaction calls it before the transaction is answered, unless the removal is a finish (below). A call that fails fails that event alone: `@pi-system` DMs the owner the puppet and the error, the transaction completes, and the next start retries. WO-chat-rooms moves that alert to `#ops`.
+- At start, chatd reads `#peers` membership, and does not start if it cannot (the error says the member list could not be read). It calls it for each puppet whose membership is `invite`, `ban`, or a `leave` that is not a finish, and for the owner if he left or was banned. A puppet whose rejoin fails is alerted to the owner and skipped, so chatd starts; the next start retries it.
+
+The `rooms` verb refuses `leave` on `#peers`.
+
+## Finished sessions (015/41)
+
+`finish(puppet)` removes the puppet from every room it is in or invited to, with the reason `session finished` (`@pi-system` kicks it where it holds power; the puppet leaves the rest), sets its `dev.pi.*` profile fields to empty, and empties its account data (`m.direct`, `dev.pi.pushed` globally and per room, `dev.pi.invites_pushed`, `dev.pi.last_correspondent`, `dev.pi.autoreply`). The user id and the messages it sent remain. A `leave` with that reason, by `@pi-system` or by the puppet itself, is a finish: the leave handler and the start reconcile skip it. A finished session that sends `hello` rejoins `#peers`.
+
+Only chatd finishes a session, by its own rules. There is no manual command and no socket verb. `finish` reads the registry under the puppet's finish key and does nothing when a session holds the account; `register` takes the same key until the registry holds the registration, so a `hello` and a finish never overlap. The two passes skip a session no registration holds, and a pass that is still running makes the next one skip.
+
+| Session | Finishes when | Checked |
+|---|---|---|
+| subagent (`subagent-<session id>`) | its process has exited: `hello.pid` is required, and the pass compares the pid and start token recorded in `dev.pi.pid` and `dev.pi.pid_start`, as for Claude's `claudePid` | every presence pass (30 s) |
+| unnamed scripted or RPC pi session (`pi-<id>`, `<host>-<pid>`; `hello.pid` is sent when pi's mode is not `tui`) | its process has exited, the same check. A dropped connection is not an exit | every presence pass |
+| unnamed owner-started session (`pi-<id>`, `claude-<id>`, `<host>-<pid>`) with no watched process | 3 days after its last contact: `dev.pi.last_seen` is written at each `hello` and when the registration ends. A puppet with no `last_seen` has it written then | hourly |
+| named session | never automatically | |
+
+A process counts as exited when its pid is gone, its start token differs, or (on Linux) `/proc/<pid>/stat` shows a zombie. A `hello` whose pid has no readable start token is refused, naming the pid; a recorded pid with no token, or a live pid whose token cannot be read, fails that puppet's check, which is logged and retried by the next pass. A non-numeric `last_seen` fails the same way. One puppet's failure never stops the pass. Each finish re-reads the profile under the finish key and does nothing if the session is no longer due. It leaves `#peers`, which the passes enumerate, after the other rooms, the account data and the profile fields, and empties `last_seen`, `pid` and `pid_start` after that, so a finish that stops part way is finished by the next pass. A disconnect stamps `last_seen` only while the puppet is still in `#peers`.
+
+Subagent puppets from before `dev.pi.pid` existed carry no pid and are finished only by the landing script (015/41).
 
 ## classify: the push rule
 
@@ -121,13 +146,13 @@ A socket verb returns the error to its caller. A background call (presence, prof
 
 ## Socket protocol
 
-JSON lines. A request is `{id, verb, …}`, answered `{id, ok, result}` or `{id, ok: false, error, code}`; chatd sends `{push}` to a pi or subagent connection. A client opens with `hello {peer, kind, session, cwd, model?, claudePid?}`; `claudePid` is required for `kind: claude`. A Claude session's hooks connect per call: `hello` refreshes the registration and a changed `claudePid` replaces the old one. `register: false` attaches to an existing registration only (departure 2), which is how every CLI subcommand but the session-start and prompt hooks connects: a session that never registered fails.
+JSON lines. A request is `{id, verb, …}`, answered `{id, ok, result}` or `{id, ok: false, error, code}`; chatd sends `{push}` to a pi or subagent connection. A client opens with `hello {peer, kind, session, cwd, model?, claudePid?, pid?}`; `claudePid` is required for `kind: claude`, and `pid`, the session's own pid, is required for `kind: subagent` and sent by a scripted or RPC pi session (015/41). A Claude session's hooks connect per call: `hello` refreshes the registration and a changed `claudePid` replaces the old one. `register: false` attaches to an existing registration only (departure 2), which is how every CLI subcommand but the session-start and prompt hooks connects: a session that never registered fails.
 
 | Verb | Shape |
 |---|---|
 | `send` | `to`, `text`, `replyTo?`, `expectReply?`, `whenIdle?`, `requireOnline?` → `{event_id, room, to, online?}` |
 | `read` | `room`, `since?`, `limit?` → events; moves `m.read` |
-| `rooms` | `action: list` (joined rooms with topic, level, unread for "all messages" rooms; pending invites), `create(name, topic?, invite?)`, `join`, `leave`, `level(room, all \| mentions)` |
+| `rooms` | `action: list` (joined rooms with topic, level, unread for "all messages" rooms; pending invites), `create(name, topic?, invite?)`, `join`, `leave` (refused on `#peers`, 015/40), `level(room, all \| mentions)` |
 | `who` | `#peers` members: name, kind, online, display name, session, session file, cwd, auto-reply |
 | `wait` | `event_id`, `room` (departure 1), `minutes?`, `resumed?` → `reply` (with the events it claims; a reply from anyone, even one `classify` would not push, departure 10) \| `offline` \| `checkin`; without minutes, only a reply ends it |
 | `watch` | Claude only: blocks until a pushed event; returns it and the rest of the queue |

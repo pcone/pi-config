@@ -51,6 +51,8 @@ export interface OwnerProbe {
 	exists(pid: number): boolean;
 	/** OS start-time token for the pid, or null when unavailable. */
 	startToken(pid: number): string | null;
+	/** True when the process has exited and only waits to be reaped (Linux `/proc` state Z). Elsewhere, false. */
+	isZombie(pid: number): boolean;
 }
 
 /** Default real-OS probe. `exists` uses signal 0; EPERM still means alive.
@@ -67,7 +69,26 @@ export const defaultOwnerProbe: OwnerProbe = {
 	startToken(pid: number): string | null {
 		return processStartToken(pid);
 	},
+	isZombie(pid: number): boolean {
+		return process.platform === "linux" && readProcStat(pid)?.[0] === "Z";
+	},
 };
+
+/**
+ * `/proc/<pid>/stat` after the command name: field 3 (state) first, then the
+ * rest, so `starttime` (field 22) is index 19. Null when the file is unreadable
+ * or malformed. Linux only.
+ */
+function readProcStat(pid: number): string[] | null {
+	try {
+		const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf-8");
+		const close = stat.lastIndexOf(")");
+		if (close < 0) return null;
+		return stat.slice(close + 2).trim().split(/\s+/);
+	} catch {
+		return null;
+	}
+}
 
 /**
  * OS start-time token for a pid, used to make pid liveness pid-reuse-safe.
@@ -81,13 +102,7 @@ export function processStartToken(pid: number, platform: string = process.platfo
 	if (!Number.isInteger(pid) || pid <= 0) return null;
 	try {
 		if (platform === "linux") {
-			const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf-8");
-			const close = stat.lastIndexOf(")");
-			if (close < 0) return null;
-			// After "pid (comm) " comes field 3 (state). starttime is field 22,
-			// i.e. index 19 of the whitespace-split remainder.
-			const fields = stat.slice(close + 2).trim().split(/\s+/);
-			return fields[19] ?? null;
+			return readProcStat(pid)?.[19] ?? null;
 		}
 		const out = execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], {
 			encoding: "utf-8",

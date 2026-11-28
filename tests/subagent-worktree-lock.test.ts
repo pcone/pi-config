@@ -398,7 +398,7 @@ describe("reapFinishedWorktrees (real git, injected registry)", () => {
 		writeFileSync(legacyPath, JSON.stringify(legacyMeta));
 
 		// Probe stub: every recorded pid is alive with an unknown token.
-		const probe = { exists: () => true, startToken: () => null };
+		const probe = { exists: () => true, startToken: () => null, isZombie: () => false };
 
 		const results = await reapFinishedWorktrees({} as any, scanCtx(), { dir: foreign.dir, selfPid: -1, probe });
 		expect(results).toEqual([]);
@@ -1127,7 +1127,7 @@ describe("reap build output (real git, injected registry)", () => {
 			const results = await reapFinishedWorktrees({} as any, scanCtx(), {
 				dir: entry.dir,
 				selfPid: -1,
-				probe: { exists: () => false, startToken: () => null },
+				probe: { exists: () => false, startToken: () => null, isZombie: () => false },
 				sizeOf: () => 25 * 1024 ** 3,
 			});
 
@@ -1332,7 +1332,7 @@ describe("the worktree base and the cargo home are separate roots (WO-2026-099)"
 			const results = await reapFinishedWorktrees({} as any, scanCtx(), {
 				dir: entry.dir,
 				selfPid: -1,
-				probe: { exists: () => false, startToken: () => null },
+				probe: { exists: () => false, startToken: () => null, isZombie: () => false },
 				sizeOf: () => 25 * 1024 ** 3,
 			});
 

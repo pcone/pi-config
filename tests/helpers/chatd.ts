@@ -25,7 +25,7 @@ export interface TestChatd {
 	stop(): Promise<void>;
 	restart(env?: Record<string, string>): Promise<void>;
 	/** Send a control line to the test entry and wait for its answer line. */
-	control(line: "sweep" | "cert" | "presence"): Promise<string>;
+	control(line: "sweep" | "cert" | "presence" | "finish" | `skew ${number}`): Promise<string>;
 	log(): string;
 	/** chatd's pid, for a row that kills it from a synchronous callback. */
 	pid(): number;
@@ -34,8 +34,33 @@ export interface TestChatd {
 	dispose(): Promise<void>;
 }
 
+/**
+ * `freePort` probes a port and releases it, so another process can take it
+ * before chatd or Tuwunel binds it. A start that loses that race fails with
+ * `EADDRINUSE`; it is retried on fresh ports.
+ */
 export async function startChatdWithHomeserver(env: Record<string, string> = {}): Promise<TestChatd> {
+	for (let attempt = 1; ; attempt++) {
+		try {
+			return await startChatdOnce(env);
+		} catch (err) {
+			if (attempt >= 5 || !/EADDRINUSE|address already in use/i.test((err as Error).message)) throw err;
+		}
+	}
+}
+
+async function startChatdOnce(env: Record<string, string>): Promise<TestChatd> {
 	const hs = await startTuwunel();
+	try {
+		return await startChatdOn(hs, env);
+	} catch (err) {
+		// Whatever failed after the homeserver came up, its process and directory go with the attempt, so a retry leaks neither.
+		await hs.dispose();
+		throw err;
+	}
+}
+
+async function startChatdOn(hs: TestHomeserver, env: Record<string, string>): Promise<TestChatd> {
 	const dir = mkdtempSync(join(tmpdir(), "chatd-test-"));
 	const socket = join(dir, "chatd.sock");
 	const tokens = join(dir, "tokens");

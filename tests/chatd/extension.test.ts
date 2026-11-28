@@ -5,10 +5,11 @@
  */
 
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { randomUUID } from "node:crypto";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import chat from "../../extensions/chat/index.ts";
 import { _testClearWaitSources, pendingWaits } from "../../extensions/lib/waits.ts";
-import { injectedWith, until } from "../chat-behaviour/bus.ts";
+import { type ConnectOptions, injectedWith, until } from "../chat-behaviour/bus.ts";
 import { makePiPeer, type PiStandin } from "../chat-behaviour/adapters/pi-standin.ts";
 import { type TestChatd, startChatdWithHomeserver } from "../helpers/chatd.ts";
 import { scrubSubagentEnv } from "../helpers/subagent-env.ts";
@@ -35,12 +36,12 @@ afterAll(async () => {
 	await t.dispose();
 });
 
-async function pi(name: string, env: Record<string, string> = {}) {
+async function pi(name: string, env: Record<string, string> = {}, options: ConnectOptions = {}) {
 	const s = await makePiPeer({
 		factory: (api: ExtensionAPI) => chat(api),
 		envName: name,
 		kind: "pi",
-		options: {},
+		options,
 		env: { CHATD_SOCKET: t.socket, ...env },
 		roles: { send: "chat_send", who: "chat_who" },
 		selfName: async (tool) => ((await tool("who", {})).details as { self: string }).self,
@@ -109,6 +110,8 @@ chatRows("a subagent session", () => {
 		const user = `@pi-${s.name}:${t.hs.serverName}`;
 		const profile = (await asCall(t, "GET", `/_matrix/client/v3/profile/${q(user)}`, user)).json;
 		expect(profile["dev.pi.kind"]).toBe("subagent");
+		// A subagent's hello names its process, so chatd finishes it when that process exits (015/41).
+		expect(profile["dev.pi.pid"]).toBe(String(process.pid));
 		const a = await connectPeer(t, uniq("a"));
 		await a.req("send", { to: "#peers", text: "@room all hands" });
 		await a.req("send", { to: s.name, text: "just for you" });
@@ -116,6 +119,19 @@ chatRows("a subagent session", () => {
 		await quiet();
 		expect(s.injected.some((m) => m.text.includes("all hands"))).toBe(false);
 		a.close();
+	}, 30_000);
+});
+
+chatRows("a scripted session", () => {
+	it("an RPC session's hello carries its pid, and an interactive one's does not", async () => {
+		const rpc = await pi(`pi-${randomUUID()}`, {}, { mode: "rpc" });
+		const tui = await pi(`pi-${randomUUID()}`);
+		const pidOf = async (name: string) => {
+			const user = `@pi-${name}:${t.hs.serverName}`;
+			return (await asCall(t, "GET", `/_matrix/client/v3/profile/${q(user)}`, user)).json["dev.pi.pid"];
+		};
+		expect(await pidOf(rpc.name)).toBe(String(process.pid));
+		expect(await pidOf(tui.name)).toBe("");
 	}, 30_000);
 });
 

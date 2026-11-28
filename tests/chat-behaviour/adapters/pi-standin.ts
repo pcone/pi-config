@@ -79,6 +79,8 @@ export async function makePiPeer(spec: {
 	};
 	const ctx = {
 		cwd: options.cwd ?? "/w",
+		// An interactive session: a scripted one has its puppet finished when it exits (015/41).
+		mode: options.mode ?? "tui",
 		ui: { notify: (message: string, level?: string) => notices.push({ message, level }) },
 		sessionManager: {
 			getSessionFile: () => options.sessionFile,
