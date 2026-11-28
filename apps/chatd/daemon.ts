@@ -19,6 +19,7 @@ import { type PeerKind, type Recipient, classify, escapeRegExp } from "./classif
 import type { Config } from "./config.ts";
 import { Homeserver, HomeserverError, type MatrixEvent, replyToOf } from "./matrix.ts";
 import { SYSTEM_LOCALPART, SYSTEM_NAME, localOf, localpart, peerName, userId, validatePeerName } from "./names.ts";
+import { Finisher, STALE_SWEEP_MS, isUnnamed, isWatchedKind } from "./finish.ts";
 import { MIRROR_SWEEP_MS, OwnedRooms } from "./owned.ts";
 import { type AckResult, ChatError, type Hello, type HelloResult, type PeerEntry, type Pushed } from "./protocol.ts";
 import { type Conn, type Core, DAY_MS, DEFERRED, type Deps, type Queued, type Registration, SHARED_HISTORY } from "./types.ts";
@@ -55,6 +56,7 @@ export class Chatd implements Core {
 	private readonly verbs: Verbs;
 	private readonly waits: Waits;
 	private readonly owned: OwnedRooms;
+	private readonly finisher: Finisher;
 	private regs = new Map<string, Registration>();
 	private processed = new Set<string>();
 	/** Serialized sections, by key: DM creation per pair, `m.direct` writes per user. */
@@ -85,6 +87,7 @@ export class Chatd implements Core {
 		this.systemUser = userId(SYSTEM_LOCALPART, config.serverName);
 		this.kinds.set(this.systemUser, "system");
 		this.owned = new OwnedRooms(this);
+		this.finisher = new Finisher(this);
 		this.verbs = new Verbs(this, this.owned);
 		this.waits = new Waits(this);
 	}
@@ -99,6 +102,7 @@ export class Chatd implements Core {
 		this.systemDirect = (await this.hs.accountData<Record<string, string[]>>(this.systemUser, "m.direct")) ?? {};
 		await this.owned.loadDailyDms();
 		this.peersRoom = await this.owned.room("peers", [this.config.owner]);
+		await this.owned.reconcilePeers();
 		this.mirrorRoom = await this.owned.room("dm-mirror", [this.config.owner]);
 		this.http = Bun.serve({
 			hostname: this.config.listen.host,
@@ -109,6 +113,7 @@ export class Chatd implements Core {
 		this.timers.push(setInterval(() => void this.presencePass(), this.deps.presencePassMs ?? PRESENCE_PASS_MS));
 		this.timers.push(setInterval(() => void this.sweepMirror(), this.deps.sweepMs ?? MIRROR_SWEEP_MS));
 		this.timers.push(setInterval(() => void this.certificateWatch(), DAY_MS));
+		this.timers.push(setInterval(() => void this.finisher.sweepStale().catch((err) => this.log(`chatd: stale sweep failed; the next pass retries: ${(err as Error).message}`)), this.deps.staleSweepMs ?? STALE_SWEEP_MS));
 		void this.certificateWatch();
 		this.log(`chatd: listening on ${this.config.socket} and ${this.config.listen.host}:${this.config.listen.port}`);
 	}
@@ -120,6 +125,22 @@ export class Chatd implements Core {
 
 	certificateWatch(): Promise<void> {
 		return this.owned.certificateWatch();
+	}
+
+	/** Both finish passes at once (015/41): the test entry point. Process exits run in each presence pass, the 3-day mark hourly. */
+	finishSweep(): Promise<void> {
+		return this.finisher.sweepAll();
+	}
+
+	/** Stamp a puppet that is still in `#peers`: one a finish has removed since is not stamped again. Runs under its finish key. */
+	private async stampMember(user: string): Promise<void> {
+		const m = await this.hs.stateEvent<{ membership: string }>(this.systemUser, this.peersRoom, "m.room.member", user);
+		if (m?.membership === "join") await this.stamp(user);
+		else this.log(`chatd: ${user} is not in #peers; its last_seen is not stamped`);
+	}
+
+	stamp(user: string): Promise<void> {
+		return this.hs.setProfileField(user, "dev.pi.last_seen", String(this.now())).then(() => {});
 	}
 
 	async stop(): Promise<void> {
@@ -211,6 +232,8 @@ export class Chatd implements Core {
 
 	private async onMember(e: MatrixEvent): Promise<void> {
 		const target = e.state_key ?? "";
+		// 015/41: a puppet that left or was banned from `#peers`, or the owner who left, is put back in this transaction.
+		if (e.room_id === this.peersRoom) await this.owned.undoRemoval(e);
 		const local = localOf(target, this.config.serverName);
 		if (!local || !local.startsWith("pi-") || target === this.systemUser) return;
 		const membership = e.content.membership;
@@ -545,13 +568,31 @@ export class Chatd implements Core {
 		return kind;
 	}
 
-	private async hello(conn: Conn, h: Hello): Promise<HelloResult> {
-		const peer = validatePeerName(String(h.peer ?? ""));
+	/** A name a client may act as or name in a verb that acts on a session: valid, and not `@pi-system`'s. */
+	private clientPeerName(raw: unknown): string {
+		const peer = validatePeerName(String(raw ?? ""));
 		if (peer === SYSTEM_NAME) throw new ChatError("system is @pi-system's name; no client speaks as it", "refused");
+		return peer;
+	}
+
+	/** The pid and start token of a watched session's process, or null for a session that is not watched. A token that cannot be read refuses the hello. */
+	private watchedProcess(peer: string, h: Hello): { pid: string; start: string } | null {
+		if (!isWatchedKind(peer, h.kind) || h.pid === undefined) return null;
+		if (!(Number.isInteger(h.pid) && h.pid > 0)) throw new ChatError("hello: pid must be a positive integer");
+		const start = defaultOwnerProbe.startToken(h.pid);
+		if (start === null) throw new ChatError(`hello: no start token can be read for pid ${h.pid}; ${peer} is not registered`, "refused");
+		return { pid: String(h.pid), start };
+	}
+
+	private async hello(conn: Conn, h: Hello): Promise<HelloResult> {
+		const peer = this.clientPeerName(h.peer);
 		if (!["pi", "claude", "subagent"].includes(h.kind)) throw new ChatError(`hello: unknown kind ${JSON.stringify(h.kind)}`);
 		if (h.kind === "claude" && !(Number.isInteger(h.claudePid) && (h.claudePid as number) > 0)) {
 			throw new ChatError("hello: a claude peer needs claudePid");
 		}
+		// A subagent and an unnamed scripted session are watched by their process (015/41): a hello names it, with a start token chatd can read.
+		if (h.kind === "subagent" && !(Number.isInteger(h.pid) && (h.pid as number) > 0)) throw new ChatError("hello: a subagent needs pid");
+		this.watchedProcess(peer, h);
 		// A Claude session's hooks may overlap; a second pi session of one name is refused.
 		// Re-checked after each wait: a third hello may have started building meanwhile.
 		for (let building = this.building.get(peer); building; building = this.building.get(peer)) {
@@ -584,6 +625,25 @@ export class Chatd implements Core {
 	}
 
 	private async register(conn: Conn, peer: string, h: Hello): Promise<Registration> {
+		// The finish key is held until the registry holds the registration (a finish then sees it) and no longer: the backlog runs outside it.
+		const reg = await this.finisher.exclusive(userId(localpart(peer), this.config.serverName), () => this.buildRegistration(conn, peer, h));
+		try {
+			await this.backlog(reg);
+			for (const e of reg.buffer.splice(0)) {
+				const invited = e.type === "m.room.member" && e.state_key === reg.userId;
+				if (reg.rooms.has(e.room_id) || invited) await this.offer(reg, e, false);
+			}
+		} catch (err) {
+			this.regs.delete(peer);
+			throw err;
+		}
+		reg.syncing = false;
+		this.setPresence(reg, "online");
+		if (reg.conn) for (const q of reg.queue) reg.conn.send({ push: q.pushed });
+		return reg;
+	}
+
+	private async buildRegistration(conn: Conn, peer: string, h: Hello): Promise<Registration> {
 		const user = userId(localpart(peer), this.config.serverName);
 		await this.hs.register(localpart(peer));
 		const reg: Registration = {
@@ -618,12 +678,11 @@ export class Chatd implements Core {
 		await this.hs.setProfileField(user, "dev.pi.session", reg.session);
 		await this.hs.setProfileField(user, "dev.pi.session_file", reg.sessionFile ?? "");
 		await this.hs.setProfileField(user, "dev.pi.cwd", reg.cwd);
+		await this.stamp(user);
+		// A watched session's process: it finishes when the process exits (015/41). The token was checked readable at hello.
+		await this.finisher.recordProcess(user, this.watchedProcess(peer, h));
 		if (h.model) await this.hs.setProfileField(user, "dev.pi.model", h.model);
-		const members = await this.hs.joinedMembers(this.systemUser, this.peersRoom);
-		if (!members[user]) {
-			await this.hs.invite(this.systemUser, this.peersRoom, user);
-			await this.hs.join(user, this.peersRoom);
-		}
+		await this.owned.ensurePeers(user);
 		reg.mdirect = (await this.hs.accountData<Record<string, string[]>>(user, "m.direct")) ?? {};
 		for (const rooms of Object.values(reg.mdirect)) for (const r of rooms) reg.directRooms.add(r);
 		for (const rule of (await this.hs.pushRules(user)).global?.room ?? []) {
@@ -633,19 +692,6 @@ export class Chatd implements Core {
 		reg.autoreply = (await this.hs.accountData<{ on?: boolean }>(user, "dev.pi.autoreply"))?.on !== false;
 		this.regs.set(peer, reg);
 		conn.reg = reg;
-		try {
-			await this.backlog(reg);
-			for (const e of reg.buffer.splice(0)) {
-				const invited = e.type === "m.room.member" && e.state_key === reg.userId;
-				if (reg.rooms.has(e.room_id) || invited) await this.offer(reg, e, false);
-			}
-		} catch (err) {
-			this.regs.delete(peer);
-			throw err;
-		}
-		reg.syncing = false;
-		this.setPresence(reg, "online");
-		if (reg.conn) for (const q of reg.queue) reg.conn.send({ push: q.pushed });
 		return reg;
 	}
 
@@ -679,6 +725,7 @@ export class Chatd implements Core {
 			reg.watch = undefined;
 		}
 		this.waits.registrationEnded(reg);
+		if (isUnnamed(reg.peer)) void this.finisher.exclusive(reg.userId, () => this.stampMember(reg.userId)).catch((err) => this.log(`chatd: last_seen of ${reg.userId} not written: ${(err as Error).message}`));
 	}
 
 	private setPresence(reg: Registration, want: "online" | "offline"): void {
@@ -702,6 +749,7 @@ export class Chatd implements Core {
 	async presencePass(): Promise<void> {
 		for (const reg of [...this.regs.values()]) if (reg.kind === "claude") this.online(reg);
 		for (const user of this.presence.keys()) await this.writePresence(user);
+		await this.finisher.sweepExits().catch((err) => this.log(`chatd: exit sweep failed; the next pass retries: ${(err as Error).message}`));
 	}
 
 	// ── rooms and DMs ────────────────────────────────────────────────────

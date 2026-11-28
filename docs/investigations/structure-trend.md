@@ -1437,3 +1437,32 @@ does first. Shared helpers moved out instead of being copied: the label rule
 (`protocol.ts` `mailLabel`), the reconnect window (`client.ts`
 `reconnectWithin`), `replyToOf` (`matrix.ts`), `escapeRegExp` (`classify.ts`).
 `rg -n 'RECONNECT_MS|function label\(' apps extensions` → 2 lines, both the window's seam in `client.ts`.
+
+## Snapshot 2026-11-28 — WO-peers-membership (015/40, 015/41)
+
+**growth.** Flag 1 acts: `apps/chatd/daemon.ts` 1,375 → **984** (935 after the split
+alone). The socket verbs (`send`/`read`/`rooms`/`system_mail`/`notify`) moved to
+`verbs.ts` (195), the reply-wait registry to `waits.ts` (134), chatd's own rooms to
+`owned.ts` (231: `room`, `mirror`, `sweepMirror`, `certificateWatch`, `systemDm`, and
+the new `ensurePeers`, `reconcilePeers`, `undoRemoval`, `rejoinFailed`, `alert`), the
+shared shapes and the `Core` interface to `types.ts` (108). New: `finish.ts` (181). The
+change nets +57/-20 lines in `daemon.ts` (the shared name guard, the pid checks at
+hello, `register` split so the finish key is held only until the registry holds the
+registration, the two sweeps' timers, `stamp`) and adds 20 lines to `matrix.ts`.
+`daemon.ts` stays under the 1,000-line floor with 16 lines to spare; the next landing
+that adds to it extracts delivery (~330 lines) or the registry and `hello` (~200) first.
+No code under `extensions/subagent-async/` changes.
+
+**unification.** One path puts an account in `#peers`: `rg -n 'invite\(' apps/chatd` → 3
+lines: `owned.ts:57` (`ensurePeers`, `#peers`), `verbs.ts:71` (`send` to a `#room` other than
+`#peers`: the sender inviting an @mentioned `#peers` member into the room it posts in) and the `Homeserver.invite` method, `matrix.ts:151`.
+`rg -n 'ensurePeers' apps` → 5 lines: the definition, its three callers (`register`,
+`undoRemoval`, `reconcilePeers`) and the comment at the `send` guard. One path finishes a
+puppet: `Finisher.finish` has 1 caller, the shared `sweep` in `finish.ts` (both
+passes); `rg -n '\.finish\(' apps/chatd` → 1 line. One watched-process check
+serves subagents and unnamed scripted sessions (`processAlive`). One name guard serves
+`hello` (`clientPeerName`). `Core` is the one seam between `Chatd` and the modules
+(`rg -n 'implements Core' apps/chatd` → 1); chatd exposes `senderLabel`, `render`,
+`roomLabel`, `online`, `regByName`, `regByUser`, `statusOf`, `directRoom`, `serial`,
+`peerNames`, `resolvePeer`, `stamp`, `now`, `log`, `systemUser` and `deps` publicly,
+none used outside `apps/chatd`.

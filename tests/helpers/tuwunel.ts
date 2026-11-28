@@ -78,7 +78,18 @@ export interface TestHomeserver {
 
 export const TEST_SERVER_NAME = "test.local";
 
+/** A start that loses `freePort`'s race for a port fails; it is retried on fresh ports. */
 export async function startTuwunel(): Promise<TestHomeserver> {
+	for (let attempt = 1; ; attempt++) {
+		try {
+			return await startTuwunelOnce();
+		} catch (err) {
+			if (attempt >= 5 || !/address already in use|EADDRINUSE/i.test((err as Error).message)) throw err;
+		}
+	}
+}
+
+async function startTuwunelOnce(): Promise<TestHomeserver> {
 	const binary = tuwunelBinary();
 	const dir = await mkdtemp(join(tmpdir(), "tuwunel-"));
 	const port = freePort();
@@ -165,7 +176,14 @@ export async function startTuwunel(): Promise<TestHomeserver> {
 	try {
 		await start();
 	} catch (err) {
-		// A failed start leaves no server and no directory behind.
+		// A failed start leaves no server and no directory behind. The log tail names the cause, so a retry can tell a lost port race from any other exit.
+		let tail = "";
+		try {
+			tail = readFileSync(logFile, "utf8").slice(-1000);
+		} catch {
+			/* no log yet */
+		}
+		if (err instanceof Error && tail) err.message += `\n${tail}`;
 		if (proc) {
 			const p = proc;
 			proc = undefined;

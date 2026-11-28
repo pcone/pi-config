@@ -13,6 +13,8 @@ import type { ClientKind, PeerEntry, Pushed } from "./protocol.ts";
 export const DAY_MS = 86_400_000;
 /** Rooms chatd and agents create keep their history readable to later members (WO-2026-107 departure 4). */
 export const SHARED_HISTORY = [{ type: "m.room.history_visibility", state_key: "", content: { history_visibility: "shared" } }];
+/** The reason on the removal that finishes a session's puppet (015/41); the reconcile and the leave handler skip it. */
+export const FINISH_REASON = "session finished";
 /** A verb's answer that is sent later, by the wait or the watch that holds the request. */
 export const DEFERRED = Symbol("deferred");
 
@@ -28,6 +30,10 @@ export interface Deps {
 	sweepMs?: number;
 	/** Test seam: hold each ack this long, so two readers can take one event. */
 	ackDelayMs?: number;
+	/** Test seam: the interval of the 3-day sweep. */
+	staleSweepMs?: number;
+	/** Test seam: hold every finish key this long once taken, so a hello and a finish can meet on it. */
+	keyHoldMs?: number;
 }
 
 export interface Conn {
@@ -97,4 +103,6 @@ export interface Core {
 	serial<T>(key: string, fn: () => Promise<T>): Promise<T>;
 	peerNames(): Promise<Map<string, string>>;
 	resolvePeer(to: string): Promise<{ name: string; userId: string }>;
+	/** Mark the peer's `dev.pi.last_seen` profile field: the stale pass counts from it. */
+	stamp(user: string): Promise<void>;
 }

@@ -7,7 +7,7 @@
 import { randomUUID } from "node:crypto";
 import type { MatrixEvent } from "./matrix.ts";
 import { localOf } from "./names.ts";
-import { type Core, DAY_MS, SHARED_HISTORY } from "./types.ts";
+import { type Core, DAY_MS, FINISH_REASON, SHARED_HISTORY } from "./types.ts";
 
 export const MIRROR_SWEEP_MS = 3_600_000;
 export const MIRROR_KEEP_MS = 7 * DAY_MS;
@@ -40,6 +40,95 @@ export class OwnedRooms {
 		});
 		log(`chatd: created ${full}`);
 		return room;
+	}
+
+	/**
+	 * The one path that puts an account in `#peers` (015/40): a puppet is
+	 * invited and joined, the owner only invited (chatd cannot join him). A ban
+	 * is lifted first; `@pi-system` holds the power to. An account already
+	 * invited is only joined: a second invite would fail, and the invite stands.
+	 */
+	ensurePeers(user: string): Promise<void> {
+		return this.core.serial(`peers ${user}`, async () => {
+			const { hs, systemUser, peersRoom, config } = this.core;
+			const membership = (await hs.stateEvent<{ membership: string }>(systemUser, peersRoom, "m.room.member", user))?.membership;
+			if (membership === "join") return;
+			if (membership === "ban") await hs.unban(systemUser, peersRoom, user);
+			if (membership !== "invite") await hs.invite(systemUser, peersRoom, user);
+			if (user !== config.owner) await hs.join(user, peersRoom);
+		});
+	}
+
+	/**
+	 * At start: every puppet whose `#peers` membership is `invite`, `ban`, or a
+	 * `leave` that is not a `session finished` removal is put back, and the owner
+	 * is re-invited if he left (015/41).
+	 */
+	async reconcilePeers(): Promise<void> {
+		const { hs, systemUser, peersRoom, config } = this.core;
+		let members: Awaited<ReturnType<typeof hs.memberships>>;
+		try {
+			members = await hs.memberships(systemUser, peersRoom);
+		} catch (err) {
+			// chatd cannot tell who left `#peers`, so it does not start (015/41).
+			throw new Error(`chatd cannot start: the member list of #peers could not be read: ${(err as Error).message}`);
+		}
+		for (const [user, m] of Object.entries(members)) {
+			const lapsed =
+				user === config.owner
+					? m.membership === "leave" || m.membership === "ban"
+					: this.isPuppet(user) && m.membership !== "join" && !this.finished(user, m.membership, m.sender, m.reason);
+			if (!lapsed) continue;
+			// One puppet's failed rejoin is told to the owner and skipped, so chatd starts; the next start retries it.
+			try {
+				await this.ensurePeers(user);
+			} catch (err) {
+				await this.rejoinFailed(user, "at start", err);
+			}
+		}
+	}
+
+	private isPuppet(user: string): boolean {
+		return user !== this.core.systemUser && !!localOf(user, this.core.config.serverName)?.startsWith("pi-");
+	}
+
+	/** Whether a membership is the removal that finishes a session: a leave with its reason, by `@pi-system` or, where the kick was refused, by the puppet itself. */
+	private finished(user: string, membership: string, sender: string, reason: string | undefined): boolean {
+		return membership === "leave" && (sender === this.core.systemUser || sender === user) && reason === FINISH_REASON;
+	}
+
+	/**
+	 * A member event of `#peers`: a leave or ban of a puppet, or the owner's
+	 * leave, is undone in the same transaction unless it finishes a session. A
+	 * rejoin that fails fails that event alone: the owner is told, and the next
+	 * start retries it (015/41).
+	 */
+	async undoRemoval(e: MatrixEvent): Promise<void> {
+		const user = e.state_key ?? "";
+		const membership = e.content.membership as string;
+		if (membership !== "leave" && membership !== "ban") return;
+		if (user !== this.core.config.owner && !this.isPuppet(user)) return;
+		if (this.finished(user, membership, e.sender, e.content.reason as string | undefined)) return;
+		try {
+			await this.ensurePeers(user);
+		} catch (err) {
+			await this.rejoinFailed(user, `after a ${membership}`, err);
+		}
+	}
+
+	/** A rejoin failed: log it and tell the owner; a failure to tell is logged too, so the event or the start goes on. */
+	private async rejoinFailed(user: string, when: string, err: unknown): Promise<void> {
+		this.core.log(`chatd: could not put ${user} back in #peers ${when}: ${(err as Error).message}`);
+		try {
+			await this.alert(`chatd could not put ${user} back in #peers ${when}: ${(err as Error).message}. The next start retries it.`);
+		} catch (alertErr) {
+			this.core.log(`chatd: could not alert the owner about ${user}: ${(alertErr as Error).message}`);
+		}
+	}
+
+	/** Tell the owner something needs him. WO-chat-rooms moves this to `#ops`: change this one line. */
+	alert(text: string): Promise<void> {
+		return this.systemDm(this.core.config.owner, text);
 	}
 
 	/** A DM room between two agent puppets, as `directRoom` creates it. */

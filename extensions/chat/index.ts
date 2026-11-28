@@ -56,6 +56,8 @@ export default function (pi: ExtensionAPI) {
 	const state = {
 		peer: "",
 		kind: "pi" as "pi" | "subagent",
+		/** Not the TUI: a scripted or RPC session, whose unnamed puppet is finished when its process exits (015/41). */
+		scripted: false,
 		sessionFile: undefined as string | undefined,
 		sessionId: "",
 		cwd: "",
@@ -124,6 +126,7 @@ export default function (pi: ExtensionAPI) {
 				sessionFile: state.sessionFile,
 				cwd: state.cwd,
 				model: state.model,
+				pid: state.scripted || state.kind === "subagent" ? process.pid : undefined,
 			});
 		} catch (err) {
 			c.close();
@@ -159,6 +162,7 @@ export default function (pi: ExtensionAPI) {
 			state.reconnectMs = reconnectWindowMs();
 			state.peer = chatIdentity(process.env, ctx.sessionManager.getSessionName() ?? undefined);
 			state.kind = subagentDepth(process.env) > 0 ? "subagent" : "pi";
+			state.scripted = state.kind === "pi" && ctx.mode !== "tui";
 			state.sessionFile = ctx.sessionManager.getSessionFile() ?? undefined;
 			state.cwd = ctx.cwd;
 			state.model = ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : undefined;

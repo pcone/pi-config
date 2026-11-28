@@ -65,7 +65,8 @@ export class Verbs {
 			if (id) userIds.add(id);
 		}
 		const roomMention = bodyMentions(text, "@room");
-		if (to.startsWith("#")) {
+		// `ensurePeers` is the one path into `#peers` (015/40): a mention there invites no one.
+		if (to.startsWith("#") && room !== this.core.peersRoom) {
 			const members = await hs.joinedMembers(reg.userId, room);
 			for (const id of userIds) if (!members[id]) await hs.invite(reg.userId, room, id);
 		}
@@ -152,6 +153,7 @@ export class Verbs {
 			return { room_id: room };
 		}
 		if (action === "leave") {
+			if (room === this.core.peersRoom) throw new ChatError("rooms leave: #peers holds every account (015/40); it is not left", "refused");
 			await hs.leave(reg.userId, room);
 			reg.rooms.delete(room);
 			return { room_id: room };

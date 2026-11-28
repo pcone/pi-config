@@ -9,12 +9,15 @@
  *   TEST_EXIT_AFTER_MIRROR  exit after the first mirror copy, before answering the transaction
  *   TEST_PRESENCE_PASS_MS, TEST_SWEEP_MS  the presence pass's and the mirror sweep's intervals
  *   TEST_ACK_DELAY_MS    hold each ack, so two readers take one event
+ *   TEST_STALE_SWEEP_MS  the 3-day sweep's interval
+ *   TEST_KEY_HOLD_MS     hold each finish key once taken, so a hello and a finish meet on it
+ * stdin control lines: sweep, cert, presence, finish (the finish sweep), skew <ms> (advance the clock)
  */
 
 import { loadConfig } from "../../apps/chatd/config.ts";
 import { startChatd } from "../../apps/chatd/main.ts";
 
-const offset = Number(process.env.TEST_NOW_OFFSET_MS ?? 0);
+let offset = Number(process.env.TEST_NOW_OFFSET_MS ?? 0);
 const chatd = await startChatd(loadConfig(), {
 	now: () => Date.now() + offset,
 	checkCertificate: async () => {
@@ -25,6 +28,8 @@ const chatd = await startChatd(loadConfig(), {
 	presencePassMs: process.env.TEST_PRESENCE_PASS_MS ? Number(process.env.TEST_PRESENCE_PASS_MS) : undefined,
 	sweepMs: process.env.TEST_SWEEP_MS ? Number(process.env.TEST_SWEEP_MS) : undefined,
 	ackDelayMs: process.env.TEST_ACK_DELAY_MS ? Number(process.env.TEST_ACK_DELAY_MS) : undefined,
+	staleSweepMs: process.env.TEST_STALE_SWEEP_MS ? Number(process.env.TEST_STALE_SWEEP_MS) : undefined,
+	keyHoldMs: process.env.TEST_KEY_HOLD_MS ? Number(process.env.TEST_KEY_HOLD_MS) : undefined,
 });
 process.on("SIGTERM", async () => {
 	await chatd.stop();
@@ -36,6 +41,15 @@ for await (const line of console) {
 	if (line === "cert") {
 		await chatd.certificateWatch();
 		console.log("cert done");
+	}
+	if (line === "finish") {
+		await chatd.finishSweep();
+		console.log("finish done");
+	}
+	// `skew <ms>` moves chatd's clock forward without a restart, so a row can change time while a session stays connected.
+	if (line.startsWith("skew ")) {
+		offset += Number(line.slice(5));
+		console.log("skewed");
 	}
 	if (line === "presence") {
 		await chatd.presencePass();
