@@ -561,7 +561,7 @@ describe.skipIf(!TUWUNEL_PLATFORM_OK)("derived: chat mail", () => {
 		await h.waitFor({ reason: "the owner's ruling on the retry policy", kind: "owner" });
 
 		const bob = await chatd.client();
-		await bob.request("hello", { peer: `bob-${Date.now()}`, kind: "pi", session: "", cwd: "/w" });
+		await bob.request("hello", { peer: `bob-${Date.now()}`, kind: "pi", session: "bob-session", cwd: "/w" });
 		const me = ((await bob.request("who")) as { name: string }[]).find((p) => p.name.startsWith("alice-"))!.name;
 		await bob.request("send", { to: me, text: "unrelated question while you wait" });
 		const deadline = Date.now() + 15_000;
