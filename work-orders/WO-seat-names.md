@@ -48,3 +48,12 @@ The naming rule today has two producers: `chatIdentity` for pi, and the hook's `
 - `rg -n 'hostname\(\)' extensions/chat apps/chatd` → 0.
 - After the move, `chat who` lists `delta`, `sigma`, `theta`, `charlie` and `bug-triage`.
 - **Charlie's folder** (owner 2026-11-29, in the terminal): offered its own clone kept on the default branch, so it reads landed records and no lane's branch: "yeah that sounds good".
+- **The old `<host>-<pid>` puppets** (owner 2026-11-29, in the terminal): offered clearing every offline one at landing with the one-off cleanup script, or keeping the pattern for 3 days: chose the cleanup script. chatd drops the pattern entirely.
+
+## Build notes (dispatcher's spike, 2026-11-29)
+
+- Producers of a name: `chatIdentity` (`extensions/chat/index.ts:32`), the hook's `self` (`apps/chatd/cli.ts:121`), and `sidOf` (`cli.ts:52`), which derives a session id from `claude-<id>` for `--from`. Readers of the host-pid shape: `isUnnamed` (`apps/chatd/finish.ts:38`) and `displayNameFor` (`apps/chatd/daemon.ts:710`).
+- The SessionEnd and Notification hook inputs carry no `session_title`, so those hooks find their registration by session id, not by name.
+- `--from charlie` cannot derive a session id from the name; a `register: false` hello takes the session from the live registration.
+- `/rename` (Answered above): a prompt hello under a new name for a session already registered ends the old registration.
+- An unnamed Claude or pi session keeps the `<repo> <kind>` display name; a named one displays its name.
