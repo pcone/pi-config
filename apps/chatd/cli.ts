@@ -123,11 +123,14 @@ async function hook(event: string | undefined): Promise<void> {
 	if (typeof input.session_id !== "string" || !input.session_id) throw new Exit(1, "chat: hook input has no session_id");
 	const cwd = input.cwd ?? process.cwd();
 	const sessionOnly: Identity = { session: input.session_id, cwd };
-	const registering = event === "session-start" || event === "prompt";
-	const self = registering ? peerNameFor({ kind: "claude", sessionId: input.session_id, sessionName: input.session_title, env: process.env }) : "";
-	const id: Identity = { ...sessionOnly, name: self, model: input.model };
+	/** The session's name and identity: only the hooks that register know its `session_title`. */
+	const named = (): { self: string; id: Identity } => {
+		const self = peerNameFor({ kind: "claude", sessionId: input.session_id!, sessionName: input.session_title, env: process.env });
+		return { self, id: { ...sessionOnly, name: self, model: input.model } };
+	};
 	switch (event) {
 		case "session-start": {
+			const { self, id } = named();
 			const client = await open(id, true);
 			client.close();
 			emitContext(
@@ -141,6 +144,7 @@ async function hook(event: string | undefined): Promise<void> {
 			return;
 		}
 		case "prompt": {
+			const { self, id } = named();
 			const { client, hello } = await connect(id, true);
 			const pending = await client.request<{ events: Pushed[]; watchLive: boolean }>("pending", { prompt: true });
 			const events = await ackAll(client, pending.events);

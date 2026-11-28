@@ -129,6 +129,16 @@ chatRows("a Claude session named with --name", () => {
 		expect(r.err).toContain("no registration for");
 	}, 30_000);
 
+	it("a restart under the same name registers once the first process is gone", async () => {
+		const tag = uniq("rs");
+		const first = await session(`Restart ${tag}`);
+		expect(first.start.code).toBe(0);
+		await first.proc.exit();
+		const second = await session(`Restart ${tag}`);
+		expect(second.start.code).toBe(0);
+		expect(await peerEntry(`restart-${tag}`)).toMatchObject({ online: true, session: second.sid });
+	}, 30_000);
+
 	it("a name another live Claude session holds is refused at hello", async () => {
 		const tag = uniq("dup");
 		const first = await session(`Dup ${tag}`);
@@ -172,6 +182,33 @@ chatRows("/rename mid-session", () => {
 		expect(await peerEntry(newName)).toMatchObject({ online: false });
 	}, 40_000);
 
+	it("the old name's unread mail goes to the renamed session at its first prompt, and acking it moves the old puppet's marker", async () => {
+		const tag = uniq("um");
+		const c = await session(`Before ${tag}`);
+		const oldName = `before-${tag}`;
+		const p = await connectPeer(t, uniq("p"));
+		const sent = await p.req<{ event_id: string; room: string }>("send", { to: oldName, text: `unread at rename ${tag}` });
+		// chatd has queued it for the old registration once the old name's attach sees it.
+		const attach = await t.client();
+		await attach.request("hello", { kind: "claude", session: c.sid, cwd: "/w", claudePid: c.proc.pid, register: false });
+		for (let i = 0; i < 100; i++) {
+			const { events } = await attach.request<{ events: unknown[] }>("pending", {});
+			if (events.length > 0) break;
+			await Bun.sleep(50);
+		}
+		attach.close();
+		c.rename(`After ${tag}`);
+		const prompt = await c.hook("prompt");
+		expect(prompt.code).toBe(0);
+		expect(prompt.out).toContain(`unread at rename ${tag}`);
+		const oldUser = puppet(t, oldName);
+		const marker = await asCall(t, "GET", `/_matrix/client/v3/user/${q(oldUser)}/rooms/${q(sent.room)}/account_data/dev.pi.pushed`, oldUser);
+		expect(marker.json).toEqual({ event_id: sent.event_id });
+		const again = await c.hook("prompt");
+		expect(again.out).not.toContain("unread at rename");
+		p.close();
+	}, 40_000);
+
 	it("a watch started under the old name exits 3 when the rename registers", async () => {
 		const tag = uniq("rw");
 		const c = await session(`Old ${tag}`);
@@ -192,10 +229,14 @@ chatRows("hello with register: false", () => {
 		client.close();
 	}, 30_000);
 
-	it("a registering Claude hello needs its session id", async () => {
-		const client = await t.client();
-		await expect(client.request("hello", { peer: uniq("c"), kind: "claude", cwd: "/w", claudePid: process.pid })).rejects.toThrow(/needs its session id/);
-		client.close();
+	it("a registering hello of any kind needs its session id, naming the peer", async () => {
+		const extra = { pi: {}, subagent: { pid: process.pid }, claude: { claudePid: process.pid } } as const;
+		for (const kind of ["pi", "subagent", "claude"] as const) {
+			const client = await t.client();
+			const peer = uniq(kind);
+			await expect(client.request("hello", { peer, kind, cwd: "/w", ...extra[kind] })).rejects.toThrow(`${kind} peer "${peer}" registers without a session id`);
+			client.close();
+		}
 	}, 30_000);
 });
 

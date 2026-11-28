@@ -4,6 +4,7 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import { isUnnamed } from "../../apps/chatd/finish.ts";
 import { peerNameFor, slugName } from "../../apps/chatd/names.ts";
 
 const SID = "8f3c2a10-1b2c-4d5e-8f90-0123456789ab";
@@ -75,5 +76,19 @@ describe("peerNameFor, the errors name their input", () => {
 	it("a session id that makes no peer name", () => {
 		expect(() => nameFor({ kind: "pi", sessionId: "" })).toThrow(/pi session id ""/);
 		expect(() => nameFor({ kind: "claude", sessionId: "a b" })).toThrow(/claude session id "a b"/);
+	});
+
+	it("a session id that is a valid name but not a session id shape, for pi and Claude", () => {
+		expect(() => nameFor({ kind: "pi", sessionId: "bus-session" })).toThrow(/pi session id "bus-session" makes no peer name: it is not a session id/);
+		expect(() => nameFor({ kind: "claude", sessionId: SID.toUpperCase() })).toThrow(/claude session id "8F3C2A10/);
+	});
+});
+
+describe("an unnamed name is what isUnnamed recognises", () => {
+	it("pi-<session id> and claude-<session id> are unnamed; a named session, and a non-session id after the prefix, are not", () => {
+		expect(isUnnamed(nameFor({ kind: "pi" }))).toBe(true);
+		expect(isUnnamed(nameFor({ kind: "claude" }))).toBe(true);
+		expect(isUnnamed(nameFor({ kind: "pi", sessionName: "delta" }))).toBe(false);
+		expect(isUnnamed("pi-bus-session")).toBe(false);
 	});
 });

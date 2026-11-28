@@ -386,29 +386,31 @@ export class Chatd implements Core {
 				result.already.push(id);
 				continue;
 			}
-			const { event, pushed } = reg.queue[i];
+			const { event, pushed, from } = reg.queue[i];
+			// Inherited mail (`/rename`) is the old puppet's: its order, its marker, its correspondent.
+			const owner = from ?? reg;
 			const room = event.room_id;
 			if (id.startsWith("invite:")) {
 				// A pending invite read at hello has no event and no server time: it writes no
 				// marker. The room is noted as pushed, so a later hello does not push it again.
-				await this.invitePushed(reg, room);
+				await this.invitePushed(owner, room);
 				reg.queue.splice(i, 1);
 				result.acked.push(id);
 				continue;
 			}
-			const head = reg.queue.find((q) => q.event.room_id === room)!;
+			const head = reg.queue.find((q) => (q.from ?? reg) === owner && q.event.room_id === room)!;
 			if (head.event.event_id !== id) {
 				throw new ChatError(`out-of-order ack in ${room}: expected ${head.event.event_id}, got ${id}`);
 			}
 			const sender = pushed.sender;
-			if (sender !== SYSTEM_NAME && sender !== reg.lastCorrespondent && !sender.startsWith("@")) {
-				await this.hs.putAccountData(reg.userId, "dev.pi.last_correspondent", { peer: sender });
-				reg.lastCorrespondent = sender;
+			if (sender !== SYSTEM_NAME && sender !== owner.lastCorrespondent && !sender.startsWith("@")) {
+				await this.hs.putAccountData(owner.userId, "dev.pi.last_correspondent", { peer: sender });
+				owner.lastCorrespondent = sender;
 			}
 			// The marker never moves back: an older event acked late leaves it where it is.
-			if (event.origin_server_ts >= (reg.markers.get(room)?.ts ?? -1)) {
-				await this.hs.putAccountData(reg.userId, "dev.pi.pushed", { event_id: id }, room);
-				reg.markers.set(room, { id, ts: event.origin_server_ts });
+			if (event.origin_server_ts >= (owner.markers.get(room)?.ts ?? -1)) {
+				await this.hs.putAccountData(owner.userId, "dev.pi.pushed", { event_id: id }, room);
+				owner.markers.set(room, { id, ts: event.origin_server_ts });
 			}
 			reg.queue.splice(i, 1);
 			reg.claimed.delete(id);
@@ -599,7 +601,7 @@ export class Chatd implements Core {
 		if (h.kind === "claude" && !(Number.isInteger(h.claudePid) && (h.claudePid as number) > 0)) {
 			throw new ChatError("hello: a claude peer needs claudePid");
 		}
-		if (h.kind === "claude" && h.register !== false && !h.session) throw new ChatError("hello: a registering claude peer needs its session id");
+		if (h.register !== false && (typeof h.session !== "string" || h.session === "")) throw new ChatError(`hello: ${h.kind} peer ${JSON.stringify(h.peer)} registers without a session id`);
 		// A subagent and an unnamed scripted session are watched by their process (015/41): a hello names it, with a start token chatd can read.
 		if (h.kind === "subagent" && !(Number.isInteger(h.pid) && (h.pid as number) > 0)) throw new ChatError("hello: a subagent needs pid");
 		this.watchedProcess(peer, h);
@@ -631,9 +633,13 @@ export class Chatd implements Core {
 		this.building.set(peer, pending);
 		try {
 			const reg = await pending;
-			// `/rename`: the session now answers to a new name, so the old registration ends. Its puppet keeps its rooms.
+			// `/rename`: the session now answers to a new name, so the old registration ends. Its puppet keeps its rooms,
+			// and its unacked mail goes to the new registration, whose acks move the old puppet's markers.
 			const old = h.kind === "claude" ? [...this.regs.values()].find((r) => r !== reg && r.kind === "claude" && r.session === reg.session) : undefined;
-			if (old) this.endRegistration(old, `renamed to ${peer}`);
+			if (old) {
+				this.endRegistration(old, `renamed to ${peer}`);
+				reg.queue.push(...old.queue.splice(0).map((q) => ({ ...q, from: q.from ?? old })));
+			}
 			return { ...this.helloResult(reg), renamedFrom: old?.peer };
 		} finally {
 			if (this.building.get(peer) === pending) this.building.delete(peer);
@@ -666,7 +672,7 @@ export class Chatd implements Core {
 			peer,
 			userId: user,
 			kind: h.kind,
-			session: String(h.session ?? ""),
+			session: h.session!,
 			sessionFile: h.sessionFile ? String(h.sessionFile) : undefined,
 			cwd: String(h.cwd ?? ""),
 			model: h.model,

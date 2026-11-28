@@ -47,6 +47,8 @@ export interface Conn {
 export interface Queued {
 	event: MatrixEvent;
 	pushed: Pushed;
+	/** Mail inherited at a `/rename`: the ended registration whose puppet it was pushed to. Its ack moves that puppet's markers. */
+	from?: Registration;
 }
 
 export interface Registration {

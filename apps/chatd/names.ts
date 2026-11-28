@@ -13,6 +13,9 @@ const ALPHABET_RE = /^[A-Za-z0-9._-]*$/;
 
 export type SessionKind = "pi" | "claude" | "subagent";
 
+/** The shape of a pi or Claude Code session id: the one `unnamed` builds names from and `isUnnamed` recognises. */
+export const SESSION_ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+
 /** Lowercase; each run of characters outside `[a-z0-9._-]` becomes `-`; leading and trailing `-` are trimmed. */
 export function slugName(raw: string): string {
 	return raw
@@ -33,12 +36,10 @@ function slugged(what: string, raw: string): string {
 }
 
 function unnamed(kind: "pi" | "claude", sessionId: string): string {
-	if (sessionId === "") throw new Error(`the ${kind} session id ${JSON.stringify(sessionId)} makes no peer name: it is empty`);
-	try {
-		return validatePeerName(`${kind}-${sessionId}`);
-	} catch (err) {
-		throw new Error(`the ${kind} session id ${JSON.stringify(sessionId)} makes no peer name: ${(err as Error).message}`);
+	if (!new RegExp(`^${SESSION_ID}$`).test(sessionId)) {
+		throw new Error(`the ${kind} session id ${JSON.stringify(sessionId)} makes no peer name: it is not a session id (8-4-4-4-12 lowercase hex)`);
 	}
+	return validatePeerName(`${kind}-${sessionId}`);
 }
 
 /**

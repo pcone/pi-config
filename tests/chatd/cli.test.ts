@@ -7,6 +7,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { join } from "node:path";
 import type { MatrixEvent } from "../../apps/chatd/matrix.ts";
+import type { PeerEntry } from "../../apps/chatd/protocol.ts";
 import { ClaudeProcess } from "../chat-behaviour/claude-process.ts";
 import { type TestChatd, startChatdWithHomeserver } from "../helpers/chatd.ts";
 import { TUWUNEL_PLATFORM_OK } from "../helpers/tuwunel.ts";
@@ -107,6 +108,11 @@ chatRows("row 6: a reply-wait ends per 015/33", () => {
 		const r = await waiter.exited;
 		expect(r.code).toBe(0);
 		expect(r.out).toContain("answered in the gap");
+		// The reconnect registered the session it had attached to, under the same name.
+		const watcher = await connectPeer(t, uniq("w"));
+		const entry = (await watcher.req<PeerEntry[]>("who")).find((e) => e.name === c.name);
+		watcher.close();
+		expect(entry).toMatchObject({ online: true, session: c.sid });
 	}, 60_000);
 });
 
