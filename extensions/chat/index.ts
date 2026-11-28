@@ -14,12 +14,11 @@
  * A subagent connects as kind `subagent` under its session id.
  */
 
-import { hostname } from "node:os";
 import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { ChatClient, reconnectWindowMs, reconnectWithin } from "../../apps/chatd/client.ts";
 import { socketPath } from "../../apps/chatd/config.ts";
-import { isValidPeerName } from "../../apps/chatd/names.ts";
+import { peerNameFor } from "../../apps/chatd/names.ts";
 import { type AckResult, ChatError, type HelloResult, type PeerEntry, type Pushed, type WaitResult, mailLabel, whereToRead } from "../../apps/chatd/protocol.ts";
 import { registerWaitSource } from "../lib/waits.ts";
 import { subagentDepth } from "../subagent-async/rpc.ts";
@@ -27,15 +26,6 @@ import { createModelErrorMail } from "./model-error-mail.ts";
 
 const RETRY_MS = 2_000;
 const PENDING_TTL_MS = 10 * 60 * 1000;
-
-/** PI_PEER_NAME → the session's display name → host-pid. Only name-shaped values qualify. */
-export function chatIdentity(env: NodeJS.ProcessEnv, sessionName: string | undefined): string {
-	const explicit = env.PI_PEER_NAME?.trim();
-	if (explicit && isValidPeerName(explicit)) return explicit;
-	const name = sessionName?.trim();
-	if (name && isValidPeerName(name)) return name;
-	return `${hostname()}-${process.pid}`;
-}
 
 /** How a pushed event reads in the session: the shared label and the whole body (015/38). */
 export function injectionText(p: Pushed): string {
@@ -160,8 +150,13 @@ export default function (pi: ExtensionAPI) {
 			state.sessionId = ctx.sessionManager.getSessionId();
 			state.socket = socketPath();
 			state.reconnectMs = reconnectWindowMs();
-			state.peer = chatIdentity(process.env, ctx.sessionManager.getSessionName() ?? undefined);
 			state.kind = subagentDepth(process.env) > 0 ? "subagent" : "pi";
+			state.peer = peerNameFor({
+				kind: state.kind,
+				sessionId: state.sessionId,
+				sessionName: ctx.sessionManager.getSessionName() ?? undefined,
+				env: process.env,
+			});
 			state.scripted = state.kind === "pi" && ctx.mode !== "tui";
 			state.sessionFile = ctx.sessionManager.getSessionFile() ?? undefined;
 			state.cwd = ctx.cwd;

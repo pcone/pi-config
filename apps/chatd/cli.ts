@@ -18,6 +18,7 @@
 import { readFileSync } from "node:fs";
 import { ChatClient, reconnectWindowMs, reconnectWithin } from "./client.ts";
 import { socketPath } from "./config.ts";
+import { peerNameFor } from "./names.ts";
 import { type AckResult, ChatError, type PeerEntry, type Pushed, type WaitResult, mailLabel, whereToRead } from "./protocol.ts";
 
 const SELF = process.argv[1];
@@ -118,7 +119,7 @@ async function hook(event: string | undefined): Promise<void> {
 		notification_type?: string;
 	};
 	if (typeof input.session_id !== "string" || !input.session_id) throw new Exit(1, "chat: hook input has no session_id");
-	const self = `claude-${input.session_id}`;
+	const self = peerNameFor({ kind: "claude", sessionId: input.session_id, sessionName: undefined, env: process.env });
 	const id: Identity = { name: self, session: input.session_id, cwd: input.cwd ?? process.cwd(), model: input.model };
 	switch (event) {
 		case "session-start": {

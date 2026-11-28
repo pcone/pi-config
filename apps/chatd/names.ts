@@ -8,8 +8,32 @@
  * map is injective under Matrix's lowercase-only localparts.
  */
 
+import { hostname } from "node:os";
+
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const ALPHABET_RE = /^[A-Za-z0-9._-]*$/;
+
+export type SessionKind = "pi" | "claude" | "subagent";
+
+/**
+ * The one rule that names a session for chat, called by the pi extension and
+ * the Claude hooks. A Claude session is `claude-<session id>`; a pi session or
+ * subagent is `PI_PEER_NAME`, else its session name, else `<host>-<pid>`, and
+ * only a name-shaped value qualifies.
+ */
+export function peerNameFor(a: {
+	kind: SessionKind;
+	sessionId: string;
+	sessionName: string | undefined;
+	env: NodeJS.ProcessEnv;
+}): string {
+	if (a.kind === "claude") return `claude-${a.sessionId}`;
+	const explicit = a.env.PI_PEER_NAME?.trim();
+	if (explicit && isValidPeerName(explicit)) return explicit;
+	const name = a.sessionName?.trim();
+	if (name && isValidPeerName(name)) return name;
+	return `${hostname()}-${process.pid}`;
+}
 
 /** The one localpart in the namespace that is no peer's. */
 export const SYSTEM_LOCALPART = "pi-system";
