@@ -31,9 +31,9 @@ Every session has a chat name that one rule decides, for every way a session joi
 4. **Roles (005/2, 005/3).** `charlie` dispatches from records only. A design session writes briefs and rulings and never dispatches. Rooms are per topic, `design-<topic>` and `implement-<topic>`, created by whoever opens the topic (005/6).
 5. **Docs.** `docs/design/chat.md` § names becomes the table above. The `docs/design/seat-sync.md` examples use the new paths.
 
-## Open questions (owner)
+## Answered (owner, 2026-11-28)
 
-- **Q-a, `/rename` mid-session.** A rename changes the name at the next prompt hook. Recommended: that hook ends the old registration and registers the new name; the old puppet keeps its rooms. A permanent session is named once, at start.
+- **`/rename` mid-session.** The next prompt hook ends the old registration and registers the new name; the old puppet keeps its rooms. A permanent session is named once, at start (005).
 
 ## Preparatory refactor
 

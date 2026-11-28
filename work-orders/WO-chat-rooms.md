@@ -1,0 +1,32 @@
+# WO: standing chat rooms and thread reading
+
+Carries 015/42 and 015/43 (owner 2026-11-28). Slug-only until dispatch (`rules/work-order-numbering.md`). Depends on `WO-peers-membership.md` (the split modules) and `WO-seat-names.md` (names in room posts).
+
+## Goal
+
+The standing rooms exist and have one writer each. Topic rooms follow one naming and archive rule. An agent reading history sees threads collapsed.
+
+## Changes
+
+1. **Standing rooms.** chatd creates `#general`, `#landings`, `#owner-asks`, `#owner-asks-answered`, `#ops` and `#bug-triage` the way it creates `#peers` (`ownedRoom`), with the owner invited. Every puppet in `#peers` joins `#general`. Puppets join the others by need.
+2. **`#landings`.** The landing session posts one line after a push to a repo's mainline on the remote succeeds: repo, sha, order, suite result. Nothing is posted before that push. The post's producer is the repo's push path, not each session: `bin/pre-push` cannot see the result, so the post comes from a step after the push. Settle which step at dispatch.
+3. **`#owner-asks`.** `@pi-system` mirrors the question registry: a new open question is posted, linked to its registry row. When the row is answered, `@pi-system` reposts the question with its answer to `#owner-asks-answered`, and only then deletes the original. The owner answers in the question's thread, and the asking session records the answer in the registry. The registry is the record; the room is rebuilt from it.
+4. **`#ops`.** Certificate watch, chatd restarts, server alerts and heavy-slot contention post here instead of DMing the owner. `WO-peers-membership.md` Change 4's alert moves here: a one-line switch at its `systemDm` site.
+5. **`#bug-triage`.** Hand-offs to bug-triage go here, @mentioning it, in place of DMs. Its replies go in the hand-off's thread. APPEND_SYSTEM § Don't route around bugs changes `peer_send` to this room.
+6. **Topic rooms.** `design-<repo>-<topic>` and `implement-<repo>-<topic>`, created by whoever opens the topic. The topic line names the order or decision. Archived when its order lands; a design room after 14 days idle.
+7. **Owner levels.** The owner's default is mentions-only in every room but DMs; he follows `#owner-asks` and `#landings` fully. chatd never sets a level for the owner (015/17), so this is a setup step for the owner, not code.
+8. **Thread reading (015/43).** `read` shows each thread as its root plus reply count, participant count and last activity. `read --thread <root event id>` expands one thread. Pushed messages stay whole (015/38).
+
+## Open questions
+
+- **Q-a, Element X threads.** `#owner-asks` relies on threads. Probe on the owner's phone before Change 3 is built: reply in a thread from Element X, and check that the event carries `m.relates_to.rel_type: m.thread`.
+- **Q-b, the `#landings` producer.** Which step posts after a successful push. Settle at dispatch, from the landing scripts in each repo.
+- **Q-c, the registry source for `#owner-asks`.** tfd's `scripts/reviews_status.py` is the source the status bar uses, and pi-config has none. Each repo with a registry is mirrored; a repo without one posts nothing.
+
+## Preparatory refactor
+
+`ownedRoom` and `systemDm` live in `apps/chatd/owned.ts` after `WO-peers-membership.md`. The standing rooms join that module through one table of room definitions, replacing per-room code. At dispatch, check whether the table needs the module split further.
+
+## Acceptance
+
+To be written at dispatch, one row per change, after Q-a and Q-b are settled.
