@@ -51,3 +51,4 @@ Done in `740ea1c` (split of `daemon.ts` per structure-trend flag 1), accepted in
 - **Containment, owner re-invite, invite-state reconcile, the 3-day mark:** recommended and agreed ("agree on all").
 - **Preparatory split on Sonnet:** "go ahead".
 - **Who finishes, scripted exit, the 3-day clock:** 015/41 notes ("Q1 agree / Q2 agree / Q3 agree").
+- **Pid-less subagent puppets, the banned owner, an unreadable member list at start:** 015/41 notes (owner 2026-11-29, "Q1 agree / Q2 agree / Q3 agree").
