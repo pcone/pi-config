@@ -5,7 +5,7 @@
  * local socket: no network call, no credential, nothing under ~/.claude.
  *
  *   chat hook session-start|prompt|session-end|notification   (stdin: hook input)
- *   chat send --from claude-<sid> [--reply] [--require-online] [--wait <minutes>] <to> <text | ->
+ *   chat send --from <name> [--reply] [--require-online] [--wait <minutes>] <to> <text | ->
  *   chat read --from <name> <room> [--since <event>] [--limit <n>]
  *   chat rooms --from <name> [create <name> [topic] | join <room> | leave <room> | level <room> all|mentions]
  *   chat who --from <name>
@@ -19,7 +19,7 @@ import { readFileSync } from "node:fs";
 import { ChatClient, reconnectWindowMs, reconnectWithin } from "./client.ts";
 import { socketPath } from "./config.ts";
 import { peerNameFor } from "./names.ts";
-import { type AckResult, ChatError, type PeerEntry, type Pushed, type WaitResult, mailLabel, whereToRead } from "./protocol.ts";
+import { type AckResult, ChatError, type HelloResult, type PeerEntry, type Pushed, type WaitResult, mailLabel, whereToRead } from "./protocol.ts";
 
 const SELF = process.argv[1];
 
@@ -50,22 +50,18 @@ export function claudeAncestor(start = process.pid): number {
 	throw new Exit(1, "chat: no `claude` process above this one; run it from a Claude Code session");
 }
 
-function sidOf(name: string): string {
-	if (!name.startsWith("claude-")) throw new Exit(1, `chat: --from ${name} is not a Claude session's name (claude-<session id>)`);
-	return name.slice("claude-".length);
-}
-
+/** Who is calling. Registering needs both; attaching needs one, and chatd finds the registration by it. */
 interface Identity {
-	name: string;
-	session: string;
+	name?: string;
+	session?: string;
 	cwd: string;
 	model?: string;
 }
 
 /** Connect and identify. `register` makes the registration (the hooks); without it, one must exist. */
-async function open(id: Identity, register: boolean): Promise<ChatClient> {
+async function connect(id: Identity, register: boolean): Promise<{ client: ChatClient; hello: HelloResult }> {
 	const client = await ChatClient.connect(socketPath());
-	await client.request("hello", {
+	const hello = await client.request<HelloResult>("hello", {
 		peer: id.name,
 		kind: "claude",
 		session: id.session,
@@ -74,7 +70,11 @@ async function open(id: Identity, register: boolean): Promise<ChatClient> {
 		claudePid: claudeAncestor(),
 		register,
 	});
-	return client;
+	return { client, hello };
+}
+
+async function open(id: Identity, register: boolean): Promise<ChatClient> {
+	return (await connect(id, register)).client;
 }
 
 const cmd = (args: string) => `bun ${SELF} ${args}`;
@@ -117,10 +117,15 @@ async function hook(event: string | undefined): Promise<void> {
 		model?: string;
 		message?: string;
 		notification_type?: string;
+		/** The name set with `claude --name` or `/rename`; Claude Code omits it when there is none, and on the SessionEnd and Notification inputs. */
+		session_title?: string;
 	};
 	if (typeof input.session_id !== "string" || !input.session_id) throw new Exit(1, "chat: hook input has no session_id");
-	const self = peerNameFor({ kind: "claude", sessionId: input.session_id, sessionName: undefined, env: process.env });
-	const id: Identity = { name: self, session: input.session_id, cwd: input.cwd ?? process.cwd(), model: input.model };
+	const cwd = input.cwd ?? process.cwd();
+	const sessionOnly: Identity = { session: input.session_id, cwd };
+	const registering = event === "session-start" || event === "prompt";
+	const self = registering ? peerNameFor({ kind: "claude", sessionId: input.session_id, sessionName: input.session_title, env: process.env }) : "";
+	const id: Identity = { ...sessionOnly, name: self, model: input.model };
 	switch (event) {
 		case "session-start": {
 			const client = await open(id, true);
@@ -136,30 +141,37 @@ async function hook(event: string | undefined): Promise<void> {
 			return;
 		}
 		case "prompt": {
-			const client = await open(id, true);
+			const { client, hello } = await connect(id, true);
 			const pending = await client.request<{ events: Pushed[]; watchLive: boolean }>("pending", { prompt: true });
 			const events = await ackAll(client, pending.events);
 			const { watchLive } = pending;
 			client.close();
-			if (events.length === 0) return;
-			const parts = [renderMail(self, events)];
-			if (!watchLive) {
+			const parts: string[] = [];
+			if (hello.renamedFrom !== undefined) {
+				parts.push(
+					`chat: this session is now \`${self}\` (it was \`${hello.renamedFrom}\`). Its old watch has exited. ` +
+						`Start a watch in the background (Bash run_in_background): \`${watchCommand(self)}\`. Send with \`${sendUsage(self)}\`.`,
+				);
+			}
+			if (events.length > 0) parts.push(renderMail(self, events));
+			if (events.length > 0 && !watchLive && hello.renamedFrom === undefined) {
 				parts.push(
 					"chat: no watch is running for this session. Start one in the background " +
 						`(Bash run_in_background): \`${watchCommand(self)}\`, and start it again after each exit.`,
 				);
 			}
+			if (parts.length === 0) return;
 			emitContext("UserPromptSubmit", parts.join("\n\n"));
 			return;
 		}
 		case "session-end": {
-			const client = await open(id, false);
+			const client = await open(sessionOnly, false);
 			await client.request("bye");
 			client.close();
 			return;
 		}
 		case "notification": {
-			const client = await open(id, false);
+			const client = await open(sessionOnly, false);
 			await client.request("notify", { type: input.notification_type ?? "", message: input.message ?? "" });
 			client.close();
 			return;
@@ -175,7 +187,7 @@ function parseFrom(args: string[]): { self: string; rest: string[] } {
 }
 
 function identityFrom(self: string): Identity {
-	return { name: self, session: sidOf(self), cwd: process.cwd() };
+	return { name: self, cwd: process.cwd() };
 }
 
 function parseMinutes(value: string | undefined): number {
@@ -204,8 +216,9 @@ async function send(args: string[]): Promise<number> {
 	}
 	const text = pos[1] === "-" && pos.length === 2 ? readFileSync(0, "utf8").trim() : pos.slice(1).join(" ");
 	if (!text) throw new Exit(1, "chat send: empty message");
-	const id = identityFrom(self);
-	let client = await open(id, false);
+	let { client, hello } = await connect(identityFrom(self), false);
+	// chatd restarting loses the registration; the reconnect registers it again under the session this hello found.
+	const id: Identity = { ...identityFrom(self), session: hello.session };
 	let sent: { event_id: string; room: string; to: string; online?: boolean };
 	try {
 		sent = await client.request("send", { to, text, expectReply, requireOnline: requireOnline || wait !== undefined });

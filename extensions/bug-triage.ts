@@ -11,8 +11,8 @@
  * activates only for a session explicitly launched as the triage peer
  * (and reactivates correctly on `/resume` of that named session).
  *
- * The same `--name` also drives the chat identity — extensions/chat falls
- * back to the session display name when PI_PEER_NAME is unset — so
+ * The same `--name` also drives the chat identity — `peerNameFor` names the
+ * session by its slugged session name when PI_PEER_NAME is unset — so
  * `pi --name bug-triage` is the complete launch: reporters `chat_send` to
  * "bug-triage" and it reaches this session, no env var needed. A stale
  * PI_PEER_NAME=bug-triage in the shell would hijack that chat identity

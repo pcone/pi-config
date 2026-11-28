@@ -10,8 +10,8 @@
  * (decision checkpoint/003) until it ends per 015/33. A model HTTP error mails
  * the last correspondent through `@pi-system` (decision external-tools/008).
  *
- * Identity: $PI_PEER_NAME, else the session's display name, else host-pid.
- * A subagent connects as kind `subagent` under its session id.
+ * Identity: `peerNameFor` (docs/design/chat.md § Names). A subagent connects
+ * as kind `subagent`, named by the `PI_PEER_NAME` its launcher sets.
  */
 
 import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";

@@ -434,7 +434,7 @@ chatRows("rows 15–20", () => {
 		const name = uniq("claude");
 		const cl = await connectPeer(t, name, "claude", { claudePid: sleeper.pid });
 		const watcher = await t.client();
-		await watcher.request("hello", { peer: name, kind: "claude", session: "s", cwd: "/w", claudePid: sleeper.pid });
+		await watcher.request("hello", { peer: name, kind: "claude", session: `${name}-session`, cwd: "/w", claudePid: sleeper.pid });
 		const watch = watcher.request("watch").then(
 			() => "resolved",
 			(e: Error) => e.message,

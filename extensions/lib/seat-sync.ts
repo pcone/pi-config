@@ -2,7 +2,7 @@
  * Seat checkout sync: fast-forward a clone's main checkout to its upstream, or
  * say why it cannot.
  *
- * A seat starts its session in the clone itself (`~/Developer/tfd`), so a
+ * A seat starts its session in the clone itself (`~/Developer/tfd-delta`), so a
  * checkout days behind `origin` is a session running days-old instructions,
  * docs and decision records. Nothing synced it before this module.
  *

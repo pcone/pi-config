@@ -5,7 +5,7 @@
 
 import { hostname } from "node:os";
 import { describe, expect, it } from "bun:test";
-import { Finisher, STALE_MS } from "../../apps/chatd/finish.ts";
+import { Finisher, STALE_MS, isUnnamed } from "../../apps/chatd/finish.ts";
 import type { Core } from "../../apps/chatd/types.ts";
 
 const SERVER = "test.local";
@@ -161,12 +161,13 @@ describe("Finisher.sweepStale", () => {
 		expect(await run(NOW - STALE_MS + 1)).toEqual([]);
 	});
 
-	it("this host's <host>-<pid> name is an unnamed session: finished by the clock like pi-<id>", async () => {
+	it("this host's <host>-<pid> name is no longer special: a named session, never finished by the clock", async () => {
 		const name = `${hostname()}-4242`;
 		const user = `@pi-${name}:${SERVER}`;
-		const s = stub({ [name]: user }, { [user]: { "dev.pi.last_seen": String(NOW - STALE_MS - 1) } }, alive);
+		expect(isUnnamed(name)).toBe(false);
+		const s = stub({ [name]: user }, { [user]: { "dev.pi.last_seen": "1" } }, alive);
 		await s.finisher.sweepStale();
-		expect(s.kicked).toEqual([OTHER, PEERS]);
+		expect(s.kicked).toEqual([]);
 		const other = stub({ "named-session-x": `@pi-named-session-x:${SERVER}` }, { [`@pi-named-session-x:${SERVER}`]: { "dev.pi.last_seen": "1" } }, alive);
 		await other.finisher.sweepStale();
 		expect(other.kicked).toEqual([]);

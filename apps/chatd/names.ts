@@ -8,31 +8,68 @@
  * map is injective under Matrix's lowercase-only localparts.
  */
 
-import { hostname } from "node:os";
-
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const ALPHABET_RE = /^[A-Za-z0-9._-]*$/;
 
 export type SessionKind = "pi" | "claude" | "subagent";
 
+/** Lowercase; each run of characters outside `[a-z0-9._-]` becomes `-`; leading and trailing `-` are trimmed. */
+export function slugName(raw: string): string {
+	return raw
+		.toLowerCase()
+		.replace(/[^a-z0-9._-]+/g, "-")
+		.replace(/^-+|-+$/g, "");
+}
+
+/** A session's own name (pi `--name`, Claude `session_title`) as a peer name; throws naming the input. */
+function slugged(what: string, raw: string): string {
+	const slug = slugName(raw);
+	if (slug === "") throw new Error(`${what} ${JSON.stringify(raw)} slugs to nothing: name the session with letters or digits`);
+	try {
+		return validatePeerName(slug);
+	} catch (err) {
+		throw new Error(`${what} ${JSON.stringify(raw)} slugs to ${JSON.stringify(slug)}: ${(err as Error).message}`);
+	}
+}
+
+function unnamed(kind: "pi" | "claude", sessionId: string): string {
+	if (sessionId === "") throw new Error(`the ${kind} session id ${JSON.stringify(sessionId)} makes no peer name: it is empty`);
+	try {
+		return validatePeerName(`${kind}-${sessionId}`);
+	} catch (err) {
+		throw new Error(`the ${kind} session id ${JSON.stringify(sessionId)} makes no peer name: ${(err as Error).message}`);
+	}
+}
+
 /**
- * The one rule that names a session for chat, called by the pi extension and
- * the Claude hooks. A Claude session is `claude-<session id>`; a pi session or
- * subagent is `PI_PEER_NAME`, else its session name, else `<host>-<pid>`, and
- * only a name-shaped value qualifies.
+ * The one rule that names a session for chat (docs/design/chat.md § Names),
+ * called by the pi extension and the Claude hooks. What it cannot decide
+ * throws, naming the input.
+ *
+ * - `PI_PEER_NAME` set, for a pi session or subagent: that, as given.
+ * - A subagent: `PI_PEER_NAME` is required.
+ * - A pi session: its session name, slugged; unnamed, `pi-<session id>`.
+ * - A Claude session: its `session_title`, slugged; absent, `claude-<session id>`.
  */
 export function peerNameFor(a: {
 	kind: SessionKind;
 	sessionId: string;
+	/** pi's session name or Claude's `session_title`; undefined when the session has none. */
 	sessionName: string | undefined;
 	env: NodeJS.ProcessEnv;
 }): string {
-	if (a.kind === "claude") return `claude-${a.sessionId}`;
-	const explicit = a.env.PI_PEER_NAME?.trim();
-	if (explicit && isValidPeerName(explicit)) return explicit;
-	const name = a.sessionName?.trim();
-	if (name && isValidPeerName(name)) return name;
-	return `${hostname()}-${process.pid}`;
+	if (a.kind === "claude") {
+		return a.sessionName === undefined ? unnamed("claude", a.sessionId) : slugged("Claude session_title", a.sessionName);
+	}
+	const given = a.env.PI_PEER_NAME;
+	if (given !== undefined) {
+		if (!isValidPeerName(given.trim())) {
+			throw new Error(`PI_PEER_NAME ${JSON.stringify(given)} is not a valid peer name: use 1-64 chars of [A-Za-z0-9._-], starting with a letter or digit`);
+		}
+		return given.trim();
+	}
+	if (a.kind === "subagent") throw new Error("a subagent needs PI_PEER_NAME: its launcher sets it to the session id");
+	return a.sessionName === undefined ? unnamed("pi", a.sessionId) : slugged("pi session name", a.sessionName);
 }
 
 /** The one localpart in the namespace that is no peer's. */
