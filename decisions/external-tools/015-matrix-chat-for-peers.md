@@ -222,4 +222,8 @@ The owner defaults to mentions-only in every room but DMs, and follows `#owner-a
 
 **Recorder's reading (Claude, 2026-11-28).** Whether Element X shows threads is unchecked; `#owner-asks` relies on them, so it is probed on the owner's phone before that room is built.
 
+44. **Context use in each puppet's status.** Each puppet's presence status reads `<used>/<total> (<pct>%) · <session id>`, rewritten when the percentage moves by at least one point. A pi session reports after each turn, from its extension. A Claude session reports from the statusline command (`extensions/owner-asks/external.ts statusline`), whose input carries `context_window` (code.claude.com/docs/en/statusline.md); the report never delays the bar. `who` shows it in a column. `#ops` holds one pinned summary message, edited in place, with a line per live session.
+
+**Ruling (owner, 2026-11-28, over Matrix).** Scott: "can we put used/total context tokens for that session in each puppets status". Told Element X may not show presence status, and offered (A) presence plus `who`, (B) the display name, (C) A plus a pinned `#ops` summary, with A and C recommended: "yeah A plus C sounds good, I'm not tied to element x though I can use a different mobile client if I need to get statuses?"
+
 **Not ruled yet:** nothing in this decision.

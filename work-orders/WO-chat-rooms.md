@@ -17,6 +17,8 @@ The standing rooms exist and have one writer each. Topic rooms follow one naming
 7. **Owner levels.** The owner's default is mentions-only in every room but DMs; he follows `#owner-asks` and `#landings` fully. chatd never sets a level for the owner (015/17), so this is a setup step for the owner, not code.
 8. **Thread reading (015/43).** `read` shows each thread as its root plus reply count, participant count and last activity. `read --thread <root event id>` expands one thread. Pushed messages stay whole (015/38).
 
+9. **Context use (015/44).** The pi extension reports context use after each turn, and the Claude statusline command reports it from `context_window`, with a send that never delays the bar. chatd writes the presence status when the percentage moves by at least one point, adds a `who` column, and keeps one pinned `#ops` summary edited in place.
+
 ## Open questions
 
 - **Q-a, Element X threads.** `#owner-asks` relies on threads. Probe on the owner's phone before Change 3 is built: reply in a thread from Element X, and check that the event carries `m.relates_to.rel_type: m.thread`.
