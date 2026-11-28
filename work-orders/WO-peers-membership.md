@@ -29,6 +29,8 @@ Every puppet chatd has registered is a member of `#peers` at all times it can ac
 - The owner, after leaving `#peers`, holds an invite again after the next startup.
 - `rg -n 'invite\(.*peersRoom' apps/chatd` → one site, in `ensurePeers`.
 
-## Open question (owner)
+## Answered (owner, 2026-11-28, over Matrix)
 
-- **Q-a, the six test puppets.** The startup reconcile rejoins every puppet that was ever a member, including the two leaked test puppets and the four smoke puppets, which left. Recommended: the owner deactivates them before this lands (`!admin users deactivate @pi-<name>:chat.sjmcd.me`). After that, a deactivated account is skipped.
+- **Scope.** Scott: "yes - all puppets". Every puppet chatd has registered; the owner is re-invited, not joined.
+- **Q-a, the six test puppets.** The owner deactivates them in his admin room before this lands. The reconcile skips a deactivated account.
+- **Preparatory split on Sonnet.** Offered the daemon.ts split as this order's preparatory refactor, dispatched to a Sonnet worker: "go ahead".

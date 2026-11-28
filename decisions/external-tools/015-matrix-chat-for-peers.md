@@ -199,4 +199,6 @@ Both guard against mistakes, not a hostile process. Built as WO-2026-110. Runnin
 
 **Recorder's reading (Claude, 2026-11-28).** "All accounts" is read as every puppet chatd has registered. chatd cannot join the owner's account, only invite it, so the owner is re-invited when he is not a member. A deactivated account is out of scope.
 
+**Ruling (owner, 2026-11-28, over Matrix).** On that reading, Scott: "yes - all puppets".
+
 **Not ruled yet:** nothing in this decision.
