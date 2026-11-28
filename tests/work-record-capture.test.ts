@@ -490,7 +490,7 @@ function stubPi(delivered: string[] = []) {
 const stubCtx = (cwd: string) => ({
 	cwd,
 	ui: { setStatus: () => {}, notify: () => {}, setWidget: () => {}, clearStatus: () => {} },
-	getModel: () => undefined,
+	model: undefined,
 	sessionManager: {
 		getBranch: () => [],
 		getEntries: () => [],

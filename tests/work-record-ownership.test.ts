@@ -137,7 +137,7 @@ function stubPi() {
 const stubCtx = (cwd: string, sessionId: string) => ({
 	cwd,
 	ui: { setStatus: () => {}, notify: () => {}, setWidget: () => {}, clearStatus: () => {} },
-	getModel: () => undefined,
+	model: undefined,
 	sessionManager: { getBranch: () => [], getEntries: () => [], getSessionId: () => sessionId },
 });
 

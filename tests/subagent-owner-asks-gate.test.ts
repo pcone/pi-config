@@ -164,7 +164,7 @@ async function spawnWithReport(report: string, extra: Record<string, unknown> = 
 	const ctx: any = {
 		cwd,
 		ui: { setStatus: () => {}, notify: () => {}, setWidget: () => {}, clearStatus: () => {} },
-		getModel: () => ({ provider: "openrouter", id: "xiaomi/mimo-v2.6-flash" }),
+		model: ({ provider: "openrouter", id: "xiaomi/mimo-v2.6-flash" }),
 		sessionManager: { getBranch: () => [], getEntries: () => [], getSessionId: () => "sess-owner-asks" },
 	};
 	_testSetLiveSessionCtx(ctx);

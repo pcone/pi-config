@@ -59,7 +59,7 @@ function createCtxStub(cwd: string) {
 			},
 			model: { contextWindow: 200_000 },
 			getContextUsage: () => ({ tokens: 1000, contextWindow: 200_000, percent: null }),
-			getModel: () => ({ provider: "openrouter", id: "xiaomi/mimo-v2.6-flash" }),
+			model: ({ provider: "openrouter", id: "xiaomi/mimo-v2.6-flash" }),
 			sessionManager: {
 				getEntries: () => [],
 				getBranch: () => [],

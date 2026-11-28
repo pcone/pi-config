@@ -144,12 +144,18 @@ describe("resolveChildModel — every other seat keeps the existing rule", () =>
 		).toBe(OTHER_CALLER);
 	});
 
-	it("preserves the opt-in edge: no caller model and no frontmatter model yields no --model flag", () => {
-		// Pre-existing behavior — an explicit opt-in with nothing to inherit is
-		// not silently rewritten into the fleet model.
-		expect(
+	it("refuses an opt-in with no caller model rather than spawning on pi's default provider", () => {
+		expect(() =>
 			resolveChildModel({ agentName: "implement", agentModel: undefined, parentModel: undefined, inheritParentModel: true }),
-		).toBeUndefined();
+		).toThrow(/caller's model is unknown/);
+		expect(() =>
+			resolveChildModel({
+				agentName: "implement",
+				agentModel: "opencode-go/deepseek-v4.1-flash:high",
+				parentModel: undefined,
+				inheritParentModel: true,
+			}),
+		).toThrow(/caller's model is unknown/);
 	});
 
 	it("falls back to the fleet model when the seat pins no model (decision 022)", () => {
@@ -338,7 +344,7 @@ function createCtxStub(cwd: string, model: { provider: string; id: string }) {
 	return {
 		cwd,
 		ui: { setStatus: () => {}, notify: () => {}, setWidget: () => {}, clearStatus: () => {} },
-		getModel: () => model,
+		model: model,
 		sessionManager: {
 		getBranch: () => [],
 		getEntries: () => [],

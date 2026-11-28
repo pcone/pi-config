@@ -908,7 +908,8 @@ const INHERITING_AGENT = "orchestrator";
  *   evaluated before the inherit branch, so an explicit `true` is ignored too
  *   and the seat's model is used when there is no caller model.
  * - `inheritParentModel` is the per-spawn opt-in for every other seat; the
- *   caller's model passes through unsubstituted (decisions 020/022).
+ *   caller's model passes through unsubstituted (decisions 020/022). With no
+ *   caller model it throws.
  * - Resume keeps the recorded model verbatim (decision 022 site 2) —
  *   re-deriving it would silently switch a resumed child's model.
  * - A per-spawn `requestedModel` (the `model` param) runs on that model when the
@@ -922,7 +923,6 @@ const INHERITING_AGENT = "orchestrator";
  *   against the session default provider and wanders onto unpinned routes
  *   (owner ruling 2026-10-22).
  *
- * `undefined` means no `--model` flag at all (pi picks its own default).
  * Exported for tests (@for-testing-only): the precedence is the contract.
  */
 export function resolveChildModel(opts: {
@@ -933,7 +933,7 @@ export function resolveChildModel(opts: {
 	isResume?: boolean;
 	requestedModel?: string;
 	allowedModels?: string[];
-}): string | undefined {
+}): string {
 	if (opts.isResume) return opts.agentModel ?? FLEET_MODEL_SPEC;
 	if (opts.requestedModel !== undefined) {
 		const requested = opts.requestedModel;
@@ -959,7 +959,13 @@ export function resolveChildModel(opts: {
 		const level = opts.agentModel ? splitModelSpec(opts.agentModel).level : undefined;
 		return level ? `${opts.parentModel}:${level}` : opts.parentModel;
 	}
-	if (opts.inheritParentModel) return opts.parentModel;
+	if (opts.inheritParentModel) {
+		// No `--model` would run the child on pi's default provider, an unpinned route (owner 2026-10-22).
+		if (!opts.parentModel) {
+			throw new Error(`Agent "${opts.agentName}": inheritParentModel is set but the caller's model is unknown.`);
+		}
+		return opts.parentModel;
+	}
 	return opts.agentModel ?? FLEET_MODEL_SPEC;
 }
 
@@ -1569,16 +1575,13 @@ export default function (pi: ExtensionAPI) {
 			// below: the WO wins when present, else the tool param.
 			const effectiveReviewPolicy = workOrderPolicy ?? params.review_policy;
 
-			const parentModel = (() => {
-				try { const m = ctx.getModel?.(); if (m?.provider && m?.id) return `${m.provider}/${m.id}`; } catch { /* */ }
-				return undefined;
-			})();
+			const parentModel = ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : undefined;
 
 			// Decision 031: the orchestrator seat always tracks its caller's model;
 			// every other seat keeps its frontmatter model unless the spawn opts in
 			// via inheritParentModel (decision 020). Resolved once — the spawn call
 			// below and the meta.json record consume this same value.
-			let childModel: string | undefined;
+			let childModel: string;
 			try {
 				childModel = resolveChildModel({
 					agentName: agent.name,

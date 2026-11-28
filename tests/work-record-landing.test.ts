@@ -208,7 +208,7 @@ async function spawnAndClose(root: string, isolate: boolean) {
 	const ctx: any = {
 		cwd: root,
 		ui: { setStatus: () => {}, notify: () => {}, setWidget: () => {}, clearStatus: () => {} },
-		getModel: () => undefined,
+		model: undefined,
 		sessionManager: { getBranch: () => [], getEntries: () => [], getSessionId: () => "session-wo-094" },
 	};
 	// Delivery is skipped when no live session ctx is set, and the close handler's record work is
