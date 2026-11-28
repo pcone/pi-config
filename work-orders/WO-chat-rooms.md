@@ -19,6 +19,8 @@ The standing rooms exist and have one writer each. Topic rooms follow one naming
 
 9. **Context use (015/44).** The pi extension reports context use after each turn, and the Claude statusline command reports it from `context_window`, with a send that never delays the bar. chatd writes the presence status when the percentage moves by at least one point, adds a `who` column, and keeps one pinned `#ops` summary edited in place.
 
+10. **Disk alerts (015/45).** A 10-minute `statfs` of the dev box's `/` and `/tmp`: post to `#ops` at 80%, at 90% with an @mention of the owner, and once below 75%; one summary line per filesystem. Deferred, carried by a register row added at dispatch: the VPS's disk, via a reporter in the infra repo.
+
 ## Open questions
 
 - **Q-a, Element X threads.** `#owner-asks` relies on threads. Probe on the owner's phone before Change 3 is built: reply in a thread from Element X, and check that the event carries `m.relates_to.rel_type: m.thread`.

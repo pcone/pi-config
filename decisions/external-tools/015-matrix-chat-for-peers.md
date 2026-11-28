@@ -231,4 +231,8 @@ The owner defaults to mentions-only in every room but DMs, and follows `#owner-a
 
 **Ruling (owner, 2026-11-28, over Matrix).** Scott: "can we put used/total context tokens for that session in each puppets status". Told Element X may not show presence status, and offered (A) presence plus `who`, (B) the display name, (C) A plus a pinned `#ops` summary, with A and C recommended: "yeah A plus C sounds good, I'm not tied to element x though I can use a different mobile client if I need to get statuses?"
 
+45. **Disk alerts in `#ops`.** Every 10 minutes chatd reads the dev box's `/` and `/tmp`. It posts to `#ops` when one crosses 80%, again at 90% with an @mention of the owner, and once when it falls back under 75%. The pinned `#ops` summary carries a line per filesystem. The VPS's disk is deferred: Matrix offers no endpoint for it, so it needs a reporter on the VPS (infra repo) and a way in to chatd, which is new surface.
+
+**Ruling (owner, 2026-11-28, over Matrix).** Scott: "can we keep an eye on disk space on the host machine too". Offered the dev-box check with thresholds and hysteresis now, and the VPS later: "yeah that all sounds good".
+
 **Not ruled yet:** nothing in this decision.
