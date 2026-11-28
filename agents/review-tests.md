@@ -158,9 +158,9 @@ For verification, not modification. Allowed: build/test/lint
 (`git diff`, `git show`, `git log`, `git status`, `git grep`);
 file inspection (`cat`, `head`, `tail`, `wc` — prefer the
 `read` / `grep` / `find` tools). Do NOT install dependencies. Do NOT stage
-commits. Do NOT run expensive full-suite builds when targeted
-tests are sufficient (review-code owns the build / full-suite
-check; you own the targeted test coverage audit).
+commits. Do NOT run the full suite: whoever pushes runs it
+(APPEND_SYSTEM § Testing). You own the targeted test coverage
+audit.
 
 ## Severity → verdict
 
@@ -227,8 +227,7 @@ work order?>
 ### Test commands run
 
 <Exactly which build/test commands were executed, their outcome,
-and why those were sufficient. Note when you deferred the
-full-suite build to review-code.>
+and why those were sufficient.>
 
 ### Coverage matrix
 
