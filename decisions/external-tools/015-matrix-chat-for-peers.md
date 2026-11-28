@@ -205,6 +205,11 @@ Both guard against mistakes, not a hostile process. Built as WO-2026-110. Runnin
 - Finished: a subagent when its run ends (done, failed or reaped); a scripted or RPC pi session when its process exits; an unnamed owner-started session (`pi-<id>`, `claude-<id>`) at 015's 3-day stale mark with no `hello`. A named permanent session never finishes by being offline.
 - A rejoin that fails while chatd runs fails that event alone, with an alert in `#ops`; delivery continues, and the next startup retries it.
 - The owner leaving `#peers` is re-invited at once. A puppet left in `invite` (its join failed) is joined by the startup reconcile.
+- Who finishes: a subagent's dispatcher when its run ends, and chatd under the rules above. There is no manual finish command.
+- A scripted or RPC pi session finishes when its process has exited, checked by pid as for Claude sessions; a dropped connection is not an exit. A named session never finishes automatically.
+- The 3-day mark counts from the session's last contact: its last connect or disconnect.
+
+**Ruling (owner, 2026-11-28, over Matrix).** Review of the build found a `chat finish <name>` command (allowed by the dispatcher's brief without an owner ask) that could finish any session, and scripted sessions finished on a dropped connection. Offered: no manual command; finish a scripted session on process exit, never a named one; the 3-day clock from last contact. Scott: "Q1 agree / Q2 agree / Q3 agree".
 
 **Ruling (owner, 2026-11-28, over Matrix).** Told that the six test puppets could not be deactivated and would rejoin `#peers` under rule 40, Scott asked "this seems messy - explain what's going on here in more detail? how much of this is chatd and how much is matrix?", then: "right so the real gap is just accounts for finished sessions not leaving peers?" Offered finished-per-kind with a `session finished` removal as the record: asked whether a finished puppet "still exist[s] somewhere in some form?", and offered clearing its profile, rooms and account data on finish: "yeah that all sounds good, I agree". Offered the failed-rejoin containment, the immediate owner re-invite, the invite-state reconcile and the 3-day mark for unnamed sessions, each recommended: "agree on all".
 

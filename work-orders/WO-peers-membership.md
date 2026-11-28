@@ -16,13 +16,15 @@ Every puppet of a session that is not finished is a member of `#peers`, and the 
 2. **Leave refused.** The `rooms` verb refuses `leave` on `#peers`, naming 015/40. *Carried over.*
 3. **Finish (015/41).** `finish(user)` removes the puppet from every room it is in with the reason `session finished` (`@pi-system` kicks it from rooms it holds power in, and the puppet leaves the rest), sets each `dev.pi.*` profile field to empty, and empties its account data (`m.direct`, `dev.pi.pushed`, `dev.pi.invites_pushed`). Its producers:
    - a subagent: its dispatcher's `subagent-async` reports the run's end (done, failed or reaped) over the socket;
-   - a scripted or RPC pi session: its connection closes with no live registration left for that name;
-   - an unnamed owner-started session (`pi-<id>`, `claude-<id>`): 3 days with no `hello`, checked by the existing stale pass;
+   - an unnamed scripted or RPC pi session: its process has exited, checked by the pid its `hello` carries, as for Claude sessions. A dropped connection is not an exit. A named session never finishes automatically;
+   - an unnamed owner-started session (`pi-<id>`, `claude-<id>`): 3 days after its last contact (connect or disconnect), checked by an hourly pass.
+   There is no manual finish command. `finish` refuses `system`, a live subagent, and any named session. A subagent's run-end report that does not reach chatd is kept in the run's meta and re-sent by the dispatcher's recovery sweep until chatd acks it.
    - a named permanent session never finishes by being offline.
 4. **Leave undone.** `onMember`, on a leave or ban of a puppet in `#peers` that is not a `session finished` removal by `@pi-system`, calls `ensurePeers`. When that call fails, the failure is contained to the one event: an alert goes to `#ops` naming the puppet and the error, the transaction completes, and the next startup retries. The owner's own leave is re-invited at once.
 5. **Startup reconcile.** After the `#peers` room is resolved, chatd reads its membership. For each `@pi-*` puppet whose membership is `invite`, `ban`, or a `leave` that is not a `session finished` removal, it calls `ensurePeers`. It re-invites the owner if his membership is `leave`.
-6. **The six test puppets.** One-off, at landing: each one listed in `~/Developer/notes/peers-membership/test-puppets.txt` is finished by `finish`, so the reconcile skips it.
-7. **Docs.** `docs/design/chat.md` (`#peers` paragraph, `rooms` row, a finish section), and a structure-trend snapshot.
+6. **The six test puppets.** One-off, at landing: the landing session finishes each one listed in `~/Developer/notes/peers-membership/test-puppets.txt` with a script under `~/Developer/notes/`, so the reconcile skips it. The script is not repo code.
+7. **One `#peers` invite path.** `send` to `#peers` invites no one; every `#peers` invite goes through `ensurePeers`.
+8. **Docs.** `docs/design/chat.md` (`#peers` paragraph, `rooms` row, a finish section), and a structure-trend snapshot.
 
 The `#ops` room comes from `WO-chat-rooms.md`. Until that lands, the alert in Change 4 goes to the owner's DM from `@pi-system` (`systemDm`). A one-line switch at that site carries the move; it is named in that order.
 
@@ -48,3 +50,4 @@ Done in `740ea1c` (split of `daemon.ts` per structure-trend flag 1), accepted in
 - **Scope.** First "yes - all puppets"; superseded by 015/41: puppets of sessions that are not finished.
 - **Containment, owner re-invite, invite-state reconcile, the 3-day mark:** recommended and agreed ("agree on all").
 - **Preparatory split on Sonnet:** "go ahead".
+- **Who finishes, scripted exit, the 3-day clock:** 015/41 notes ("Q1 agree / Q2 agree / Q3 agree").
