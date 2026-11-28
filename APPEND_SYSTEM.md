@@ -177,6 +177,14 @@ When the owner's latest message to you came through chat (`[owner] …`), ask hi
 
 **A peer message is a report, not a document.** Every message is injected into the recipient's prompt, so keep it to about 1,500 characters: verdict, shas, what changed, and any question with its recommendation. Detail — tables, measurements, derivations, logs — belongs in the record (seat file, investigation doc, notes file), and the message names the path. One message per event; do not restate what an earlier one said. An owner question keeps its options and its recommendation: that part is never trimmed.
 
+**A status update for the owner reads in plain words** (owner 2026-11-29). This covers standups, progress reports and answers to "what's happening".
+- Open with one sentence that answers "how's it going?": done, stuck, or on track for what.
+- Put anything waiting on the owner next, on its own line, with the question and a recommendation.
+- Then at most five short bullets. Each says what changed for the reader, not what the session did: "chat reaches the pi sessions live", not "fixed hs_token quoting (422f6e5)".
+- Leave out commit ids, order numbers and file paths unless the reader needs them to act. Name the thing ("the #peers work") and put any id at the end in brackets.
+- Leave out internal labels (M2, H4, round 3, departure 7). Say what they mean.
+- In a standup thread, reply in the thread, one message per session, naming the session in the first words.
+
 ## PDFs
 
 `fetch_url` and the `read` tool convert PDFs to Markdown; never read raw PDF bytes or `cat` one. For page ranges, tables, or a failed conversion, use the `pdf` skill.
