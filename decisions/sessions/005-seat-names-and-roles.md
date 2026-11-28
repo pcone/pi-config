@@ -9,7 +9,7 @@ date: 2026-11-28
 
 **Ruling.**
 
-1. **Fixed seat names, not tied to features.** The three tfd pi orchestrator lanes are `alpha`, `beta` and `gamma`. Each lane's clone directory carries the same name. `tfd-triage` keeps its name: it is a role, not a lane.
+1. **Fixed seat names, not tied to features.** The three tfd pi orchestrator lanes are `alpha`, `beta` and `gamma`. Each lane's clone directory carries the same name. `tfd-triage` keeps its name: it is a role, not a lane. *Names superseded (owner, 2026-11-28, below): `delta`, `sigma`, `theta`, in `~/Developer/tfd-<name>`; all three clones move, `~/Developer/tfd` included.*
 2. **One Claude dispatcher, `charlie`.** One Opus Claude Code session dispatches to all three pi orchestrators. It replaces the one sibling Claude orchestrator per lane.
 3. **Design work lives in long-running rooms, not long-running sessions.** Each design concept has a room. Any session the owner starts for design work joins the room, reads it and the records, and works there. Design sessions never dispatch. A design room may hold models other than Claude.
 
@@ -23,6 +23,11 @@ On the mechanism, after the work order's draft proposed a variable for the Claud
 
 4. **A permanent session's own name is its chat name.** The session is named where it runs (Claude Code `--name` or `/rename`; pi `--name`), and chatd uses that name.
 
+5. **One naming rule per way a session joins chat; no fallback.** A session started by the owner (pi or Claude) is named by its session name, slugged: lowercase, each run of characters outside `[a-z0-9._-]` becomes `-`. An unnamed one is `<kind>-<session id>` (`pi-…`, `claude-…`). A pi session started by `@pi-system` gets the name its launcher gives it, and the launcher refuses when it cannot pick one. A subagent is `subagent-<session id>`. A scripted or RPC pi session is named by `PI_PEER_NAME`. Anything the rule cannot decide is an error: an invalid `PI_PEER_NAME`, a name that slugs to nothing, a name a live session holds. `<host>-<pid>` is removed.
+6. **Rooms are per topic.** `design-<topic>` for designing a thing, `implement-<topic>` for building it. There are no per-lane or per-seat rooms.
+
+**Ruling (owner, 2026-11-28, over Matrix).** On alpha/beta: "can we use something other than alpha and beta - they have overlapping meaning with release versioning". Offered delta/sigma/theta (recommended), kappa/sigma/theta, rho/phi/psi: "yeah 1 sounds good". Offered renaming all three clones, `~/Developer/tfd` included, with `git worktree repair` for its linked worktrees: "that sounds good". On the fallback name: "can we think about this a bit more - ideally I'd like to just have a concrete naming rule for every way a session might be added, if one cant be decided for some reason it should just be an error and we would need to fix the logic". On names with spaces: "yeah auto slug anything with spaces". On lane rooms: "I don't think we need rooms for these? we'd want design-foo rooms for designing things, and implement-foo rooms for implementing things - rooms are always topic based". Offered the per-way rule with unnamed sessions as (A) `<kind>-<session id>`, recommended, or (B) an error until named: "A".
+
 **Recorder's reading (Claude, 2026-11-28).** "Greek letters … to keep the obvious equivalence" is read as alpha, beta, gamma in lane order, with the directories named `tfd-alpha` and so on, and the peer names `alpha`, `beta`, `gamma`.
 
-**Not ruled yet:** the mechanisms, in `work-orders/WO-seat-names.md` § Open questions.
+**Not ruled yet:** how a `/rename` mid-session takes effect (`work-orders/WO-seat-names.md` § Open questions).
