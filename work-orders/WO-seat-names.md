@@ -57,3 +57,5 @@ The naming rule today has two producers: `chatIdentity` for pi, and the hook's `
 - `--from charlie` cannot derive a session id from the name; a `register: false` hello takes the session from the live registration.
 - `/rename` (Answered above): a prompt hello under a new name for a session already registered ends the old registration.
 - An unnamed Claude or pi session keeps the `<repo> <kind>` display name; a named one displays its name.
+- **Unread mail at `/rename`** (owner 2026-11-29, in the terminal): offered delivering the old name's unread mail to the new name at the first prompt after the rename, or leaving it behind with a notice: "Deliver to new name". Recorder's reading: the old puppet's pending, unacked events are pushed to the renamed session, and their acks move the old puppet's `dev.pi.pushed`.
+- **Rename notice** (owner 2026-11-29, in the terminal): the prompt hook after a rename tells the session its new name and to restart its watch (`HelloResult.renamedFrom`): "Keep it".
