@@ -1,5 +1,5 @@
 {
-  "defaultThreshold": 256000,
+  "defaultThreshold": 200000,
   "cooldownTurns": 3,
   "cooldownMs": 30000,
   "idleCompaction": true,

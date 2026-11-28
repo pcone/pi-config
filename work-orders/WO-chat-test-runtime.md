@@ -21,8 +21,12 @@ The chat tests: `tests/chatd/`, `tests/chat-behaviour/`, `tests/chat-smoke.ts` (
    - port races (`tests/helpers/tuwunel.ts` `freePort`);
    - wall-clock dependence;
    - rows that hold either way.
-4. **Report.** Each finding with its measured cost and a proposed fix, ordered by seconds saved. Fixes are a follow-up landing behind the same rows, which keeps behaviour unchanged.
+4. **Report and land.** Each finding goes in the report with its measured cost and a proposed fix, ordered by seconds saved. Obvious fixes land in this order, behind the same rows with behaviour unchanged: a change that keeps every row's assertions, removes no row, and changes no product code beyond test seams. The rest wait for the owner.
 
 ## Acceptance
 
-A report under `docs/investigations/`, with before figures taken at the tip it reviews. The owner then picks which fixes to land.
+A report under `docs/investigations/`, with before and after figures taken at the tips it reviews and lands. Landed fixes are marked in it; the others are listed for the owner.
+
+## Answered (owner, 2026-11-29, over Matrix)
+
+- **What lands without a ruling:** "just land whatever fixes seem obvious - I will rule on the rest when I'm online again". The recorder reads "obvious" as the bar in step 4.

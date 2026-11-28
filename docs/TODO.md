@@ -1,3 +1,14 @@
+# Token-usage review — 2026-11-27
+
+Carriers: `decisions/checkpoint/007-seat-threshold-200k.md` (landed),
+`work-orders/WO-subagent-context-cap.md`, `work-orders/WO-implementer-call-batching.md`.
+
+- **Subagent prompt split has no order.** A subagent starts at 17–23k tokens, about 16%
+  of fleet tokens since 2026-11-16. `APPEND_SYSTEM.md` is 7k of that and loads whole into
+  every role. Which sections an implementer or reviewer needs is an owner question: the
+  stop-report and owner-question rules sit inside sections that are otherwise
+  orchestrator-only (Landing work, Who rules). Needs a design pass before an order.
+
 # Carriers owed before the pi 1.5.1 upgrade (2026-11-13)
 
 From `docs/investigations/pi-1.5.1-audit.md` (WO-2026-097). None blocks the upgrade;
