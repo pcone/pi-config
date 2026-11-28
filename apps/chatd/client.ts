@@ -4,6 +4,7 @@
  */
 
 import { connect, type Socket } from "node:net";
+import { setTimeout as sleep } from "node:timers/promises";
 import { ChatError, type ErrorCode, type Pushed } from "./protocol.ts";
 
 /** How long a client keeps trying after a drop (WO-2026-107: one reconnect window per drop). */
@@ -29,7 +30,7 @@ export async function reconnectWithin<T>(open: () => Promise<T>, windowMs: numbe
 			if (Date.now() > until) {
 				throw new ChatError(`chatd did not come back within ${Math.round(windowMs / 1000)} s: ${(err as Error).message}`, "refused");
 			}
-			await Bun.sleep(500);
+			await sleep(500); // not Bun.sleep: pi loads this file on Node
 		}
 	}
 }
