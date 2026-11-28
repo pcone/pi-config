@@ -17,6 +17,12 @@ settings WIP). This fills 037's "user session + orchestrators → owner's choice
 > "main-session default" below as the initial value, not a pinned seat; the split's
 > mechanics (031 orchestrator inheritance) are untouched.
 
+> **Default route (owner, 2026-11-29, over Matrix).** Told that subagents spawned with
+> `inheritParentModel` had run on `settings.json`'s OpenRouter default (the subagent tool read
+> the caller's model through a method pi lacks), and asked whether pi's default should also move
+> to OpenCode Go: "yeah agree". The default is `opencode-go/deepseek-v4.1-flash`. The oracle names
+> OpenRouter in its own frontmatter and is unaffected.
+
 **Driver:** [model-tiers/005](../model-tiers/005-shared-allowance-not-buckets.md) (one shared
 weighted allowance, meter = `Σ real$ ÷ listedLimit`) + the first `seat_burn.py` window
 (Oct 17–18, WO-2026-053): session+orchestrator traffic was 31.7% of raw tokens but 50.2% of

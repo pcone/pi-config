@@ -1,7 +1,7 @@
 {
   "lastChangelogVersion": "1.6.1",
-  "defaultProvider": "openrouter",
-  "defaultModel": "deepseek/deepseek-v4.1-flash",
+  "defaultProvider": "opencode-go",
+  "defaultModel": "deepseek-v4.1-flash",
   "theme": "catppuccin-macchiato",
   "extensions": [
     "extensions/checkpoint.ts",
