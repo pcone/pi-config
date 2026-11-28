@@ -15,10 +15,10 @@ Every puppet of a session that is not finished is a member of `#peers`, and the 
 1. **One funnel.** `ensurePeers(user)` invites, when not invited, and joins. It unbans first. `register`, `onMember` and the reconcile call it. *Carried over.*
 2. **Leave refused.** The `rooms` verb refuses `leave` on `#peers`, naming 015/40. *Carried over.*
 3. **Finish (015/41).** `finish(user)` removes the puppet from every room it is in with the reason `session finished` (`@pi-system` kicks it from rooms it holds power in, and the puppet leaves the rest), sets each `dev.pi.*` profile field to empty, and empties its account data (`m.direct`, `dev.pi.pushed`, `dev.pi.invites_pushed`). Its producers:
-   - a subagent: its dispatcher's `subagent-async` reports the run's end (done, failed or reaped) over the socket;
+   - a subagent: its process has exited, from the pid its `hello` carries (015/41, owner 2026-11-29). No dispatcher report;
    - an unnamed scripted or RPC pi session: its process has exited, checked by the pid its `hello` carries, as for Claude sessions. A dropped connection is not an exit. A named session never finishes automatically;
    - an unnamed owner-started session (`pi-<id>`, `claude-<id>`): 3 days after its last contact (connect or disconnect), checked by an hourly pass.
-   There is no manual finish command. `finish` refuses `system`, a live subagent, and any named session. A subagent's run-end report that does not reach chatd is kept in the run's meta and re-sent by the dispatcher's recovery sweep until chatd acks it.
+   There is no manual finish command. `finish` refuses `system`, a live subagent, and any named session. A rejoin that fails in the startup reconcile skips that puppet with an alert, and chatd starts. Process exits are checked every 30 s; the 3-day mark hourly.
    - a named permanent session never finishes by being offline.
 4. **Leave undone.** `onMember`, on a leave or ban of a puppet in `#peers` that is not a `session finished` removal by `@pi-system`, calls `ensurePeers`. When that call fails, the failure is contained to the one event: an alert goes to `#ops` naming the puppet and the error, the transaction completes, and the next startup retries. The owner's own leave is re-invited at once.
 5. **Startup reconcile.** After the `#peers` room is resolved, chatd reads its membership. For each `@pi-*` puppet whose membership is `invite`, `ban`, or a `leave` that is not a `session finished` removal, it calls `ensurePeers`. It re-invites the owner if his membership is `leave`.
