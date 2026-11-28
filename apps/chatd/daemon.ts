@@ -12,10 +12,9 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { chmodSync, existsSync, statSync, unlinkSync } from "node:fs";
 import { createConnection, createServer, type Server, type Socket } from "node:net";
-import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { defaultOwnerProbe } from "../../extensions/lib/subagent-state.ts";
-import { type PeerKind, type Recipient, classify, escapeRegExp } from "./classify.ts";
+import { type PeerKind, type Recipient, classify } from "./classify.ts";
 import type { Config } from "./config.ts";
 import { Homeserver, HomeserverError, type MatrixEvent, replyToOf } from "./matrix.ts";
 import { SYSTEM_LOCALPART, SYSTEM_NAME, localOf, localpart, peerName, userId, validatePeerName } from "./names.ts";
@@ -387,29 +386,31 @@ export class Chatd implements Core {
 				result.already.push(id);
 				continue;
 			}
-			const { event, pushed } = reg.queue[i];
+			const { event, pushed, from } = reg.queue[i];
+			// Inherited mail (`/rename`) is the old puppet's: its order, its marker, its correspondent.
+			const owner = from ?? reg;
 			const room = event.room_id;
 			if (id.startsWith("invite:")) {
 				// A pending invite read at hello has no event and no server time: it writes no
 				// marker. The room is noted as pushed, so a later hello does not push it again.
-				await this.invitePushed(reg, room);
+				await this.invitePushed(owner, room);
 				reg.queue.splice(i, 1);
 				result.acked.push(id);
 				continue;
 			}
-			const head = reg.queue.find((q) => q.event.room_id === room)!;
+			const head = reg.queue.find((q) => (q.from ?? reg) === owner && q.event.room_id === room)!;
 			if (head.event.event_id !== id) {
 				throw new ChatError(`out-of-order ack in ${room}: expected ${head.event.event_id}, got ${id}`);
 			}
 			const sender = pushed.sender;
-			if (sender !== SYSTEM_NAME && sender !== reg.lastCorrespondent && !sender.startsWith("@")) {
-				await this.hs.putAccountData(reg.userId, "dev.pi.last_correspondent", { peer: sender });
-				reg.lastCorrespondent = sender;
+			if (sender !== SYSTEM_NAME && sender !== owner.lastCorrespondent && !sender.startsWith("@")) {
+				await this.hs.putAccountData(owner.userId, "dev.pi.last_correspondent", { peer: sender });
+				owner.lastCorrespondent = sender;
 			}
 			// The marker never moves back: an older event acked late leaves it where it is.
-			if (event.origin_server_ts >= (reg.markers.get(room)?.ts ?? -1)) {
-				await this.hs.putAccountData(reg.userId, "dev.pi.pushed", { event_id: id }, room);
-				reg.markers.set(room, { id, ts: event.origin_server_ts });
+			if (event.origin_server_ts >= (owner.markers.get(room)?.ts ?? -1)) {
+				await this.hs.putAccountData(owner.userId, "dev.pi.pushed", { event_id: id }, room);
+				owner.markers.set(room, { id, ts: event.origin_server_ts });
 			}
 			reg.queue.splice(i, 1);
 			reg.claimed.delete(id);
@@ -584,12 +585,23 @@ export class Chatd implements Core {
 		return { pid: String(h.pid), start };
 	}
 
+	/** The name of the registration a `register: false` hello attaches to: `peer`'s, else the Claude session's. */
+	private attachPeer(h: Hello): string {
+		if (h.peer !== undefined) return this.clientPeerName(h.peer);
+		if (h.kind !== "claude" || !h.session) throw new ChatError("hello: register false needs a peer, or a Claude session id");
+		const found = [...this.regs.values()].filter((r) => r.kind === "claude" && r.session === h.session);
+		if (found.length === 0) throw new ChatError(`no registration for Claude session ${h.session} (did the session-start hook run?)`, "gone");
+		if (found.length > 1) throw new ChatError(`Claude session ${h.session} holds ${found.length} registrations: ${found.map((r) => r.peer).join(", ")}`, "refused");
+		return found[0].peer;
+	}
+
 	private async hello(conn: Conn, h: Hello): Promise<HelloResult> {
-		const peer = this.clientPeerName(h.peer);
+		const peer = h.register === false ? this.attachPeer(h) : this.clientPeerName(h.peer);
 		if (!["pi", "claude", "subagent"].includes(h.kind)) throw new ChatError(`hello: unknown kind ${JSON.stringify(h.kind)}`);
 		if (h.kind === "claude" && !(Number.isInteger(h.claudePid) && (h.claudePid as number) > 0)) {
 			throw new ChatError("hello: a claude peer needs claudePid");
 		}
+		if (h.register !== false && (typeof h.session !== "string" || h.session === "")) throw new ChatError(`hello: ${h.kind} peer ${JSON.stringify(h.peer)} registers without a session id`);
 		// A subagent and an unnamed scripted session are watched by their process (015/41): a hello names it, with a start token chatd can read.
 		if (h.kind === "subagent" && !(Number.isInteger(h.pid) && (h.pid as number) > 0)) throw new ChatError("hello: a subagent needs pid");
 		this.watchedProcess(peer, h);
@@ -600,8 +612,10 @@ export class Chatd implements Core {
 			await building.catch(() => {});
 		}
 		const existing = this.regs.get(peer);
-		if (existing && this.online(existing) && (existing.kind !== h.kind || (existing.conn && existing.conn !== conn))) {
-			const what = existing.kind === h.kind ? `connection ${existing.conn!.id}` : `a ${existing.kind} session`;
+		// A name a live session holds is refused: another kind, another connection, or another Claude session (names are no longer unique per session id).
+		const otherClaude = h.kind === "claude" && h.register !== false && existing?.session !== h.session;
+		if (existing && this.online(existing) && (existing.kind !== h.kind || (existing.conn && existing.conn !== conn) || otherClaude)) {
+			const what = existing.kind !== h.kind ? `a ${existing.kind} session` : existing.conn ? `connection ${existing.conn.id}` : `Claude session ${existing.session}`;
 			throw new ChatError(`${peer} is already connected (${what})`, "refused");
 		}
 		const live = this.regs.get(peer);
@@ -618,7 +632,15 @@ export class Chatd implements Core {
 		const pending = this.register(conn, peer, h);
 		this.building.set(peer, pending);
 		try {
-			return this.helloResult(await pending);
+			const reg = await pending;
+			// `/rename`: the session now answers to a new name, so the old registration ends. Its puppet keeps its rooms,
+			// and its unacked mail goes to the new registration, whose acks move the old puppet's markers.
+			const old = h.kind === "claude" ? [...this.regs.values()].find((r) => r !== reg && r.kind === "claude" && r.session === reg.session) : undefined;
+			if (old) {
+				this.endRegistration(old, `renamed to ${peer}`);
+				reg.queue.push(...old.queue.splice(0).map((q) => ({ ...q, from: q.from ?? old })));
+			}
+			return { ...this.helloResult(reg), renamedFrom: old?.peer };
 		} finally {
 			if (this.building.get(peer) === pending) this.building.delete(peer);
 		}
@@ -650,7 +672,7 @@ export class Chatd implements Core {
 			peer,
 			userId: user,
 			kind: h.kind,
-			session: String(h.session ?? ""),
+			session: h.session!,
 			sessionFile: h.sessionFile ? String(h.sessionFile) : undefined,
 			cwd: String(h.cwd ?? ""),
 			model: h.model,
@@ -700,6 +722,7 @@ export class Chatd implements Core {
 			peer: reg.peer,
 			userId: reg.userId,
 			displayName: reg.displayName,
+			session: reg.session,
 			lastCorrespondent: reg.lastCorrespondent,
 			autoreply: reg.autoreply,
 		};
@@ -707,8 +730,7 @@ export class Chatd implements Core {
 
 	/** The session's name, or for an unnamed one `<repo> <kind>`, unique among `#peers` by a suffix (015/20). */
 	private async displayNameFor(reg: Registration): Promise<string> {
-		const unnamed = reg.kind !== "pi" || new RegExp(`^${escapeRegExp(hostname())}-\\d+$`).test(reg.peer);
-		if (!unnamed) return reg.peer;
+		if (reg.kind !== "subagent" && !isUnnamed(reg.peer)) return reg.peer;
 		const members = await this.hs.joinedMembers(this.systemUser, this.peersRoom);
 		const taken = new Set(Object.entries(members).filter(([u]) => u !== reg.userId).map(([, m]) => m.display_name ?? ""));
 		const base = `${repoName(reg.cwd)} ${reg.kind}`;

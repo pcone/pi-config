@@ -39,9 +39,19 @@ chatd creates the socket and unlinks an existing socket file only when connectin
 
 A peer name is 1–64 characters of `[A-Za-z0-9._-]`, starting with a letter or digit. Anything else fails at `hello` and at `send`, naming the rule. Its puppet is `@<localpart>:<server>`, where `localpart(name)` is `pi-` plus the name with `A–Z` written `_` + lowercase and `_` written `__`. The map is injective; the longest localpart is 131 characters. `pi-system` is `@pi-system`'s, so no client says `hello` as `system`.
 
-A pi session's name is `$PI_PEER_NAME`, else its display name when name-shaped, else host-pid. A subagent connects as kind `subagent` under its session id (`subagent-async/rpc.ts` sets `PI_PEER_NAME`). A Claude session is `claude-<session id>`.
+`peerNameFor({kind, sessionId, sessionName, env})` in `apps/chatd/names.ts` is the one rule that names a session. The pi extension and the Claude hooks call it (decisions sessions/005, owner 2026-11-28).
 
-Each puppet shows a readable display name (015/20): the session's name, or for an unnamed session `<repo> <kind>`, unique among `#peers` by a numeric suffix. Profile fields carry `dev.pi.kind`, `dev.pi.session` (the session id), `dev.pi.session_file` (a pi session's log, when it has one), `dev.pi.cwd` and, when given, `dev.pi.model`. The presence status message carries the session id (owner 2026-11-28, departure 7). `who` shows each peer's session and where to read its work: the log, else the cwd.
+| Joins as | Name |
+|---|---|
+| pi session the owner starts | its session name (`pi --name`), slugged; unnamed, `pi-<session id>` |
+| Claude session the owner starts | `session_title` (`claude --name`, `/rename`), slugged; absent, `claude-<session id>` |
+| pi started by `@pi-system` | the launcher's `PI_PEER_NAME`, as given |
+| subagent | `PI_PEER_NAME`, as given: `subagent-async/rpc.ts` sets it to the session id; the kind is `subagent` |
+| scripted or RPC pi | `PI_PEER_NAME`, as given |
+
+A pi session with `PI_PEER_NAME` set takes it over its session name. The slug is lowercase, with each run of characters outside `[a-z0-9._-]` written `-` and leading and trailing `-` trimmed. These are errors, each naming its input: a `PI_PEER_NAME` that is set but invalid, a subagent without one, a session name that slugs to nothing, a slug that is not a valid peer name, a session id of an unnamed session that is not 8-4-4-4-12 lowercase hex (the shape `isUnnamed` recognises), and a name a live session holds (refused at `hello`, also for a second Claude session of one name). No error falls through to another rule, and `<host>-<pid>` does not exist. An unnamed session's name is its kind and session id, so a restart under the same session id is the same peer.
+
+Each puppet shows a readable display name (015/20): the session's name, or `<repo> <kind>` for a subagent and for an unnamed session (`pi-<session id>`, `claude-<session id>`), unique among `#peers` by a numeric suffix. Profile fields carry `dev.pi.kind`, `dev.pi.session` (the session id), `dev.pi.session_file` (a pi session's log, when it has one), `dev.pi.cwd` and, when given, `dev.pi.model`. The presence status message carries the session id (owner 2026-11-28, departure 7). `who` shows each peer's session and where to read its work: the log, else the cwd.
 
 ## Rooms chatd owns
 
@@ -64,8 +74,8 @@ Only chatd finishes a session, by its own rules. There is no manual command and 
 | Session | Finishes when | Checked |
 |---|---|---|
 | subagent (`subagent-<session id>`) | its process has exited: `hello.pid` is required, and the pass compares the pid and start token recorded in `dev.pi.pid` and `dev.pi.pid_start`, as for Claude's `claudePid` | every presence pass (30 s) |
-| unnamed scripted or RPC pi session (`pi-<id>`, `<host>-<pid>`; `hello.pid` is sent when pi's mode is not `tui`) | its process has exited, the same check. A dropped connection is not an exit | every presence pass |
-| unnamed owner-started session (`pi-<id>`, `claude-<id>`, `<host>-<pid>`) with no watched process | 3 days after its last contact: `dev.pi.last_seen` is written at each `hello` and when the registration ends. A puppet with no `last_seen` has it written then | hourly |
+| unnamed scripted or RPC pi session (`pi-<id>`; `hello.pid` is sent when pi's mode is not `tui`) | its process has exited, the same check. A dropped connection is not an exit | every presence pass |
+| unnamed owner-started session (`pi-<id>`, `claude-<id>`) with no watched process | 3 days after its last contact: `dev.pi.last_seen` is written at each `hello` and when the registration ends. A puppet with no `last_seen` has it written then | hourly |
 | named session | never automatically | |
 
 A process counts as exited when its pid is gone, its start token differs, or (on Linux) `/proc/<pid>/stat` shows a zombie. A `hello` whose pid has no readable start token is refused, naming the pid; a recorded pid with no token, or a live pid whose token cannot be read, fails that puppet's check, which is logged and retried by the next pass. A non-numeric `last_seen` fails the same way. One puppet's failure never stops the pass. Each finish re-reads the profile under the finish key and does nothing if the session is no longer due. It leaves `#peers`, which the passes enumerate, after the other rooms, the account data and the profile fields, and empties `last_seen`, `pid` and `pid_start` after that, so a finish that stops part way is finished by the next pass. A disconnect stamps `last_seen` only while the puppet is still in `#peers`.
@@ -146,7 +156,11 @@ A socket verb returns the error to its caller. A background call (presence, prof
 
 ## Socket protocol
 
-JSON lines. A request is `{id, verb, …}`, answered `{id, ok, result}` or `{id, ok: false, error, code}`; chatd sends `{push}` to a pi or subagent connection. A client opens with `hello {peer, kind, session, cwd, model?, claudePid?, pid?}`; `claudePid` is required for `kind: claude`, and `pid`, the session's own pid, is required for `kind: subagent` and sent by a scripted or RPC pi session (015/41). A Claude session's hooks connect per call: `hello` refreshes the registration and a changed `claudePid` replaces the old one. `register: false` attaches to an existing registration only (departure 2), which is how every CLI subcommand but the session-start and prompt hooks connects: a session that never registered fails.
+JSON lines. A request is `{id, verb, …}`, answered `{id, ok, result}` or `{id, ok: false, error, code}`; chatd sends `{push}` to a pi or subagent connection. A client opens with `hello {peer, kind, session, cwd, model?, claudePid?, pid?, register?}`; `claudePid` is required for `kind: claude`, and `pid`, the session's own pid, is required for `kind: subagent` and sent by a scripted or RPC pi session (015/41). A Claude session's hooks connect per call: `hello` refreshes the registration and a changed `claudePid` replaces the old one. A registering `hello` of any kind needs `session`, else it is refused naming the peer. A Claude `hello` is also refused while another live Claude session holds the name.
+
+`register: false` attaches to an existing registration only (departure 2), which is how every CLI subcommand but the session-start and prompt hooks connects. chatd finds it by `peer`, else by `session` for a Claude session: `--from <name>` sends the name, and the session-end and notification hooks, whose input carries no `session_title`, send the session id. Neither finding a registration fails with code `gone`. `HelloResult.session` returns the registration's session id, so a `send --wait` that loses chatd can register again.
+
+A registering Claude `hello` for a session already registered under another name (`/rename`, owner 2026-11-28) ends the old registration and registers the new name; the result carries `renamedFrom`, and the prompt hook tells the session its new name (owner 2026-11-29). The old puppet keeps its rooms and goes offline, and a watch under the old name exits 3. The old registration's unacked mail moves to the new one (owner 2026-11-29): the prompt hook shows it, and each ack moves the old puppet's `dev.pi.pushed` and `dev.pi.last_correspondent`, in the old puppet's own per-room order.
 
 | Verb | Shape |
 |---|---|
@@ -164,8 +178,8 @@ JSON lines. A request is `{id, verb, …}`, answered `{id, ok, result}` or `{id,
 
 `bun ~/Developer/pi-config/apps/chatd/cli.ts`:
 
-- `send --from claude-<sid> [--reply] [--require-online] [--wait <minutes>] <to> <text | ->`. `--wait` implies `--require-online`, takes one peer, and rejects non-positive or non-numeric minutes before sending.
-- `read`, `rooms`, `who`, `watch`, each with `--from claude-<sid>`.
+- `send --from <name> [--reply] [--require-online] [--wait <minutes>] <to> <text | ->`, where `<name>` is the session's chat name (§ Names). chatd takes the session from the live registration. `--wait` implies `--require-online`, takes one peer, and rejects non-positive or non-numeric minutes before sending.
+- `read`, `rooms`, `who`, `watch`, each with `--from <name>`.
 - `hook session-start | prompt | session-end | notification`; anything else exits 1.
 
 | Command | 0 | 1 | 2 | 3 | 4 |
@@ -175,7 +189,7 @@ JSON lines. A request is `{id, verb, …}`, answered `{id, ok, result}` or `{id,
 
 `watch` has no timeout. A watch started for a session already gone exits 3. The CLI names its Claude Code process as the nearest ancestor whose command is `claude` (premise P3, probed from a hook and from the Bash tool on 2026-11-28).
 
-**Hooks.** `prompt` prints and acks the pending pushed events, skipping a reply a live `--wait` owns, and nudges a watch when mail is pending and none is live. `notification` (015/34), for `permission_prompt`, `idle_prompt` and `elicitation_dialog`, DMs the owner from the session's puppet, `<display name> is waiting: <message>`, at most once per session and type until the next prompt hook. It runs `"async": true`, which does not block the session (premise P5, observed for `permission_prompt` and `idle_prompt` on 2026-11-28; the type list is code.claude.com/docs/en/hooks's).
+**Hooks.** `session-start` and `prompt` name the session from the hook input's `session_title` (omitted by Claude Code when the session has no name) and register it. `session-end` and `notification` find it by session id. `prompt` prints and acks the pending pushed events, skipping a reply a live `--wait` owns, and nudges a watch when mail is pending and none is live. After a `/rename` it tells the session its new name and to start its watch again. `notification` (015/34), for `permission_prompt`, `idle_prompt` and `elicitation_dialog`, DMs the owner from the session's puppet, `<display name> is waiting: <message>`, at most once per session and type until the next prompt hook. It runs `"async": true`, which does not block the session (premise P5, observed for `permission_prompt` and `idle_prompt` on 2026-11-28; the type list is code.claude.com/docs/en/hooks's).
 
 ## Hook setup
 
@@ -208,7 +222,7 @@ The line has three parts (decision 013, owner 2026-11-26). Waking the session is
 
 **(a) Claude only through Claude Code.** No pi provider or other harness uses the Claude subscription. Nothing launches a Claude session: no `claude -p` or SDK run from pi, chatd, cron or a hook. Claude Code is unmodified and is the only client that talks to Anthropic.
 
-**(b) No credential handling.** The CLI reads `session_id`, `cwd`, `message`, `notification_type` and `model` from hook stdin, and its own process ancestry from `/proc`. It reads nothing under `~/.claude`: no auth store, OAuth token or transcript. pi never holds Claude credentials, and Claude never receives pi's.
+**(b) No credential handling.** The CLI reads `session_id`, `session_title`, `cwd`, `message`, `notification_type` and `model` from hook stdin, and its own process ancestry from `/proc`. It reads nothing under `~/.claude`: no auth store, OAuth token or transcript. pi never holds Claude credentials, and Claude never receives pi's.
 
 **(c) Ordinary individual usage.** Wakes are bounded by the owner's tasks and peer traffic: a reply-wait's reply, exit or check-in, and a watch's DM or @mention. Room traffic never wakes a session (015/11).
 

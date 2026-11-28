@@ -8,10 +8,15 @@
 export type ClientKind = "pi" | "claude" | "subagent";
 
 export interface Hello {
-	peer: string;
+	/** The peer name. With `register: false`, optional when `session` finds the registration. */
+	peer?: string;
 	kind: ClientKind;
-	/** The session id: the presence status and `dev.pi.session`. */
-	session: string;
+	/**
+	 * The session id: the presence status and `dev.pi.session`. With `register:
+	 * false` and no `peer`, it finds a Claude registration (the session-end and
+	 * notification hooks do not know the session's name).
+	 */
+	session?: string;
 	/** A pi session's log file, when it has one: `dev.pi.session_file`. */
 	sessionFile?: string;
 	cwd: string;
@@ -19,7 +24,12 @@ export interface Hello {
 	claudePid?: number;
 	/** A scripted or RPC pi session's own pid (015/41): an unnamed one is finished when this process has exited. */
 	pid?: number;
-	/** False: attach to an existing registration only (every CLI subcommand but the registering hooks). */
+	/**
+	 * False: attach to an existing registration only, found by `peer`, else by
+	 * `session` (every CLI subcommand but the registering hooks). A `register`
+	 * hello for a Claude session already registered under another name ends that
+	 * registration (`/rename`).
+	 */
 	register?: boolean;
 }
 
@@ -44,10 +54,14 @@ export interface HelloResult {
 	peer: string;
 	userId: string;
 	displayName: string;
+	/** The registration's session id: a client that attached by name needs it to register again. */
+	session: string;
 	/** `dev.pi.last_correspondent` on the puppet: the model-error mail's recipient (decision external-tools/008). */
 	lastCorrespondent?: string;
 	/** `dev.pi.autoreply` on the puppet; on unless the session turned it off. */
 	autoreply: boolean;
+	/** The name this hello's Claude session was registered under until now (`/rename`). */
+	renamedFrom?: string;
 }
 
 export interface PeerEntry {

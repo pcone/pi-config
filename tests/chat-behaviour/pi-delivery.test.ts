@@ -7,7 +7,6 @@
  */
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "bun:test";
-import { hostname } from "node:os";
 import { scrubSubagentEnv } from "../helpers/subagent-env.ts";
 import { ADAPTERS } from "./adapters/index.ts";
 import { type Bus, type PiPeer, fresh, injectedWith } from "./bus.ts";
@@ -140,9 +139,29 @@ for (const adapter of ADAPTERS) {
 				expect(p.name).toBe(name);
 			}, 30_000);
 
-			it("a display name that is not name-shaped falls through to host-pid", async () => {
-				const p = await bus.connect("unused", "pi", { noEnvName: true, sessionName: "Refactor auth" });
-				expect(p.name).toBe(`${hostname()}-${process.pid}`);
+			it("a session name that is not name-shaped is slugged", async () => {
+				const tag = fresh("x");
+				const p = await bus.connect("unused", "pi", { noEnvName: true, sessionName: `Refactor Auth ${tag}` });
+				expect(p.name).toBe(`refactor-auth-${tag}`);
+			}, 30_000);
+
+			it("an unnamed session is pi-<session id>, the same name across two restarts", async () => {
+				const sessionId = crypto.randomUUID();
+				const first = await bus.connect("unused", "pi", { noEnvName: true, sessionId });
+				expect(first.name).toBe(`pi-${sessionId}`);
+				await bus.disconnect(first);
+				const second = await bus.connect("unused", "pi", { noEnvName: true, sessionId });
+				expect(second.name).toBe(first.name);
+			}, 30_000);
+
+			it("a PI_PEER_NAME that is invalid fails the session start, naming it", async () => {
+				let err: Error | undefined;
+				try {
+					await bus.connect("not a name!", "pi");
+				} catch (e) {
+					err = e as Error;
+				}
+				expect(err?.message).toContain('PI_PEER_NAME "not a name!"');
 			}, 30_000);
 		});
 

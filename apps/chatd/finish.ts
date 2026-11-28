@@ -10,10 +10,9 @@
  * finish and no socket verb.
  */
 
-import { hostname } from "node:os";
 import { type OwnerProbe, defaultOwnerProbe } from "../../extensions/lib/subagent-state.ts";
-import { escapeRegExp } from "./classify.ts";
 import { HomeserverError } from "./matrix.ts";
+import { SESSION_ID } from "./names.ts";
 import { type Core, DAY_MS, FINISH_REASON } from "./types.ts";
 
 /** An unnamed owner-started session is finished after this long out of contact. */
@@ -31,11 +30,10 @@ const PROFILE_FIELDS = ["dev.pi.kind", "dev.pi.session", "dev.pi.session_file", 
 const MARKER_FIELDS = ["dev.pi.last_seen", "dev.pi.pid", "dev.pi.pid_start"];
 /** Every account-data type chatd writes on a puppet. */
 const ACCOUNT_DATA = ["m.direct", "dev.pi.pushed", "dev.pi.invites_pushed", "dev.pi.last_correspondent", "dev.pi.autoreply"];
-const SESSION_ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 
-/** The names an owner-started session gets when nothing names it: `<kind>-<session id>`, and this host's `<host>-<pid>`. */
+/** The name a session gets when nothing names it: `<kind>-<session id>`. */
 export function isUnnamed(peer: string): boolean {
-	return new RegExp(`^(pi|claude)-${SESSION_ID}$`).test(peer) || new RegExp(`^${escapeRegExp(hostname())}-\\d+$`).test(peer);
+	return new RegExp(`^(pi|claude)-${SESSION_ID}$`).test(peer);
 }
 
 /** A subagent's name is its session id. */

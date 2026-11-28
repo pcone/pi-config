@@ -1,7 +1,7 @@
 # Seat checkout sync
 
-A seat starts its session in the clone itself (`~/Developer/tfd`,
-`~/Developer/tfd-d`). A clone days behind `origin` means the session's
+A seat starts its session in the clone itself (`~/Developer/tfd-delta`,
+`~/Developer/tfd-sigma`). A clone days behind `origin` means the session's
 `APPEND_SYSTEM.md`, docs and decision records are those of a checkout days old.
 This extension fetches and fast-forwards that checkout at `session_start`, and
 says so loudly when it cannot.
@@ -115,7 +115,7 @@ column is latency of the report, not of the first prompt.
 
 ## Not covered
 
-- A session started in a subdirectory of a seat (`~/Developer/tfd/docs`) is
+- A session started in a subdirectory of a seat (`~/Developer/tfd-delta/docs`) is
   `not-a-clone`. The checkout is synced by the session that starts at its top.
 - The fetch does not prune deleted remote branches, and adds no `--depth`.
 - Nothing syncs a `tfd`-style *registry* branch other than the branch's own
