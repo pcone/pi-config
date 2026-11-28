@@ -220,10 +220,13 @@ Both guard against mistakes, not a hostile process. Built as WO-2026-110. Runnin
 - `#ops`: certificate watch, chatd restarts, server alerts, heavy-slot contention.
 - `#bug-triage`: hand-offs to bug-triage, @mentioning it, in place of DMs.
 The owner defaults to mentions-only in every room but DMs, and follows `#owner-asks` and `#landings` fully.
+The owner holds power 100 in every room chatd creates, so he can notify the room (`@room` needs 50), kick, pin and set topics.
 
 43. **Threads collapse when an agent reads history.** A `read` transcript shows each thread as its root plus counts (replies, participants, last activity); the agent expands a thread by its root event id. Pushed messages stay whole (rule 38).
 
 **Ruling (owner, 2026-11-28, over Matrix).** Asked to review the room strategy, he was offered `#landings`, `#owner-asks` and `#ops`, and declined per-lane rooms earlier ("rooms are always topic based"). Scott: "#landings sounds good, *only* main branch pushed to remote counts though - landings before that shouldn't be recorded otherwise we'd double mention everything / #owner-asks sounds good, does matrix support threads? are we able to move answered owner asks into a separate room so that the asks channel *only* contains unanswered ones? / #ops agree too / I think doing dispatches to bug-triage as a room too might be a good idea for visibility?" On repost-and-delete: "yeah this all sounds good, make sure you repost, *then* delete". Offered the repo prefix (always), his default level and the archive rule, each recommended: "agree on all". Then: "can we also add a general chat? would be the sounding board for initial exploration of design ideas, kicking off implementation of something not covered by feature channels yet etc - small things could just live in threads there rather than going elsewhere / also - when agents read chat history, we should keep threads collapsed with just some stats on how many messages etc are in them - they can expand the specific threads if they're relevant".
+
+**Ruling (owner, 2026-11-29, over Matrix).** Asked how to tag everyone in a room, told `@room` needs power 50 and he held 0 in `#peers`, and offered power 100 in every chatd room, applied to `#peers` and `#dm-mirror` now: "yeah can you do that now". Applied 2026-11-29 to both rooms.
 
 **Recorder's reading (Claude, 2026-11-28).** Whether Element X shows threads is unchecked; `#owner-asks` relies on them, so it is probed on the owner's phone before that room is built.
 

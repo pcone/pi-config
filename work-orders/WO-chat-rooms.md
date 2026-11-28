@@ -21,6 +21,8 @@ The standing rooms exist and have one writer each. Topic rooms follow one naming
 
 10. **Disk alerts (015/45).** A 10-minute `statfs` of the dev box's `/` and `/tmp`: post to `#ops` at 80%, at 90% with an @mention of the owner, and once below 75%; one summary line per filesystem. Deferred, carried by a register row added at dispatch: the VPS's disk, via a reporter in the infra repo.
 
+11. **Owner power (015/42).** `ownedRoom` creates every room with the owner at power 100. `#peers` and `#dm-mirror` were raised by hand on 2026-11-29; a startup check keeps each owned room's owner entry at 100.
+
 ## Open questions
 
 - **Q-a, Element X threads.** `#owner-asks` relies on threads. Probe on the owner's phone before Change 3 is built: reply in a thread from Element X, and check that the event carries `m.relates_to.rel_type: m.thread`.
