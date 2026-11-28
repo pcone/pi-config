@@ -1,5 +1,5 @@
 // LIVE-NETWORK: this file makes real billed LLM calls on every full `bun test` run.
-// Provider/model: openrouter/deepseek/deepseek-v4-flash (OpenRouter canonical `-20260423`),
+// Provider/model: opencode-go/deepseek-v4.1-flash, the fleet route (owner 2026-11-29),
 // authorized from the live `~/.pi/agent/auth.json`.
 // Invisible to session-log attribution: the sessions run via `SessionManager.inMemory`,
 // so no transcript is persisted (~4 live prompts per adapter per run).

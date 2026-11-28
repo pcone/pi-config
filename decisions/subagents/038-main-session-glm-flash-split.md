@@ -22,6 +22,10 @@ settings WIP). This fills 037's "user session + orchestrators → owner's choice
 > the caller's model through a method pi lacks), and asked whether pi's default should also move
 > to OpenCode Go: "yeah agree". The default is `opencode-go/deepseek-v4.1-flash`. The oracle names
 > OpenRouter in its own frontmatter and is unaffected.
+> The live-network tests move to the same route, offered as A with OpenRouter credit as B: "yeah
+> agree on A". On that model, checkpoint row M10 fails because the model re-reads files the
+> injection carried. Offered marking it a known failure handed to bug-triage (A) or keeping it on
+> OpenRouter (B): "agree on A".
 
 **Driver:** [model-tiers/005](../model-tiers/005-shared-allowance-not-buckets.md) (one shared
 weighted allowance, meter = `Σ real$ ÷ listedLimit`) + the first `seat_burn.py` window

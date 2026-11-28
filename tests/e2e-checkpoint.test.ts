@@ -1,5 +1,5 @@
 // LIVE-NETWORK: this file makes real billed LLM calls on every full `bun test` run.
-// Provider/model: openrouter/deepseek/deepseek-v4-flash (OpenRouter canonical `-20260423`),
+// Provider/model: opencode-go/deepseek-v4.1-flash, the fleet route (owner 2026-11-29),
 // authorized from the live `~/.pi/agent/auth.json`.
 // Invisible to session-log attribution: sessions run via `SessionManager.inMemory`, so no
 // transcript is persisted; in-test compaction rides the same model (~20–30 requests per run).
@@ -261,8 +261,8 @@ async function setupSession(opts?: { keepRecentTokens?: number }) {
 		authPath: join(getAgentDir(), "auth.json"),
 		modelsPath: join(getAgentDir(), "models.json"),
 	});
-	const model = modelRuntime.getModel("openrouter", "deepseek/deepseek-v4-flash");
-	if (!model) throw new Error("Model openrouter/deepseek/deepseek-v4-flash not found");
+	const model = modelRuntime.getModel("opencode-go", "deepseek-v4.1-flash");
+	if (!model) throw new Error("Model opencode-go/deepseek-v4.1-flash not found");
 
 	const loader = new DefaultResourceLoader({
 		cwd: tmpCwd,
@@ -1557,7 +1557,9 @@ describe("checkpoint: the injection is what answers", () => {
 	});
 	afterAll(async () => env.cleanup());
 
-	it("M10: answers all 5 needles with no post-compaction read, needle never in the kept tail", async () => {
+	// Known failure (owner 2026-11-29): deepseek-v4.1-flash re-reads the injected files after
+	// compaction; handed to bug-triage. `it.failing` turns red once the re-read is fixed: drop it then.
+	it.failing("M10: answers all 5 needles with no post-compaction read, needle never in the kept tail", async () => {
 		const { session, sessionManager } = env;
 
 		// Read a window containing each needle, without putting it in any text.

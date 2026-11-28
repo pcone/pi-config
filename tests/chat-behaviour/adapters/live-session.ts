@@ -1,6 +1,6 @@
 /**
  * A real pi agent session with a transport's extension loaded, for the
- * LIVE-NETWORK rows: real billed model calls (openrouter/deepseek/deepseek-v4-flash,
+ * LIVE-NETWORK rows: real billed model calls (opencode-go/deepseek-v4.1-flash,
  * authorized from the live `~/.pi/agent/auth.json`). `SessionManager.inMemory`,
  * so no transcript is persisted.
  */
@@ -50,8 +50,8 @@ export async function startLiveSession(spec: {
 		authPath: join(getAgentDir(), "auth.json"),
 		modelsPath: join(getAgentDir(), "models.json"),
 	});
-	const model = modelRuntime.getModel("openrouter", "deepseek/deepseek-v4-flash");
-	if (!model) throw new Error("Model openrouter/deepseek/deepseek-v4-flash not found");
+	const model = modelRuntime.getModel("opencode-go", "deepseek-v4.1-flash");
+	if (!model) throw new Error("Model opencode-go/deepseek-v4.1-flash not found");
 	const loader = new DefaultResourceLoader({
 		cwd,
 		agentDir,
