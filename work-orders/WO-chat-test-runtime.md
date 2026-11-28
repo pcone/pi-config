@@ -4,7 +4,7 @@ Asked by the owner on 2026-11-29 over Matrix: "can you schedule a review of our 
 
 ## When
 
-Next after `WO-peers-membership.md` lands, and before `WO-seat-names.md` and `WO-chat-rooms.md` add more rows. It absorbs the S4 preparatory item in `WO-matrix-bridge.md`, the shared test server (WO-2026-107 § Landing rulings).
+After `WO-chat-rooms.md` lands, once the chat is set up (owner 2026-11-29: "yeah I want to wait until everything is set up before we do that"). It absorbs the S4 preparatory item in `WO-matrix-bridge.md`, the shared test server (WO-2026-107 § Landing rulings).
 
 ## Scope
 
