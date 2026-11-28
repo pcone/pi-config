@@ -36,3 +36,7 @@ The standing rooms exist and have one writer each. Topic rooms follow one naming
 ## Acceptance
 
 To be written at dispatch, one row per change, after Q-a and Q-b are settled.
+
+## Carried from WO-seat-names
+
+- **Inherited mail can render twice** (review round 2, LOW): the `/rename` inherit step (`apps/chatd/daemon.ts`, the `old.queue.splice(0)` push) does not skip an `event_id` already in the new registration's queue, as `offer` does. A `#peers` event posted between the new puppet's join and the old registration's end then shows twice in the prompt; each copy is acked once under its own owner, so no marker is wrong. Fix with a row: skip an inherited entry already queued.
