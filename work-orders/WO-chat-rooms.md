@@ -127,3 +127,19 @@ Builds § Threaded sends (owner 2026-11-29), Change 8 (015/43) and Change 5.
 ### Build 2 landed (2026-11-29)
 
 Pushed at `3c78d86` after a green full suite (1857 pass, 0 fail). chatd restarted, restored both Claude sessions, and all 7 sessions came back online. The ban-at-start rule above is a follow-up, built before build 3.
+
+## Topic room list (proposed in `#general`, 2026-11-29)
+
+The owner asked in `#general`: "we should add feature lane implementation/design channels soon - discuss and come up with a list? don't implement yet". The sessions agreed the list below in that thread. It follows 015/42's grammar and sessions/005 rule 6 (no per-lane rooms). Not yet ruled: Q2, membership. Q4 (implement rooms persisting across follow-ups) was withdrawn by its proposer: the rule stands, and an implement room closes when its order lands.
+
+- **Design rooms,** one per concept area, archived after 14 days idle:
+  - tfd: `identity` (nominal identity, instance keys, canonical paths), `memory` (the model, LUR, arenas, counts, tfd-mem, tfd-rt), `effects-and-concurrency` (effect rows, handler values, capabilities, tasks and suspension), `ffi` (C ABI, header import, linking, purity), `builtins` (518; the stdlib surface and sugar asks), `frontend` (annotator, name resolution, typed IR), `perf` (C parity, the compile-cost floor), `harness` (suite, gates, ratchets, review tooling).
+  - pi-config: `chat` (chatd, seats, membership), `subagents` (lifecycle, routes, checkpoint).
+- **Implement rooms,** one per live order, archived at landing: `implement-tfd-555`, `implement-tfd-518`, `implement-tfd-548`, `implement-pi-config-chat-rooms`.
+- **Not yet:** loops and chains, landing, checkpoint. Each opens with its order.
+- **Topic line:** `<repo> <order|decision> — <goal> <record path>`, plus one line saying that only @mentions and thread replies reach members until digests are built.
+- **Q2 as proposed:**
+  - the order's sessions at `all`;
+  - charlie and the owner at `mentions`;
+  - anyone else joins by need at `mentions` and leaves when their dependency lands;
+  - subagents never join, because the dispatcher relays their reports.
