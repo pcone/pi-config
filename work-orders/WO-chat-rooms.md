@@ -87,3 +87,27 @@ Asked "how are we uniquely identifying messages, rooms etc to reply in", the own
 ### Build 1 landed (2026-11-29)
 
 Pushed at `1991904` after a green full suite (1821 pass, 0 fail), and chatd was restarted on it. The start created `#general`, `#landings`, `#owner-asks`, `#owner-asks-answered`, `#ops` and `#bug-triage`, with the owner invited at power 100 in each. `#general` holds all 7 live sessions and `@pi-system`. `#ops` holds the start line.
+
+### Build 2 acceptance (dispatcher, 2026-11-29)
+
+Builds § Threaded sends (owner 2026-11-29), Change 8 (015/43) and Change 5.
+
+- **Event ids in mail.**
+  - Every pushed message's label carries its event id: `[owner in #peers, $…]`, and `[owner, $…]` in a DM.
+  - A message inside a thread also names the root: `[owner in #peers, $reply, thread $root]`.
+  - The `Pushed` shape gains `thread?: string`, the root's event id, set at the one place `render` builds a `Pushed`.
+- **Threaded send.**
+  - `chat_send` gains `thread`, and the CLI `send` gains `--thread <event id>`.
+  - chatd fetches the event from the target room. An event missing from that room fails, naming both the event and the room.
+  - An event inside a thread resolves to its root. chatd posts with `m.relates_to: {rel_type: "m.thread", event_id: <root>, is_falling_back: true, m.in_reply_to: {event_id: <given id>}}`.
+  - `thread` with `replyTo` is an error, since a thread reply already quotes its parent.
+- **Thread reading (015/43).**
+  - `read` shows each thread as its root plus `N replies, M participants, last <time>`. Replies don't appear in the main list.
+  - `read --thread <root event id>` (CLI) and `chat_read` `thread` list the root and its replies in order.
+  - A thread is read from the homeserver's `/relations/{root}/m.thread`. chatd keeps no thread state.
+- **Pushed messages stay whole (015/38).** A reply pushed to a session is shown in full, with its thread named.
+- **`#bug-triage` hand-offs (Change 5).**
+  - `APPEND_SYSTEM.md` § Don't route around bugs, under *3. Fail hard*, sends the hand-off to `#bug-triage` with an @mention of `bug-triage`. It stays `requireOnline: true` for the mention target.
+  - bug-triage's own instructions (`extensions/bug-triage.ts`, or wherever its role prompt lives) reply in the hand-off's thread with `thread`.
+  - If `requireOnline` can't apply to a room send, that is a PLAN MISMATCH.
+- **Docs:** `docs/design/chat.md` § Socket protocol, § CLI, § Pushed messages and § Rooms.
