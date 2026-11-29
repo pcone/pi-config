@@ -48,45 +48,61 @@ export class DiskWatch {
 		private readonly owned: OwnedRooms,
 	) {}
 
+	/**
+	 * Every configured path gets a level: the stored one, else `ok` (no crossing seen yet,
+	 * docs/design/chat.md § Disk alerts). A stored level outside the table fails the start.
+	 */
 	async load(): Promise<void> {
 		const stored = (await this.core.hs.accountData<Record<string, unknown>>(this.core.systemUser, ACCOUNT_DATA)) ?? {};
 		for (const [path, level] of Object.entries(stored)) {
 			if (!isDiskLevel(level)) throw new Error(`chatd cannot start: ${ACCOUNT_DATA} holds ${JSON.stringify(level)} for ${path}, not a disk level`);
-			this.levels[path] = level;
 		}
+		this.levels = {};
+		for (const path of this.core.config.disk.paths) this.levels[path] = (stored[path] as DiskLevel | undefined) ?? "ok";
 	}
 
 	/**
 	 * One pass over every configured path, one at a time: the pass at start and a
-	 * later one must not both post a crossing. A path that cannot be read or posted
-	 * does not stop the others; the pass then throws, naming each, and the next pass retries.
+	 * later one must not both post a crossing. A path whose post fails does not stop
+	 * the others: its failure is returned, and the next pass retries the post. A path
+	 * whose `statfs` fails is returned the same way, or with `strict` (the pass at
+	 * start) throws, naming the path.
 	 */
-	run(): Promise<void> {
+	run(strict: boolean): Promise<string[]> {
 		return this.core.serial("disk-watch", async () => {
 			const read = this.core.deps.statfs ?? statfs;
 			const failed: string[] = [];
 			for (const path of this.core.config.disk.paths) {
+				let pct: number;
 				try {
-					await this.observe(path, usedPct(await read(path)));
+					pct = usedPct(await read(path));
 				} catch (err) {
-					failed.push(`${path}: ${(err as Error).message}`);
+					const what = `statfs of ${path} failed: ${(err as Error).message}`;
+					if (strict) throw new Error(`chatd cannot start: ${what}`);
+					failed.push(what);
+					continue;
+				}
+				try {
+					await this.observe(path, pct);
+				} catch (err) {
+					failed.push(`the post for ${path} failed: ${(err as Error).message}`);
 				}
 			}
-			if (failed.length > 0) throw new Error(`disk watch failed for ${failed.join("; ")}`);
+			return failed;
 		});
 	}
 
 	private async observe(path: string, pct: number): Promise<void> {
 		const cfg = this.core.config.disk;
-		// A path never observed holds no crossing yet (docs/design/chat.md § Disk alerts).
-		const before = this.levels[path] ?? "ok";
+		const before = this.levels[path];
+		if (before === undefined) throw new Error(`disk watch: ${path} has no level; load() gives each configured path one`);
 		const thresholds: [DiskLevel, number][] = [["critical", cfg.criticalPct], ["warn", cfg.warnPct], ["ok", -Infinity]];
 		// `ok` is the floor of the ladder, so every reading reaches a level.
 		const reached = thresholds.find(([, at]) => pct >= at)![0];
 		const after = RANK[reached] > RANK[before] ? reached : pct < cfg.clearPct ? "ok" : before;
 		if (after === before) return;
 		const post = POSTS[after];
-		await this.owned.opsPost(`${path} is ${Math.round(pct)}% full on ${hostname()} (${post.say(cfg)}).`, post.mention);
+		await this.owned.opsPost(`${path} is ${pct.toFixed(1)}% full on ${hostname()} (${post.say(cfg)}).`, post.mention);
 		const next = { ...this.levels, [path]: after };
 		await this.core.hs.putAccountData(this.core.systemUser, ACCOUNT_DATA, next);
 		this.levels = next;

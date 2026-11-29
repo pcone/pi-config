@@ -12,7 +12,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../../apps/chatd/config.ts";
 import { Chatd } from "../../apps/chatd/daemon.ts";
-import { DISK_PASS_MS } from "../../apps/chatd/disk.ts";
+import { DISK_PASS_MS, DiskWatch } from "../../apps/chatd/disk.ts";
+import type { OwnedRooms } from "../../apps/chatd/owned.ts";
+import type { Core } from "../../apps/chatd/types.ts";
 import { OWNED_ALIASES } from "../../apps/chatd/rooms.ts";
 import { type TestChatd, startChatdWithHomeserver } from "../helpers/chatd.ts";
 import { childEnv, scrubSubagentEnv } from "../helpers/subagent-env.ts";
@@ -111,6 +113,18 @@ chatRows("the table of owned rooms (015/42)", () => {
 		expect((await powerLevels(general)).users?.[owner()]).toBeUndefined();
 		await t.restart();
 		for (const room of [ops, general, dmMirror]) expect((await powerLevels(room)).users?.[owner()]).toBe(100);
+	}, 60_000);
+
+	it("a start never lowers anyone: the owner above 100 and another user keep their levels", async () => {
+		const landings = await ownedRoom(t, "landings");
+		const other = `@someone:${t.hs.serverName}`;
+		const pl = await powerLevels(landings);
+		pl.users = { ...pl.users, [owner()]: 150, [other]: 60 };
+		expect((await asCall(t, "PUT", `/_matrix/client/v3/rooms/${q(landings)}/state/m.room.power_levels`, sys(), pl)).status).toBe(200);
+		await t.restart();
+		const after = (await powerLevels(landings)).users;
+		expect(after?.[owner()]).toBe(150);
+		expect(after?.[other]).toBe(60);
 	}, 60_000);
 });
 
@@ -298,4 +312,94 @@ chatRows("disk alerts (015/45)", () => {
 		await until("the timer's pass to post 90%", async () => (await posts()) === 3);
 		await t.restart({});
 	}, 60_000);
+
+	it("a path whose statfs throws is logged and the other path still posts", async () => {
+		await t.restart({ CHATD_DISK_PATHS: "/ok,/broken", TEST_STATFS: JSON.stringify({ "/ok": 10, "/broken": 10 }) });
+		expect(await t.control("statfs-fail /broken")).toBe("statfs failing");
+		await set("/ok", 85);
+		expect(await crossings("/ok")).toHaveLength(1);
+		expect(await crossings("/broken")).toHaveLength(0);
+		expect(t.log()).toContain("statfs of /broken failed");
+		await t.restart({});
+	}, 60_000);
+
+	it("a failed #ops post leaves the level unchanged, and the next pass retries the post", async () => {
+		await t.restart({ CHATD_DISK_PATHS: "/failpost", TEST_STATFS: JSON.stringify({ "/failpost": 10 }) });
+		const stored = async () => (await asCall(t, "GET", `/_matrix/client/v3/user/${q(sys())}/account_data/dev.pi.disk_alerts`, sys())).json["/failpost"];
+		expect(await t.control("statfs /failpost 85")).toBe("statfs set");
+		expect(await t.control("failops 1")).toBe("ops posts failing");
+		expect(await t.control("disk")).toBe("disk done");
+		expect(await crossings("/failpost")).toHaveLength(0);
+		expect(await stored()).toBeUndefined();
+		expect(t.log()).toContain("the post for /failpost failed");
+		expect(await t.control("disk")).toBe("disk done");
+		expect(await crossings("/failpost")).toHaveLength(1);
+		expect(await stored()).toBe("warn");
+		await t.restart({});
+	}, 60_000);
+
+	it("a stored level outside the table fails the start, naming it", async () => {
+		await t.stop();
+		const put = (content: unknown) => asCall(t, "PUT", `/_matrix/client/v3/user/${q(sys())}/account_data/dev.pi.disk_alerts`, sys(), content);
+		const kept = (await asCall(t, "GET", `/_matrix/client/v3/user/${q(sys())}/account_data/dev.pi.disk_alerts`, sys())).json;
+		expect((await put({ "/": "bogus" })).status).toBe(200);
+		try {
+			await expect(t.start()).rejects.toThrow('holds "bogus" for /, not a disk level');
+		} finally {
+			await t.kill();
+			expect((await put(kept)).status).toBe(200);
+		}
+		await t.start();
+	}, 60_000);
+
+	it("a configured path whose statfs throws at start fails the start, naming the path", async () => {
+		try {
+			await expect(t.restart({ CHATD_DISK_PATHS: "/bad", TEST_STATFS_FAIL: JSON.stringify(["/bad"]) })).rejects.toThrow("statfs of /bad failed");
+		} finally {
+			await t.kill();
+		}
+		await t.start({});
+	}, 60_000);
+});
+
+/** `DiskWatch` against a stub `Core`: the level of each configured path, and that a path without one is a failure. */
+describe("DiskWatch units", () => {
+	function stub(bfreeAvail: number) {
+		const posts: string[] = [];
+		const core = {
+			systemUser: "@pi-system:x",
+			config: { disk: { paths: ["/a"], warnPct: 80, criticalPct: 90, clearPct: 75 } },
+			deps: { statfs: async () => ({ blocks: 1000, bfree: bfreeAvail, bavail: bfreeAvail }) },
+			serial: <T>(_k: string, fn: () => Promise<T>) => fn(),
+			hs: {
+				accountData: async () => undefined,
+				putAccountData: async () => {},
+			},
+		} as unknown as Core;
+		const owned = { opsPost: async (text: string) => void posts.push(text) } as unknown as OwnedRooms;
+		return { watch: new DiskWatch(core, owned), posts };
+	}
+
+	it("load gives each configured path the level ok, so the first reading above the warn threshold posts", async () => {
+		const { watch, posts } = stub(151);
+		await watch.load();
+		expect(await watch.run(true)).toEqual([]);
+		expect(posts).toHaveLength(1);
+	});
+
+	it("a path with no level is a failure, not a default", async () => {
+		const { watch, posts } = stub(151);
+		const failed = await watch.run(false);
+		expect(failed).toHaveLength(1);
+		expect(failed[0]).toContain("/a has no level");
+		expect(posts).toEqual([]);
+	});
+
+	it("the percentage prints with one decimal, so it does not contradict the threshold beside it", async () => {
+		// 849 of 1000 blocks used: 84.9%, which a rounded 85% would present as above a threshold it is under.
+		const { watch, posts } = stub(151);
+		await watch.load();
+		await watch.run(true);
+		expect(posts[0]).toContain("84.9% full");
+	});
 });

@@ -15,7 +15,8 @@
  *   TEST_KEY_HOLD_MS     hold each finish key once taken, so a hello and a finish meet on it
  *   TEST_BACKLOG_HOLD_MS hold each registration before its backlog, so a row can send mail in that window
  *   TEST_FAIL_FINISH     `rooms:N` or `profile:N`: stop N finishes part way, after the rooms or after the profile fields
- * stdin control lines: sweep, cert, presence, finish (the finish sweep), skew <ms> (advance the clock), statfs <path> <pct> (set a path's percent used), disk (the disk pass)
+ *   TEST_STATFS_FAIL     JSON list of paths whose statfs throws
+ * stdin control lines: sweep, cert, presence, finish (the finish sweep), skew <ms> (advance the clock), statfs <path> <pct> (set a path's percent used), statfs-fail <path> (its statfs then throws), failops <n> (fail the next n #ops posts), disk (the disk pass)
  */
 
 import { loadConfig } from "../../apps/chatd/config.ts";
@@ -23,6 +24,8 @@ import { startChatd } from "../../apps/chatd/main.ts";
 
 let offset = Number(process.env.TEST_NOW_OFFSET_MS ?? 0);
 const used: Record<string, number> = JSON.parse(process.env.TEST_STATFS ?? "{}");
+const unreadable = new Set<string>(JSON.parse(process.env.TEST_STATFS_FAIL ?? "[]"));
+const failOpsPosts = { times: 0 };
 const chatd = await startChatd(loadConfig(), {
 	now: () => Date.now() + offset,
 	checkCertificate: async () => {
@@ -33,7 +36,9 @@ const chatd = await startChatd(loadConfig(), {
 	presencePassMs: process.env.TEST_PRESENCE_PASS_MS ? Number(process.env.TEST_PRESENCE_PASS_MS) : undefined,
 	sweepMs: process.env.TEST_SWEEP_MS ? Number(process.env.TEST_SWEEP_MS) : undefined,
 	diskPassMs: process.env.TEST_DISK_PASS_MS ? Number(process.env.TEST_DISK_PASS_MS) : undefined,
+	failOpsPosts,
 	statfs: async (path) => {
+		if (unreadable.has(path)) throw new Error("test seam: statfs fails");
 		const pct = used[path] ?? 10;
 		return { blocks: 1000, bfree: 1000 - pct * 10, bavail: 1000 - pct * 10 };
 	},
@@ -67,6 +72,14 @@ for await (const line of console) {
 		const [, path, pct] = line.split(" ");
 		used[path] = Number(pct);
 		console.log("statfs set");
+	}
+	if (line.startsWith("statfs-fail ")) {
+		unreadable.add(line.slice(12));
+		console.log("statfs failing");
+	}
+	if (line.startsWith("failops ")) {
+		failOpsPosts.times = Number(line.slice(8));
+		console.log("ops posts failing");
 	}
 	if (line === "disk") {
 		await chatd.diskWatch();

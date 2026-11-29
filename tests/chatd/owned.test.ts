@@ -44,6 +44,7 @@ function stubCore(opts: { failEnsure?: boolean; failAlert?: boolean; failFor?: s
 		log: (line: string) => logs.push(line),
 		serial: <T>(_key: string, fn: () => Promise<T>) => fn(),
 		roomId: (alias: string) => `!${alias}:test.local`,
+		deps: {},
 	} as unknown as Core;
 	return { owned: new OwnedRooms(core), calls, logs };
 }

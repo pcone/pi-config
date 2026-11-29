@@ -8,7 +8,7 @@
 import { randomUUID } from "node:crypto";
 import type { MatrixEvent } from "./matrix.ts";
 import { localOf } from "./names.ts";
-import { OWNED_ALIASES, OWNER_POWER, type OwnedAlias, PUPPET_ROOMS } from "./rooms.ts";
+import { OWNED_ALIASES, OWNER_POWER, type OwnedAlias, PUPPET_ROOMS, roomLabel } from "./rooms.ts";
 import { type Core, DAY_MS, FINISH_REASON, SHARED_HISTORY } from "./types.ts";
 
 export const MIRROR_SWEEP_MS = 3_600_000;
@@ -119,7 +119,7 @@ export class OwnedRooms {
 			members = await hs.memberships(systemUser, peersRoom);
 		} catch (err) {
 			// chatd cannot tell who left `#peers`, so it does not start (015/41).
-			throw new Error(`chatd cannot start: the member list of #peers could not be read: ${(err as Error).message}`);
+			throw new Error(`chatd cannot start: the member list of ${roomLabel("peers")} could not be read: ${(err as Error).message}`);
 		}
 		for (const [user, m] of Object.entries(members)) {
 			const lapsed =
@@ -131,7 +131,7 @@ export class OwnedRooms {
 			try {
 				await this.ensurePeers(user);
 			} catch (err) {
-				await this.rejoinFailed(user, "#peers", "at start", err);
+				await this.rejoinFailed(user, roomLabel("peers"), "at start", err);
 			}
 		}
 		// Read again: the membership after the restore is what the other puppet rooms follow.
@@ -140,7 +140,7 @@ export class OwnedRooms {
 			try {
 				await this.ensurePuppet(user);
 			} catch (err) {
-				await this.rejoinFailed(user, "its puppet rooms", "at start", err);
+				await this.rejoinFailed(user, PUPPET_ROOMS.map(roomLabel).join(" and "), "at start", err);
 			}
 		}
 	}
@@ -169,7 +169,7 @@ export class OwnedRooms {
 		try {
 			await this.ensurePeers(user);
 		} catch (err) {
-			await this.rejoinFailed(user, "#peers", `after a ${membership}`, err);
+			await this.rejoinFailed(user, roomLabel("peers"), `after a ${membership}`, err);
 		}
 	}
 
@@ -177,19 +177,19 @@ export class OwnedRooms {
 	private async rejoinFailed(user: string, room: string, when: string, err: unknown): Promise<void> {
 		this.core.log(`chatd: could not put ${user} back in ${room} ${when}: ${(err as Error).message}`);
 		try {
-			await this.alert(`chatd could not put ${user} back in ${room} ${when}: ${(err as Error).message}. The next start retries it.`);
+			await this.opsPost(`chatd could not put ${user} back in ${room} ${when}: ${(err as Error).message}. The next start retries it.`);
 		} catch (alertErr) {
 			this.core.log(`chatd: could not alert #ops about ${user}: ${(alertErr as Error).message}`);
 		}
 	}
 
-	/** Tell the owner something needs him, in `#ops` (015/42). */
-	alert(text: string): Promise<void> {
-		return this.opsPost(text);
-	}
-
-	/** Post a line to `#ops` as `@pi-system`; `mention` also notifies the owner. */
+	/** Post a line to `#ops` as `@pi-system` (015/42); `mention` also notifies the owner. */
 	async opsPost(text: string, mention = false): Promise<void> {
+		const seam = this.core.deps.failOpsPosts;
+		if (seam && seam.times > 0) {
+			seam.times--;
+			throw new Error("test seam: the #ops post fails");
+		}
 		const { hs, systemUser, config } = this.core;
 		const body = mention ? `${config.owner} ${text}` : text;
 		const content: Record<string, unknown> = { msgtype: "m.text", body };

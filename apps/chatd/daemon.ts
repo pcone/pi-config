@@ -107,6 +107,9 @@ export class Chatd implements Core {
 		await this.disk.load();
 		this.roomIds = await this.owned.ensureRooms();
 		await this.owned.reconcilePeers();
+		// A failed post or an unreadable disk path fails the start here, before the socket and the timers exist.
+		await this.owned.opsPost(`chatd started, socket ${this.config.socket}, appservice ${this.config.listen.host}:${this.config.listen.port}.`);
+		this.logDiskFailures(await this.disk.run(true));
 		// Before the socket opens: a client that connects finds its session registered.
 		await this.restoreClaudeSessions();
 		this.http = Bun.serve({
@@ -121,11 +124,7 @@ export class Chatd implements Core {
 		this.timers.push(setInterval(() => void this.diskWatch(), this.deps.diskPassMs ?? DISK_PASS_MS));
 		this.timers.push(setInterval(() => void this.finisher.sweepStale().catch((err) => this.log(`chatd: stale sweep failed; the next pass retries: ${(err as Error).message}`)), this.deps.staleSweepMs ?? STALE_SWEEP_MS));
 		void this.certificateWatch();
-		void this.diskWatch();
-		const listening = `listening on ${this.config.socket} and ${this.config.listen.host}:${this.config.listen.port}`;
-		// Posted before the listening line, which a row (and an operator) reads as "up".
-		await this.owned.opsPost(`chatd started, ${listening}.`);
-		this.log(`chatd: ${listening}`);
+		this.log(`chatd: listening on ${this.config.socket} and ${this.config.listen.host}:${this.config.listen.port}`);
 	}
 
 	roomId(alias: OwnedAlias): string {
@@ -151,9 +150,13 @@ export class Chatd implements Core {
 		return this.owned.certificateWatch();
 	}
 
-	/** The disk pass: on its own timer, at start, and here for a row. A pass that fails is logged; the next one retries. */
-	diskWatch(): Promise<void> {
-		return this.disk.run().catch((err) => this.log(`chatd: ${(err as Error).message}; the next pass retries`));
+	/** The disk pass: on its own timer, and here for a row. A path that fails is logged; the next pass retries it. */
+	async diskWatch(): Promise<void> {
+		this.logDiskFailures(await this.disk.run(false));
+	}
+
+	private logDiskFailures(failed: string[]): void {
+		for (const f of failed) this.log(`chatd: disk watch: ${f}; the next pass retries`);
 	}
 
 	/** Both finish passes at once (015/41): the test entry point. Process exits run in each presence pass, the 3-day mark hourly. */

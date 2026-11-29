@@ -25,6 +25,9 @@ export const OWNED_ROOMS = {
 export type OwnedAlias = keyof typeof OWNED_ROOMS;
 
 export const OWNED_ALIASES = Object.keys(OWNED_ROOMS) as OwnedAlias[];
+/** A room as people name it, `#alias`. */
+export const roomLabel = (alias: OwnedAlias): string => `#${alias}`;
+
 /** The rooms every puppet is in, in table order. */
 export const PUPPET_ROOMS = OWNED_ALIASES.filter((alias) => OWNED_ROOMS[alias].puppets);
 

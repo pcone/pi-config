@@ -30,6 +30,8 @@ export interface Deps {
 	presencePassMs?: number;
 	sweepMs?: number;
 	diskPassMs?: number;
+	/** Test seam: fail this many `#ops` posts, so a row can see what a failed post leaves. */
+	failOpsPosts?: { times: number };
 	/** Test seam: the filesystem's block counts, as `statfs` answers them. */
 	statfs?: (path: string) => Promise<{ blocks: number; bfree: number; bavail: number }>;
 	/** Test seam: hold each ack this long, so two readers can take one event. */

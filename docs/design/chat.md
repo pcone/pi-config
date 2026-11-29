@@ -168,17 +168,17 @@ At start and daily, chatd reads the homeserver certificate's `notAfter` over TLS
 
 ## `#ops` posts
 
-`OwnedRooms.opsPost` is the one way chatd posts to `#ops`: an `m.text` (a notice would not notify), with the owner @mentioned (`m.mentions`) where the post asks for him. Each start posts one line. `system_mail` stays a DM: it mails a session, not the owner.
+`OwnedRooms.opsPost` is the one way chatd posts to `#ops`: an `m.text` (a notice would not notify), with the owner @mentioned (`m.mentions`) where the post asks for him. Each start posts one line, after the rooms are found and before the socket and timers come up, so a failed post fails the start. `system_mail` stays a DM: it mails a session, not the owner.
 
 ## Disk alerts (015/45)
 
-Every 10 minutes, and once at start, `DiskWatch` reads `statfs` of each path in `CHATD_DISK_PATHS` on the box chatd runs on. Usage is `df`'s: used blocks over used plus available. Each path holds one level, `ok`, `warn` or `critical`, and posts to `#ops` as it changes, one line per path. The levels, their severity order and what each posts are one table in `disk.ts`; a stored level outside it fails the start.
+Every 10 minutes, and once at start before the socket opens, `DiskWatch` reads `statfs` of each path in `CHATD_DISK_PATHS` on the box chatd runs on. Usage is `df`'s: used blocks over used plus available. Each path holds one level, `ok`, `warn` or `critical`, and posts to `#ops` as it changes, one line per path. The levels, their severity order and what each posts are one table in `disk.ts`; a stored level outside it fails the start.
 
 - `ok` to `warn` at the warn threshold (80%): a post.
 - Any level below `critical` to `critical` at 90%: a post that @mentions the owner.
 - `warn` or `critical` to `ok` below 75%: a post.
 
-Between 75% and 90% nothing posts, so a path near a threshold does not repeat itself: a level is left only by the clear. A path never seen starts at `ok`. The levels are kept in `@pi-system`'s account data `dev.pi.disk_alerts`, written after the post, so a restart repeats nothing and a failed write repeats one post. A path whose `statfs` or post fails is logged with the others' results; the next pass retries it. The VPS's disk is not watched (`docs/TODO.md` § Chat deferrals).
+Between 75% and 90% nothing posts, so a path near a threshold does not repeat itself: a level is left only by the clear. `load()` gives each configured path its stored level, else `ok` (no crossing seen yet); a path with no level is an error, not a default. The levels are kept in `@pi-system`'s account data `dev.pi.disk_alerts`, written after the post, so a restart repeats nothing and a failed write repeats one post. A path whose post fails keeps its level, and the next pass retries the post. A path whose `statfs` fails at start fails the start, naming it; a later `statfs` failure is logged and retried with the others' results. The percentage prints with one decimal. The VPS's disk is not watched (`docs/TODO.md` § Chat deferrals).
 
 ## Homeserver failures
 
