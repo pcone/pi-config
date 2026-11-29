@@ -66,7 +66,8 @@ for (const adapter of ADAPTERS) {
 			expect((await bus.pushed(me)).out).toContain("live delivery");
 			await me.hook("session-end");
 			await bus.untilOffline(me.name);
-			await expect(bus.send(bob, me.name, "after the end", { requireOnline: true })).rejects.toThrow(/offline/);
+			// An unnamed Claude session finishes when it is quit (015/41): its name is then no peer's.
+			await expect(bus.send(bob, me.name, "after the end", { requireOnline: true })).rejects.toThrow(/offline|no peer matches/);
 
 			const other = await bus.connect(crypto.randomUUID(), "claude");
 			expect(await bus.presence(other.name)).toBe("online");

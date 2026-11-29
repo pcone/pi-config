@@ -19,14 +19,16 @@ export function reconnectWindowMs(env: NodeJS.ProcessEnv = process.env): number 
 
 /**
  * Retry `open` every 500 ms until it succeeds or the window closes; then
- * throw naming chatd. One window per drop: a later drop gets its own.
+ * throw naming chatd. One window per drop: a later drop gets its own. An
+ * error `retryable` rejects ends the wait at once, as it is.
  */
-export async function reconnectWithin<T>(open: () => Promise<T>, windowMs: number): Promise<T> {
+export async function reconnectWithin<T>(open: () => Promise<T>, windowMs: number, retryable: (err: unknown) => boolean = () => true): Promise<T> {
 	const until = Date.now() + windowMs;
 	for (;;) {
 		try {
 			return await open();
 		} catch (err) {
+			if (!retryable(err)) throw err;
 			if (Date.now() > until) {
 				throw new ChatError(`chatd did not come back within ${Math.round(windowMs / 1000)} s: ${(err as Error).message}`, "refused");
 			}

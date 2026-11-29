@@ -156,7 +156,7 @@ chatRows("a Claude session named with --name", () => {
 });
 
 chatRows("/rename mid-session", () => {
-	it("the next prompt hook ends the old registration and registers the new name; the old puppet keeps its rooms", async () => {
+	it("the next prompt hook ends the old registration and registers the new name; the old account hands its rooms over and leaves (sessions/005, 2026-11-29)", async () => {
 		const tag = uniq("rn");
 		const c = await session(`First ${tag}`);
 		const oldName = `first-${tag}`;
@@ -171,8 +171,9 @@ chatRows("/rename mid-session", () => {
 		expect(prompt.out).toContain(`this session is now \`${newName}\` (it was \`${oldName}\`)`);
 
 		expect(await peerEntry(newName)).toMatchObject({ online: true, session: c.sid });
-		expect(await peerEntry(oldName)).toMatchObject({ online: false });
-		expect(await joined(oldName)).toEqual(rooms);
+		expect(await peerEntry(oldName)).toBeUndefined();
+		expect(await joined(oldName)).toEqual([]);
+		expect(await joined(newName)).toEqual(rooms);
 
 		const stale = await c.proc.run(["who", "--from", oldName]);
 		expect(stale.code).toBe(1);
@@ -182,7 +183,7 @@ chatRows("/rename mid-session", () => {
 		expect(await peerEntry(newName)).toMatchObject({ online: false });
 	}, 40_000);
 
-	it("the old name's unread mail goes to the renamed session at its first prompt, and acking it moves the old puppet's marker", async () => {
+	it("the old name's unread mail goes to the renamed session at its first prompt, and acking it moves the new puppet's marker", async () => {
 		const tag = uniq("um");
 		const c = await session(`Before ${tag}`);
 		const oldName = `before-${tag}`;
@@ -201,8 +202,9 @@ chatRows("/rename mid-session", () => {
 		const prompt = await c.hook("prompt");
 		expect(prompt.code).toBe(0);
 		expect(prompt.out).toContain(`unread at rename ${tag}`);
-		const oldUser = puppet(t, oldName);
-		const marker = await asCall(t, "GET", `/_matrix/client/v3/user/${q(oldUser)}/rooms/${q(sent.room)}/account_data/dev.pi.pushed`, oldUser);
+		// The old account is finished at the rename, so the marker is the new puppet's.
+		const newUser = puppet(t, `after-${tag}`);
+		const marker = await asCall(t, "GET", `/_matrix/client/v3/user/${q(newUser)}/rooms/${q(sent.room)}/account_data/dev.pi.pushed`, newUser);
 		expect(marker.json).toEqual({ event_id: sent.event_id });
 		const again = await c.hook("prompt");
 		expect(again.out).not.toContain("unread at rename");

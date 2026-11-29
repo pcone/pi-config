@@ -128,6 +128,37 @@ describe("Finisher.sweepExits", () => {
 	});
 });
 
+describe("a Claude session's recorded process (WO-chat-clean-restarts)", () => {
+	const CLAUDE = "claude-0a0a0a0a-0a0a-0a0a-0a0a-0a0a0a0a0a0a";
+	const CLAUDE_USER = `@pi-${CLAUDE}:${SERVER}`;
+	const recorded = { "dev.pi.kind": "claude", "dev.pi.pid": "4242", "dev.pi.pid_start": "tok", "dev.pi.last_seen": "1" };
+
+	it("its exit does not finish it: the record serves the restore, and the 3-day mark stays the backstop", async () => {
+		const s = stub({ [CLAUDE]: CLAUDE_USER }, { [CLAUDE_USER]: { ...recorded } }, { ...alive, exists: () => false });
+		await s.finisher.sweepExits();
+		expect(s.kicked).toEqual([]);
+	});
+
+	it("its recorded process does not stop the 3-day mark either", async () => {
+		const run = async (seen: number) => {
+			const s = stub({ [CLAUDE]: CLAUDE_USER }, { [CLAUDE_USER]: { ...recorded, "dev.pi.last_seen": String(seen) } }, alive);
+			await s.finisher.sweepStale();
+			return s.kicked;
+		};
+		expect(await run(NOW - STALE_MS - 1)).toEqual([OTHER, PEERS]);
+		expect(await run(NOW - STALE_MS + 1)).toEqual([]);
+	});
+
+	it("liveProcess is the recorded pid while its process runs, and undefined once it has exited or when none is recorded", () => {
+		const f = (probe: Probe) => stub({}, {}, probe).finisher;
+		expect(f(alive).liveProcess(CLAUDE_USER, recorded)).toBe(4242);
+		expect(f({ ...alive, exists: () => false }).liveProcess(CLAUDE_USER, recorded)).toBeUndefined();
+		expect(f({ ...alive, startToken: () => "other" }).liveProcess(CLAUDE_USER, recorded)).toBeUndefined();
+		expect(f(alive).liveProcess(CLAUDE_USER, { "dev.pi.kind": "claude" })).toBeUndefined();
+		expect(() => f(alive).liveProcess(CLAUDE_USER, { ...recorded, "dev.pi.pid_start": "" })).toThrow("no recorded start token");
+	});
+});
+
 describe("Finisher.recordProcess", () => {
 	it("writes the start token before the pid, so a sweep never sees a pid without its token", async () => {
 		const s = stub({}, { [USER]: {} }, alive);

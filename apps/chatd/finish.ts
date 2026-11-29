@@ -4,10 +4,11 @@
  * are emptied and its account data dropped. The bare user id and the messages
  * it sent remain. A finished session that resumes rejoins `#peers` at its hello.
  *
- * Only chatd finishes a session, by its own rules (`sweepExits`, `sweepStale`):
- * a subagent or an unnamed scripted session whose process has exited, and an
- * unnamed owner-started session 3 days out of contact. There is no manual
- * finish and no socket verb.
+ * Only chatd finishes a session, by its own rules: the sweeps (`sweepExits`,
+ * `sweepStale`) for a subagent or an unnamed scripted session whose process
+ * has exited and an unnamed owner-started session 3 days out of contact, and
+ * `finish` itself for a rename's old account and an unnamed Claude session's
+ * quit. There is no manual finish and no socket verb.
  */
 
 import { type OwnerProbe, defaultOwnerProbe } from "../../extensions/lib/subagent-state.ts";
@@ -41,9 +42,9 @@ export function isSubagentName(peer: string): boolean {
 	return /^subagent-[0-9a-f-]+$/.test(peer);
 }
 
-/** Whether a session of this name and kind is watched by its process: a subagent, or an unnamed pi session. */
-export function isWatchedKind(peer: string, kind: string): boolean {
-	return kind === "subagent" || (kind === "pi" && isUnnamed(peer));
+/** Whether a session of this name and kind records its process in its profile: a subagent and an unnamed pi session (finished when it exits), and a Claude session (restored from it at chatd's start). */
+export function recordsProcess(peer: string, kind: string): boolean {
+	return kind === "subagent" || kind === "claude" || (kind === "pi" && isUnnamed(peer));
 }
 
 export class Finisher {
@@ -121,14 +122,30 @@ export class Finisher {
 		return this.sweep("stale", isUnnamed, (user, p) => this.staleDue(user, p));
 	}
 
-	private async exitDue(user: string, p: Record<string, unknown>): Promise<boolean> {
+	/** The pid a profile records, or undefined when it records none. */
+	private recordedPid(p: Record<string, unknown>): number | undefined {
 		const pid = p["dev.pi.pid"];
-		return typeof pid === "string" && pid !== "" && !(await this.processAlive(user, p, Number(pid)));
+		return typeof pid === "string" && pid !== "" ? Number(pid) : undefined;
+	}
+
+	/** The pid of the process a profile records while that process runs; undefined when none is recorded or it has exited. */
+	liveProcess(user: string, p: Record<string, unknown>): number | undefined {
+		const pid = this.recordedPid(p);
+		return pid !== undefined && this.processAlive(user, p, pid) ? pid : undefined;
+	}
+
+	/** The pid whose exit finishes the session. A Claude session's record only serves the restore at chatd's start: the 3-day mark finishes it (015/41). */
+	private watchedPid(p: Record<string, unknown>): number | undefined {
+		return p["dev.pi.kind"] === "claude" ? undefined : this.recordedPid(p);
+	}
+
+	private async exitDue(user: string, p: Record<string, unknown>): Promise<boolean> {
+		const pid = this.watchedPid(p);
+		return pid !== undefined && !this.processAlive(user, p, pid);
 	}
 
 	private async staleDue(user: string, p: Record<string, unknown>): Promise<boolean> {
-		const pid = p["dev.pi.pid"];
-		if (typeof pid === "string" && pid !== "") return false;
+		if (this.watchedPid(p) !== undefined) return false;
 		const seen = p["dev.pi.last_seen"];
 		// A puppet from before the field existed: its clock starts now.
 		if (typeof seen !== "string" || seen === "") {
@@ -150,7 +167,7 @@ export class Finisher {
 	 * is the one the hello recorded. A token that cannot be read, or was never
 	 * recorded, is an error for that puppet: neither alive nor dead.
 	 */
-	private async processAlive(user: string, p: Record<string, unknown>, pid: number): Promise<boolean> {
+	private processAlive(user: string, p: Record<string, unknown>, pid: number): boolean {
 		const recorded = p["dev.pi.pid_start"];
 		if (typeof recorded !== "string" || recorded === "") throw new Error(`${user} has a pid but no recorded start token`);
 		if (!this.probe.exists(pid) || this.probe.isZombie(pid)) return false;
