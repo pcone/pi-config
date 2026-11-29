@@ -206,6 +206,24 @@ export const chatdAdapter: Adapter = {
 					`a watch for ${peer.name}`,
 				);
 			},
+			async untilQueued(peer, count) {
+				const proc = claudes.get(peer)!;
+				await until(
+					async () => {
+						const c = await t.client();
+						try {
+							// An attach hello reads the queue without taking from it.
+							await c.request("hello", { peer: peer.name, kind: "claude", session: peer.sessionId, cwd: "/w", claudePid: proc.pid, register: false });
+							const r = await c.request<{ events: unknown[] }>("pending");
+							return r.events.length >= count ? true : undefined;
+						} finally {
+							c.close();
+						}
+					},
+					15_000,
+					`${count} messages queued for ${peer.name}`,
+				);
+			},
 			async who(peer) {
 				if (peer.kind !== "claude") return (await peer.tool("who", {})).text;
 				const r = await peer.run(["who", ...peer.from]);

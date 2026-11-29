@@ -117,8 +117,7 @@ for (const adapter of ADAPTERS) {
 			await Bun.sleep(20);
 			await bus.send(bob, me.name, "second", { expectReply: true });
 			// chatd queues each message when the homeserver's transaction reaches it, and the prompt hook reads that queue at once.
-			// The previous row's session-end finish leaves transactions for chatd to work through first.
-			await Bun.sleep(1500);
+			await bus.untilQueued(me, 2);
 			const out = (await bus.pushed(me)).out;
 			expect(out.indexOf("first")).toBeLessThan(out.indexOf("second"));
 			expect(out).toContain(`send --from ${me.name} ${bob.name}`);
