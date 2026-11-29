@@ -253,4 +253,14 @@ The owner holds power 100 in every room chatd creates, so he can notify the room
 
 **Ruling (owner, 2026-11-28, over Matrix).** Scott: "can we keep an eye on disk space on the host machine too". Offered the dev-box check with thresholds and hysteresis now, and the VPS later: "yeah that all sounds good".
 
+46. **Group discussion is staggered and budgeted.**
+- A broadcast push (a thread reply to its participants, or an `@room`) never steers.
+- A broadcast reaches each recipient after a random 5–30 s hold, and a session's queued broadcasts for one thread arrive together.
+- A broadcast is answered only to disagree, correct, or add a fact.
+- A session may post 2 messages per thread between restarts. A restart is an owner message, or one from the thread's author.
+- The thread's scribe then posts a ledger (settled, open, claims in progress), and arm 8 stays quiet until a restart.
+- Carried by `work-orders/WO-chat-discussion.md`.
+
+**Ruling (owner, 2026-11-29, in the terminal).** After a reply storm in `#general`, he asked for group discussion that is "a little more organic and less costly". He proposed random-order staggered wakes with relevance checks, and said that a session about to put in a lot of effort should say so first. Of a hard cap on rounds he said it "might help with things with straight answers, less sure about design discussion … we could wait for me to read and reply if we want to cap turns without ending discussions?" He was offered the design above, built before WO-chat-rooms build 3, with a 2-round budget and the ledger going to `#owner-asks` once it exists, and answered "I agree on your recommendations".
+
 **Not ruled yet:** nothing in this decision.
