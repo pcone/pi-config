@@ -42,6 +42,8 @@ To be written at dispatch, one row per change, after Q-a and Q-b are settled.
 
 - **A flaky checkpoint row in full runs** (same landing): `tests/e2e-checkpoint.test.ts` "reads haystack files and finds needles" failed 3 of 4 clean full runs at the landing tip, passed every run alone and every run with a debug print added, and passed on the previous tip. Cause not found.
 
+- **A renamed session loses its old threads** (build 2 review, M5): thread replies push to participants by Matrix user id, and a rename hands over to a new user id, so replies in threads the old name posted in miss the renamed session. Fix with a row: the hand-over carries thread participation over, or the participant check maps a finished old account to its successor.
+
 ## Build split (dispatcher, 2026-11-29)
 
 The order lands in three builds, each reviewed and landed on its own:
