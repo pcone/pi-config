@@ -10,6 +10,7 @@ import { HomeserverError, type MatrixEvent, threadRootOf } from "./matrix.ts";
 import { validatePeerName } from "./names.ts";
 import type { OwnedRooms } from "./owned.ts";
 import { ChatError, type Pushed, type ReadResult, type ThreadSummary, WAITING_TYPES } from "./protocol.ts";
+import { postersOf, roomLabel } from "./rooms.ts";
 import { type Core, type Registration, SHARED_HISTORY } from "./types.ts";
 
 export class Verbs {
@@ -77,7 +78,15 @@ export class Verbs {
 			label = "owner";
 		} else if (to.startsWith("#")) {
 			room = await this.roomOf(reg, to);
-			if (!(await hs.joinedRooms(reg.userId)).includes(room)) throw new ChatError(`${reg.peer} is not in ${to} — not sent`, "refused");
+			const owned = this.core.ownedAlias(room);
+			if (owned !== undefined && postersOf(owned) === "system") throw new ChatError(`${roomLabel(owned)} is posted by @pi-system only — not sent`, "refused");
+			if (!(await hs.joinedRooms(reg.userId)).includes(room)) {
+				if (owned === undefined) throw new ChatError(`${reg.peer} is not in ${to} — not sent`, "refused");
+				// A `sessions` room of the table: a send joins a session that is not in it yet.
+				await this.owned.ensureMember(room, this.core.systemUser, reg.userId, true);
+				reg.rooms.add(room);
+				reg.invited.delete(room);
+			}
 			label = to;
 		} else {
 			const target = await this.core.resolvePeer(validatePeerName(to));

@@ -9,19 +9,21 @@
 export interface RoomDef {
 	/** Every puppet is joined here wherever it is joined to `#peers`: a hello and the start's reconcile. */
 	puppets: boolean;
+	/** Who posts: `system` rooms are `@pi-system`'s alone (a session's send is refused); in a `sessions` room any session posts, and a send joins one that is not a member. */
+	posters: "system" | "sessions";
 	/** The seats (peer names) pushed every message in this room, mentioned or not (`classify`). */
 	pushAll: readonly string[];
 }
 
 export const OWNED_ROOMS = {
-	peers: { puppets: true, pushAll: [] },
-	"dm-mirror": { puppets: false, pushAll: [] },
-	general: { puppets: true, pushAll: [] },
-	landings: { puppets: false, pushAll: [] },
-	"owner-asks": { puppets: false, pushAll: [] },
-	"owner-asks-answered": { puppets: false, pushAll: [] },
-	ops: { puppets: false, pushAll: [] },
-	"bug-triage": { puppets: false, pushAll: ["bug-triage"] },
+	peers: { puppets: true, posters: "sessions", pushAll: [] },
+	"dm-mirror": { puppets: false, posters: "system", pushAll: [] },
+	general: { puppets: true, posters: "sessions", pushAll: [] },
+	landings: { puppets: false, posters: "sessions", pushAll: [] },
+	"owner-asks": { puppets: false, posters: "system", pushAll: [] },
+	"owner-asks-answered": { puppets: false, posters: "system", pushAll: [] },
+	ops: { puppets: false, posters: "system", pushAll: [] },
+	"bug-triage": { puppets: false, posters: "sessions", pushAll: ["bug-triage"] },
 } as const satisfies Record<string, RoomDef>;
 
 export type OwnedAlias = keyof typeof OWNED_ROOMS;
@@ -38,6 +40,9 @@ export const roomsOf = (peer: string): OwnedAlias[] => OWNED_ALIASES.filter((ali
 
 /** The seats a room pushes every message to. */
 export const pushAllOf = (alias: OwnedAlias): readonly string[] => OWNED_ROOMS[alias].pushAll;
+
+/** Who posts in a room (`RoomDef.posters`). */
+export const postersOf = (alias: OwnedAlias): RoomDef["posters"] => OWNED_ROOMS[alias].posters;
 
 /** The owner's power level in every owned room: enough to notify the room, kick, pin and set topics. */
 export const OWNER_POWER = 100;

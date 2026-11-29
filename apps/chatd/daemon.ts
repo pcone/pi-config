@@ -338,9 +338,13 @@ export class Chatd implements Core {
 		this.wakeWatch(reg);
 	}
 
+	ownedAlias(room: string): OwnedAlias | undefined {
+		return OWNED_ALIASES.find((a) => this.roomId(a) === room);
+	}
+
 	/** The seats an owned room pushes every message to; a room outside the table has none. */
 	private pushAllOf(room: string): readonly string[] {
-		const alias = OWNED_ALIASES.find((a) => this.roomId(a) === room);
+		const alias = this.ownedAlias(room);
 		return alias ? pushAllOf(alias) : [];
 	}
 
@@ -349,11 +353,19 @@ export class Chatd implements Core {
 	 * read as `as` from the homeserver's relations (chatd keeps no list). Empty for an event
 	 * that is no thread reply. The caller resolves them once per event: `classify` is synchronous.
 	 */
-	private async threadParticipants(as: string, e: MatrixEvent): Promise<ReadonlySet<string>> {
+	private async threadParticipants(as: string, e: MatrixEvent, pass: Map<string, Promise<ReadonlySet<string>>> = new Map()): Promise<ReadonlySet<string>> {
 		const root = e.type === "m.room.message" ? threadRootOf(e.content) : undefined;
 		if (root === undefined) return NO_PUSH_CONTEXT.threadParticipants;
-		const [rootEvent, replies] = await Promise.all([this.hs.event(as, e.room_id, root), this.hs.relations(as, e.room_id, root, "m.thread")]);
-		return new Set([rootEvent.sender, e.sender, ...replies.map((r) => r.sender)]);
+		// One read per thread in a pass (a backlog, a catch-up): every reply of a thread has the same participants.
+		const key = `${e.room_id} ${root}`;
+		let found = pass.get(key);
+		if (!found) {
+			found = Promise.all([this.hs.event(as, e.room_id, root), this.hs.relations(as, e.room_id, root, "m.thread")]).then(
+				([rootEvent, replies]) => new Set([rootEvent.sender, ...replies.map((r) => r.sender)]),
+			);
+			pass.set(key, found);
+		}
+		return found;
 	}
 
 	/** An invite to the puppet whose room already has an invite notice queued: the live event and the one read from sync name the same invite. */
@@ -593,7 +605,8 @@ export class Chatd implements Core {
 			if (!page.end || page.chunk.length === 0) break;
 			from = page.end;
 		}
-		for (const e of events) await this.offer(reg, e, await this.threadParticipants(reg.userId, e), !reg.syncing);
+		const pass = new Map<string, Promise<ReadonlySet<string>>>();
+		for (const e of events) await this.offer(reg, e, await this.threadParticipants(reg.userId, e, pass), !reg.syncing);
 	}
 
 	// ── registry ─────────────────────────────────────────────────────────
@@ -718,9 +731,10 @@ export class Chatd implements Core {
 				await Bun.sleep(this.deps.backlogHoldMs);
 			}
 			await this.backlog(reg);
+			const pass = new Map<string, Promise<ReadonlySet<string>>>();
 			for (const e of reg.buffer.splice(0)) {
 				const invited = e.type === "m.room.member" && e.state_key === reg.userId;
-				if (reg.rooms.has(e.room_id) || invited) await this.offer(reg, e, await this.threadParticipants(reg.userId, e), false);
+				if (reg.rooms.has(e.room_id) || invited) await this.offer(reg, e, await this.threadParticipants(reg.userId, e, pass), false);
 			}
 		} catch (err) {
 			this.regs.delete(peer);

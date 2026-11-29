@@ -106,6 +106,8 @@ export interface Core {
 	readonly mirrorRoom: string;
 	/** The id of a room of the table in `rooms.ts`; throws before the start has found the rooms. */
 	roomId(alias: OwnedAlias): string;
+	/** The table's alias of a room id, or undefined for a room outside the table. */
+	ownedAlias(room: string): OwnedAlias | undefined;
 	senderLabel(id: string): string;
 	render(reg: Registration, e: MatrixEvent): Promise<Pushed>;
 	roomLabel(room: string, ...readers: string[]): Promise<string>;

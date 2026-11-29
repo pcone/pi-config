@@ -26,6 +26,7 @@ function stub() {
 		},
 		config: { owner: `@scott:${SERVER}`, serverName: SERVER },
 		peersRoom: PEERS,
+		ownedAlias: (room: string) => (room === PEERS ? "peers" : undefined),
 		peerNames: async () => new Map([["bob", BOB]]),
 	} as unknown as Core;
 	return { verbs: new Verbs(core, {} as never), invited };

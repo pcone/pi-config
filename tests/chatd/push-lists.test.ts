@@ -2,7 +2,8 @@
  * What the owner's 2026-11-29 ruling adds to the push rule (work-orders/
  * WO-chat-rooms.md, the `requireOnline` bullet): a room's list of seats pushed
  * every message (`#bug-triage` pushes `bug-triage`), a thread reply pushed to
- * its thread's participants, and `requireOnline` for DMs only.
+ * its thread's participants, `requireOnline` for DMs only, and who posts in
+ * a standing room (the last bullet: `posters`).
  */
 
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
@@ -10,7 +11,7 @@ import type { ReadResult } from "../../apps/chatd/protocol.ts";
 import { type TestChatd, startChatdWithHomeserver } from "../helpers/chatd.ts";
 import { scrubSubagentEnv } from "../helpers/subagent-env.ts";
 import { TUWUNEL_PLATFORM_OK } from "../helpers/tuwunel.ts";
-import { type SocketPeer, asCall, connectPeer, ownedRoom, q, quiet, uniq } from "./harness.ts";
+import { type SocketPeer, asCall, connectPeer, ownedRoom, q, quiet, roomPosts, uniq } from "./harness.ts";
 
 const chatRows = TUWUNEL_PLATFORM_OK ? describe : describe.skip;
 
@@ -42,7 +43,7 @@ async function roomOf(maker: SocketPeer, ...others: SocketPeer[]): Promise<strin
 	return `#${name}`;
 }
 
-/** `#bug-triage` is invite-only: the owner's tooling invites a reporter, which then joins. */
+/** An invite-only room is joined by invitation: `@pi-system` invites the peer, which then joins. A send joins a poster by itself, so a row uses this only for a member it needs before any send. */
 async function joinBugTriage(peer: SocketPeer): Promise<void> {
 	const room = await ownedRoom(t, "bug-triage");
 	const sys = `@pi-system:${t.hs.serverName}`;
@@ -82,7 +83,6 @@ chatRows("a room's list of seats pushed every message", () => {
 	it("bug-triage gets an un-mentioned report from its backlog after being offline", async () => {
 		const triage = await connectPeer(t, "bug-triage");
 		const reporter = await connectPeer(t, uniq("reporter"));
-		await joinBugTriage(reporter);
 		await offline(reporter, triage);
 		const report = `reported while you were away ${uniq("r")}`;
 		await reporter.req("send", { to: "#bug-triage", text: report });
@@ -90,6 +90,41 @@ chatRows("a room's list of seats pushed every message", () => {
 		expect((await back.pushed(report)).room).toBe("#bug-triage");
 		back.close();
 		reporter.close();
+	}, 30_000);
+});
+
+chatRows("who posts in a standing room (posters)", () => {
+	it("a non-member posts a report in #bug-triage, joined by the send, and bug-triage gets it", async () => {
+		const triage = await connectPeer(t, "bug-triage");
+		const reporter = await connectPeer(t, uniq("reporter"));
+		const report = `report from outside the room ${uniq("r")}`;
+		await reporter.req("send", { to: "#bug-triage", text: report });
+		expect((await triage.pushed(report)).sender).toBe(reporter.name);
+		const room = await ownedRoom(t, "bug-triage");
+		const members = await asCall(t, "GET", `/_matrix/client/v3/rooms/${q(room)}/joined_members`, reporter.userId);
+		expect(Object.keys(members.json.joined)).toContain(reporter.userId);
+		triage.close();
+		reporter.close();
+	}, 30_000);
+
+	it("a session's send to #ops fails naming the room, and posts nothing", async () => {
+		const a = await connectPeer(t, uniq("a"));
+		const text = `not for ops ${uniq("x")}`;
+		const err = await a.req("send", { to: "#ops", text }).catch((e) => e);
+		expect(err.message).toContain("#ops is posted by @pi-system only");
+		expect(err.code).toBe("refused");
+		expect((await roomPosts(t, "ops")).map((p) => p.body)).not.toContain(text);
+		a.close();
+	}, 30_000);
+
+	it("a member's send to #general still works", async () => {
+		const a = await connectPeer(t, uniq("a"));
+		const b = await connectPeer(t, uniq("b"));
+		const text = `@${b.name} hello general ${uniq("x")}`;
+		const sent = await a.req<{ event_id: string }>("send", { to: "#general", text });
+		expect((await b.pushed(text)).event_id).toBe(sent.event_id);
+		a.close();
+		b.close();
 	}, 30_000);
 });
 
