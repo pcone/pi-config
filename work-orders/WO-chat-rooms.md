@@ -71,6 +71,7 @@ The order lands in three builds, each reviewed and landed on its own:
   - The thresholds and the paths live in chatd's config, and a test seam supplies `statfs`.
   - Its state survives a restart, in `@pi-system`'s account data, the way `dev.pi.daily_dms` does.
   - The VPS's disk is deferred: `docs/TODO.md` § Chat deferrals.
+  - The pinned `#ops` summary's line per filesystem (015/45) comes with the pinned summary itself, Change 9 in build 3. Build 1 posts the crossings only.
 - `docs/design/chat.md` § Rooms gains the table. It also states the owner's notification levels as a setup step for him (Change 7): mentions-only everywhere but DMs, with `#owner-asks` and `#landings` followed in full.
 
 ## Threaded sends (owner 2026-11-29, in the terminal)
