@@ -9,6 +9,8 @@
 export interface RoomDef {
 	/** Every puppet is joined here wherever it is joined to `#peers`: a hello and the start's reconcile. */
 	puppets: boolean;
+	/** A hello lifts a ban on its puppet here (`#peers` only, 015/40). Elsewhere a banned puppet is skipped and `#ops` is told. */
+	liftsBan: boolean;
 	/** Who posts: `system` rooms are `@pi-system`'s alone (a session's send is refused); in a `sessions` room any session posts. A send joins a non-member only to a `sessions` room with `puppets: false` (`joinsByNeed`). */
 	posters: "system" | "sessions";
 	/** The seats (peer names) pushed every message in this room, mentioned or not (`classify`). */
@@ -16,14 +18,14 @@ export interface RoomDef {
 }
 
 export const OWNED_ROOMS = {
-	peers: { puppets: true, posters: "sessions", pushAll: [] },
-	"dm-mirror": { puppets: false, posters: "system", pushAll: [] },
-	general: { puppets: true, posters: "sessions", pushAll: [] },
-	landings: { puppets: false, posters: "sessions", pushAll: [] },
-	"owner-asks": { puppets: false, posters: "system", pushAll: [] },
-	"owner-asks-answered": { puppets: false, posters: "system", pushAll: [] },
-	ops: { puppets: false, posters: "system", pushAll: [] },
-	"bug-triage": { puppets: false, posters: "sessions", pushAll: ["bug-triage"] },
+	peers: { puppets: true, liftsBan: true, posters: "sessions", pushAll: [] },
+	"dm-mirror": { puppets: false, liftsBan: false, posters: "system", pushAll: [] },
+	general: { puppets: true, liftsBan: false, posters: "sessions", pushAll: [] },
+	landings: { puppets: false, liftsBan: false, posters: "sessions", pushAll: [] },
+	"owner-asks": { puppets: false, liftsBan: false, posters: "system", pushAll: [] },
+	"owner-asks-answered": { puppets: false, liftsBan: false, posters: "system", pushAll: [] },
+	ops: { puppets: false, liftsBan: false, posters: "system", pushAll: [] },
+	"bug-triage": { puppets: false, liftsBan: false, posters: "sessions", pushAll: ["bug-triage"] },
 } as const satisfies Record<string, RoomDef>;
 
 export type OwnedAlias = keyof typeof OWNED_ROOMS;

@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 import type { MatrixEvent } from "./matrix.ts";
 import { localOf, peerName } from "./names.ts";
 import { ChatError } from "./protocol.ts";
-import { OWNED_ALIASES, OWNER_POWER, type OwnedAlias, roomLabel, roomsOf } from "./rooms.ts";
+import { OWNED_ALIASES, OWNED_ROOMS, OWNER_POWER, type OwnedAlias, roomLabel, roomsOf } from "./rooms.ts";
 import { type Core, DAY_MS, FINISH_REASON, SHARED_HISTORY } from "./types.ts";
 
 export const MIRROR_SWEEP_MS = 3_600_000;
@@ -78,20 +78,35 @@ export class OwnedRooms {
 	 * is lifted first; `@pi-system` holds the power to. An account already
 	 * invited is only joined: a second invite would fail, and the invite stands.
 	 */
-	ensurePeers(user: string): Promise<void> {
-		return this.ensureMember(this.core.peersRoom, this.core.systemUser, user, user !== this.core.config.owner, "lift");
+	async ensurePeers(user: string): Promise<void> {
+		await this.ensureMember(this.core.peersRoom, this.core.systemUser, user, user !== this.core.config.owner, "lift");
 	}
 
 	/**
 	 * Put a puppet in every room the table marks for puppets (`#peers`, `#general`; 015/42),
 	 * and in each room that pushes its seat every message (`#bug-triage` for `bug-triage`):
-	 * invited and joined as `@pi-system`. Runs at a hello (a rename's hand-over is one) and in
-	 * the start's reconcile. A finish removes the puppet from them with its other rooms.
+	 * invited and joined as `@pi-system`. A ban is lifted only where the table's `liftsBan`
+	 * says so (`#peers`); elsewhere the room is skipped and `#ops` told (015/40). Runs at a
+	 * hello (a rename's hand-over is one) and in the start's reconcile. A finish removes the
+	 * puppet from them with its other rooms.
 	 */
 	async ensurePuppet(user: string): Promise<void> {
 		const peer = peerName(localOf(user, this.core.config.serverName) ?? "");
 		if (peer === undefined) throw new Error(`chatd: ensurePuppet: ${user} is not a puppet`);
-		for (const alias of roomsOf(peer)) await this.ensureMember(this.core.roomId(alias), this.core.systemUser, user, true, "lift");
+		for (const alias of roomsOf(peer)) {
+			const joined = await this.ensureMember(this.core.roomId(alias), this.core.systemUser, user, true, OWNED_ROOMS[alias].liftsBan ? "lift" : "skip");
+			if (!joined) await this.banSkipped(user, alias);
+		}
+	}
+
+	/** A hello that skips a ban posts it to `#ops`; a failure to post is logged, so the hello goes on. */
+	private async banSkipped(user: string, alias: OwnedAlias): Promise<void> {
+		const text = `${this.core.senderLabel(user)} is banned from ${roomLabel(alias)}, so its hello did not put it back there (only the owner, or whoever banned it, lifts a ban).`;
+		try {
+			await this.opsPost(text);
+		} catch (err) {
+			this.core.log(`chatd: could not alert #ops about ${user}: ${(err as Error).message}`);
+		}
 	}
 
 	/** The membership `user` holds in `room`, read as `reader`. */
@@ -112,21 +127,24 @@ export class OwnedRooms {
 	/**
 	 * Put `user` in `room`, inviting as `inviter` (who holds the power to): an account
 	 * already invited is only joined, and `join` false leaves it at the invite (the owner).
-	 * A ban is lifted (`lift`: a hello, a reconcile and a hand-over put a session back, 015/40)
-	 * or refuses (`refuse`: a send never lifts one). The one path into a room for `ensurePeers`,
-	 * `ensurePuppet`, a rename's hand-over and a send's join by need.
+	 * A ban is lifted (`lift`: a hello, a reconcile and a hand-over put a session back, 015/40),
+	 * refuses (`refuse`: a send never lifts one), or is left in place (`skip`: a hello in a
+	 * room that does not lift it). Resolves `false` only when `skip` left a ban. The one path
+	 * into a room for `ensurePeers`, `ensurePuppet`, a rename's hand-over and a send's join by need.
 	 */
-	ensureMember(room: string, inviter: string, user: string, join: boolean, ban: "lift" | "refuse"): Promise<void> {
+	ensureMember(room: string, inviter: string, user: string, join: boolean, ban: "lift" | "refuse" | "skip"): Promise<boolean> {
 		return this.core.serial(`member ${room} ${user}`, async () => {
 			const { hs } = this.core;
 			const membership = await this.membershipOf(inviter, room, user);
-			if (membership === "join") return;
+			if (membership === "join") return true;
 			if (membership === "ban") {
 				if (ban === "refuse") throw this.bannedError(room, user);
+				if (ban === "skip") return false;
 				await hs.unban(inviter, room, user);
 			}
 			if (membership !== "invite") await hs.invite(inviter, room, user);
 			if (join) await hs.join(user, room);
+			return true;
 		});
 	}
 
