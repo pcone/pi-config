@@ -111,3 +111,4 @@ Builds § Threaded sends (owner 2026-11-29), Change 8 (015/43) and Change 5.
   - bug-triage's own instructions (`extensions/bug-triage.ts`, or wherever its role prompt lives) reply in the hand-off's thread with `thread`.
   - If `requireOnline` can't apply to a room send, that is a PLAN MISMATCH.
 - **Docs:** `docs/design/chat.md` § Socket protocol, § CLI, § Pushed messages and § Rooms.
+- **`requireOnline` in a room send** (owner 2026-11-29, in the terminal; build 2 PLAN MISMATCH). Offered: check the mentioned peers; refuse the flag in rooms; or keep hand-offs as DMs. He chose "Check mentioned peers". A room send with `requireOnline` must @mention at least one peer. It fails with code `offline`, naming them, if any mentioned peer is offline, and nothing is posted.
