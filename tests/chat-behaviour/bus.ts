@@ -135,6 +135,8 @@ export interface Bus {
 	untilOffline(peer: string): Promise<void>;
 	/** Resolves once a watch for `peer` is live. */
 	untilWatching(peer: ClaudePeer): Promise<void>;
+	/** Resolves once `count` messages wait in `peer`'s queue, without taking any. */
+	untilQueued(peer: ClaudePeer, count: number): Promise<void>;
 	/** The peer list as `peer` sees it: pi's tool text, or the CLI's output. */
 	who(peer: Peer): Promise<string>;
 	/** How others see `peer`: online, offline (known), or absent. */

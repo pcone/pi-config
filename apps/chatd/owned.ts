@@ -49,13 +49,23 @@ export class OwnedRooms {
 	 * invited is only joined: a second invite would fail, and the invite stands.
 	 */
 	ensurePeers(user: string): Promise<void> {
-		return this.core.serial(`peers ${user}`, async () => {
-			const { hs, systemUser, peersRoom, config } = this.core;
-			const membership = (await hs.stateEvent<{ membership: string }>(systemUser, peersRoom, "m.room.member", user))?.membership;
+		return this.ensureMember(this.core.peersRoom, this.core.systemUser, user, user !== this.core.config.owner);
+	}
+
+	/**
+	 * Put `user` in `room`, inviting as `inviter` (who holds the power to): a ban
+	 * is lifted, an account already invited is only joined, and `join` false
+	 * leaves it at the invite (the owner). The one path into a room for
+	 * `ensurePeers` and a rename's hand-over.
+	 */
+	ensureMember(room: string, inviter: string, user: string, join: boolean): Promise<void> {
+		return this.core.serial(`member ${room} ${user}`, async () => {
+			const { hs } = this.core;
+			const membership = (await hs.stateEvent<{ membership: string }>(inviter, room, "m.room.member", user))?.membership;
 			if (membership === "join") return;
-			if (membership === "ban") await hs.unban(systemUser, peersRoom, user);
-			if (membership !== "invite") await hs.invite(systemUser, peersRoom, user);
-			if (user !== config.owner) await hs.join(user, peersRoom);
+			if (membership === "ban") await hs.unban(inviter, room, user);
+			if (membership !== "invite") await hs.invite(inviter, room, user);
+			if (join) await hs.join(user, room);
 		});
 	}
 

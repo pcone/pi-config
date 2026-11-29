@@ -16,7 +16,7 @@
  */
 
 import { readFileSync } from "node:fs";
-import { ChatClient, reconnectWindowMs, reconnectWithin } from "./client.ts";
+import { ChatClient, ConnectionLost, reconnectWindowMs, reconnectWithin } from "./client.ts";
 import { socketPath } from "./config.ts";
 import { peerNameFor } from "./names.ts";
 import { type AckResult, ChatError, type HelloResult, type PeerEntry, type Pushed, type WaitResult, mailLabel, whereToRead } from "./protocol.ts";
@@ -276,34 +276,47 @@ async function send(args: string[]): Promise<number> {
 	}
 }
 
+/** A failure the watch reports and exits 3 on: its session is gone. */
+function sessionGone(err: unknown): err is Error {
+	return (err instanceof ChatError && err.code === "gone") || (err instanceof Exit && err.message.includes("no `claude` process"));
+}
+
 async function watch(args: string[]): Promise<number> {
 	const { self, rest } = parseFrom(args);
 	if (rest.length > 0) throw new Exit(1, "usage: chat watch --from <name>");
-	let client: ChatClient;
-	try {
-		client = await open(identityFrom(self), false);
-	} catch (err) {
-		// Session gone before the watch began: registration ended, or no Claude process above.
-		if ((err instanceof ChatError && err.code === "gone") || (err instanceof Exit && err.message.includes("no `claude` process"))) {
-			console.log(`chat: ${err.message}; watch exiting`);
-			return 3;
-		}
-		throw err;
-	}
 	const parent = process.ppid;
 	let reparented = false;
+	let client: ChatClient | undefined;
 	const tick = setInterval(() => {
 		if (process.ppid !== parent) {
 			reparented = true;
-			client.close();
+			client?.close();
 		}
 	}, 1_000);
+	/** Attach to the session's registration; chatd away is waited out, one window per drop. Only a connection failure is retried. */
+	const attach = () =>
+		reconnectWithin(
+			async () => {
+				if (reparented) throw new ChatError("the watch's parent process is gone", "gone");
+				return open(identityFrom(self), false);
+			},
+			reconnectWindowMs(),
+			(err) => err instanceof ConnectionLost,
+		);
 	try {
+		client = await attach();
 		let mine: Pushed[] = [];
 		// Events a racing prompt hook took first are not this watch's: wait again.
 		while (mine.length === 0) {
-			const r = await client.request<{ events: Pushed[] }>("watch");
-			mine = await ackAll(client, r.events);
+			try {
+				const r = await client.request<{ events: Pushed[] }>("watch");
+				mine = await ackAll(client, r.events);
+			} catch (err) {
+				// The connection dropped (chatd restarted): attach again, which finds the registration chatd restored.
+				if (reparented || !(err instanceof ConnectionLost)) throw err;
+				client.close();
+				client = await attach();
+			}
 		}
 		console.log(renderMail(self, mine));
 		console.log(`chat: handle the mail above, then start the watch again (Bash run_in_background): \`${watchCommand(self)}\``);
@@ -317,14 +330,16 @@ async function watch(args: string[]): Promise<number> {
 			console.error(`chat: ${err.message}`);
 			return 2;
 		}
-		if (err instanceof ChatError && (err.code === "gone" || err.code === "refused")) {
+		if (sessionGone(err)) {
 			console.log(`chat: ${err.message}; watch exiting`);
 			return 3;
 		}
+		// The window closed with chatd still away.
+		if (err instanceof ConnectionLost) throw new Exit(1, `chat: ${err.message}`);
 		throw err;
 	} finally {
 		clearInterval(tick);
-		client.close();
+		client?.close();
 	}
 }
 

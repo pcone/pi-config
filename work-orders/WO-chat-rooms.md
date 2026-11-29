@@ -40,4 +40,3 @@ To be written at dispatch, one row per change, after Q-a and Q-b are settled.
 ## Carried from WO-seat-names
 
 - **A flaky checkpoint row in full runs** (same landing): `tests/e2e-checkpoint.test.ts` "reads haystack files and finds needles" failed 3 of 4 clean full runs at the landing tip, passed every run alone and every run with a debug print added, and passed on the previous tip. Cause not found.
-- Moved to `WO-chat-clean-restarts.md` (owner 2026-11-29): the inherited-mail duplicate and the Claude post-restart registration gap.

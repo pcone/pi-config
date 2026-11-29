@@ -66,7 +66,8 @@ for (const adapter of ADAPTERS) {
 			expect((await bus.pushed(me)).out).toContain("live delivery");
 			await me.hook("session-end");
 			await bus.untilOffline(me.name);
-			await expect(bus.send(bob, me.name, "after the end", { requireOnline: true })).rejects.toThrow(/offline/);
+			// An unnamed Claude session finishes when it is quit (015/41): its name is then no peer's.
+			await expect(bus.send(bob, me.name, "after the end", { requireOnline: true })).rejects.toThrow(/no peer matches/);
 
 			const other = await bus.connect(crypto.randomUUID(), "claude");
 			expect(await bus.presence(other.name)).toBe("online");
@@ -115,6 +116,8 @@ for (const adapter of ADAPTERS) {
 			await bus.send(bob, me.name, "first");
 			await Bun.sleep(20);
 			await bus.send(bob, me.name, "second", { expectReply: true });
+			// chatd queues each message when the homeserver's transaction reaches it, and the prompt hook reads that queue at once.
+			await bus.untilQueued(me, 2);
 			const out = (await bus.pushed(me)).out;
 			expect(out.indexOf("first")).toBeLessThan(out.indexOf("second"));
 			expect(out).toContain(`send --from ${me.name} ${bob.name}`);

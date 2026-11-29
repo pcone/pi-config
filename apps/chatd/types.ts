@@ -34,6 +34,10 @@ export interface Deps {
 	staleSweepMs?: number;
 	/** Test seam: hold every finish key this long once taken, so a hello and a finish can meet on it. */
 	keyHoldMs?: number;
+	/** Test seam: hold each registration this long after its rooms are joined and before its backlog, so a row can send mail in that window. */
+	backlogHoldMs?: number;
+	/** Test seam: stop this many finishes part way, after the rooms or after the profile fields. */
+	failFinishAt?: { after: "rooms" | "profile"; times: number };
 }
 
 export interface Conn {
@@ -47,8 +51,6 @@ export interface Conn {
 export interface Queued {
 	event: MatrixEvent;
 	pushed: Pushed;
-	/** Mail inherited at a `/rename`: the ended registration whose puppet it was pushed to. Its ack moves that puppet's markers. */
-	from?: Registration;
 }
 
 export interface Registration {
@@ -82,6 +84,8 @@ export interface Registration {
 	watch?: { conn: Conn; id: number };
 	notified: Set<string>;
 	lastCorrespondent?: string;
+	/** The name this session was registered under before a `/rename`, until a registering hello has handed it out. */
+	renamedFrom?: string;
 }
 
 /** What the modules take from `Chatd`. */
