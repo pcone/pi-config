@@ -26,6 +26,7 @@ The standing rooms exist and have one writer each. Topic rooms follow one naming
 ## Open questions
 
 - **Q-a, Element X threads.** `#owner-asks` relies on threads. Probe on the owner's phone before Change 3 is built: reply in a thread from Element X, and check that the event carries `m.relates_to.rel_type: m.thread`.
+  *Answered (2026-11-29):* the owner replied in a test thread in `#peers` from his phone ("Testing thread reply"), and the event carries `m.relates_to.rel_type: m.thread`. Threads work on his client.
 - **Q-b, the `#landings` producer.** Which step posts after a successful push. Settle at dispatch, from the landing scripts in each repo.
 - **Q-c, the registry source for `#owner-asks`.** tfd's `scripts/reviews_status.py` is the source the status bar uses, and pi-config has none. Each repo with a registry is mirrored; a repo without one posts nothing.
 
