@@ -51,6 +51,9 @@ function repoName(cwd: string): string {
 	}
 }
 
+/** The order a puppet's acks and pi turn ends share (`serial`). */
+const ackKey = (reg: Registration) => `ack ${reg.userId}`;
+
 export class Chatd implements Core {
 	readonly hs: Homeserver;
 	readonly now: () => number;
@@ -634,7 +637,7 @@ export class Chatd implements Core {
 			throw new ChatError("ack: event_ids must be a list of event ids");
 		}
 		// One ack at a time per puppet: two readers acking one event must not both take it.
-		return this.serial(`ack ${reg.userId}`, () => this.ackSerial(reg, ids as string[]));
+		return this.serial(ackKey(reg), () => this.ackSerial(reg, ids as string[]));
 	}
 
 	private async ackSerial(reg: Registration, ids: string[]): Promise<AckResult> {
@@ -681,9 +684,12 @@ export class Chatd implements Core {
 			}
 			reg.queue.splice(i, 1);
 			reg.claimed.delete(id);
-			this.chains.shown(queued);
-			// A Claude session was handed it at its watch or prompt hook; a pi session takes it into its turn now.
-			if (reg.kind !== "claude") this.handedOut(reg, [pushed]);
+			// A pi session takes it into its turn now (a Claude session was handed it at its watch or prompt hook).
+			// A turn end runs after this ack (`turn_end` shares its order); a registration that ended meanwhile has had its turn end.
+			if (this.regs.get(reg.peer) === reg) {
+				this.chains.shown(queued);
+				if (reg.kind !== "claude") this.handedOut(reg, [pushed]);
+			}
 			result.acked.push(id);
 		}
 		return result;
@@ -1470,7 +1476,8 @@ export class Chatd implements Core {
 			case "turn_end": {
 				const reg = this.registered(conn);
 				if (reg.kind === "claude") throw new ChatError("turn_end is a pi session's report; a Claude session's turn ends at its next watch start, send or prompt hook");
-				this.turnEnded(reg);
+				// After the acks sent before it: what they took into the turn is shown, and starts no notice after the turn ended.
+				await this.serial(ackKey(reg), async () => this.turnEnded(reg));
 				return {};
 			}
 			case "notify":

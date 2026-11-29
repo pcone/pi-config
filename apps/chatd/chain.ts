@@ -129,21 +129,16 @@ export class WakeChains {
 		}
 	}
 
-	/** Read the thread, then release. `link.reg` is read after each wait: a hand-over meanwhile moved the link. */
+	/**
+	 * Read the thread, then release. `link.reg` is read after each wait: a hand-over meanwhile moved
+	 * the link. Only the thread read and the release are a release failure; anything else throws.
+	 */
 	private async attempt(chain: Chain, link: Link, failures: number): Promise<void> {
+		let posters: number;
+		let released = false;
 		try {
-			if ((await this.host.posters(link)) >= CHAIN_QUORUM) return this.stop(chain, link);
-			if (await this.host.release(link)) {
-				const cancel = this.host.after(this.host.waitMs(), () => {
-					this.host.log(`chatd: ${link.reg.peer} ended no turn within the wait on ${link.q.event.event_id}; the chain moves on, and the session has the broadcast at its turn boundary`);
-					this.advance(chain);
-				});
-				chain.current = { link, phase: "released", shown: false, cancel };
-				return;
-			}
-			// A hand-over moved the entry while it rendered: release it to the new registration.
-			if (this.host.live(link)) return this.attempt(chain, link, failures);
-			this.advance(chain);
+			posters = await this.host.posters(link);
+			if (posters < CHAIN_QUORUM) released = await this.host.release(link);
 		} catch (err) {
 			const outcome = this.host.releaseFailed(link, failures + 1, err as Error);
 			switch (outcome) {
@@ -157,6 +152,18 @@ export class WakeChains {
 					throw new Error(`chatd: unknown release failure outcome ${JSON.stringify(outcome satisfies never)}`);
 			}
 		}
+		if (posters >= CHAIN_QUORUM) return this.stop(chain, link);
+		if (released) {
+			const cancel = this.host.after(this.host.waitMs(), () => {
+				this.host.log(`chatd: ${link.reg.peer} ended no turn within the wait on ${link.q.event.event_id}; the chain moves on, and the session has the broadcast at its turn boundary`);
+				this.advance(chain);
+			});
+			chain.current = { link, phase: "released", shown: false, cancel };
+			return;
+		}
+		// A hand-over moved the entry while it rendered: release it to the new registration.
+		if (this.host.live(link)) return this.attempt(chain, link, failures);
+		this.advance(chain);
 	}
 
 	/** Quorum: `link` and every recipient still waiting get no push for the root. */

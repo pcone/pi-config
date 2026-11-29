@@ -186,6 +186,34 @@ chatRows("typing notices: invites and a registration's end (owner 2026-11-30)", 
 	}, 30_000);
 });
 
+chatRows("typing notices: a turn end that overtakes its ack", () => {
+	it("a turn_end sent while the ack before it is still running waits for it: no notice stands after the turn", async () => {
+		// Each ack waits 800 ms before it runs: the turn_end arrives inside that wait.
+		const slow = await startChatdWithHomeserver({ TEST_ACK_DELAY_MS: "800" });
+		try {
+			const a = await connectPeer(slow, uniq("a"));
+			const b = await connectPeer(slow, uniq("b"));
+			const name = uniq("race");
+			await a.req("rooms", { action: "create", name, invite: [b.name] });
+			await b.req("rooms", { action: "join", room: `#${name}` });
+			const room = (await asCall(slow, "GET", `/_matrix/client/v3/directory/room/${q(`#${name}:${slow.hs.serverName}`)}`)).json.room_id as string;
+			await a.req("send", { to: `#${name}`, text: `@${b.name} quick one` });
+			await b.pushed("quick one");
+			const acked = b.ack(...b.pushes);
+			await b.req("turn_end");
+			await acked;
+			await quiet(800);
+			const s2 = await asCall(slow, "GET", "/_matrix/client/v3/sync?timeout=0", a.userId);
+			const typing = (s2.json.rooms?.join?.[room]?.ephemeral?.events ?? []).find((e: { type: string }) => e.type === "m.typing");
+			expect(typing?.content.user_ids ?? []).not.toContain(b.userId);
+			a.close();
+			b.close();
+		} finally {
+			await slow.dispose();
+		}
+	}, 90_000);
+});
+
 const has = (p: SocketPeer, needle: string) => p.pushes.some((x) => x.body.includes(needle));
 
 describe("Typing with the clock as a seam", () => {
