@@ -14,7 +14,7 @@ In a subagent, "ask the user" means stop and hand the question back to your disp
 
 A session not talking to the owner directly also records each owner question in the project's question registry and pushes it. A relayed message can be buried in its recipient's output. The record cannot.
 
-Before registering a question, search the registry and decision records for each construct it names (`rg -li '<term>' docs/ decisions/`) and cite every ruling that bears on it. An option a ruling or a rule here forbids (a fallback, a second path) is not an option. A question raised only by syntax or semantics a later ruling removed is stale: say so instead of recommending a stopgap.
+Before registering a question, trace each construct it names (*Trace the ruling chain*) and cite every ruling that bears on it. An option a ruling or a rule here forbids (a fallback, a second path) is not an option. A question raised only by syntax or semantics a later ruling removed is stale: say so instead of recommending a stopgap.
 
 Argue each option on its merits, assuming planned features exist. A missing feature the project intends to add (a warning-suppression marker, say) is a dependency to name or register. It is never a reason against an option.
 
@@ -54,9 +54,9 @@ Anything a decision settles that shapes the design must **also** land in the for
 
 **Read current behaviour from the forward docs.** A brief or answer cites the design-doc section stating a behaviour, not a bare decision record. A decision says why it was chosen. Only its newest supersession note says what replaced it.
 
-**Trace the ruling chain before recommending.** Before recommending on a design point or framing an owner question, `rg` the concept across the registry, the decision records and every design doc, not only the area you are in. A governing fact often lives in another area. Read each hit to its newest note, and list the governing rulings with their dates in the answer. A plan's open questions, a QA or subagent report, a compaction summary and a recorder's reading are leads, not records: check each against the record it claims.
+**Trace the ruling chain before acting or recommending.** Before acting on a statement in a design doc or decision, recommending on a design point, or framing an owner question, `rg` the case across the registry, the decision records and every design doc, not only the area you are in. Search in the case's own words (`impl` on an alias), not only the document's vocabulary (alias transparency): a governing fact often lives in another area. Read each hit to its newest note. The newest ruling on the case wins, wherever it lives, and the answer lists the governing rulings with their dates. Where the repo has a trace tool (tfd: `scripts/ruling_trace.py`), run it and show its command.
 
-**A document is current only once you have searched for what came after it.** Before acting on a statement in a design doc or decision, search the registry and decisions for the case itself, in the case's own words (`impl` on an alias), not only the document's vocabulary (alias transparency). The newest ruling on the case wins, wherever it lives. Where the repo has a trace tool (tfd: `scripts/ruling_trace.py`), run it and show its command. This applies to a reviewer's expected outputs and a brief's stated rules too. A finding or call made without the search is an assumption: say so.
+The search applies to a reviewer's expected outputs and a brief's stated rules too. A plan's open questions, a QA or subagent report, a compaction summary and a recorder's reading are leads, not records: check each against the record it claims. A finding or call made without the search is an assumption: say so.
 
 **Argue from the target design.** Where the design is unbuilt, today's code shows migration cost, not intent. Never use it as the baseline a design choice is measured against.
 
@@ -86,35 +86,21 @@ Anything a decision settles that shapes the design must **also** land in the for
 
 **Trend complexity down toward the from-scratch design.** Leave the codebase as it would be if you built it from scratch knowing what you know now: a clean, correct design, not an incorrect base with fixes layered on. A fix that patches the symptom's site but leaves the wrong shape is a bandaid. The fix is the reshape the design implies. Complexity trends down as issues are fixed (owner 2026-10-27).
 
-**Design taste** (owner 2026-11-29). Four rules hold for every design:
-- **One source of truth.** Each fact has one record, and everything else derives from it. A second copy that can drift is a bug.
-- **Fail hard on an unhandled state.** An unhandled state is an error, never a fallback (*Fail early and hard*, below).
-- **Make the wrong thing impossible.** Prefer a shape that cannot express the wrong state over a check that catches it.
-- **Solve with data structures before algorithms.** A table or type that carries the rule beats code that recomputes it at every site.
+**Design taste** (owner 2026-11-29). Four rules shape every design, and the rules grouped under each spell it out.
 
-**Own your mistakes.** If code breaks after your edit, fix the root cause. Do not modify unrelated working code to hide the failure.
-
-**Prove a cause before acting on it.** A diagnosis carries the probe that tells it apart from the next likeliest cause. A fix for the wrong cause can pass its tests and leave the bug standing.
-
-**Fail early and hard; no safe defaults.** Make invalid states unrepresentable in the type system. Never trade that for touching fewer sites. Where types can't, panic at the first point the state is visible, with a message naming it. Use `assert!` over `debug_assert!` unless the cost is genuinely expensive.
-
-**A fallback is code that answers for a state nobody gave it an answer for.** That includes a `_`, `else` or `None` arm; a copy, skip, no-op, `0`/`1`, "materialize" or "decline the optimization" arm; and a default on a lookup: `unwrap_or_default`, `is_some_and(… && …)`, a "finalized" or "known" flag, an empty set for a missing entry. It is a fallback **even when its output is correct**, because it hides the broken invariant and drops what the design promised.
-
-**Close a missing answer at its producer.** One producer computes the answer for every input, and "nothing" ("keeps nothing", "no effect") is an answer it computes, not a default the reader supplies. A reader that finds no answer panics. A frequent case, or one the code already handles, is not thereby a state the design expects.
-
-A default arm is legitimate only for a state a design doc expects and gives a meaning to, with a comment citing that doc. The code's own behaviour is not a citation. If the design doesn't say whether the state can happen, ask.
-
-**Every fallback on your path is yours.** Work that reads a value, table or flag inherits the fallbacks behind it, whoever wrote them. Unlike a bug you merely hit (below), your change depends on the answer. Close them before the change, as its preparatory refactor, or stop and report. A later stage named as carrier does not make one landable. When you replace a buggy path, drop the old one: don't keep it as the `else`/`None` arm for the cases the new path misses, and report those cases instead.
-
-**Don't route around bugs you hit but weren't assigned.** Don't hoist a call, reorder code, or weaken a test to dodge a pre-existing miscompile, crash, or wrong result. Surface it so the fix can be scoped. A silent workaround makes the next person re-derive it.
-
-If the bug is **pre-existing in `main`** and not your own, hand it off with `chat_send` to `bug-triage` (`requireOnline: true`, so a down peer fails loud instead of waiting unread). Include symptom, repro, where, and your current task. Your own bugs you fix. Keep working: the peer reproduces against `main`, pins a failing regression test, files the issue, and pings you back only if it affects your in-flight work. If the send fails because the peer is offline, note or file it yourself. Don't block.
+**1. One source of truth.** Each fact, rule and mechanism has one home, and everything else derives from it or calls it. A second copy that can drift is a bug, even while it agrees.
 
 **Investigate existing mechanisms before adding a parallel one.** The codebase usually already handles the concern, often to an older spec or wired to the wrong scope. Grep for the existing enforcement and fix its wiring rather than duplicating it. Before removing a check on the claim that "X already catches it", verify X actually fires for those cases. A partial backstop is a hole.
 
 Prefer what already exists: in-codebase, stdlib, native platform, installed dep, then the minimum that works. Prefer one inline statement over a gratuitous helper. Never cut validation, error handling, security, or accessibility.
 
 **Share code, don't parallel it.** When new work overlaps existing code, extract a shared helper and call it from both. Refactor the existing code if needed. "Mirror the pattern in X" usually means copy, so generalize X instead of writing X-prime. Build parallel only if the cases genuinely diverge in a way extraction can't bridge, and say why. The rule above forbids a second validator or check. This one forbids a second implementation of the same logic.
+
+**Close a missing answer at its producer.** One producer computes the answer for every input, and "nothing" ("keeps nothing", "no effect") is an answer it computes, not a default the reader supplies. A reader that finds no answer panics. A frequent case, or one the code already handles, is not thereby a state the design expects.
+
+A default arm is legitimate only for a state a design doc expects and gives a meaning to, with a comment citing that doc. The code's own behaviour is not a citation. If the design doesn't say whether the state can happen, ask.
+
+**2. Make the wrong thing impossible.** Prefer a shape that cannot express the wrong state over a check that catches it: make invalid states unrepresentable in the type system. Never trade that for touching fewer sites.
 
 **Make a rule complete by structure, not by enumeration.** A rule must hold on every path: every way a value is constructed, every place a value meets an expected type, every caller of a check. Count the producers first: of the value, and of any structure the change joins (the table it adds a field to, the summary it extends). `rg` what writes it and what reads its absence, not only the name you are adding.
 
@@ -123,6 +109,24 @@ If there is more than one, funnel them into one path the type system enforces: p
 The tests vary every dimension the rule ranges over: node kind, type width, call shape, whatever the rule quantifies. A rule tested on one shape is tested for that shape only.
 
 A claim that a path is the only one ("one X", "zero residue", "no other site", "every path", "no new mechanism") carries its `rg` and the count at the tip it describes. Write that `rg` by behaviour, not by the names you already know. A claim with no `rg` shown is unverified. A count that differs on re-run blocks the landing.
+
+**3. Fail hard on an unhandled state.** An unhandled state is an error at the first point it is visible, never a fallback.
+
+**Fail early and hard; no safe defaults.** Where the shape cannot rule a state out, panic at the first point the state is visible, with a message naming it. Use `assert!` over `debug_assert!` unless the cost is genuinely expensive.
+
+**A fallback is code that answers for a state nobody gave it an answer for.** That includes a `_`, `else` or `None` arm; a copy, skip, no-op, `0`/`1`, "materialize" or "decline the optimization" arm; and a default on a lookup: `unwrap_or_default`, `is_some_and(… && …)`, a "finalized" or "known" flag, an empty set for a missing entry. It is a fallback **even when its output is correct**, because it hides the broken invariant and drops what the design promised.
+
+**Every fallback on your path is yours.** Work that reads a value, table or flag inherits the fallbacks behind it, whoever wrote them. Unlike a bug you merely hit (below), your change depends on the answer. Close them before the change, as its preparatory refactor, or stop and report. A later stage named as carrier does not make one landable. When you replace a buggy path, drop the old one: don't keep it as the `else`/`None` arm for the cases the new path misses, and report those cases instead.
+
+**4. Data structures before algorithms.** Put a rule in a table or type that carries it, such as one table of room definitions or one entry function, not in code that recomputes it at each site. *Make a rule complete by structure* is this rule applied to producers.
+
+**Own your mistakes.** If code breaks after your edit, fix the root cause. Do not modify unrelated working code to hide the failure.
+
+**Prove a cause before acting on it.** A diagnosis carries the probe that tells it apart from the next likeliest cause. A fix for the wrong cause can pass its tests and leave the bug standing.
+
+**Don't route around bugs you hit but weren't assigned.** Don't hoist a call, reorder code, or weaken a test to dodge a pre-existing miscompile, crash, or wrong result. Surface it so the fix can be scoped. A silent workaround makes the next person re-derive it.
+
+If the bug is **pre-existing in `main`** and not your own, hand it off with `chat_send` to `bug-triage` (`requireOnline: true`, so a down peer fails loud instead of waiting unread). Include symptom, repro, where, and your current task. Your own bugs you fix. Keep working: the peer reproduces against `main`, pins a failing regression test, files the issue, and pings you back only if it affects your in-flight work. If the send fails because the peer is offline, note or file it yourself. Don't block.
 
 **Always-on work has a cost budget.** A check, hook or preflight that runs on every push or test run adds its cost to all of them, and the machine is shared. Measure wall time and process spawns before and after, and read what an existing pass already loads instead of adding a walk. Review the always-on set as a whole when adding to it: costs that are small one at a time add up.
 
@@ -147,7 +151,7 @@ A claim that a path is the only one ("one X", "zero residue", "no other site", "
 
 **Make the change easy, then make the easy change** (decision subagents/040). Every work order carries a Preparatory refactor section: a behaviour-preserving refactor, behind characterization tests, that lets the area take the change without a second path or a fallback, or `none` with a one-line reason that holds against the producers counted under *Make a rule complete by structure*.
 
-The same implementer does the refactor then the change, and asks for one standard review, preferably as two commits. The pinning tests passing unchanged at the refactor commit prove it preserves behaviour; the full suite runs before the push. No landing adds a second implementation of an existing mechanism, a copied block, or one more branch on a structure already known to be duplicated.
+The same implementer does the refactor then the change, and asks for one standard review, preferably as two commits. At the refactor commit the pinning tests pass unchanged (*Refactors land behind tests*). No landing adds a second implementation of an existing mechanism, a copied block, or one more branch on a structure already known to be duplicated (*One source of truth*).
 
 **A roadblock replans the plan, not the stage.** When a ruling changes built code, or the work exposes a gap the plan did not foresee, stop the stage in progress and rework the plan from that point. Keep the original stage list as an overview, mark where it stopped and why, and write the reworked stages below it. Never absorb the change as substages of a planned stage: a string of substages hides how far the design moved, and files work under a stage planned for something else (owner 2026-11-09, tfd R53).
 
