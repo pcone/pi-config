@@ -25,7 +25,7 @@ export interface TestChatd {
 	stop(): Promise<void>;
 	restart(env?: Record<string, string>): Promise<void>;
 	/** Send a control line to the test entry and wait for its answer line. */
-	control(line: "sweep" | "cert" | "presence" | "finish" | "disk" | `skew ${number}` | `statfs ${string} ${number}` | `statfs-fail ${string}` | `failops ${number}` | `hold ${number}` | `failrelease ${number}`): Promise<string>;
+	control(line: "sweep" | "cert" | "presence" | "finish" | "disk" | `skew ${number}` | `statfs ${string} ${number}` | `statfs-fail ${string}` | `failops ${number}` | `hold ${number}` | `chainwait ${number}` | `chaindraw ${number | "random"}` | `failrelease ${number}`): Promise<string>;
 	log(): string;
 	/** chatd's pid, for a row that kills it from a synchronous callback. */
 	pid(): number;

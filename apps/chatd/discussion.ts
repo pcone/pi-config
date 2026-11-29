@@ -74,6 +74,20 @@ export function isScribe(t: ThreadEvents, who: { userId: string; peer: string },
 	return first?.sender === who.userId;
 }
 
+/**
+ * The sessions that have answered `at`, the `@room` a wake chain is rooted at: the distinct
+ * senders of the thread's replies after it, the asker and the non-sessions (`isSession`, so not
+ * the owner) left out. A silent session posts nothing, so it does not count.
+ */
+export function chainPosters(t: ThreadEvents, at: MatrixEvent, isSession: (user: string) => boolean): number {
+	let from = 0;
+	if (at.event_id !== t.root.event_id) {
+		from = t.replies.findIndex((e) => e.event_id === at.event_id) + 1;
+		if (from === 0) throw new Error(`chatd: ${at.event_id} is not in the thread of ${t.root.event_id}`);
+	}
+	return new Set(t.replies.slice(from).filter((e) => e.sender !== at.sender && isSession(e.sender)).map((e) => e.sender)).size;
+}
+
 /** The label's counts: replies in the thread and the distinct senders of the root and its replies. */
 export function threadSize(t: ThreadEvents): { replies: number; sessions: number } {
 	return { replies: t.replies.length, sessions: new Set([t.root.sender, ...t.replies.map((e) => e.sender)]).size };

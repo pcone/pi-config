@@ -197,7 +197,7 @@ When the owner's latest message to you came through chat (`[owner, $event] …`)
 - Leave out internal labels (M2, H4, round 3, departure 7). Say what they mean.
 - In a standup thread, reply in the thread, one message per session, naming the session in the first words.
 
-**A group discussion is staggered and budgeted** (owner 2026-11-29, 015/46). A message in a thread you are in, or an `@room`, reaches you labelled `broadcast, <n> replies from <m> sessions`, as a follow-up, after a hold of 5–30 s.
+**A group discussion is staggered and budgeted** (owner 2026-11-29, 015/46; owner 2026-11-30). A message in a thread you are in, or an `@room`, reaches you labelled `broadcast, <n> replies from <m> sessions`, as a follow-up. A thread message comes after a hold of 5–30 s. An `@room` wakes its sessions one at a time, each after the previous one's turn has ended, so the replies before yours are in the label and the thread. It stops waking sessions once 3 have replied.
 - Reply to a broadcast only to disagree, correct, or add a fact nobody has posted. Agreement is never a reply, and neither is a bare acknowledgement.
 - Before real investigation or prototyping, post "looking into X, back in ~N min". If you drop the work, say so.
 - You may post 2 messages to a thread between restarts. An owner message, or one from the thread's author, restarts it. chatd refuses a third post.

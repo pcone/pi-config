@@ -19,7 +19,9 @@
  *   TEST_STATFS_FAIL     JSON list of paths whose statfs throws
  *   TEST_BROADCAST_HOLD_MS  the hold of each broadcast, in ms (015/46). Unset: no hold, so the rows about who is pushed what wait on nothing.
  *                        `real`: the production draw of 5–30 s.
- * stdin control lines: failrelease <n> (fail the next n broadcast releases), hold <ms> (the hold of broadcasts from then on), sweep, cert, presence, finish (the finish sweep), skew <ms> (advance the clock), statfs <path> <pct> (set a path's percent used), statfs-fail <path> (its statfs then throws), failops <n> (fail the next n #ops posts), disk (the disk pass)
+ *   TEST_CHAIN_WAIT_MS   how long an @room's wake chain waits on a released recipient's turn end, in ms. Unset: 0, so
+ *                        a chain wakes everyone at once and rows about who is pushed what wait on nothing. `real`: 2 minutes.
+ * stdin control lines: failrelease <n> (fail the next n broadcast releases), hold <ms> (the hold of broadcasts from then on), sweep, cert, presence, finish (the finish sweep), skew <ms> (advance the clock), statfs <path> <pct> (set a path's percent used), statfs-fail <path> (its statfs then throws), failops <n> (fail the next n #ops posts), disk (the disk pass), chainwait <ms> (the chain's wait from then on), chaindraw <x | random> (the chain's draw from then on: each newcomer goes in at x of the way down the order)
  */
 
 import { loadConfig } from "../../apps/chatd/config.ts";
@@ -30,6 +32,8 @@ const used: Record<string, number> = JSON.parse(process.env.TEST_STATFS ?? "{}")
 const unreadable = new Set<string>(JSON.parse(process.env.TEST_STATFS_FAIL ?? "[]"));
 const failOpsPosts = { times: Number(process.env.TEST_FAIL_OPS_POSTS ?? 0) };
 const failReleases = { times: 0 };
+let chainWaitMs = Number(process.env.TEST_CHAIN_WAIT_MS === "real" ? 0 : (process.env.TEST_CHAIN_WAIT_MS ?? 0));
+let chainDraw: number | undefined;
 let holdMs = Number(process.env.TEST_BROADCAST_HOLD_MS === "real" ? 0 : (process.env.TEST_BROADCAST_HOLD_MS ?? 0));
 const chatd = await startChatd(loadConfig(), {
 	now: () => Date.now() + offset,
@@ -44,6 +48,8 @@ const chatd = await startChatd(loadConfig(), {
 	failOpsPosts,
 	failReleases,
 	holdMs: process.env.TEST_BROADCAST_HOLD_MS === "real" ? undefined : () => holdMs,
+	chainWaitMs: process.env.TEST_CHAIN_WAIT_MS === "real" ? undefined : () => chainWaitMs,
+	random: () => chainDraw ?? Math.random(),
 	statfs: async (path) => {
 		if (unreadable.has(path)) throw new Error("test seam: statfs fails");
 		const pct = used[path] ?? 10;
@@ -78,6 +84,14 @@ for await (const line of console) {
 	if (line.startsWith("failrelease ")) {
 		failReleases.times = Number(line.slice(12));
 		console.log("releases failing");
+	}
+	if (line.startsWith("chainwait ")) {
+		chainWaitMs = Number(line.slice(10));
+		console.log("chain wait set");
+	}
+	if (line.startsWith("chaindraw ")) {
+		chainDraw = line.slice(10) === "random" ? undefined : Number(line.slice(10));
+		console.log("chain draw set");
 	}
 	if (line.startsWith("hold ")) {
 		holdMs = Number(line.slice(5));

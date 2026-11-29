@@ -14,9 +14,10 @@ import { chmodSync, existsSync, statSync, unlinkSync } from "node:fs";
 import { createConnection, createServer, type Server, type Socket } from "node:net";
 import { basename, dirname, join } from "node:path";
 import { defaultOwnerProbe } from "../../extensions/lib/subagent-state.ts";
-import { NO_PUSH_CONTEXT, type PeerKind, type PushKind, type Recipient, classify, pushKindOf, reachesThreadArm } from "./classify.ts";
+import { CHAIN_WAIT_MS, WakeChains } from "./chain.ts";
+import { NO_PUSH_CONTEXT, type PeerKind, type PushKind, type Recipient, classify, isBroadcast, pushKindOf, reachesThreadArm } from "./classify.ts";
 import type { Config } from "./config.ts";
-import { RELEASE_ATTEMPTS, drawHold, pausedAt, threadSize } from "./discussion.ts";
+import { RELEASE_ATTEMPTS, chainPosters, drawHold, pausedAt, threadSize } from "./discussion.ts";
 import { Homeserver, HomeserverError, type MatrixEvent, replyToOf, threadRootOf } from "./matrix.ts";
 import { SYSTEM_LOCALPART, SYSTEM_NAME, localOf, localpart, peerName, userId, validatePeerName } from "./names.ts";
 import { Finisher, STALE_SWEEP_MS, isUnnamed, recordsProcess } from "./finish.ts";
@@ -60,6 +61,8 @@ export class Chatd implements Core {
 	private readonly owned: OwnedRooms;
 	private readonly disk: DiskWatch;
 	private readonly finisher: Finisher;
+	/** The `@room` wake chains (015/46 as the owner ruled 2026-11-30): one per root event. */
+	private readonly chains: WakeChains;
 	private regs = new Map<string, Registration>();
 	private processed = new Set<string>();
 	/** Serialized sections, by key: DM creation per pair, `m.direct` writes per user. */
@@ -98,6 +101,20 @@ export class Chatd implements Core {
 		this.finisher = new Finisher(this);
 		this.verbs = new Verbs(this, this.owned);
 		this.waits = new Waits(this);
+		this.chains = new WakeChains({
+			live: ({ reg, q }) => this.regs.get(reg.peer) === reg && reg.queue.includes(q),
+			posters: async ({ reg, q }) =>
+				chainPosters(await this.hs.thread(reg.userId, q.event.room_id, threadRootOf(q.event.content) ?? q.event), q.event, (u) => u !== this.systemUser && !!localOf(u, this.config.serverName)?.startsWith("pi-")),
+			release: ({ reg, q }) => this.release(reg, q),
+			withdraw: ({ reg, q }) => {
+				reg.queue.splice(reg.queue.indexOf(q), 1);
+			},
+			dropUnreleased: ({ reg, q }, failures, err) => this.dropUnreleased(reg, q, failures, err),
+			after: (ms, fn) => this.after(ms, fn),
+			waitMs: () => (this.deps.chainWaitMs ?? (() => CHAIN_WAIT_MS))(),
+			random: this.deps.random ?? Math.random,
+			log: this.log,
+		});
 	}
 
 	// ── lifecycle ─────────────────────────────────────────────────────────
@@ -260,16 +277,17 @@ export class Chatd implements Core {
 		if (e.type === "m.room.member") await this.onMember(e);
 		if (e.type === "m.room.encrypted") await this.onEncrypted(e);
 		if (e.type === "m.room.message") await this.owned.mirror(e);
-		// One thread read serves every recipient of the event, and only when one of them needs it.
-		const threads = this.threadLookup(new Map());
-		for (const reg of this.regs.values()) {
-			if (reg.syncing) {
-				reg.buffer.push(e);
-				continue;
+		// One pass: one thread read serves every recipient of the event, and only when one of them needs it.
+		await this.offerPass(async (offer) => {
+			for (const reg of this.regs.values()) {
+				if (reg.syncing) {
+					reg.buffer.push(e);
+					continue;
+				}
+				const invited = e.type === "m.room.member" && e.state_key === reg.userId;
+				if (reg.rooms.has(e.room_id) || invited) await offer(reg, e);
 			}
-			const invited = e.type === "m.room.member" && e.state_key === reg.userId;
-			if (reg.rooms.has(e.room_id) || invited) await this.offer(reg, e, threads);
-		}
+		});
 		this.waits.match(e);
 	}
 
@@ -328,7 +346,20 @@ export class Chatd implements Core {
 		};
 	}
 
-	/** Queue `e` for `reg` when `classify` pushes it; deliver to a live pi connection. */
+	/**
+	 * The one way events are offered to `classify`: `fn` offers each, sharing one thread memo, and
+	 * when it ends the wake chains it added to start, so one event's recipients are all in the draw.
+	 */
+	private async offerPass(fn: (offer: (reg: Registration, e: MatrixEvent, deliver?: boolean) => Promise<void>) => Promise<void>): Promise<void> {
+		const threads = this.threadLookup(new Map());
+		try {
+			await fn((reg, e, deliver = true) => this.offer(reg, e, threads, deliver));
+		} finally {
+			this.chains.startIdle();
+		}
+	}
+
+	/** Queue `e` for `reg` when `classify` pushes it; deliver to a live pi connection. Called by `offerPass` only. */
 	private async offer(reg: Registration, e: MatrixEvent, threads: ThreadLookup, deliver = true): Promise<void> {
 		const recipient = this.recipient(reg);
 		const pushAll = this.pushAllOf(e.room_id);
@@ -346,11 +377,16 @@ export class Chatd implements Core {
 		// A same-millisecond neighbour of the marker is queued: a duplicate beats a loss.
 		const m = reg.markers.get(e.room_id);
 		if (m && (e.origin_server_ts < m.ts || e.event_id === m.id)) return;
-		// A broadcast waits out its hold first (015/46) and is rendered when it ends; a direct push never waits.
-		if (kind === "broadcast") {
+		// A broadcast is rendered when it is released (015/46): a thread reply after its hold, an `@room` by its chain. A direct push never waits.
+		if (kind === "thread") {
 			const held: Queued = { event: e, kind };
 			reg.queue.push(held);
 			return this.hold(reg, held, 0);
+		}
+		if (kind === "room") {
+			const held: Queued = { event: e, kind, held: { by: "chain" } };
+			reg.queue.push(held);
+			return this.chains.add(reg, held);
 		}
 		const q: Queued = { event: e, kind, pushed: await this.renderPush(reg, e, kind) };
 		reg.queue.push(q);
@@ -382,7 +418,7 @@ export class Chatd implements Core {
 		const cancel = this.after((this.deps.holdMs ?? drawHold)(), () => {
 			this.release(reg, q).catch((err) => this.releaseFailed(reg, q, failures + 1, err as Error));
 		});
-		q.held = { cancel, failures };
+		q.held = { by: "hold", cancel, failures };
 	}
 
 	/**
@@ -482,7 +518,8 @@ export class Chatd implements Core {
 		switch (kind) {
 			case "direct":
 				return p;
-			case "broadcast":
+			case "thread":
+			case "room":
 				return { ...p, delivery: "followUp", broadcast: threadSize(await this.hs.thread(reg.userId, e.room_id, threadRootOf(e.content) ?? e)) };
 			default:
 				throw new Error(`chatd: unknown push kind ${JSON.stringify(kind satisfies never)}`);
@@ -595,7 +632,7 @@ export class Chatd implements Core {
 			// The marker never moves back: an older event acked late leaves it where it is. Nor does it pass
 			// a broadcast of the room that is still unacked, held or delivered, nor the room's floor (a dropped broadcast), so a restart re-offers that
 			// broadcast from the backlog (015/46): a released broadcast joins the queue's end, behind newer events.
-			const passesBroadcast = reg.queue.some((q) => q !== queued && q.kind === "broadcast" && q.event.room_id === room && q.event.origin_server_ts <= event.origin_server_ts);
+			const passesBroadcast = reg.queue.some((q) => q !== queued && isBroadcast(q.kind) && q.event.room_id === room && q.event.origin_server_ts <= event.origin_server_ts);
 			const passesFloor = event.origin_server_ts >= (reg.floors.get(room) ?? Infinity);
 			if (!passesBroadcast && !passesFloor && event.origin_server_ts >= (reg.markers.get(room)?.ts ?? -1)) {
 				await this.hs.putAccountData(reg.userId, "dev.pi.pushed", { event_id: id }, room);
@@ -603,6 +640,7 @@ export class Chatd implements Core {
 			}
 			reg.queue.splice(i, 1);
 			reg.claimed.delete(id);
+			this.chains.shown(queued);
 			result.acked.push(id);
 		}
 		return result;
@@ -670,26 +708,28 @@ export class Chatd implements Core {
 		// Settled while chatd was not watching: forget them before deciding what is news.
 		await this.forgetInvites(reg.userId, (r) => !(r in invites));
 		const notedRooms = (await this.hs.accountData<{ rooms?: string[] }>(reg.userId, "dev.pi.invites_pushed"))?.rooms ?? [];
-		for (const [room, r] of Object.entries(invites)) {
-			reg.invited.add(room);
-			// Pushed before: as a live invite event (its ack wrote the marker), or at an earlier hello.
-			if (notedRooms.includes(room) || (await this.hs.accountData(reg.userId, "dev.pi.pushed", room))) continue;
-			const state = r.invite_state?.events ?? [];
-			const member = state.find((x) => x.type === "m.room.member" && x.state_key === reg.userId);
-			if (!member) continue;
-			const alias = state.find((x) => x.type === "m.room.canonical_alias")?.content.alias as string | undefined;
-			const name = state.find((x) => x.type === "m.room.name")?.content.name as string | undefined;
-			if (alias || name) this.roomLabels.set(room, alias?.split(":")[0] ?? name!);
-			await this.offer(reg, {
-				event_id: `invite:${room}`,
-				room_id: room,
-				sender: member.sender,
-				type: "m.room.member",
-				state_key: reg.userId,
-				origin_server_ts: this.now(),
-				content: member.content,
-			}, this.threadLookup(new Map()), false);
-		}
+		await this.offerPass(async (offer) => {
+			for (const [room, r] of Object.entries(invites)) {
+				reg.invited.add(room);
+				// Pushed before: as a live invite event (its ack wrote the marker), or at an earlier hello.
+				if (notedRooms.includes(room) || (await this.hs.accountData(reg.userId, "dev.pi.pushed", room))) continue;
+				const state = r.invite_state?.events ?? [];
+				const member = state.find((x) => x.type === "m.room.member" && x.state_key === reg.userId);
+				if (!member) continue;
+				const alias = state.find((x) => x.type === "m.room.canonical_alias")?.content.alias as string | undefined;
+				const name = state.find((x) => x.type === "m.room.name")?.content.name as string | undefined;
+				if (alias || name) this.roomLabels.set(room, alias?.split(":")[0] ?? name!);
+				await offer(reg, {
+					event_id: `invite:${room}`,
+					room_id: room,
+					sender: member.sender,
+					type: "m.room.member",
+					state_key: reg.userId,
+					origin_server_ts: this.now(),
+					content: member.content,
+				}, false);
+			}
+		});
 	}
 
 	/**
@@ -722,8 +762,9 @@ export class Chatd implements Core {
 			if (!page.end || page.chunk.length === 0) break;
 			from = page.end;
 		}
-		const threads = this.threadLookup(new Map());
-		for (const e of events) await this.offer(reg, e, threads, !reg.syncing);
+		await this.offerPass(async (offer) => {
+			for (const e of events) await offer(reg, e, !reg.syncing);
+		});
 	}
 
 	// ── registry ─────────────────────────────────────────────────────────
@@ -848,11 +889,12 @@ export class Chatd implements Core {
 				await Bun.sleep(this.deps.backlogHoldMs);
 			}
 			await this.backlog(reg);
-			const threads = this.threadLookup(new Map());
-			for (const e of reg.buffer.splice(0)) {
-				const invited = e.type === "m.room.member" && e.state_key === reg.userId;
-				if (reg.rooms.has(e.room_id) || invited) await this.offer(reg, e, threads, false);
-			}
+			await this.offerPass(async (offer) => {
+				for (const e of reg.buffer.splice(0)) {
+					const invited = e.type === "m.room.member" && e.state_key === reg.userId;
+					if (reg.rooms.has(e.room_id) || invited) await offer(reg, e, false);
+				}
+			});
 		} catch (err) {
 			this.regs.delete(peer);
 			throw err;
@@ -922,12 +964,13 @@ export class Chatd implements Core {
 			// The old puppet's invite names the room the new puppet was invited to (`moveInvites`): one notice.
 			if (q.event.type === "m.room.member" && reg.queue.some((x) => x.event.type === "m.room.member" && x.event.room_id === q.event.room_id)) continue;
 			reg.queue.push(q);
-			// A held broadcast keeps waiting, now for the new registration.
-			if (q.held) {
+			// A held broadcast keeps waiting, now for the new registration: a hold is armed again, a chain's link follows below.
+			if (q.held?.by === "hold") {
 				q.held.cancel();
 				this.hold(reg, q, q.held.failures);
 			}
 		}
+		this.chains.moved(old, reg);
 		reg.queue.sort((a, b) => a.event.origin_server_ts - b.event.origin_server_ts);
 		try {
 			await this.finisher.finish(old.userId, () => true);
@@ -1308,6 +1351,14 @@ export class Chatd implements Core {
 		}
 	}
 
+	/**
+	 * The one turn-end report (docs/design/chat.md § Turn end): pi's `turn_end`, or a Claude
+	 * session's next watch start, send or prompt hook. The wake chains consume it.
+	 */
+	private turnEnded(reg: Registration): void {
+		this.chains.turnEnded(reg);
+	}
+
 	private registered(conn: Conn): Registration {
 		const reg = conn.reg;
 		if (!reg || this.regs.get(reg.peer) !== reg) throw new ChatError("no registration: send hello first (did the session-start hook run?)", "gone");
@@ -1319,8 +1370,15 @@ export class Chatd implements Core {
 		switch (req.verb) {
 			case "hello":
 				return this.hello(conn, req as unknown as Hello);
-			case "send":
-				return this.verbs.send(this.registered(conn), req);
+			case "send": {
+				const reg = this.registered(conn);
+				try {
+					return await this.verbs.send(reg, req);
+				} finally {
+					// After the post, so the chain's count sees it.
+					if (reg.kind === "claude") this.turnEnded(reg);
+				}
+			}
 			case "read":
 				return this.verbs.read(this.registered(conn), req);
 			case "rooms":
@@ -1336,7 +1394,11 @@ export class Chatd implements Core {
 				return this.watch(conn, this.registered(conn), req.id);
 			case "pending": {
 				const reg = this.registered(conn);
-				if (req.prompt === true) reg.notified.clear();
+				if (req.prompt === true) {
+					reg.notified.clear();
+					// The prompt hook is Claude's: its run ends the session's turn.
+					if (reg.kind === "claude") this.turnEnded(reg);
+				}
 				return { events: this.visible(reg), watchLive: !!reg.watch && !reg.watch.conn.closed };
 			}
 			case "bye": {
@@ -1355,6 +1417,12 @@ export class Chatd implements Core {
 				reg.autoreply = req.on;
 				return { autoreply: req.on };
 			}
+			case "turn_end": {
+				const reg = this.registered(conn);
+				if (reg.kind === "claude") throw new ChatError("turn_end is a pi session's report; a Claude session's turn ends at its next watch start, send or prompt hook");
+				this.turnEnded(reg);
+				return {};
+			}
 			case "notify":
 				return this.verbs.notify(this.registered(conn), String(req.type ?? ""), String(req.message ?? ""));
 			case "system_mail":
@@ -1367,6 +1435,11 @@ export class Chatd implements Core {
 	private watch(conn: Conn, reg: Registration, id: number): unknown {
 		if (reg.kind !== "claude") throw new ChatError("watch is for Claude peers; a pi session gets pushes on its connection");
 		if (reg.watch && !reg.watch.conn.closed) throw new ChatError(`a watch for ${reg.peer} is already running`, "watch-live");
+		// A watch start ends the turn; the same watch asking again (a racing prompt hook took its mail) starts none.
+		if (!conn.watched) {
+			conn.watched = true;
+			this.turnEnded(reg);
+		}
 		reg.watch = { conn, id };
 		this.wakeWatch(reg);
 		return DEFERRED;

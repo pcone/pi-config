@@ -100,11 +100,11 @@ describe("classify: the push kind (015/46)", () => {
 	const inThread = { "m.relates_to": { rel_type: "m.thread", event_id: "$root" } };
 	const participants = { pushAll: [], thread: { participants: new Set(["@me:t", "@other:t"]), paused: false } };
 
-	it("a thread reply to a participant (arm 8) and an @room (arm 9) are broadcast; every other push arm is direct", () => {
-		expect(classify(event(inThread), "!r", me, participants)).toBe("broadcast");
-		expect(classify(event({ "m.mentions": { room: true } }), "!r", me, NO_PUSH_CONTEXT)).toBe("broadcast");
+	it("a thread reply to a participant (arm 8) and an @room (arm 9) are broadcasts, thread and room; every other push arm is direct", () => {
+		expect(classify(event(inThread), "!r", me, participants)).toBe("thread");
+		expect(classify(event({ "m.mentions": { room: true } }), "!r", me, NO_PUSH_CONTEXT)).toBe("room");
 		// A thread reply from a non-participant that is an @room: arm 9.
-		expect(classify(event({ ...inThread, "m.mentions": { room: true } }), "!r", me, { pushAll: [], thread: { participants: new Set(["@x:t"]), paused: false } })).toBe("broadcast");
+		expect(classify(event({ ...inThread, "m.mentions": { room: true } }), "!r", me, { pushAll: [], thread: { participants: new Set(["@x:t"]), paused: false } })).toBe("room");
 		// The direct arms: a DM, a mention (also inside a thread), a room's push list, an invite.
 		expect(classify(event({}), "!r", { ...me, isDirect: () => true }, NO_PUSH_CONTEXT)).toBe("direct");
 		expect(classify(event({ "m.mentions": { user_ids: ["@me:t"] } }), "!r", me, NO_PUSH_CONTEXT)).toBe("direct");
