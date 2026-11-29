@@ -4,7 +4,7 @@
  * the check-in time passes.
  */
 
-import { type Conn, type Core, DEFERRED, type Registration } from "./types.ts";
+import { type Conn, type Core, DEFERRED, type Registration, readyPushed } from "./types.ts";
 import type { MatrixEvent } from "./matrix.ts";
 import { replyToOf } from "./matrix.ts";
 import { ChatError, type WaitResult, whereToRead } from "./protocol.ts";
@@ -115,9 +115,10 @@ export class Waits {
 		this.waits.delete(w);
 		const reg = w.waiter;
 		const i = reg.queue.findIndex((q) => q.event.event_id === e.event_id);
-		const events = i < 0 ? [] : reg.queue.slice(0, i + 1).filter((q) => q.event.room_id === e.room_id).map((q) => q.pushed);
+		// A held broadcast is no one's yet: a wait claims what a session could already see.
+		const events = i < 0 ? [] : reg.queue.slice(0, i + 1).filter((q) => !q.held && q.event.room_id === e.room_id).map(readyPushed);
 		if (reg.kind === "claude") for (const x of events) reg.claimed.set(x.event_id, w.conn);
-		const reply = i < 0 ? await this.core.render(reg, e) : reg.queue[i].pushed;
+		const reply = i < 0 || reg.queue[i].held ? await this.core.render(reg, e) : readyPushed(reg.queue[i]);
 		this.endWait(w, { outcome: "reply", reply, events });
 	}
 

@@ -34,6 +34,7 @@ export async function makePiPeer(spec: {
 	const commands = new Map<string, { handler: (args: string, ctx: unknown) => Promise<void> | void }>();
 	const injected: Injected[] = [];
 	const notices: { message: string; level?: string }[] = [];
+	const entries: { customType: string; data: unknown }[] = [];
 	const options = spec.options;
 	const inject =
 		options.inject ??
@@ -46,6 +47,7 @@ export async function makePiPeer(spec: {
 			handlers.set(event, [...(handlers.get(event) ?? []), handler]);
 		},
 		registerTool: (def: Tool) => tools.set(def.name, def),
+		appendEntry: (customType: string, data: unknown) => entries.push({ customType, data }),
 		registerCommand: (name: string, def: { handler: (args: string, ctx: unknown) => Promise<void> | void }) => commands.set(name, def),
 		sendUserMessage: (text: string, opts?: { deliverAs?: "steer" | "followUp" }) => {
 			const deliverAs = opts?.deliverAs ?? "steer";
@@ -59,6 +61,7 @@ export async function makePiPeer(spec: {
 		name: "",
 		injected,
 		notices,
+		entries,
 		branch: [] as unknown[],
 		async emit(event: string, payload: Record<string, unknown> = {}) {
 			for (const h of handlers.get(event) ?? []) await h({ type: event, ...payload }, ctx);

@@ -14,8 +14,9 @@ import { chmodSync, existsSync, statSync, unlinkSync } from "node:fs";
 import { createConnection, createServer, type Server, type Socket } from "node:net";
 import { basename, dirname, join } from "node:path";
 import { defaultOwnerProbe } from "../../extensions/lib/subagent-state.ts";
-import { NO_PUSH_CONTEXT, type PeerKind, type Recipient, classify, reachesThreadArm } from "./classify.ts";
+import { NO_PUSH_CONTEXT, type PeerKind, type PushKind, type Recipient, classify, pushKindOf, reachesThreadArm } from "./classify.ts";
 import type { Config } from "./config.ts";
+import { RELEASE_ATTEMPTS, drawHold, pausedAt, threadSize } from "./discussion.ts";
 import { Homeserver, HomeserverError, type MatrixEvent, replyToOf, threadRootOf } from "./matrix.ts";
 import { SYSTEM_LOCALPART, SYSTEM_NAME, localOf, localpart, peerName, userId, validatePeerName } from "./names.ts";
 import { Finisher, STALE_SWEEP_MS, isUnnamed, recordsProcess } from "./finish.ts";
@@ -23,7 +24,7 @@ import { DISK_PASS_MS, DiskWatch } from "./disk.ts";
 import { MIRROR_SWEEP_MS, OwnedRooms } from "./owned.ts";
 import { type OwnedAlias, pushAllOf } from "./rooms.ts";
 import { type AckResult, ChatError, type Hello, type HelloResult, type PeerEntry, type Pushed } from "./protocol.ts";
-import { type Conn, type Core, DAY_MS, DEFERRED, type Deps, type Queued, type Registration, SHARED_HISTORY, type ThreadLookup, enterRoom } from "./types.ts";
+import { type Conn, type Core, DAY_MS, DEFERRED, type Deps, type Queued, type Registration, SHARED_HISTORY, type ThreadLookup, type ThreadRead, enterRoom, readyPushed } from "./types.ts";
 import { Verbs } from "./verbs.ts";
 import { Waits } from "./waits.ts";
 
@@ -80,6 +81,8 @@ export class Chatd implements Core {
 	private http?: ReturnType<typeof Bun.serve>;
 	private server?: Server;
 	private timers: ReturnType<typeof setInterval>[] = [];
+	/** The timers of the broadcasts in their hold; `stop` clears them. */
+	private holdTimers = new Set<ReturnType<typeof setTimeout>>();
 
 	constructor(
 		readonly config: Config,
@@ -181,6 +184,8 @@ export class Chatd implements Core {
 
 	async stop(): Promise<void> {
 		for (const t of this.timers) clearInterval(t);
+		for (const t of this.holdTimers) clearTimeout(t);
+		this.holdTimers.clear();
 		this.http?.stop(true);
 		for (const c of this.conns) c.socket.destroy();
 		await new Promise<void>((resolve) => (this.server ? this.server.close(() => resolve()) : resolve()));
@@ -327,20 +332,85 @@ export class Chatd implements Core {
 	private async offer(reg: Registration, e: MatrixEvent, threads: ThreadLookup, deliver = true): Promise<void> {
 		const recipient = this.recipient(reg);
 		const pushAll = this.pushAllOf(e.room_id);
-		// `classify` is synchronous: the participants are read first, and only for a recipient that reaches the thread arm.
-		const threadParticipants = reachesThreadArm(e, e.room_id, recipient, pushAll) ? await threads(reg.userId, e) : NO_PUSH_CONTEXT.threadParticipants;
-		if (classify(e, e.room_id, recipient, { pushAll, threadParticipants }) !== "push") return;
+		// `classify` is synchronous: the thread is read first, and only for a recipient that reaches the thread arm.
+		let thread = NO_PUSH_CONTEXT.thread;
+		if (reachesThreadArm(e, e.room_id, recipient, pushAll)) {
+			const read = await threads(reg.userId, e);
+			thread = { participants: read.participants, paused: pausedAt(read, e, this.config.owner) };
+		}
+		const kind = pushKindOf(classify(e, e.room_id, recipient, { pushAll, thread }));
+		if (kind === undefined) return;
 		if (reg.queue.some((q) => q.event.event_id === e.event_id)) return;
 		if (this.invitedAlready(reg, e)) return;
 		// Acked already: a transaction redelivered after a restart, or a re-read page.
 		// A same-millisecond neighbour of the marker is queued: a duplicate beats a loss.
 		const m = reg.markers.get(e.room_id);
 		if (m && (e.origin_server_ts < m.ts || e.event_id === m.id)) return;
-		const q: Queued = { event: e, pushed: await this.render(reg, e) };
+		// A broadcast waits out its hold first (015/46) and is rendered when it ends; a direct push never waits.
+		if (kind === "broadcast") {
+			const held: Queued = { event: e, kind };
+			reg.queue.push(held);
+			return this.hold(reg, held, 0);
+		}
+		const q: Queued = { event: e, kind, pushed: await this.renderPush(reg, e, kind) };
 		reg.queue.push(q);
 		if (!deliver) return;
-		if (reg.conn && !reg.conn.closed) reg.conn.send({ push: q.pushed });
+		this.deliverTo(reg, q);
+	}
+
+	private deliverTo(reg: Registration, q: Queued): void {
+		if (reg.conn && !reg.conn.closed) reg.conn.send({ push: readyPushed(q) });
 		this.wakeWatch(reg);
+	}
+
+	/** Hold `q` for a fresh draw; a session sees it when the hold ends. `failures` is how many releases of it have failed. */
+	private hold(reg: Registration, q: Queued, failures: number): void {
+		const timer = setTimeout(() => {
+			this.holdTimers.delete(timer);
+			this.release(reg, q).catch((err) => this.releaseFailed(reg, q, failures + 1, err as Error));
+		}, (this.deps.holdMs ?? drawHold)());
+		this.holdTimers.add(timer);
+		q.held = { timer, failures };
+	}
+
+	/**
+	 * The hold ended: the session gets the broadcast rendered now, with the thread's size as it
+	 * stands, so a session woken later sees the replies that came before it. It joins the queue's
+	 * end, which is its delivery order: acks follow that order.
+	 */
+	private async release(reg: Registration, q: Queued): Promise<void> {
+		// The registration ended, or a hand-over moved the event to the new one, which holds it again.
+		if (this.regs.get(reg.peer) !== reg || !reg.queue.includes(q)) return;
+		if (this.deps.failReleases && this.deps.failReleases.times > 0) {
+			this.deps.failReleases.times--;
+			throw new Error("test seam: the release fails");
+		}
+		const pushed = await this.renderPush(reg, q.event, q.kind);
+		const i = reg.queue.indexOf(q);
+		if (this.regs.get(reg.peer) !== reg || i < 0) return;
+		reg.queue.splice(i, 1);
+		reg.queue.push(q);
+		q.pushed = pushed;
+		q.held = undefined;
+		// A registration still reading its backlog sends its whole queue when it is done.
+		if (!reg.syncing) this.deliverTo(reg, q);
+	}
+
+	/** A release failed: hold it again, up to `RELEASE_ATTEMPTS`, then drop it and say so in `#ops`. A restart re-offers a dropped broadcast from the backlog. */
+	private releaseFailed(reg: Registration, q: Queued, failures: number, err: Error): void {
+		const i = reg.queue.indexOf(q);
+		// The registration ended meanwhile: the next one reads the backlog, and nothing here is armed again.
+		if (i < 0 || this.regs.get(reg.peer) !== reg) return;
+		if (failures < RELEASE_ATTEMPTS) {
+			this.log(`chatd: releasing ${q.event.event_id} to ${reg.peer} failed (${failures} of ${RELEASE_ATTEMPTS}), held again: ${err.message}`);
+			this.hold(reg, q, failures);
+			return;
+		}
+		reg.queue.splice(i, 1);
+		reg.floors.set(q.event.room_id, Math.min(q.event.origin_server_ts, reg.floors.get(q.event.room_id) ?? Infinity));
+		const what = `${reg.peer} was not shown ${q.event.event_id} in ${q.event.room_id}: its release failed ${failures} times, so chatd dropped it (${err.message}). It comes again when that session reconnects.`;
+		this.log(`chatd: ${what}`);
+		this.owned.opsPost(what).catch((postErr) => this.log(`chatd: the #ops post about ${q.event.event_id} failed: ${(postErr as Error).message}`));
 	}
 
 	/** The table alias of a room id; undefined for a room outside the table. Throws before the start has found the rooms. */
@@ -356,18 +426,18 @@ export class Chatd implements Core {
 	}
 
 	/**
-	 * Reads a thread reply's participants (`Homeserver.thread`, the one thread read) as `as`,
-	 * once per thread in `memo`: every reply of a thread has the same participants, so a
-	 * live event, a backlog pass and a catch-up pass each read a thread once.
+	 * Reads a thread reply's thread (`Homeserver.thread`, the one thread read) as `as`,
+	 * once per thread in `memo`: every reply of a thread has the same participants and
+	 * events, so a live event, a backlog pass and a catch-up pass each read a thread once.
 	 */
-	private threadLookup(memo: Map<string, Promise<ReadonlySet<string>>>): ThreadLookup {
+	private threadLookup(memo: Map<string, Promise<ThreadRead>>): ThreadLookup {
 		return (as, e) => {
 			const root = threadRootOf(e.content);
 			if (root === undefined) throw new Error(`chatd: ${e.event_id} is no thread reply`);
 			const key = `${e.room_id} ${root}`;
 			let found = memo.get(key);
 			if (!found) {
-				found = this.hs.thread(as, e.room_id, root).then((t) => t.participants);
+				found = this.hs.thread(as, e.room_id, root);
 				memo.set(key, found);
 			}
 			return found;
@@ -384,6 +454,19 @@ export class Chatd implements Core {
 		if (id === this.systemUser) return SYSTEM_NAME;
 		const local = localOf(id, this.config.serverName);
 		return (local && peerName(local)) ?? id;
+	}
+
+	/** A pushed event: a broadcast never steers, whatever the sender asked, and its label carries the thread's size now (015/46). */
+	async renderPush(reg: Registration, e: MatrixEvent, kind: PushKind): Promise<Pushed> {
+		const p = await this.render(reg, e);
+		switch (kind) {
+			case "direct":
+				return p;
+			case "broadcast":
+				return { ...p, delivery: "followUp", broadcast: threadSize(await this.hs.thread(reg.userId, e.room_id, threadRootOf(e.content) ?? e)) };
+			default:
+				throw new Error(`chatd: unknown push kind ${JSON.stringify(kind satisfies never)}`);
+		}
 	}
 
 	async render(reg: Registration, e: MatrixEvent): Promise<Pushed> {
@@ -431,7 +514,7 @@ export class Chatd implements Core {
 
 	/** What a prompt or a watch may take now: not claimed by a wait, not owned by a live one. */
 	private visible(reg: Registration): Pushed[] {
-		return reg.queue.filter((q) => !reg.claimed.has(q.event.event_id) && !this.waits.owns(reg, q.event)).map((q) => q.pushed);
+		return reg.queue.filter((q) => !q.held && !reg.claimed.has(q.event.event_id) && !this.waits.owns(reg, q.event)).map(readyPushed);
 	}
 
 	private wakeWatch(reg: Registration): void {
@@ -465,7 +548,11 @@ export class Chatd implements Core {
 				result.already.push(id);
 				continue;
 			}
-			const { event, pushed } = reg.queue[i];
+			const queued = reg.queue[i];
+			// A held broadcast was never pushed: no session has it to ack.
+			if (queued.held) throw new ChatError(`ack: ${id} is held and was not pushed`);
+			const { event } = queued;
+			const pushed = readyPushed(queued);
 			const room = event.room_id;
 			if (id.startsWith("invite:")) {
 				// A pending invite read at hello has no event and no server time: it writes no
@@ -475,7 +562,8 @@ export class Chatd implements Core {
 				result.acked.push(id);
 				continue;
 			}
-			const head = reg.queue.find((q) => q.event.room_id === room)!;
+			// A held broadcast is no head: it has not been delivered.
+			const head = reg.queue.find((q) => q.event.room_id === room && !q.held)!;
 			if (head.event.event_id !== id) {
 				throw new ChatError(`out-of-order ack in ${room}: expected ${head.event.event_id}, got ${id}`);
 			}
@@ -484,8 +572,12 @@ export class Chatd implements Core {
 				await this.hs.putAccountData(reg.userId, "dev.pi.last_correspondent", { peer: sender });
 				reg.lastCorrespondent = sender;
 			}
-			// The marker never moves back: an older event acked late leaves it where it is.
-			if (event.origin_server_ts >= (reg.markers.get(room)?.ts ?? -1)) {
+			// The marker never moves back: an older event acked late leaves it where it is. Nor does it pass
+			// a broadcast of the room that is still unacked, held or delivered, nor the room's floor (a dropped broadcast), so a restart re-offers that
+			// broadcast from the backlog (015/46): a released broadcast joins the queue's end, behind newer events.
+			const passesBroadcast = reg.queue.some((q) => q !== queued && q.kind === "broadcast" && q.event.room_id === room && q.event.origin_server_ts <= event.origin_server_ts);
+			const passesFloor = event.origin_server_ts >= (reg.floors.get(room) ?? Infinity);
+			if (!passesBroadcast && !passesFloor && event.origin_server_ts >= (reg.markers.get(room)?.ts ?? -1)) {
 				await this.hs.putAccountData(reg.userId, "dev.pi.pushed", { event_id: id }, room);
 				reg.markers.set(room, { id, ts: event.origin_server_ts });
 			}
@@ -747,7 +839,7 @@ export class Chatd implements Core {
 		}
 		reg.syncing = false;
 		this.setPresence(reg, "online");
-		if (reg.conn) for (const q of reg.queue) reg.conn.send({ push: q.pushed });
+		if (reg.conn) for (const q of reg.queue) if (!q.held) reg.conn.send({ push: readyPushed(q) });
 		if (old) await this.handOver(old, reg);
 		return reg;
 	}
@@ -810,6 +902,12 @@ export class Chatd implements Core {
 			// The old puppet's invite names the room the new puppet was invited to (`moveInvites`): one notice.
 			if (q.event.type === "m.room.member" && reg.queue.some((x) => x.event.type === "m.room.member" && x.event.room_id === q.event.room_id)) continue;
 			reg.queue.push(q);
+			// A held broadcast keeps waiting, now for the new registration.
+			if (q.held) {
+				clearTimeout(q.held.timer);
+				this.holdTimers.delete(q.held.timer);
+				this.hold(reg, q, q.held.failures);
+			}
 		}
 		reg.queue.sort((a, b) => a.event.origin_server_ts - b.event.origin_server_ts);
 		try {
@@ -883,6 +981,7 @@ export class Chatd implements Core {
 			queue: [],
 			claimed: new Map(),
 			markers: new Map(),
+			floors: new Map(),
 			mdirect: {},
 			directRooms: new Set(),
 			rooms: new Set(),

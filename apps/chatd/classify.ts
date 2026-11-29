@@ -6,7 +6,18 @@
 
 import { type MatrixEvent, threadRootOf } from "./matrix.ts";
 
-export type Verdict = "push" | "digest" | "none";
+/**
+ * What `classify` decides: a push is `direct` or `broadcast` (arm 8 and arm 9), which chatd
+ * holds and the session takes as a follow-up (docs/design/chat.md § Group discussion).
+ */
+export type Verdict = "direct" | "broadcast" | "digest" | "none";
+/** The verdicts that push; a pushed event is rendered, queued and delivered with one. */
+export type PushKind = Extract<Verdict, "direct" | "broadcast">;
+
+/** The push kind a verdict carries; undefined for a verdict that pushes nothing. */
+export function pushKindOf(v: Verdict): PushKind | undefined {
+	return v === "direct" || v === "broadcast" ? v : undefined;
+}
 export type PeerKind = "pi" | "claude" | "subagent" | "system";
 export type Level = "all" | "mentions";
 
@@ -27,12 +38,19 @@ export interface Recipient {
 export interface PushContext {
 	/** The seats (peer names) the event's room pushes every message to: `pushAll` in `rooms.ts`. */
 	pushAll: readonly string[];
-	/** The user ids of a thread reply's thread: the root's sender and everyone who replied. Empty for an event that is no thread reply. */
-	threadParticipants: ReadonlySet<string>;
+	/** What arm 8 needs of a thread reply's thread; empty for an event that is no thread reply. */
+	thread: ThreadContext;
+}
+
+export interface ThreadContext {
+	/** The user ids of the root's sender and everyone who replied. */
+	participants: ReadonlySet<string>;
+	/** A ledger is newer than the newest restart as of the event: arm 8 pushes nothing (015/46). */
+	paused: boolean;
 }
 
 /** An event in no room with a list and outside any thread. */
-export const NO_PUSH_CONTEXT: PushContext = { pushAll: [], threadParticipants: new Set() };
+export const NO_PUSH_CONTEXT: PushContext = { pushAll: [], thread: { participants: new Set(), paused: false } };
 
 function mentions(event: MatrixEvent): { userIds: string[]; room: boolean } {
 	const m = event.content["m.mentions"] as { user_ids?: unknown; room?: unknown } | undefined;
@@ -50,32 +68,42 @@ export function bodyMentions(body: string, token: string): boolean {
 	return new RegExp(`(^|[^A-Za-z0-9._@-])${escapeRegExp(token)}(?![A-Za-z0-9_-])(?!\\.[A-Za-z0-9_-])`).test(body);
 }
 
-function mentioned(event: MatrixEvent, r: Recipient): boolean {
-	const { userIds } = mentions(event);
-	if (userIds.length > 0) return userIds.includes(r.userId);
+/** The user ids `m.mentions` names; empty when it names none, and then a body's `@name` counts (`mentionedIn`). */
+export function mentionedIds(event: MatrixEvent): string[] {
+	return mentions(event).userIds;
+}
+
+/** Arm 6's rule, for the session `userId`, named `peer`: `m.mentions.user_ids` when it lists any, else its user id or `@<peer>` as a token in the body. */
+export function mentionedIn(event: MatrixEvent, userId: string, peer: string): boolean {
+	const ids = mentionedIds(event);
+	if (ids.length > 0) return ids.includes(userId);
 	const body = typeof event.content.body === "string" ? event.content.body : "";
-	return body.includes(r.userId) || bodyMentions(body, `@${r.peer}`);
+	return body.includes(userId) || bodyMentions(body, `@${peer}`);
+}
+
+function mentioned(event: MatrixEvent, r: Recipient): boolean {
+	return mentionedIn(event, r.userId, r.peer);
 }
 
 /**
  * The arms before the thread arm. A verdict ends it; `thread` means the event is a thread
  * reply that only its thread's participants can push; `later` leaves the later arms to decide.
  */
-function early(event: MatrixEvent, room: string, r: Recipient, pushAll: readonly string[]): Verdict | "thread" | "later" {
+function early(event: MatrixEvent, room: string, r: Recipient, pushAll: readonly string[]): "direct" | "none" | "thread" | "later" {
 	if (event.sender === r.userId) return "none";
 	if (event.type === "m.room.encrypted") return "none";
 	// An invite pushes while the recipient still holds it: one chatd joined on its
 	// behalf (a DM, a subagent's) is no news, and the room's messages push instead.
 	if (event.type === "m.room.member") {
 		const invite = event.state_key === r.userId && event.content.membership === "invite";
-		return invite && r.membership(room) === "invite" ? "push" : "none";
+		return invite && r.membership(room) === "invite" ? "direct" : "none";
 	}
 	// Room state and other non-message events carry no text for a session.
 	if (event.type !== "m.room.message") return "none";
-	if (r.isDirect(room)) return "push";
-	if (mentioned(event, r)) return "push";
+	if (r.isDirect(room)) return "direct";
+	if (mentioned(event, r)) return "direct";
 	// Before the subagent arm: a seat a room pushes everything to, and a thread's participants, are pushed whatever their kind.
-	if (pushAll.includes(r.peer)) return "push";
+	if (pushAll.includes(r.peer)) return "direct";
 	return threadRootOf(event.content) !== undefined ? "thread" : "later";
 }
 
@@ -87,10 +115,11 @@ export function reachesThreadArm(event: MatrixEvent, room: string, r: Recipient,
 export function classify(event: MatrixEvent, room: string, r: Recipient, ctx: PushContext): Verdict {
 	const verdict = early(event, room, r, ctx.pushAll);
 	if (verdict === "thread") {
-		if (ctx.threadParticipants.size === 0) throw new Error(`classify: thread reply ${event.event_id} has no resolved participants`);
-		if (ctx.threadParticipants.has(r.userId)) return "push";
+		if (ctx.thread.participants.size === 0) throw new Error(`classify: thread reply ${event.event_id} has no resolved participants`);
+		// A paused thread pushes nothing by this arm: the later arms decide.
+		if (ctx.thread.participants.has(r.userId) && !ctx.thread.paused) return "broadcast";
 	} else if (verdict !== "later") return verdict;
-	if (mentions(event).room && r.kind !== "subagent") return "push";
+	if (mentions(event).room && r.kind !== "subagent") return "broadcast";
 	if (r.kind === "subagent") return "none";
 	return r.level(room) === "all" ? "digest" : "none";
 }

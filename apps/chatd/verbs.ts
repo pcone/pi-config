@@ -6,10 +6,11 @@
 
 import { randomUUID } from "node:crypto";
 import { bodyMentions } from "./classify.ts";
+import { POST_BUDGET, isScribe, postsSinceRestart } from "./discussion.ts";
 import { HomeserverError, type MatrixEvent, threadRootOf } from "./matrix.ts";
 import { validatePeerName } from "./names.ts";
 import type { OwnedRooms } from "./owned.ts";
-import { ChatError, type Pushed, type ReadResult, type ThreadSummary, WAITING_TYPES } from "./protocol.ts";
+import { ChatError, type Pushed, type ReadResult, type SendResult, type ThreadSummary, WAITING_TYPES } from "./protocol.ts";
 import { OWNED_ROOMS, joinsByNeed, roomLabel } from "./rooms.ts";
 import { type Core, type Registration, SHARED_HISTORY, enterRoom } from "./types.ts";
 
@@ -61,7 +62,33 @@ export class Verbs {
 		return root === undefined ? e : this.eventIn(reg, room, roomName, root);
 	}
 
-	async send(reg: Registration, p: Record<string, unknown>): Promise<{ event_id: string; room: string; to: string; online?: boolean }> {
+	/** The `ledger` parameter of `send`: a thread post only. */
+	private ledgerParam(p: Record<string, unknown>, thread: string | undefined): boolean {
+		if (p.ledger === undefined) return false;
+		if (typeof p.ledger !== "boolean") throw new ChatError(`send: ledger is true or false, got ${JSON.stringify(p.ledger)}`);
+		if (p.ledger && thread === undefined) throw new ChatError("send: a ledger is a thread post: pass thread");
+		return p.ledger;
+	}
+
+	/**
+	 * The post budget (015/46): a session posts at most `POST_BUDGET` messages to a thread between
+	 * restarts. A ledger is the scribe's, and counts against no budget. Read from the thread's own events.
+	 */
+	private async checkBudget(reg: Registration, room: string, root: string, ledger: boolean): Promise<void> {
+		const t = await this.core.hs.thread(reg.userId, room, root);
+		if (ledger) {
+			if (!isScribe(t, { userId: reg.userId, peer: reg.peer }, this.core.config.owner)) throw new ChatError(`send: ${reg.peer} is not this thread's scribe (the session the question was addressed to, else the first replier that said "scribing"), so it posts no ledger — not sent`, "refused");
+			return;
+		}
+		if (postsSinceRestart(t, reg.userId, this.core.config.owner) >= POST_BUDGET) {
+			throw new ChatError(
+				`send: ${reg.peer} has posted ${POST_BUDGET} messages to this thread since its last restart (015/46). An owner message, or one from the thread's author, lets it post again; the scribe posts the ledger meanwhile — not sent`,
+				"refused",
+			);
+		}
+	}
+
+	async send(reg: Registration, p: Record<string, unknown>): Promise<SendResult> {
 		const { hs, config } = this.core;
 		const to = String(p.to ?? "");
 		const text = String(p.text ?? "");
@@ -101,7 +128,28 @@ export class Verbs {
 			room = await this.core.directRoom(reg.userId, target.userId);
 			label = target.name;
 		}
+		const ledger = this.ledgerParam(p, thread);
+		const inRoom = to.startsWith("#");
+		if (ledger && !inRoom) throw new ChatError("send: a ledger is a room thread post, not a DM", "refused");
 		const root = thread === undefined ? undefined : (await this.threadRoot(reg, room, to, thread)).event_id;
+		const sent = { to, room, label, online, thread, root, ledger };
+		// The budget and the pause are for threads in rooms, never in a DM (owner 2026-11-29). Check and post run
+		// one at a time per session and thread, so parallel sends cannot all pass the check.
+		if (root === undefined || !inRoom) return this.post(reg, p, sent);
+		return this.core.serial(`thread-post ${reg.userId} ${root}`, async () => {
+			await this.checkBudget(reg, room, root, ledger);
+			return this.post(reg, p, sent);
+		});
+	}
+
+	/** The tail of `send`: mentions, invites, the event. */
+	private async post(
+		reg: Registration,
+		p: Record<string, unknown>,
+		{ to, room, label, online, thread, root, ledger }: { to: string; room: string; label: string; online: boolean | undefined; thread: string | undefined; root: string | undefined; ledger: boolean },
+	): Promise<SendResult> {
+		const { hs, config } = this.core;
+		const text = String(p.text);
 		const names = await this.core.peerNames();
 		const userIds = new Set<string>();
 		for (const m of text.matchAll(/(?:^|[^A-Za-z0-9._@-])@([A-Za-z0-9][A-Za-z0-9._-]*)/g)) {
@@ -110,6 +158,8 @@ export class Verbs {
 			const id = names.get(token);
 			if (id) userIds.add(id);
 		}
+		// The ledger asks the owner to decide. Build 3 of WO-chat-rooms posts it to `#owner-asks` with a link to the thread instead.
+		if (ledger) userIds.add(config.owner);
 		const roomMention = bodyMentions(text, "@room");
 		// `ensurePeers` is the one path into `#peers` (015/40): a mention there invites no one.
 		if (to.startsWith("#") && room !== this.core.peersRoom) {
@@ -124,10 +174,11 @@ export class Verbs {
 			"dev.pi.delivery": expectReply || p.whenIdle === true ? "followUp" : "steer",
 			"dev.pi.expect_reply": expectReply,
 		};
+		if (ledger) content["dev.pi.ledger"] = true;
 		if (root !== undefined) content["m.relates_to"] = { rel_type: "m.thread", event_id: root, is_falling_back: true, "m.in_reply_to": { event_id: thread } };
 		else if (typeof p.replyTo === "string" && p.replyTo) content["m.relates_to"] = { "m.in_reply_to": { event_id: p.replyTo } };
 		const event_id = await hs.send(reg.userId, room, content, randomUUID());
-		return { event_id, room, to: label, online };
+		return { event_id, room, to: label, online, thread: root };
 	}
 
 	async read(reg: Registration, p: Record<string, unknown>): Promise<ReadResult> {

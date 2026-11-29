@@ -5,7 +5,7 @@
  */
 
 import type { Socket } from "node:net";
-import type { Level } from "./classify.ts";
+import type { Level, PushKind } from "./classify.ts";
 import type { Config } from "./config.ts";
 import type { Homeserver, MatrixEvent } from "./matrix.ts";
 import type { ClientKind, PeerEntry, Pushed } from "./protocol.ts";
@@ -36,6 +36,10 @@ export interface Deps {
 	statfs?: (path: string) => Promise<{ blocks: number; bfree: number; bavail: number }>;
 	/** Test seam: hold each ack this long, so two readers can take one event. */
 	ackDelayMs?: number;
+	/** Test seam: fail this many broadcast releases, so a row can see what a failing release leaves. */
+	failReleases?: { times: number };
+	/** Test seam: the hold of one broadcast for one recipient, in ms; the default draws 5–30 s (`drawHold`). */
+	holdMs?: () => number;
 	/** Test seam: the interval of the 3-day sweep. */
 	staleSweepMs?: number;
 	/** Test seam: hold every finish key this long once taken, so a hello and a finish can meet on it. */
@@ -56,11 +60,30 @@ export interface Conn {
 
 export interface Queued {
 	event: MatrixEvent;
-	pushed: Pushed;
+	/** The push kind `classify` gave the event, kept here: nothing derives it again. */
+	kind: PushKind;
+	/**
+	 * What a session sees. A held broadcast has none: it is rendered once, when its hold ends,
+	 * so its label counts the thread as it then stands. Read it with `readyPushed`.
+	 */
+	pushed?: Pushed;
+	/**
+	 * A broadcast waiting out its hold (015/46): in the queue, so a re-offer finds it and a hand-over
+	 * moves it, but no session sees it and no ack takes it. `failures` counts releases that failed.
+	 * Not written to disk: a restart re-offers it from the backlog.
+	 */
+	held?: { timer: ReturnType<typeof setTimeout>; failures: number };
 }
 
-/** Reads a thread reply's participants as `as`: `classify`'s thread arm needs them first, because it is synchronous. */
-export type ThreadLookup = (as: string, e: MatrixEvent) => Promise<ReadonlySet<string>>;
+/** The rendered event of a queue entry that is not held. */
+export function readyPushed(q: Queued): Pushed {
+	if (q.held || !q.pushed) throw new Error(`chatd: ${q.event.event_id} is held and has no rendering yet`);
+	return q.pushed;
+}
+
+/** The thread a reply belongs to as `Homeserver.thread` reads it: `classify`'s thread arm needs it first, because it is synchronous. */
+export type ThreadLookup = (as: string, e: MatrixEvent) => Promise<ThreadRead>;
+export type ThreadRead = Awaited<ReturnType<Homeserver["thread"]>>;
 
 /** `reg` is in `room` now: a joined room, no longer an invite. */
 export function enterRoom(reg: Registration, room: string): void {
@@ -87,6 +110,8 @@ export interface Registration {
 	claimed: Map<string, Conn>;
 	/** Per room, the newest acked event: it and older events are never queued again. */
 	markers: Map<string, { id: string; ts: number }>;
+	/** Per room, the time of the oldest broadcast chatd dropped after failed releases: the marker never passes it, so the next backlog re-offers it. In memory, gone with the registration (015/46). */
+	floors: Map<string, number>;
 	mdirect: Record<string, string[]>;
 	directRooms: Set<string>;
 	/** Rooms joined. */
@@ -118,7 +143,10 @@ export interface Core {
 	/** The table's alias of a room id, or undefined for a room outside the table. */
 	ownedAlias(room: string): OwnedAlias | undefined;
 	senderLabel(id: string): string;
+	/** An event as a session reads it, outside a push: `read`, and the reply that ends a wait. */
 	render(reg: Registration, e: MatrixEvent): Promise<Pushed>;
+	/** A pushed event: `kind` is the one `classify` gave it, and a broadcast counts its thread. */
+	renderPush(reg: Registration, e: MatrixEvent, kind: PushKind): Promise<Pushed>;
 	roomLabel(room: string, ...readers: string[]): Promise<string>;
 	online(reg: Registration | undefined): boolean;
 	regByName(peer: string): Registration | undefined;

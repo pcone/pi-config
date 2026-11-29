@@ -19,7 +19,7 @@ import { Type } from "typebox";
 import { ChatClient, reconnectWindowMs, reconnectWithin } from "../../apps/chatd/client.ts";
 import { socketPath } from "../../apps/chatd/config.ts";
 import { peerNameFor } from "../../apps/chatd/names.ts";
-import { type AckResult, ChatError, type HelloResult, type PeerEntry, type Pushed, type ReadResult, type WaitResult, mailLabel, readLines, whereToRead } from "../../apps/chatd/protocol.ts";
+import { type AckResult, ChatError, type HelloResult, type PeerEntry, type Pushed, type ReadResult, type SendResult, type WaitResult, deliveryGroups, mailLabel, readLines, whereToRead } from "../../apps/chatd/protocol.ts";
 import { registerWaitSource } from "../lib/waits.ts";
 import { subagentDepth } from "../subagent-async/rpc.ts";
 import { createModelErrorMail } from "./model-error-mail.ts";
@@ -31,6 +31,14 @@ const PENDING_TTL_MS = 10 * 60 * 1000;
 export function injectionText(p: Pushed): string {
 	return `${mailLabel(p)} ${p.body}`;
 }
+
+/** One injection: a group's messages in order, each with its own label. */
+export function groupText(group: Pushed[]): string {
+	return group.map(injectionText).join("\n\n");
+}
+
+/** The custom entry a session's file gets for each broadcast it was shown: whether it answered (015/46). */
+export const BROADCAST_ENTRY = "chat-broadcast";
 
 function firstLine(text: string): string {
 	const line = text.split("\n", 1)[0].trim();
@@ -66,6 +74,10 @@ export default function (pi: ExtensionAPI) {
 	/** Pushed events not yet acked, in arrival order. */
 	const deliveries: Delivery[] = [];
 	const seen = new Set<string>();
+	/** A run is under way: broadcasts wait for its end, then arrive as one injection per thread (015/46). */
+	let busy = false;
+	/** Broadcast groups injected in the run now under way: logged when it settles. */
+	const shown: Array<{ room_id: string; thread?: string; events: string[]; replied: boolean }> = [];
 	/** Reply requests injected and not yet answered: event id → what was injected. */
 	const pendingReplies = new Map<string, { pushed: Pushed; text: string; queuedAt: number }>();
 	const replied = new Set<string>();
@@ -198,18 +210,23 @@ export default function (pi: ExtensionAPI) {
 		again = false;
 		try {
 			let failed = false;
-			for (const d of deliveries) {
-				if (d.delivered) continue;
-				const text = injectionText(d.pushed);
-				if (d.pushed.expectReply && !replied.has(d.pushed.event_id)) {
-					pendingReplies.set(d.pushed.event_id, { pushed: d.pushed, text, queuedAt: Date.now() });
+			const waiting = new Map(deliveries.filter((d) => !d.delivered).map((d) => [d.pushed.event_id, d]));
+			for (const group of deliveryGroups([...waiting.values()].map((d) => d.pushed))) {
+				// A broadcast waits out the run under way; a direct push does not.
+				if (busy && group[0].broadcast) continue;
+				const text = groupText(group);
+				for (const p of group) {
+					if (p.expectReply && !replied.has(p.event_id)) pendingReplies.set(p.event_id, { pushed: p, text, queuedAt: Date.now() });
 				}
 				try {
-					pi.sendUserMessage(text, { deliverAs: d.pushed.delivery });
-					d.delivered = true;
-					if (d.pushed.sender !== "system") modelErrorMail.recordCorrespondent(d.pushed.sender);
+					pi.sendUserMessage(text, { deliverAs: group[0].delivery });
+					for (const p of group) {
+						waiting.get(p.event_id)!.delivered = true;
+						if (p.sender !== "system") modelErrorMail.recordCorrespondent(p.sender);
+					}
+					if (group[0].broadcast) shown.push({ room_id: group[0].room_id, thread: group[0].thread, events: group.map((p) => p.event_id), replied: false });
 				} catch {
-					pendingReplies.delete(d.pushed.event_id);
+					for (const p of group) pendingReplies.delete(p.event_id);
 					failed = true;
 				}
 			}
@@ -273,7 +290,8 @@ export default function (pi: ExtensionAPI) {
 		requireOnline?: boolean;
 		replyTo?: string;
 		thread?: string;
-	}): Promise<{ event_id: string; room: string; to: string; online?: boolean }> {
+		ledger?: boolean;
+	}): Promise<SendResult> {
 		let replyTo = params.replyTo;
 		if (replyTo === undefined) {
 			for (const [id, p] of pendingReplies) {
@@ -284,7 +302,7 @@ export default function (pi: ExtensionAPI) {
 				if (params.thread === undefined) replyTo ??= id;
 			}
 		}
-		const sent = await request<{ event_id: string; room: string; to: string; online?: boolean }>("send", {
+		const sent = await request<SendResult>("send", {
 			to: params.to,
 			text: params.text,
 			expectReply: params.expectReply === true,
@@ -292,7 +310,13 @@ export default function (pi: ExtensionAPI) {
 			requireOnline: params.requireOnline === true,
 			replyTo,
 			thread: params.thread,
+			ledger: params.ledger,
 		});
+		// A post into the thread of a broadcast it was shown is its answer. An `@room` outside any thread is answered by a post to its room: top level, or in the thread it starts.
+		for (const s of shown) {
+			if (s.room_id !== sent.room) continue;
+			if (s.thread !== undefined ? sent.thread === s.thread : sent.thread === undefined || s.events.includes(sent.thread)) s.replied = true;
+		}
 		if (params.expectReply) {
 			awaitingReply.set(sent.event_id, { to: sent.to, text: params.text, sentAt: Date.now(), room: sent.room });
 			void watchReply(sent.event_id, sent.room);
@@ -324,6 +348,19 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	// ── automatic replies ────────────────────────────────────────────────
+
+	pi.on("agent_start", async () => {
+		busy = true;
+	});
+
+	// The turn boundary: log what the run did with the broadcasts it was shown, then let the waiting ones in.
+	pi.on("agent_settled", async () => {
+		busy = false;
+		for (const s of shown.splice(0)) {
+			pi.appendEntry(BROADCAST_ENTRY, { room_id: s.room_id, thread: s.thread, events: s.events, decision: s.replied ? "replied" : "silent" });
+		}
+		void deliver();
+	});
 
 	pi.on("agent_settled", async (_event, ctx) => {
 		if (pendingReplies.size === 0 || !state.autoreply) return;
@@ -416,6 +453,12 @@ export default function (pi: ExtensionAPI) {
 						"Reply in a thread: the event id of any message in it (a pushed message's label names it), which must be in `to`'s room. Not with replyTo: a thread reply already quotes its parent.",
 				}),
 			),
+			ledger: Type.Optional(
+				Type.Boolean({
+					description:
+						"The thread's scribe posts its ledger (settled, open with options and a recommendation each, claims in progress): needs thread. It @mentions the owner, is accepted past the post budget, and pauses the thread's pushes until the owner or the thread's author posts. Only the scribe may.",
+				}),
+			),
 		}),
 		async execute(_id, params) {
 			let sent;
@@ -428,6 +471,7 @@ export default function (pi: ExtensionAPI) {
 					requireOnline: params.requireOnline,
 					replyTo: params.replyTo,
 					thread: params.thread,
+					ledger: params.ledger,
 				});
 			} catch (err) {
 				throw new Error(`chat_send: ${(err as Error).message}`);

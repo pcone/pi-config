@@ -17,7 +17,9 @@
  *   TEST_FAIL_FINISH     `rooms:N` or `profile:N`: stop N finishes part way, after the rooms or after the profile fields
  *   TEST_FAIL_OPS_POSTS  fail this many #ops posts from the start, the start line first
  *   TEST_STATFS_FAIL     JSON list of paths whose statfs throws
- * stdin control lines: sweep, cert, presence, finish (the finish sweep), skew <ms> (advance the clock), statfs <path> <pct> (set a path's percent used), statfs-fail <path> (its statfs then throws), failops <n> (fail the next n #ops posts), disk (the disk pass)
+ *   TEST_BROADCAST_HOLD_MS  the hold of each broadcast, in ms (015/46). Unset: no hold, so the rows about who is pushed what wait on nothing.
+ *                        `real`: the production draw of 5–30 s.
+ * stdin control lines: failrelease <n> (fail the next n broadcast releases), hold <ms> (the hold of broadcasts from then on), sweep, cert, presence, finish (the finish sweep), skew <ms> (advance the clock), statfs <path> <pct> (set a path's percent used), statfs-fail <path> (its statfs then throws), failops <n> (fail the next n #ops posts), disk (the disk pass)
  */
 
 import { loadConfig } from "../../apps/chatd/config.ts";
@@ -27,6 +29,8 @@ let offset = Number(process.env.TEST_NOW_OFFSET_MS ?? 0);
 const used: Record<string, number> = JSON.parse(process.env.TEST_STATFS ?? "{}");
 const unreadable = new Set<string>(JSON.parse(process.env.TEST_STATFS_FAIL ?? "[]"));
 const failOpsPosts = { times: Number(process.env.TEST_FAIL_OPS_POSTS ?? 0) };
+const failReleases = { times: 0 };
+let holdMs = Number(process.env.TEST_BROADCAST_HOLD_MS === "real" ? 0 : (process.env.TEST_BROADCAST_HOLD_MS ?? 0));
 const chatd = await startChatd(loadConfig(), {
 	now: () => Date.now() + offset,
 	checkCertificate: async () => {
@@ -38,6 +42,8 @@ const chatd = await startChatd(loadConfig(), {
 	sweepMs: process.env.TEST_SWEEP_MS ? Number(process.env.TEST_SWEEP_MS) : undefined,
 	diskPassMs: process.env.TEST_DISK_PASS_MS ? Number(process.env.TEST_DISK_PASS_MS) : undefined,
 	failOpsPosts,
+	failReleases,
+	holdMs: process.env.TEST_BROADCAST_HOLD_MS === "real" ? undefined : () => holdMs,
 	statfs: async (path) => {
 		if (unreadable.has(path)) throw new Error("test seam: statfs fails");
 		const pct = used[path] ?? 10;
@@ -68,6 +74,14 @@ for await (const line of console) {
 	if (line.startsWith("skew ")) {
 		offset += Number(line.slice(5));
 		console.log("skewed");
+	}
+	if (line.startsWith("failrelease ")) {
+		failReleases.times = Number(line.slice(12));
+		console.log("releases failing");
+	}
+	if (line.startsWith("hold ")) {
+		holdMs = Number(line.slice(5));
+		console.log("hold set");
 	}
 	if (line.startsWith("statfs ")) {
 		const [, path, pct] = line.split(" ");
