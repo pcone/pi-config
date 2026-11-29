@@ -411,6 +411,34 @@ chatRows("the hold", () => {
 		closeAll(a, b);
 	}, 30_000);
 
+	it("a broadcast dropped after 3 failed releases is not lost: a later ack leaves the marker behind it, and a restart delivers it", async () => {
+		const a = await connectPeer(t, uniq("a"));
+		const b = await connectPeer(t, uniq("b"));
+		const name = uniq("floor");
+		await a.req("rooms", { action: "create", name, invite: [b.name] });
+		await b.req("rooms", { action: "join", room: `#${name}` });
+		const root = await a.req<Sent>("send", { to: `#${name}`, text: "root" });
+		await reply(b, `#${name}`, root.event_id, "b is in the thread");
+		await a.ack(await a.pushed("b is in the thread"));
+		await t.control("hold 200");
+		try {
+			await t.control("failrelease 3");
+			const lost = await reply(b, `#${name}`, root.event_id, "dropped, but kept for the backlog");
+			await until(async () => ((await roomPosts(t, "ops")).some((post) => post.body.includes(lost.event_id)) ? true : undefined), 8_000, "the #ops post about the drop");
+			expect(has(a, "dropped, but kept")).toBe(false);
+			await b.req("send", { to: `#${name}`, text: `@${a.name} a later mention` });
+			await a.ack(await a.pushed("a later mention"));
+		} finally {
+			await t.control("hold 0");
+			await t.control("failrelease 0");
+		}
+		closeAll(a, b);
+		await t.restart({ TEST_BROADCAST_HOLD_MS: "0" });
+		const a2 = await connectPeer(t, a.name);
+		await a2.pushed("dropped, but kept for the backlog");
+		a2.close();
+	}, 60_000);
+
 	it("the marker does not pass a broadcast that was released and is not acked yet", async () => {
 		const a = await connectPeer(t, uniq("a"));
 		const b = await connectPeer(t, uniq("b"));
@@ -585,6 +613,33 @@ chatRows("the post budget", () => {
 		expect(refused).toHaveLength(1);
 		expect(String(refused[0].reason.message)).toContain("015/46");
 		closeAll(a, b, c);
+	}, 30_000);
+
+	it("a DM made from the owner's own client is a direct room: his thread reply is a direct push, never held", async () => {
+		const b = await connectPeer(t, uniq("b"));
+		const dm = (await ownerCall(t, ownerToken, "POST", "/_matrix/client/v3/createRoom", { preset: "trusted_private_chat", is_direct: true, invite: [b.userId] })).json.room_id;
+		const put = async (body: string, root?: string): Promise<string> =>
+			(
+				await ownerCall(t, ownerToken, "PUT", `/_matrix/client/v3/rooms/${q(dm)}/send/m.room.message/d${uniq("x")}`, {
+					msgtype: "m.text",
+					body,
+					...(root ? { "m.relates_to": { rel_type: "m.thread", event_id: root, is_falling_back: true, "m.in_reply_to": { event_id: root } } } : {}),
+				})
+			).json.event_id;
+		const root = await put("a DM root from the phone");
+		await b.pushed("a DM root from the phone");
+		await t.control("hold 1500");
+		try {
+			await tick();
+			await put("a thread reply in the DM", root);
+			const got = await b.pushed("a thread reply in the DM", 600);
+			expect(got.broadcast).toBeUndefined();
+			expect(got.direct).toBe(true);
+			expect(got.delivery).toBe("steer");
+		} finally {
+			await t.control("hold 0");
+		}
+		b.close();
 	}, 30_000);
 
 	it("in a DM thread the budget does not apply, replies are direct pushes, and a ledger is refused", async () => {

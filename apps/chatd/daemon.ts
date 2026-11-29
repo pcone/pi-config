@@ -399,13 +399,15 @@ export class Chatd implements Core {
 	/** A release failed: hold it again, up to `RELEASE_ATTEMPTS`, then drop it and say so in `#ops`. A restart re-offers a dropped broadcast from the backlog. */
 	private releaseFailed(reg: Registration, q: Queued, failures: number, err: Error): void {
 		const i = reg.queue.indexOf(q);
-		if (i < 0) return;
+		// The registration ended meanwhile: the next one reads the backlog, and nothing here is armed again.
+		if (i < 0 || this.regs.get(reg.peer) !== reg) return;
 		if (failures < RELEASE_ATTEMPTS) {
 			this.log(`chatd: releasing ${q.event.event_id} to ${reg.peer} failed (${failures} of ${RELEASE_ATTEMPTS}), held again: ${err.message}`);
 			this.hold(reg, q, failures);
 			return;
 		}
 		reg.queue.splice(i, 1);
+		reg.floors.set(q.event.room_id, Math.min(q.event.origin_server_ts, reg.floors.get(q.event.room_id) ?? Infinity));
 		const what = `${reg.peer} was not shown ${q.event.event_id} in ${q.event.room_id}: its release failed ${failures} times, so chatd dropped it (${err.message}). It comes again when that session reconnects.`;
 		this.log(`chatd: ${what}`);
 		this.owned.opsPost(what).catch((postErr) => this.log(`chatd: the #ops post about ${q.event.event_id} failed: ${(postErr as Error).message}`));
@@ -571,10 +573,11 @@ export class Chatd implements Core {
 				reg.lastCorrespondent = sender;
 			}
 			// The marker never moves back: an older event acked late leaves it where it is. Nor does it pass
-			// a broadcast of the room that is still unacked, held or delivered, so a restart re-offers that
+			// a broadcast of the room that is still unacked, held or delivered, nor the room's floor (a dropped broadcast), so a restart re-offers that
 			// broadcast from the backlog (015/46): a released broadcast joins the queue's end, behind newer events.
 			const passesBroadcast = reg.queue.some((q) => q !== queued && q.kind === "broadcast" && q.event.room_id === room && q.event.origin_server_ts <= event.origin_server_ts);
-			if (!passesBroadcast && event.origin_server_ts >= (reg.markers.get(room)?.ts ?? -1)) {
+			const passesFloor = event.origin_server_ts >= (reg.floors.get(room) ?? Infinity);
+			if (!passesBroadcast && !passesFloor && event.origin_server_ts >= (reg.markers.get(room)?.ts ?? -1)) {
 				await this.hs.putAccountData(reg.userId, "dev.pi.pushed", { event_id: id }, room);
 				reg.markers.set(room, { id, ts: event.origin_server_ts });
 			}
@@ -978,6 +981,7 @@ export class Chatd implements Core {
 			queue: [],
 			claimed: new Map(),
 			markers: new Map(),
+			floors: new Map(),
 			mdirect: {},
 			directRooms: new Set(),
 			rooms: new Set(),

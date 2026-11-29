@@ -110,6 +110,8 @@ export interface Registration {
 	claimed: Map<string, Conn>;
 	/** Per room, the newest acked event: it and older events are never queued again. */
 	markers: Map<string, { id: string; ts: number }>;
+	/** Per room, the time of the oldest broadcast chatd dropped after failed releases: the marker never passes it, so the next backlog re-offers it. In memory, gone with the registration (015/46). */
+	floors: Map<string, number>;
 	mdirect: Record<string, string[]>;
 	directRooms: Set<string>;
 	/** Rooms joined. */
