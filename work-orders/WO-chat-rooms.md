@@ -151,5 +151,6 @@ The owner asked in `#general`: "we should add feature lane implementation/design
   - The topic line names the order, never a stage, because stages are replanned. A stalled order's topic line says what it waits on.
 - **For build 3 (from the thread, checked against the code):**
   - Topic rooms stay outside `OWNED_ROOMS`. They are created ad hoc with `rooms create`, and chatd handles them only through the generic paths. Add no table row per order.
+  - pi-config orders carry no `status:` field (1 of 98 does). The archiver reads "landed" from the mainline merge whose subject names the order, and "dropped" from the decision or registry row the topic line names. Where a repo's records carry a status (tfd), it reads that.
   - The archive rule needs a producer: today nothing records a topic room's order, and nothing archives one. Build 3 names the mechanism. The candidate is the topic line as the record, plus a pass that reads each order's state.
   - The `chat_send`/`rooms create` description in `extensions/chat/index.ts` still teaches the superseded `feat-<slug>` grammar (015/19). Fix it in build 3.
