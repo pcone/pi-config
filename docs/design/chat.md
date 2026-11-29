@@ -170,7 +170,7 @@ A registering Claude `hello` for a session already registered under another name
 2. The old puppet invites it to every other room it is joined to (`ensureMember`, the path `ensurePeers` uses), and it joins each. The old puppet's `m.direct` entries for those rooms are added to the new puppet's.
 3. The new puppet's backlog runs, so each room is read from its invite on.
 4. The old registration ends; a watch under the old name exits 3. Its unacked mail moves to the new registration, minus any event already queued there, and the queue is ordered by event time. Acks write the new puppet's `dev.pi.pushed` and `dev.pi.last_correspondent`.
-5. The old account is finished (`finish`, § Finished sessions): out of every room with the reason `session finished`, profile and account data empty. The `hello` fails naming the old account if the finish fails; the new name stays registered, and the old account is left to the next sweep or, if it is named, to the owner.
+5. The old account is finished (`finish`, § Finished sessions): out of every room with the reason `session finished`, profile and account data empty. The `hello` fails naming the old account if the finish fails, and the new name stays registered. The superseded sweep, run in every presence pass, then retries: a Claude puppet in `#peers` whose `dev.pi.session` a live registration holds under another name has steps 2 and 5 run again (both idempotent, the direct chats read from the old puppet's account data) until the finish succeeds.
 
 A step 2 failure fails the `hello` and removes the new registration, so the next prompt hook retries from the start.
 

@@ -36,6 +36,8 @@ export interface Deps {
 	keyHoldMs?: number;
 	/** Test seam: hold each registration this long after its rooms are joined and before its backlog, so a row can send mail in that window. */
 	backlogHoldMs?: number;
+	/** Test seam: this many rename hand-overs fail at their finish, so a row can watch the sweep finish the old account. */
+	failHandOverFinish?: number;
 }
 
 export interface Conn {

@@ -67,6 +67,7 @@ export class Chatd implements Core {
 	private encryptedNotified = new Set<string>();
 	private systemDirect: Record<string, string[]> = {};
 	/** Matrix presence chatd wants per puppet, and whether the last write landed. */
+	private supersededRunning = false;
 	private presence = new Map<string, { want: "online" | "offline"; status: string; written?: string }>();
 	private connSeq = 0;
 	private conns = new Set<Conn>();
@@ -129,8 +130,9 @@ export class Chatd implements Core {
 	}
 
 	/** Both finish passes at once (015/41): the test entry point. Process exits run in each presence pass, the 3-day mark hourly. */
-	finishSweep(): Promise<void> {
-		return this.finisher.sweepAll();
+	async finishSweep(): Promise<void> {
+		await this.finisher.sweepAll();
+		await this.sweepSuperseded();
 	}
 
 	/** Stamp a puppet that is still in `#peers`: one a finish has removed since is not stamped again. Runs under its finish key. */
@@ -653,7 +655,7 @@ export class Chatd implements Core {
 		// The finish key is held until the registry holds the registration (a finish then sees it) and no longer: the backlog runs outside it.
 		const reg = await this.finisher.exclusive(userId(localpart(peer), this.config.serverName), () => this.buildRegistration(conn, peer, h));
 		try {
-			if (old) await this.joinRoomsOf(old, reg);
+			if (old) await this.joinRoomsOf(old.userId, reg);
 			if (this.deps.backlogHoldMs) {
 				this.log(`chatd: holding the backlog of ${peer} for ${this.deps.backlogHoldMs} ms`);
 				await Bun.sleep(this.deps.backlogHoldMs);
@@ -675,13 +677,14 @@ export class Chatd implements Core {
 	}
 
 	/** The new puppet of a renamed session joins every room the old puppet is in (except `#peers`, which `ensurePeers` handled), and takes its direct chats. */
-	private async joinRoomsOf(old: Registration, reg: Registration): Promise<void> {
-		const rooms = (await this.hs.joinedRooms(old.userId)).filter((r) => r !== this.peersRoom);
+	private async joinRoomsOf(oldUser: string, reg: Registration): Promise<void> {
+		const rooms = (await this.hs.joinedRooms(oldUser)).filter((r) => r !== this.peersRoom);
 		for (const room of rooms) {
-			await this.owned.ensureMember(room, old.userId, reg.userId, true);
+			await this.owned.ensureMember(room, oldUser, reg.userId, true);
 			reg.rooms.add(room);
 		}
-		for (const [other, direct] of Object.entries(old.mdirect)) {
+		const oldDirect = (await this.hs.accountData<Record<string, string[]>>(oldUser, "m.direct")) ?? {};
+		for (const [other, direct] of Object.entries(oldDirect)) {
 			for (const room of direct) if (rooms.includes(room)) await this.recordDirect(reg.userId, other, room);
 		}
 	}
@@ -697,9 +700,48 @@ export class Chatd implements Core {
 		reg.queue.push(...old.queue.splice(0).filter((q) => !queued.has(q.event.event_id)));
 		reg.queue.sort((a, b) => a.event.origin_server_ts - b.event.origin_server_ts);
 		try {
+			if (this.deps.failHandOverFinish) {
+				this.deps.failHandOverFinish--;
+				throw new Error("test seam: the finish fails");
+			}
 			await this.finisher.finish(old.userId, () => true);
 		} catch (err) {
 			throw new ChatError(`${reg.peer} is registered, but finishing the old account ${old.userId} failed: ${(err as Error).message}`, "homeserver");
+		}
+	}
+
+	/** The live Claude registration, under another name than `name`, that holds `session`. */
+	private holderOf(session: unknown, name: string): Registration | undefined {
+		if (typeof session !== "string" || session === "") return undefined;
+		return [...this.regs.values()].find((r) => r.kind === "claude" && r.session === session && r.peer !== name);
+	}
+
+	/**
+	 * Finish the old account of a rename whose hand-over did not get through its
+	 * finish: a Claude puppet in `#peers` whose session a live registration holds
+	 * under another name. The rooms and direct chats are handed over again first
+	 * (idempotent), then the account goes through `Finisher.finish`. Each presence
+	 * pass retries it.
+	 */
+	private async sweepSuperseded(): Promise<void> {
+		if (this.supersededRunning) return;
+		this.supersededRunning = true;
+		try {
+			for (const [name, user] of await this.peerNames()) {
+				if (this.regByUser(user)) continue;
+				try {
+					const profile = (await this.hs.profile(user, this.systemUser)) ?? {};
+					if (profile["dev.pi.kind"] !== "claude") continue;
+					const holder = this.holderOf(profile["dev.pi.session"], name);
+					if (!holder) continue;
+					await this.joinRoomsOf(user, holder);
+					await this.finisher.finish(user, (p) => this.holderOf(p["dev.pi.session"], name) !== undefined && p["dev.pi.kind"] === "claude");
+				} catch (err) {
+					this.log(`chatd: finish of the superseded ${user} failed; the next pass retries: ${(err as Error).message}`);
+				}
+			}
+		} finally {
+			this.supersededRunning = false;
 		}
 	}
 
@@ -844,6 +886,7 @@ export class Chatd implements Core {
 		for (const reg of [...this.regs.values()]) if (reg.kind === "claude") this.online(reg);
 		for (const user of this.presence.keys()) await this.writePresence(user);
 		await this.finisher.sweepExits().catch((err) => this.log(`chatd: exit sweep failed; the next pass retries: ${(err as Error).message}`));
+		await this.sweepSuperseded();
 	}
 
 	// ── rooms and DMs ────────────────────────────────────────────────────

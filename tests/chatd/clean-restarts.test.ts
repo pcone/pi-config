@@ -162,6 +162,33 @@ chatRows("a rename hands over (sessions/005, 015/41)", () => {
 	}, 90_000);
 });
 
+chatRows("a hand-over whose finish fails", () => {
+	it("leaves the old account for the superseded sweep, which finishes it on the next presence pass", async () => {
+		const c2 = await startChatdWithHomeserver({ TEST_FAIL_HANDOVER_FINISH: "1" });
+		try {
+			const tag = uniq("sf").toLowerCase();
+			const s = await session(c2, `Gone ${tag}`);
+			const oldName = `gone-${tag}`;
+			const newName = `stays-${tag}`;
+			const peers = await peersRoom(c2);
+			s.rename(`Stays ${tag}`);
+			const prompt = await s.hook("prompt");
+			// The hello fails naming the old account, and the new name stays registered.
+			expect(prompt.code).toBe(1);
+			expect(prompt.err).toContain(`finishing the old account ${user(oldName, c2)} failed`);
+			expect(await peerEntry(newName, c2)).toMatchObject({ online: true, session: s.sid });
+			expect(await memberOf(peers, user(oldName, c2), sys(c2), c2)).toMatchObject({ membership: "join" });
+
+			expect(await c2.control("presence")).toBe("presence done");
+			expect(await memberOf(peers, user(oldName, c2), sys(c2), c2)).toMatchObject({ membership: "leave", reason: "session finished" });
+			expect(await joined(oldName, c2)).toEqual([]);
+			expect(await peerEntry(newName, c2)).toMatchObject({ online: true });
+		} finally {
+			await c2.dispose();
+		}
+	}, 60_000);
+});
+
 chatRows("an unnamed Claude session's quit (015/41)", () => {
 	it("an unnamed session is finished by session-end; a named one only ends its registration and stays in #peers", async () => {
 		const unnamed = await session(t);
