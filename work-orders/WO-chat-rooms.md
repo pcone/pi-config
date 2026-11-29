@@ -149,3 +149,7 @@ The owner asked in `#general`: "we should add feature lane implementation/design
 - **Conventions agreed in the thread:**
   - A topic room is pull plus push. A top-level post reaches members only when they `read` the room. A thread reply pushes to the thread's participants. So the session holding the order opens the room with a top-level post and keeps the work in that post's thread.
   - The topic line names the order, never a stage, because stages are replanned. A stalled order's topic line says what it waits on.
+- **For build 3 (from the thread, checked against the code):**
+  - Topic rooms stay outside `OWNED_ROOMS`. They are created ad hoc with `rooms create`, and chatd handles them only through the generic paths. Add no table row per order.
+  - The archive rule needs a producer: today nothing records a topic room's order, and nothing archives one. Build 3 names the mechanism. The candidate is the topic line as the record, plus a pass that reads each order's state.
+  - The `chat_send`/`rooms create` description in `extensions/chat/index.ts` still teaches the superseded `feat-<slug>` grammar (015/19). Fix it in build 3.
