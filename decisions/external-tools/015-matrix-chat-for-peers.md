@@ -233,6 +233,7 @@ Both guard against mistakes, not a hostile process. Built as WO-2026-110. Runnin
 - `#owner-asks`: a view of the question registry written by `@pi-system` alone: a registered question is posted, and once its registry row is answered it is reposted with its answer to `#owner-asks-answered`, then deleted. The owner answers in the ask's thread; the asking session records the answer.
 - `#ops`: certificate watch, chatd restarts, server alerts, heavy-slot contention.
 - `#bug-triage`: hand-offs to bug-triage, @mentioning it, in place of DMs.
+  *Superseded (owner, 2026-11-29, in the terminal):* a top-level post in `#bug-triage` is a report, pushed to bug-triage with no @mention (the room table's push list). Thread replies push to the thread's participants in every room. `requireOnline` is for DMs to a peer only. Record: `work-orders/WO-chat-rooms.md`, the `requireOnline` bullet.
 The owner defaults to mentions-only in every room but DMs, and follows `#owner-asks` and `#landings` fully.
 The owner holds power 100 in every room chatd creates, so he can notify the room (`@room` needs 50), kick, pin and set topics.
 
