@@ -11,7 +11,9 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../../apps/chatd/config.ts";
-import { OWNED_ROOMS } from "../../apps/chatd/owned.ts";
+import { Chatd } from "../../apps/chatd/daemon.ts";
+import { DISK_PASS_MS } from "../../apps/chatd/disk.ts";
+import { OWNED_ALIASES } from "../../apps/chatd/rooms.ts";
 import { type TestChatd, startChatdWithHomeserver } from "../helpers/chatd.ts";
 import { childEnv, scrubSubagentEnv } from "../helpers/subagent-env.ts";
 import { TUWUNEL_PLATFORM_OK } from "../helpers/tuwunel.ts";
@@ -57,10 +59,35 @@ async function postsWith(alias: string, needle: string): Promise<{ body: string;
 	return (await roomPosts(t, alias)).filter((p) => p.body.includes(needle));
 }
 
+describe("the table of owned rooms: no entry means no answer", () => {
+	const chatd = () => {
+		const dir = mkdtempSync(join(tmpdir(), "chatd-roomid-"));
+		try {
+			const tokens = join(dir, "tokens");
+			writeFileSync(tokens, "AS_TOKEN=a\nHS_TOKEN=h\n");
+			return new Chatd(loadConfig({ CHATD_TOKENS: tokens, CHATD_SOCKET: join(dir, "s.sock") }), { checkCertificate: async () => new Date() });
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	};
+
+	it("a room asked for before the start has found the rooms throws, naming it", () => {
+		expect(() => chatd().roomId("ops")).toThrow("room #ops is not set up");
+		expect(() => chatd().peersRoom).toThrow("room #peers is not set up");
+	});
+
+	it("an alias outside the table throws once the table is set", () => {
+		const c = chatd() as unknown as { roomIds: Record<string, string>; roomId(alias: string): string };
+		c.roomIds = Object.fromEntries(OWNED_ALIASES.map((a) => [a, `!${a}:x`]));
+		expect(c.roomId("ops")).toBe("!ops:x");
+		expect(() => c.roomId("nonesuch")).toThrow("room #nonesuch is not set up");
+	});
+});
+
 chatRows("the table of owned rooms (015/42)", () => {
 	it("one table creates or finds all eight rooms, each with the owner invited at power 100", async () => {
-		expect([...OWNED_ROOMS].sort()).toEqual(["bug-triage", "dm-mirror", "general", "landings", "ops", "owner-asks", "owner-asks-answered", "peers"]);
-		for (const alias of OWNED_ROOMS) {
+		expect([...OWNED_ALIASES].sort()).toEqual(["bug-triage", "dm-mirror", "general", "landings", "ops", "owner-asks", "owner-asks-answered", "peers"]);
+		for (const alias of OWNED_ALIASES) {
 			const room = await ownedRoom(t, alias);
 			expect((await member(room, owner())).membership).toBe("invite");
 			expect((await powerLevels(room)).users?.[owner()]).toBe(100);
@@ -248,6 +275,10 @@ chatRows("disk alerts (015/45)", () => {
 			rmSync(dir, { recursive: true, force: true });
 		}
 	}, 90_000);
+
+	it("the interval between passes is 10 minutes", () => {
+		expect(DISK_PASS_MS).toBe(10 * 60 * 1000);
+	});
 
 	it("a pass runs at start, without waiting for the interval", async () => {
 		// The interval is the production 10 minutes and no `disk` control line is sent: only the start's pass can post.

@@ -43,8 +43,7 @@ function stubCore(opts: { failEnsure?: boolean; failAlert?: boolean; failFor?: s
 		peersRoom: "!peers:test.local",
 		log: (line: string) => logs.push(line),
 		serial: <T>(_key: string, fn: () => Promise<T>) => fn(),
-		generalRoom: "!general:test.local",
-		opsRoom: "!ops:test.local",
+		roomId: (alias: string) => `!${alias}:test.local`,
 	} as unknown as Core;
 	return { owned: new OwnedRooms(core), calls, logs };
 }

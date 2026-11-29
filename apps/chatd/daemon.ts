@@ -21,6 +21,7 @@ import { SYSTEM_LOCALPART, SYSTEM_NAME, localOf, localpart, peerName, userId, va
 import { Finisher, STALE_SWEEP_MS, isUnnamed, recordsProcess } from "./finish.ts";
 import { DISK_PASS_MS, DiskWatch } from "./disk.ts";
 import { MIRROR_SWEEP_MS, OwnedRooms } from "./owned.ts";
+import type { OwnedAlias } from "./rooms.ts";
 import { type AckResult, ChatError, type Hello, type HelloResult, type PeerEntry, type Pushed } from "./protocol.ts";
 import { type Conn, type Core, DAY_MS, DEFERRED, type Deps, type Queued, type Registration, SHARED_HISTORY } from "./types.ts";
 import { Verbs } from "./verbs.ts";
@@ -73,10 +74,7 @@ export class Chatd implements Core {
 	private presence = new Map<string, { want: "online" | "offline"; status: string; written?: string }>();
 	private connSeq = 0;
 	private conns = new Set<Conn>();
-	peersRoom = "";
-	mirrorRoom = "";
-	generalRoom = "";
-	opsRoom = "";
+	private roomIds?: Record<OwnedAlias, string>;
 	private http?: ReturnType<typeof Bun.serve>;
 	private server?: Server;
 	private timers: ReturnType<typeof setInterval>[] = [];
@@ -107,11 +105,7 @@ export class Chatd implements Core {
 		this.systemDirect = (await this.hs.accountData<Record<string, string[]>>(this.systemUser, "m.direct")) ?? {};
 		await this.owned.loadDailyDms();
 		await this.disk.load();
-		const rooms = await this.owned.ensureRooms();
-		this.peersRoom = rooms.peers;
-		this.mirrorRoom = rooms["dm-mirror"];
-		this.generalRoom = rooms.general;
-		this.opsRoom = rooms.ops;
+		this.roomIds = await this.owned.ensureRooms();
 		await this.owned.reconcilePeers();
 		// Before the socket opens: a client that connects finds its session registered.
 		await this.restoreClaudeSessions();
@@ -132,6 +126,20 @@ export class Chatd implements Core {
 		// Posted before the listening line, which a row (and an operator) reads as "up".
 		await this.owned.opsPost(`chatd started, ${listening}.`);
 		this.log(`chatd: ${listening}`);
+	}
+
+	roomId(alias: OwnedAlias): string {
+		const id = this.roomIds?.[alias];
+		if (!id) throw new Error(`chatd: room #${alias} is not set up (the start has not found the owned rooms)`);
+		return id;
+	}
+
+	get peersRoom(): string {
+		return this.roomId("peers");
+	}
+
+	get mirrorRoom(): string {
+		return this.roomId("dm-mirror");
 	}
 
 	/** Test and ops entry points: the mirror sweep and the certificate watch run on their own timers too. */
@@ -840,8 +848,7 @@ export class Chatd implements Core {
 		// The session's process: a subagent or unnamed pi session finishes when it exits (015/41); a Claude session is restored from it at chatd's start. The token was checked readable at hello.
 		await this.finisher.recordProcess(user, this.recordedProcess(peer, h));
 		if (h.model) await this.hs.setProfileField(user, "dev.pi.model", h.model);
-		await this.owned.ensurePeers(user);
-		await this.owned.ensureGeneral(user);
+		await this.owned.ensurePuppet(user);
 		reg.mdirect = (await this.hs.accountData<Record<string, string[]>>(user, "m.direct")) ?? {};
 		for (const rooms of Object.values(reg.mdirect)) for (const r of rooms) reg.directRooms.add(r);
 		for (const rule of (await this.hs.pushRules(user)).global?.room ?? []) {

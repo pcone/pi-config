@@ -10,7 +10,7 @@ feature: chat
 
 Peers talk through Matrix on `chat.sjmcd.me` (decision external-tools/015, cited 015/N). `chatd` on the dev box is the homeserver's application service: one Matrix account (puppet) per peer, one Unix socket for local sessions. pi sessions use `extensions/chat/`; Claude Code sessions use the `chat` CLI from their hooks and Bash tool. Matrix is the one message bus; the file mailbox is gone (015/15).
 
-Code: `apps/chatd/` (`daemon.ts`, `verbs.ts`, `waits.ts`, `owned.ts`, `finish.ts`, `types.ts`, `classify.ts`, `names.ts`, `matrix.ts`, `config.ts`, `disk.ts`, `protocol.ts`, `client.ts`, `cli.ts`, `main.ts`, `chatd.service`), `extensions/chat/`. Order: `work-orders/WO-2026-107-chatd-cutover.md`; "departure N" below cites its § Code review departures (owner 2026-11-28). Homeserver facts: infra `docs/tuwunel.md`.
+Code: `apps/chatd/` (`daemon.ts`, `verbs.ts`, `waits.ts`, `owned.ts`, `finish.ts`, `types.ts`, `classify.ts`, `names.ts`, `matrix.ts`, `config.ts`, `disk.ts`, `rooms.ts`, `protocol.ts`, `client.ts`, `cli.ts`, `main.ts`, `chatd.service`), `extensions/chat/`. Order: `work-orders/WO-2026-107-chatd-cutover.md`; "departure N" below cites its § Code review departures (owner 2026-11-28). Homeserver facts: infra `docs/tuwunel.md`.
 
 ## Configuration
 
@@ -57,7 +57,7 @@ Each puppet shows a readable display name (015/20): the session's name, or `<rep
 
 ## Rooms chatd owns
 
-One table, `OWNED_ROOMS` in `owned.ts`, lists the rooms chatd owns. At start `ensureRooms` finds each by alias, else creates it as `@pi-system` (invite-only, the owner invited, history shared), and raises the owner's power to 100 in each where it is lower (015/42, so he can notify the room, kick, pin and set topics). A room joins the table there and nowhere else; no other code creates a room chatd owns. No room chatd creates is encrypted (015/29).
+One table, `OWNED_ROOMS` in `rooms.ts`, lists the rooms chatd owns and whether every puppet joins each (`puppets`). At start `ensureRooms` finds each by alias, else creates it as `@pi-system` (invite-only, the owner invited, history shared), and raises the owner's power to 100 in each where it is lower (015/42, so he can notify the room, kick, pin and set topics). A room joins the table there and nowhere else; no other code creates a room chatd owns, and code that needs one asks `roomId(alias)`, which throws for an alias the table lacks or before the start has found the rooms. No room chatd creates is encrypted (015/29).
 
 | Room | Holds | Written by |
 |---|---|---|
@@ -67,13 +67,13 @@ One table, `OWNED_ROOMS` in `owned.ts`, lists the rooms chatd owns. At start `en
 | `#ops` | certificate watch, chatd starts, rejoin failures, encrypted-room notices, disk alerts | `@pi-system` |
 | `#landings`, `#owner-asks`, `#owner-asks-answered`, `#bug-triage` | created and invited; no writer yet (WO-chat-rooms builds 2 and 3) | |
 
-A puppet joins `#peers` at its first `hello`, at the default level, "all messages" (015/17). A puppet joins `#general` wherever it joins `#peers`. The owner's notification levels are his own setup (chatd never sets one for him, 015/17): mentions-only in every room but DMs, with `#owner-asks` and `#landings` followed in full (015/42).
+A puppet joins `#peers` at its first `hello`, at the default level, "all messages" (015/17). A puppet joins every room the table marks `puppets` (`#peers`, `#general`) wherever it joins `#peers`. The owner's notification levels are his own setup (chatd never sets one for him, 015/17): mentions-only in every room but DMs, with `#owner-asks` and `#landings` followed in full (015/42).
 
 `#peers` holds the puppet of every session that is not finished, and the owner holds an invite whenever he is not a member (015/40, 015/41). One function, `ensurePeers`, is the only path into `#peers` (a call of `ensureMember`, which a rename's hand-over also calls for other rooms): it unbans, invites when the account is not already invited, and joins a puppet; for the owner it only invites, since chatd cannot join him. Three callers:
 
-- `hello` calls it for the registering puppet, and then `ensureGeneral` (a call of `ensureMember` for `#general`). A rename's hand-over is a `hello`, so the new puppet is in `#general` when the old account's finish removes the old one.
+- `hello` calls `ensurePuppet` for the registering puppet: `ensureMember` for each room marked `puppets`, `#peers` first. A rename's hand-over is a `hello`, so the new puppet is in `#general` when the old account's finish removes the old one.
 - A `leave` or `ban` of a puppet in `#peers`, or the owner's leave or ban, seen in a transaction calls it before the transaction is answered, unless the removal is a finish (below). A call that fails fails that event alone: `@pi-system` posts the puppet and the error to `#ops`, the transaction completes, and the next start retries.
-- At start, chatd reads `#peers` membership, and does not start if it cannot (the error says the member list could not be read). It calls it for each puppet whose membership is `invite`, `ban`, or a `leave` that is not a finish, and for the owner if he left or was banned. A puppet whose rejoin fails is alerted in `#ops` and skipped, so chatd starts; the next start retries it. Then it reads `#peers` again and calls `ensureGeneral` for each puppet joined there, with the same containment. A leave from `#general` is not undone while chatd runs; the next start puts the puppet back.
+- At start, chatd reads `#peers` membership, and does not start if it cannot (the error says the member list could not be read). It calls it for each puppet whose membership is `invite`, `ban`, or a `leave` that is not a finish, and for the owner if he left or was banned. A puppet whose rejoin fails is alerted in `#ops` and skipped, so chatd starts; the next start retries it. Then it reads `#peers` again and calls `ensurePuppet` for each puppet joined there, with the same containment. A leave from `#general` is not undone while chatd runs; the next start puts the puppet back.
 
 The `rooms` verb refuses `leave` on `#peers`.
 
@@ -172,7 +172,7 @@ At start and daily, chatd reads the homeserver certificate's `notAfter` over TLS
 
 ## Disk alerts (015/45)
 
-Every 10 minutes, and once at start, `DiskWatch` reads `statfs` of each path in `CHATD_DISK_PATHS` on the box chatd runs on. Usage is `df`'s: used blocks over used plus available. Each path holds one level, `ok`, `warn` or `critical`, and posts to `#ops` as it changes, one line per path:
+Every 10 minutes, and once at start, `DiskWatch` reads `statfs` of each path in `CHATD_DISK_PATHS` on the box chatd runs on. Usage is `df`'s: used blocks over used plus available. Each path holds one level, `ok`, `warn` or `critical`, and posts to `#ops` as it changes, one line per path. The levels, their severity order and what each posts are one table in `disk.ts`; a stored level outside it fails the start.
 
 - `ok` to `warn` at the warn threshold (80%): a post.
 - Any level below `critical` to `critical` at 90%: a post that @mentions the owner.

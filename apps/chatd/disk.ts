@@ -8,6 +8,7 @@
 
 import { statfs } from "node:fs/promises";
 import { hostname } from "node:os";
+import type { DiskConfig } from "./config.ts";
 import type { OwnedRooms } from "./owned.ts";
 import type { Core } from "./types.ts";
 
@@ -17,9 +18,19 @@ const ACCOUNT_DATA = "dev.pi.disk_alerts";
 /** `ok` below the warn threshold, or since usage fell under the clear threshold; `warn` and `critical` stay set until then. */
 export type DiskLevel = "ok" | "warn" | "critical";
 
+/** Severity order: a level is entered by rising past its threshold, and left for `ok` only below the clear threshold. */
+const RANK: Record<DiskLevel, number> = { ok: 0, warn: 1, critical: 2 };
+
 export function isDiskLevel(v: unknown): v is DiskLevel {
-	return v === "ok" || v === "warn" || v === "critical";
+	return typeof v === "string" && Object.hasOwn(RANK, v);
 }
+
+/** What a move into each level posts: the clause after the path's usage, and whether it @mentions the owner. */
+const POSTS: Record<DiskLevel, { say: (c: DiskConfig) => string; mention: boolean }> = {
+	ok: { say: (c) => `back under ${c.clearPct}%`, mention: false },
+	warn: { say: (c) => `at ${c.warnPct}% or more`, mention: false },
+	critical: { say: (c) => `at ${c.criticalPct}% or more`, mention: true },
+};
 
 /** Percent used as `df` counts it: used blocks over used plus those an unprivileged user can take. */
 function usedPct(s: { blocks: number; bfree: number; bavail: number }): number {
@@ -66,22 +77,16 @@ export class DiskWatch {
 	}
 
 	private async observe(path: string, pct: number): Promise<void> {
-		const { warnPct, criticalPct, clearPct } = this.core.config.disk;
+		const cfg = this.core.config.disk;
 		// A path never observed holds no crossing yet (docs/design/chat.md § Disk alerts).
 		const before = this.levels[path] ?? "ok";
-		const shown = `${path} is ${Math.round(pct)}% full on ${hostname()}`;
-		let after = before;
-		if (pct >= criticalPct && before !== "critical") {
-			await this.owned.opsPost(`${shown} (at ${criticalPct}% or more).`, true);
-			after = "critical";
-		} else if (pct >= warnPct && before === "ok") {
-			await this.owned.opsPost(`${shown} (at ${warnPct}% or more).`);
-			after = "warn";
-		} else if (pct < clearPct && before !== "ok") {
-			await this.owned.opsPost(`${shown}, back under ${clearPct}%.`);
-			after = "ok";
-		}
+		const thresholds: [DiskLevel, number][] = [["critical", cfg.criticalPct], ["warn", cfg.warnPct], ["ok", -Infinity]];
+		// `ok` is the floor of the ladder, so every reading reaches a level.
+		const reached = thresholds.find(([, at]) => pct >= at)![0];
+		const after = RANK[reached] > RANK[before] ? reached : pct < cfg.clearPct ? "ok" : before;
 		if (after === before) return;
+		const post = POSTS[after];
+		await this.owned.opsPost(`${path} is ${Math.round(pct)}% full on ${hostname()} (${post.say(cfg)}).`, post.mention);
 		const next = { ...this.levels, [path]: after };
 		await this.core.hs.putAccountData(this.core.systemUser, ACCOUNT_DATA, next);
 		this.levels = next;

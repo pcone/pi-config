@@ -8,21 +8,12 @@
 import { randomUUID } from "node:crypto";
 import type { MatrixEvent } from "./matrix.ts";
 import { localOf } from "./names.ts";
+import { OWNED_ALIASES, OWNER_POWER, type OwnedAlias, PUPPET_ROOMS } from "./rooms.ts";
 import { type Core, DAY_MS, FINISH_REASON, SHARED_HISTORY } from "./types.ts";
 
 export const MIRROR_SWEEP_MS = 3_600_000;
 export const MIRROR_KEEP_MS = 7 * DAY_MS;
 export const CERT_MIN_DAYS = 20;
-
-/**
- * The one table of rooms chatd owns (docs/design/chat.md § Rooms). `ensureRooms`
- * finds or creates each by alias as `@pi-system`, with the owner invited and at
- * power 100 (015/42). A room is added here and nowhere else.
- */
-export const OWNED_ROOMS = ["peers", "dm-mirror", "general", "landings", "owner-asks", "owner-asks-answered", "ops", "bug-triage"] as const;
-export type OwnedAlias = (typeof OWNED_ROOMS)[number];
-/** The owner's power level in every owned room: enough to notify the room, kick, pin and set topics. */
-export const OWNER_POWER = 100;
 
 export class OwnedRooms {
 	private dmPairs = new Map<string, [string, string] | null>();
@@ -37,12 +28,12 @@ export class OwnedRooms {
 	}
 
 	/**
-	 * At start: every room of the table is found or created, and the owner's power in
-	 * each is raised to 100 where it is lower. The one path that creates a room chatd owns.
+	 * At start: every room of the table (`rooms.ts`) is found or created, and the owner's
+	 * power in each is raised to 100 where it is lower. The one path that creates a room chatd owns.
 	 */
 	async ensureRooms(): Promise<Record<OwnedAlias, string>> {
 		const ids = {} as Record<OwnedAlias, string>;
-		for (const alias of OWNED_ROOMS) {
+		for (const alias of OWNED_ALIASES) {
 			ids[alias] = await this.findOrCreate(alias);
 			await this.ensureOwnerPower(ids[alias], alias);
 		}
@@ -91,12 +82,12 @@ export class OwnedRooms {
 	}
 
 	/**
-	 * A puppet in `#peers` is in `#general` too (015/42): invited and joined as
-	 * `@pi-system`. Runs where `ensurePeers` runs for a puppet (a hello, whose rename
-	 * hand-over is one) and in the start's reconcile. A finish removes it with its other rooms.
+	 * Put a puppet in every room the table marks for puppets (`#peers`, `#general`; 015/42):
+	 * invited and joined as `@pi-system`. Runs at a hello (a rename's hand-over is one) and in
+	 * the start's reconcile. A finish removes the puppet from them with its other rooms.
 	 */
-	ensureGeneral(user: string): Promise<void> {
-		return this.ensureMember(this.core.generalRoom, this.core.systemUser, user, true);
+	async ensurePuppet(user: string): Promise<void> {
+		for (const alias of PUPPET_ROOMS) await this.ensureMember(this.core.roomId(alias), this.core.systemUser, user, true);
 	}
 
 	/**
@@ -119,7 +110,7 @@ export class OwnedRooms {
 	/**
 	 * At start: every puppet whose `#peers` membership is `invite`, `ban`, or a
 	 * `leave` that is not a `session finished` removal is put back, and the owner
-	 * is re-invited if he left (015/41). Then every puppet joined in `#peers` is put in `#general`.
+	 * is re-invited if he left (015/41). Then every puppet joined in `#peers` is put in the other puppet rooms.
 	 */
 	async reconcilePeers(): Promise<void> {
 		const { hs, systemUser, peersRoom, config } = this.core;
@@ -143,13 +134,13 @@ export class OwnedRooms {
 				await this.rejoinFailed(user, "#peers", "at start", err);
 			}
 		}
-		// Read again: the membership after the restore is what `#general` follows.
+		// Read again: the membership after the restore is what the other puppet rooms follow.
 		for (const [user, m] of Object.entries(await hs.memberships(systemUser, peersRoom))) {
 			if (!this.isPuppet(user) || m.membership !== "join") continue;
 			try {
-				await this.ensureGeneral(user);
+				await this.ensurePuppet(user);
 			} catch (err) {
-				await this.rejoinFailed(user, "#general", "at start", err);
+				await this.rejoinFailed(user, "its puppet rooms", "at start", err);
 			}
 		}
 	}
@@ -199,11 +190,11 @@ export class OwnedRooms {
 
 	/** Post a line to `#ops` as `@pi-system`; `mention` also notifies the owner. */
 	async opsPost(text: string, mention = false): Promise<void> {
-		const { hs, systemUser, opsRoom, config } = this.core;
+		const { hs, systemUser, config } = this.core;
 		const body = mention ? `${config.owner} ${text}` : text;
 		const content: Record<string, unknown> = { msgtype: "m.text", body };
 		if (mention) content["m.mentions"] = { user_ids: [config.owner] };
-		await hs.send(systemUser, opsRoom, content, randomUUID());
+		await hs.send(systemUser, this.core.roomId("ops"), content, randomUUID());
 	}
 
 	/** A DM room between two agent puppets, as `directRoom` creates it. */
