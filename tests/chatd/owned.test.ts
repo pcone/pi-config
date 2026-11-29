@@ -13,26 +13,41 @@ const SYSTEM = `@pi-system:${SERVER}`;
 const OWNER = `@scott:${SERVER}`;
 const PUPPET = `@pi-puppet:${SERVER}`;
 
-/** A Core whose homeserver records the calls `ensurePeers` makes; `failEnsure` makes its first read throw, and `failAlert` makes the post to `#ops` throw. */
-function stubCore(opts: { failEnsure?: boolean; failAlert?: boolean; failFor?: string; failMembers?: boolean; state?: string; members?: Record<string, { membership: string; sender: string; reason?: string }> } = {}) {
+/**
+ * A Core whose homeserver records the calls `ensurePeers` makes; `failEnsure` makes its first read throw, and `failAlert` makes the post to `#ops` throw.
+ * `bannedRooms` makes the member read of those rooms `ban`; `did` records each invite, join and unban with its room, and `posts` each `#ops` body.
+ */
+function stubCore(opts: { failEnsure?: boolean; failAlert?: boolean; failFor?: string; failMembers?: boolean; state?: string; bannedRooms?: string[]; members?: Record<string, { membership: string; sender: string; reason?: string }> } = {}) {
 	const calls: string[] = [];
 	const logs: string[] = [];
+	const did: string[] = [];
+	const posts: string[] = [];
 	const hs = {
-		stateEvent: async (_as: string, _room: string, _type: string, user: string) => {
+		stateEvent: async (_as: string, room: string, _type: string, user: string) => {
 			calls.push(`state ${user}`);
 			if (opts.failEnsure || user === opts.failFor) throw new Error("homeserver down");
-			return { membership: opts.state ?? "leave" };
+			return { membership: opts.bannedRooms?.includes(room) ? "ban" : (opts.state ?? "leave") };
 		},
 		memberships: async () => {
 			if (opts.failMembers) throw new Error("members down");
 			return opts.members ?? {};
 		},
-		invite: async () => void calls.push("invite"),
-		join: async () => void calls.push("join"),
-		unban: async () => void calls.push("unban"),
+		invite: async (_as: string, room: string) => {
+			calls.push("invite");
+			did.push(`invite ${room}`);
+		},
+		join: async (_user: string, room: string) => {
+			calls.push("join");
+			did.push(`join ${room}`);
+		},
+		unban: async (_as: string, room: string) => {
+			calls.push("unban");
+			did.push(`unban ${room}`);
+		},
 		// The only send is the alert to `#ops`.
-		send: async () => {
+		send: async (_as: string, _room: string, content: { body: string }) => {
 			calls.push("alert");
+			posts.push(content.body);
 			if (opts.failAlert) throw new Error("no ops post");
 		},
 	};
@@ -44,9 +59,11 @@ function stubCore(opts: { failEnsure?: boolean; failAlert?: boolean; failFor?: s
 		log: (line: string) => logs.push(line),
 		serial: <T>(_key: string, fn: () => Promise<T>) => fn(),
 		roomId: (alias: string) => `!${alias}:test.local`,
+		ownedAlias: (room: string) => room.replace(/^!/, "").split(":")[0],
+		senderLabel: (id: string) => id,
 		deps: {},
 	} as unknown as Core;
-	return { owned: new OwnedRooms(core), calls, logs };
+	return { owned: new OwnedRooms(core), calls, logs, did, posts };
 }
 
 const member = (user: string, membership: string, sender: string, reason?: string): MatrixEvent =>
@@ -99,5 +116,14 @@ describe("OwnedRooms.reconcilePeers", () => {
 		await owned.reconcilePeers();
 		expect(calls).toEqual([`state ${PUPPET}`, "alert", `state ${other}`, "invite", "join"]);
 		expect(logs.some((l) => l.includes(PUPPET) && l.includes("at start") && l.includes("homeserver down"))).toBe(true);
+	});
+});
+
+describe("OwnedRooms.ensurePuppet", () => {
+	it("a hello lifts a ban in #peers, and leaves a ban in #general in place and tells #ops", async () => {
+		const { owned, did, posts } = stubCore({ bannedRooms: ["!peers:test.local", "!general:test.local"] });
+		await owned.ensurePuppet(PUPPET);
+		expect(did).toEqual(["unban !peers:test.local", "invite !peers:test.local", "join !peers:test.local"]);
+		expect(posts).toEqual([`${PUPPET} is banned from #general, so its hello did not put it back there (only the owner, or whoever banned it, lifts a ban).`]);
 	});
 });

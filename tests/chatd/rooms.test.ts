@@ -184,6 +184,35 @@ chatRows("#general membership (015/42)", () => {
 	}, 60_000);
 });
 
+chatRows("a hello skips a ban outside #peers (015/40)", () => {
+	it("a puppet banned from #general stays banned after its hello; #ops names it, and the hello still joins #peers", async () => {
+		const a = await connectPeer(t, uniq("a"));
+		const general = await ownedRoom(t, "general");
+		const peers = await ownedRoom(t, "peers");
+		expect((await asCall(t, "POST", `/_matrix/client/v3/rooms/${q(general)}/ban`, sys(), { user_id: a.userId })).status).toBe(200);
+		a.close();
+		const back = await connectPeer(t, a.name);
+		expect((await member(general, a.userId)).membership).toBe("ban");
+		expect((await member(peers, a.userId)).membership).toBe("join");
+		expect(await postsWith("ops", `${a.name} is banned from #general, so its hello did not put it back there`)).toHaveLength(1);
+		// Left banned, the next start's reconcile posts this line too, which the start-line row's #ops seam would catch.
+		expect((await asCall(t, "POST", `/_matrix/client/v3/rooms/${q(general)}/unban`, sys(), { user_id: a.userId })).status).toBe(200);
+		back.close();
+	}, 30_000);
+
+	it("bug-triage banned from #bug-triage stays banned after its hello; #ops names it", async () => {
+		const triage = await connectPeer(t, "bug-triage");
+		const room = await ownedRoom(t, "bug-triage");
+		expect((await asCall(t, "POST", `/_matrix/client/v3/rooms/${q(room)}/ban`, sys(), { user_id: triage.userId })).status).toBe(200);
+		triage.close();
+		const back = await connectPeer(t, "bug-triage");
+		expect((await member(room, triage.userId)).membership).toBe("ban");
+		expect(await postsWith("ops", "bug-triage is banned from #bug-triage, so its hello did not put it back there")).toHaveLength(1);
+		expect((await asCall(t, "POST", `/_matrix/client/v3/rooms/${q(room)}/unban`, sys(), { user_id: triage.userId })).status).toBe(200);
+		back.close();
+	}, 30_000);
+});
+
 chatRows("alerts post to #ops (015/42)", () => {
 	it("the certificate watch posts to #ops, not the owner's DM", async () => {
 		const day = 86_400_000;
