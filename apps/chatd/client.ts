@@ -30,10 +30,17 @@ export async function reconnectWithin<T>(open: () => Promise<T>, windowMs: numbe
 		} catch (err) {
 			if (!retryable(err)) throw err;
 			if (Date.now() > until) {
-				throw new ChatError(`chatd did not come back within ${Math.round(windowMs / 1000)} s: ${(err as Error).message}`, "refused");
+				throw new ConnectionLost(`chatd did not come back within ${Math.round(windowMs / 1000)} s: ${(err as Error).message}`);
 			}
 			await sleep(500); // not Bun.sleep: pi loads this file on Node
 		}
+	}
+}
+
+/** The client lost chatd: it was not reachable, or it closed the connection. A `refused` answer from chatd is not one. */
+export class ConnectionLost extends ChatError {
+	constructor(message: string) {
+		super(message, "refused");
 	}
 }
 
@@ -57,7 +64,7 @@ export class ChatClient {
 	static connect(path: string): Promise<ChatClient> {
 		return new Promise((resolve, reject) => {
 			const s = connect(path);
-			const fail = (err: Error) => reject(new ChatError(`chatd is not reachable at ${path}: ${err.message}`, "refused"));
+			const fail = (err: Error) => reject(new ConnectionLost(`chatd is not reachable at ${path}: ${err.message}`));
 			s.once("error", fail);
 			s.once("connect", () => {
 				s.off("error", fail);
@@ -75,7 +82,7 @@ export class ChatClient {
 	}
 
 	request<T = unknown>(verb: string, params: Record<string, unknown> = {}): Promise<T> {
-		if (this.closed) return Promise.reject(new ChatError("the connection to chatd is closed", "refused"));
+		if (this.closed) return Promise.reject(new ConnectionLost("the connection to chatd is closed"));
 		const id = ++this.seq;
 		return new Promise<T>((resolve, reject) => {
 			this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
@@ -111,7 +118,7 @@ export class ChatClient {
 	private handleClose(): void {
 		if (this.closed) return;
 		this.closed = true;
-		for (const p of this.pending.values()) p.reject(new ChatError("chatd closed the connection", "refused"));
+		for (const p of this.pending.values()) p.reject(new ConnectionLost("chatd closed the connection"));
 		this.pending.clear();
 		for (const h of this.closeHandlers) h();
 	}

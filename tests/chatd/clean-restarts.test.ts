@@ -88,6 +88,19 @@ async function until<T>(what: string, probe: () => Promise<T | undefined | false
 	}
 }
 
+/** Resolves once a watch for the session is live: an attach hello reads that without taking anything. */
+async function watchLive(chat: TestChatd, name: string, c: { sid: string; proc: ClaudeProcess }): Promise<void> {
+	await until("the watch to be live", async () => {
+		const client = await chat.client();
+		try {
+			await client.request("hello", { peer: name, kind: "claude", session: c.sid, cwd: "/w", claudePid: c.proc.pid, register: false });
+			return (await client.request<{ watchLive: boolean }>("pending")).watchLive;
+		} finally {
+			client.close();
+		}
+	});
+}
+
 chatRows("a rename hands over (sessions/005, 015/41)", () => {
 	it("the new name holds the old name's rooms, and the old account has left every room with `session finished`", async () => {
 		const tag = uniq("ho").toLowerCase();
@@ -162,30 +175,83 @@ chatRows("a rename hands over (sessions/005, 015/41)", () => {
 	}, 90_000);
 });
 
-chatRows("a hand-over whose finish fails", () => {
-	it("leaves the old account for the superseded sweep, which finishes it on the next presence pass", async () => {
-		const c2 = await startChatdWithHomeserver({ TEST_FAIL_HANDOVER_FINISH: "1" });
-		try {
-			const tag = uniq("sf").toLowerCase();
-			const s = await session(c2, `Gone ${tag}`);
-			const oldName = `gone-${tag}`;
-			const newName = `stays-${tag}`;
-			const peers = await peersRoom(c2);
-			s.rename(`Stays ${tag}`);
-			const prompt = await s.hook("prompt");
-			// The hello fails naming the old account, and the new name stays registered.
-			expect(prompt.code).toBe(1);
-			expect(prompt.err).toContain(`finishing the old account ${user(oldName, c2)} failed`);
-			expect(await peerEntry(newName, c2)).toMatchObject({ online: true, session: s.sid });
-			expect(await memberOf(peers, user(oldName, c2), sys(c2), c2)).toMatchObject({ membership: "join" });
+/** Set a profile field of a puppet as chatd does (the appservice acting as the puppet), for a row that needs a state chatd would not write. */
+async function setProfile(chat: TestChatd, name: string, key: string, value: string): Promise<void> {
+	const r = await asCall(chat, "PUT", `/_matrix/client/v3/profile/${q(user(name, chat))}/${q(key)}`, user(name, chat), { [key]: value });
+	expect(r.status).toBe(200);
+}
 
-			expect(await c2.control("presence")).toBe("presence done");
-			expect(await memberOf(peers, user(oldName, c2), sys(c2), c2)).toMatchObject({ membership: "leave", reason: "session finished" });
-			expect(await joined(oldName, c2)).toEqual([]);
-			expect(await peerEntry(newName, c2)).toMatchObject({ online: true });
+chatRows("a hand-over whose finish fails", () => {
+	for (const stage of ["rooms", "profile"] as const) {
+		it(`stopping after the ${stage} leaves the old account for the superseded sweep, which finishes it on the next presence pass; the rename notice waits for the next prompt`, async () => {
+			const c2 = await startChatdWithHomeserver({ TEST_FAIL_FINISH: `${stage}:1` });
+			try {
+				const tag = uniq("sf").toLowerCase();
+				const s = await session(c2, `Gone ${tag}`);
+				const oldName = `gone-${tag}`;
+				const newName = `stays-${tag}`;
+				const peers = await peersRoom(c2);
+				s.rename(`Stays ${tag}`);
+				const prompt = await s.hook("prompt");
+				// The hello fails naming the old account, and the new name stays registered.
+				expect(prompt.code).toBe(1);
+				expect(prompt.err).toContain(`finishing the old account ${user(oldName, c2)} failed`);
+				expect(await peerEntry(newName, c2)).toMatchObject({ online: true, session: s.sid });
+				expect(await memberOf(peers, user(oldName, c2), sys(c2), c2)).toMatchObject({ membership: "join" });
+				// The next prompt still tells the session its new name; the one after does not.
+				const next = await s.hook("prompt");
+				expect(next.code).toBe(0);
+				expect(next.out).toContain(`this session is now \`${newName}\` (it was \`${oldName}\`)`);
+				expect((await s.hook("prompt")).out).not.toContain("this session is now");
+
+				expect(await c2.control("presence")).toBe("presence done");
+				expect(await memberOf(peers, user(oldName, c2), sys(c2), c2)).toMatchObject({ membership: "leave", reason: "session finished" });
+				expect(await joined(oldName, c2)).toEqual([]);
+				expect(await peerEntry(newName, c2)).toMatchObject({ online: true });
+			} finally {
+				await c2.dispose();
+			}
+		}, 60_000);
+	}
+
+	it("a restart between the failed hand-over and the sweep restores one of the two accounts, not both", async () => {
+		const c2 = await startChatdWithHomeserver({ TEST_FAIL_FINISH: "rooms:1" });
+		try {
+			const tag = uniq("rd").toLowerCase();
+			const s = await session(c2, `Before ${tag}`);
+			s.rename(`After ${tag}`);
+			expect((await s.hook("prompt")).code).toBe(1);
+			await c2.restart({});
+			expect(c2.log()).toContain("already holds its session");
+			// Both accounts record the one session and process: two registrations would make this attach ambiguous.
+			const client = await c2.client();
+			const hello = await client.request<{ session: string }>("hello", { kind: "claude", session: s.sid, cwd: "/w", claudePid: s.proc.pid, register: false });
+			expect(hello.session).toBe(s.sid);
+			client.close();
 		} finally {
 			await c2.dispose();
 		}
+	}, 90_000);
+});
+
+chatRows("a rename moves a pending invite (owner 2026-11-29)", () => {
+	it("the new name is invited to each room the old name is invited to, and the old invite is rejected", async () => {
+		const tag = uniq("iv").toLowerCase();
+		const c = await session(t, `Invited ${tag}`);
+		const oldName = `invited-${tag}`;
+		const newName = `moved-${tag}`;
+		const p = await connectPeer(t, uniq("p"));
+		const room = (await p.req<{ room_id: string }>("rooms", { action: "create", name: `inv-${tag}`, invite: [oldName] })).room_id;
+		expect(await memberOf(room, user(oldName), user(p.name))).toMatchObject({ membership: "invite" });
+
+		c.rename(`Moved ${tag}`);
+		const prompt = await c.hook("prompt");
+		expect(prompt.code).toBe(0);
+		expect(await memberOf(room, user(newName), user(p.name))).toMatchObject({ membership: "invite" });
+		expect(await memberOf(room, user(oldName), user(p.name))).toMatchObject({ membership: "leave", reason: "session finished" });
+		// The queued invite notice names a real invite, and shows once: the old name's, the live event and the one read from sync are one invite.
+		expect(prompt.out.split(`invited you to #inv-${tag}`).length - 1).toBe(1);
+		p.close();
 	}, 60_000);
 });
 
@@ -246,6 +312,34 @@ chatRows("display names follow the current members (015/20)", () => {
 		expect((await b.hook("prompt")).code).toBe(0);
 		expect((await peerEntryBySession(b.sid))?.displayName).toBe(`${repo} claude`);
 	}, 60_000);
+
+	it("an attach (`--from`) leaves the name alone: only a registering hello recomputes it", async () => {
+		const repo = uniq("att");
+		const a = await session(t, undefined, `/x/${repo}`);
+		const b = await session(t, undefined, `/x/${repo}`);
+		await a.hook("session-end");
+		const who = await b.proc.run(["who", "--from", `claude-${b.sid}`]);
+		expect(who.code).toBe(0);
+		expect((await peerEntryBySession(b.sid))?.displayName).toBe(`${repo} claude 2`);
+		await b.hook("prompt");
+		expect((await peerEntryBySession(b.sid))?.displayName).toBe(`${repo} claude`);
+	}, 60_000);
+
+	it("a hello that finds the name unchanged writes nothing", async () => {
+		const repo = uniq("same");
+		const a = await session(t, undefined, `/x/${repo}`);
+		const name = `claude-${a.sid}`;
+		const peers = await peersRoom();
+		const memberEvents = async () => {
+			const r = await asCall(t, "GET", `/_matrix/client/v3/rooms/${q(peers)}/messages?dir=b&limit=200`, sys());
+			return (r.json.chunk as { type: string; state_key?: string }[]).filter((e) => e.type === "m.room.member" && e.state_key === user(name)).length;
+		};
+		await a.hook("prompt");
+		const before = await memberEvents();
+		await a.hook("prompt");
+		await a.hook("prompt");
+		expect(await memberEvents()).toBe(before);
+	}, 60_000);
 });
 
 chatRows("a chatd restart (015/41)", () => {
@@ -274,15 +368,7 @@ chatRows("a chatd restart (015/41)", () => {
 		const c = await session(t, `Watch ${tag}`);
 		const name = `watch-${tag}`;
 		const watcher = c.proc.spawn(["watch", "--from", name]);
-		await until("the watch to be live", async () => {
-			const client = await t.client();
-			try {
-				await client.request("hello", { peer: name, kind: "claude", session: c.sid, cwd: "/w", claudePid: c.proc.pid, register: false });
-				return (await client.request<{ watchLive: boolean }>("pending")).watchLive;
-			} finally {
-				client.close();
-			}
-		});
+		await watchLive(t, name, c);
 		await t.restart();
 		const p = await connectPeer(t, uniq("p"));
 		// The restarted chatd has restored the session; the watch is attached again once a send lands in its queue.
@@ -297,6 +383,55 @@ chatRows("a chatd restart (015/41)", () => {
 		p.close();
 	}, 90_000);
 
+	it("a puppet that cannot be restored is logged and skipped, and chatd starts and restores the others (chat.md § Presence)", async () => {
+		const tag = uniq("sk").toLowerCase();
+		const nosession = await session(t, `Nosession ${tag}`);
+		const nocwd = await session(t, `Nocwd ${tag}`);
+		const fine = await session(t, `Fine ${tag}`);
+		await setProfile(t, `nosession-${tag}`, "dev.pi.session", "");
+		await setProfile(t, `nocwd-${tag}`, "dev.pi.cwd", "");
+		await t.restart();
+		expect(t.log()).toContain(`could not restore nosession-${tag}; its next prompt hook registers it: its profile records process ${nosession.proc.pid} but no session`);
+		expect(t.log()).toContain(`could not restore nocwd-${tag}; its next prompt hook registers it: its profile records process ${nocwd.proc.pid} but no cwd`);
+		expect(t.log()).toContain(`restored fine-${tag}`);
+		expect((await fine.proc.run(["who", "--from", `fine-${tag}`])).code).toBe(0);
+		// Their next prompt hook registers them.
+		expect((await nosession.hook("prompt")).code).toBe(0);
+		expect(await peerEntry(`nosession-${tag}`)).toMatchObject({ online: true });
+	}, 90_000);
+
+	it("a watch exits 1 naming chatd when chatd stays away past the window", async () => {
+		const c3 = await startChatdWithHomeserver();
+		try {
+			const tag = uniq("aw").toLowerCase();
+			const s = await session(c3, `Away ${tag}`);
+			const name = `away-${tag}`;
+			const watcher = s.proc.spawn(["watch", "--from", name], "", { CHAT_RECONNECT_MS: "1500" });
+			await watchLive(c3, name, s);
+			await c3.kill();
+			const r = await watcher.exited;
+			expect(r.code).toBe(1);
+			expect(r.err).toContain("chatd did not come back within");
+		} finally {
+			await c3.dispose();
+		}
+	}, 60_000);
+
+	it("a watch exits 3 when the restarted chatd finds no registration for its session", async () => {
+		const tag = uniq("ng").toLowerCase();
+		const c = await session(t, `Unrestored ${tag}`);
+		const name = `unrestored-${tag}`;
+		const watcher = c.proc.spawn(["watch", "--from", name]);
+		await watchLive(t, name, c);
+		await t.kill();
+		// No recorded process: the restart does not restore the registration.
+		await setProfile(t, name, "dev.pi.pid", "");
+		await t.start();
+		const r = await watcher.exited;
+		expect(r.code).toBe(3);
+		expect(r.out).toContain("watch exiting");
+	}, 90_000);
+
 	it("a Claude session whose process has gone is not restored", async () => {
 		const tag = uniq("dead").toLowerCase();
 		const c = await session(t, `Dead ${tag}`);
@@ -307,4 +442,14 @@ chatRows("a chatd restart (015/41)", () => {
 		expect(t.log()).not.toMatch(new RegExp(`restor(ed|e) ${name}`));
 		expect(await peerEntry(name)).toMatchObject({ online: false });
 	}, 60_000);
+});
+
+describe("the watch retries a lost connection only (client.ts)", () => {
+	it("an unreachable chatd and a closed connection are ConnectionLost; a refused answer from chatd is not", async () => {
+		const { ChatClient, ConnectionLost } = await import("../../apps/chatd/client.ts");
+		const { ChatError } = await import("../../apps/chatd/protocol.ts");
+		const err = await ChatClient.connect("/nonexistent/chatd.sock").catch((e: unknown) => e);
+		expect(err).toBeInstanceOf(ConnectionLost);
+		expect(new ChatError("chatd said no", "refused")).not.toBeInstanceOf(ConnectionLost);
+	});
 });

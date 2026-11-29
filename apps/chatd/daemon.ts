@@ -294,6 +294,7 @@ export class Chatd implements Core {
 	private async offer(reg: Registration, e: MatrixEvent, deliver = true): Promise<void> {
 		if (classify(e, e.room_id, this.recipient(reg)) !== "push") return;
 		if (reg.queue.some((q) => q.event.event_id === e.event_id)) return;
+		if (this.invitedAlready(reg, e)) return;
 		// Acked already: a transaction redelivered after a restart, or a re-read page.
 		// A same-millisecond neighbour of the marker is queued: a duplicate beats a loss.
 		const m = reg.markers.get(e.room_id);
@@ -303,6 +304,11 @@ export class Chatd implements Core {
 		if (!deliver) return;
 		if (reg.conn && !reg.conn.closed) reg.conn.send({ push: q.pushed });
 		this.wakeWatch(reg);
+	}
+
+	/** An invite to the puppet whose room already has an invite notice queued: the live event and the one read from sync name the same invite. */
+	private invitedAlready(reg: Registration, e: MatrixEvent): boolean {
+		return e.type === "m.room.member" && e.state_key === reg.userId && reg.queue.some((q) => q.event.type === "m.room.member" && q.event.state_key === reg.userId && q.event.room_id === e.room_id);
 	}
 
 	senderLabel(id: string): string {
@@ -630,16 +636,16 @@ export class Chatd implements Core {
 			live.claudePid = h.claudePid;
 			live.claudeStart = defaultOwnerProbe.startToken(h.claudePid!);
 			live.cwd = h.cwd ?? live.cwd;
-			await this.refreshDisplayName(live);
+			if (h.register !== false) await this.refreshDisplayName(live);
 			conn.reg = live;
-			return this.helloResult(live);
+			return this.helloResult(live, h.register !== false);
 		}
 		// `/rename` (sessions/005): the session now answers to a new name, so the old registration hands over to it.
 		const old = h.kind === "claude" ? [...this.regs.values()].find((r) => r.kind === "claude" && r.session === h.session) : undefined;
 		const pending = this.register(conn, peer, h, old);
 		this.building.set(peer, pending);
 		try {
-			return { ...this.helloResult(await pending), renamedFrom: old?.peer };
+			return this.helloResult(await pending, true);
 		} finally {
 			if (this.building.get(peer) === pending) this.building.delete(peer);
 		}
@@ -683,9 +689,29 @@ export class Chatd implements Core {
 			await this.owned.ensureMember(room, oldUser, reg.userId, true);
 			reg.rooms.add(room);
 		}
+		await this.moveInvites(oldUser, reg);
 		const oldDirect = (await this.hs.accountData<Record<string, string[]>>(oldUser, "m.direct")) ?? {};
 		for (const [other, direct] of Object.entries(oldDirect)) {
 			for (const room of direct) if (rooms.includes(room)) await this.recordDirect(reg.userId, other, room);
+		}
+	}
+
+	/**
+	 * A room the old puppet is invited to invites the new puppet too (owner 2026-11-29), as the
+	 * puppet that invited the old one. An invite from outside the puppet namespace (the owner's)
+	 * cannot be issued by chatd: it is logged and not moved.
+	 */
+	private async moveInvites(oldUser: string, reg: Registration): Promise<void> {
+		const invites = (await this.hs.sync(oldUser)).rooms?.invite ?? {};
+		for (const [room, r] of Object.entries(invites)) {
+			const member = (r.invite_state?.events ?? []).find((x) => x.type === "m.room.member" && x.state_key === oldUser);
+			if (!member) throw new Error(`the invite of ${oldUser} to ${room} carries no member event`);
+			if (!localOf(member.sender, this.config.serverName)?.startsWith("pi-")) {
+				this.log(`chatd: ${oldUser}'s invite to ${room} was sent by ${member.sender}, outside the puppet namespace: not moved to ${reg.userId}`);
+				continue;
+			}
+			await this.owned.ensureMember(room, member.sender, reg.userId, false);
+			reg.invited.add(room);
 		}
 	}
 
@@ -695,33 +721,45 @@ export class Chatd implements Core {
 	 * account is finished by the one finish path (015/41).
 	 */
 	private async handOver(old: Registration, reg: Registration): Promise<void> {
+		reg.renamedFrom = old.peer;
 		this.dropRegistration(old, `renamed to ${reg.peer}`);
 		const queued = new Set(reg.queue.map((q) => q.event.event_id));
-		reg.queue.push(...old.queue.splice(0).filter((q) => !queued.has(q.event.event_id)));
+		for (const q of old.queue.splice(0)) {
+			if (queued.has(q.event.event_id)) continue;
+			// The old puppet's invite names the room the new puppet was invited to (`moveInvites`): one notice.
+			if (q.event.type === "m.room.member" && reg.queue.some((x) => x.event.type === "m.room.member" && x.event.room_id === q.event.room_id)) continue;
+			reg.queue.push(q);
+		}
 		reg.queue.sort((a, b) => a.event.origin_server_ts - b.event.origin_server_ts);
 		try {
-			if (this.deps.failHandOverFinish) {
-				this.deps.failHandOverFinish--;
-				throw new Error("test seam: the finish fails");
-			}
 			await this.finisher.finish(old.userId, () => true);
 		} catch (err) {
 			throw new ChatError(`${reg.peer} is registered, but finishing the old account ${old.userId} failed: ${(err as Error).message}`, "homeserver");
 		}
 	}
 
-	/** The live Claude registration, under another name than `name`, that holds `session`. */
-	private holderOf(session: unknown, name: string): Registration | undefined {
-		if (typeof session !== "string" || session === "") return undefined;
-		return [...this.regs.values()].find((r) => r.kind === "claude" && r.session === session && r.peer !== name);
+	/**
+	 * The live Claude registration that supersedes the puppet `name` with this
+	 * profile: its process is the one the profile records (`dev.pi.pid`, which a
+	 * finish clears last, so a finish that stopped part way leaves it), and the
+	 * profile's session is the registration's or already cleared by that finish.
+	 */
+	private supersededBy(profile: Record<string, unknown>, name: string): Registration | undefined {
+		const pid = profile["dev.pi.pid"];
+		if (typeof pid !== "string" || pid === "") return undefined;
+		const session = profile["dev.pi.session"];
+		const cleared = session === undefined || session === "";
+		return [...this.regs.values()].find(
+			(r) => r.kind === "claude" && r.peer !== name && String(r.claudePid) === pid && (cleared || (profile["dev.pi.kind"] === "claude" && session === r.session)),
+		);
 	}
 
 	/**
 	 * Finish the old account of a rename whose hand-over did not get through its
-	 * finish: a Claude puppet in `#peers` whose session a live registration holds
-	 * under another name. The rooms and direct chats are handed over again first
-	 * (idempotent), then the account goes through `Finisher.finish`. Each presence
-	 * pass retries it.
+	 * finish: a puppet in `#peers` that a live Claude registration under another
+	 * name supersedes (`supersededBy`). The rooms and direct chats are handed over
+	 * again first (idempotent), then the account goes through `Finisher.finish`.
+	 * Each presence pass retries it.
 	 */
 	private async sweepSuperseded(): Promise<void> {
 		if (this.supersededRunning) return;
@@ -731,11 +769,10 @@ export class Chatd implements Core {
 				if (this.regByUser(user)) continue;
 				try {
 					const profile = (await this.hs.profile(user, this.systemUser)) ?? {};
-					if (profile["dev.pi.kind"] !== "claude") continue;
-					const holder = this.holderOf(profile["dev.pi.session"], name);
+					const holder = this.supersededBy(profile, name);
 					if (!holder) continue;
 					await this.joinRoomsOf(user, holder);
-					await this.finisher.finish(user, (p) => this.holderOf(p["dev.pi.session"], name) !== undefined && p["dev.pi.kind"] === "claude");
+					await this.finisher.finish(user, (p) => this.supersededBy(p, name) !== undefined);
 				} catch (err) {
 					this.log(`chatd: finish of the superseded ${user} failed; the next pass retries: ${(err as Error).message}`);
 				}
@@ -798,8 +835,12 @@ export class Chatd implements Core {
 		return reg;
 	}
 
-	private helloResult(reg: Registration): HelloResult {
+	/** `takeNotice`: a registering hello hands out the rename notice, which stays on the registration until one does (a hello that fails after the rename shows it at the next). */
+	private helloResult(reg: Registration, takeNotice = false): HelloResult {
+		const renamedFrom = reg.renamedFrom;
+		if (takeNotice) reg.renamedFrom = undefined;
 		return {
+			renamedFrom,
 			peer: reg.peer,
 			userId: reg.userId,
 			displayName: reg.displayName,
@@ -845,7 +886,12 @@ export class Chatd implements Core {
 		if (isUnnamed(reg.peer)) void this.finisher.exclusive(reg.userId, () => this.stampMember(reg.userId)).catch((err) => this.log(`chatd: last_seen of ${reg.userId} not written: ${(err as Error).message}`));
 	}
 
-	/** After a restart: register each Claude puppet in `#peers` whose recorded process still runs, from its profile. A failure skips that puppet; its next prompt hook registers it. */
+	/**
+	 * After a restart: register each Claude puppet in `#peers` whose recorded process still runs, from its profile.
+	 * A puppet that cannot be restored is logged and skipped, and its next prompt hook registers it
+	 * (docs/design/chat.md § Presence). That includes a puppet whose session an earlier restore here holds: the
+	 * hand-over of a rename that failed left two accounts for one session, and the next hello settles it.
+	 */
 	private async restoreClaudeSessions(): Promise<void> {
 		for (const [name, user] of await this.peerNames()) {
 			try {
@@ -855,8 +901,12 @@ export class Chatd implements Core {
 				if (claudePid === undefined) continue;
 				const session = profile["dev.pi.session"];
 				if (typeof session !== "string" || session === "") throw new Error(`its profile records process ${claudePid} but no session`);
+				const cwd = profile["dev.pi.cwd"];
+				if (typeof cwd !== "string" || cwd === "") throw new Error(`its profile records process ${claudePid} but no cwd`);
+				const holder = [...this.regs.values()].find((r) => r.session === session);
+				if (holder) throw new Error(`${holder.peer} already holds its session ${session}`);
 				const model = profile["dev.pi.model"];
-				await this.register(undefined, name, { peer: name, kind: "claude", session, cwd: String(profile["dev.pi.cwd"] ?? ""), model: typeof model === "string" && model !== "" ? model : undefined, claudePid });
+				await this.register(undefined, name, { peer: name, kind: "claude", session, cwd, model: typeof model === "string" && model !== "" ? model : undefined, claudePid });
 				this.log(`chatd: restored ${name} (Claude process ${claudePid})`);
 			} catch (err) {
 				this.log(`chatd: could not restore ${name}; its next prompt hook registers it: ${(err as Error).message}`);

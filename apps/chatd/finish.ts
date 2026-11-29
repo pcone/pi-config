@@ -94,12 +94,23 @@ export class Finisher {
 			// A puppet cannot write a room's account data after it has left the room.
 			for (const room of rooms) await hs.putAccountData(user, "dev.pi.pushed", {}, room);
 			for (const room of rooms) if (room !== peersRoom) await this.remove(user, room);
+			this.seamStop("rooms");
 			for (const type of ACCOUNT_DATA) await hs.putAccountData(user, type, {});
 			for (const field of PROFILE_FIELDS) await hs.setProfileField(user, field, "");
+			this.seamStop("profile");
 			if (rooms.has(peersRoom)) await this.remove(user, peersRoom);
 			for (const field of MARKER_FIELDS) await hs.setProfileField(user, field, "");
 			return true;
 		});
+	}
+
+	/** Test seam: stop a finish part way, so a row can see the state a failed finish leaves and what finishes it. */
+	private seamStop(after: "rooms" | "profile"): void {
+		const seam = this.core.deps.failFinishAt;
+		if (seam && seam.after === after && seam.times > 0) {
+			seam.times--;
+			throw new Error(`test seam: the finish stops after ${after}`);
+		}
 	}
 
 	/** `@pi-system` kicks the puppet where it holds the power to; the puppet leaves the rooms it does not. */

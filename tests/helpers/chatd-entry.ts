@@ -12,7 +12,7 @@
  *   TEST_STALE_SWEEP_MS  the 3-day sweep's interval
  *   TEST_KEY_HOLD_MS     hold each finish key once taken, so a hello and a finish meet on it
  *   TEST_BACKLOG_HOLD_MS hold each registration before its backlog, so a row can send mail in that window
- *   TEST_FAIL_HANDOVER_FINISH  fail this many rename hand-overs at their finish
+ *   TEST_FAIL_FINISH     `rooms:N` or `profile:N`: stop N finishes part way, after the rooms or after the profile fields
  * stdin control lines: sweep, cert, presence, finish (the finish sweep), skew <ms> (advance the clock)
  */
 
@@ -33,7 +33,7 @@ const chatd = await startChatd(loadConfig(), {
 	staleSweepMs: process.env.TEST_STALE_SWEEP_MS ? Number(process.env.TEST_STALE_SWEEP_MS) : undefined,
 	keyHoldMs: process.env.TEST_KEY_HOLD_MS ? Number(process.env.TEST_KEY_HOLD_MS) : undefined,
 	backlogHoldMs: process.env.TEST_BACKLOG_HOLD_MS ? Number(process.env.TEST_BACKLOG_HOLD_MS) : undefined,
-	failHandOverFinish: process.env.TEST_FAIL_HANDOVER_FINISH ? Number(process.env.TEST_FAIL_HANDOVER_FINISH) : undefined,
+	failFinishAt: process.env.TEST_FAIL_FINISH ? { after: process.env.TEST_FAIL_FINISH.split(":")[0] as "rooms" | "profile", times: Number(process.env.TEST_FAIL_FINISH.split(":")[1]) } : undefined,
 });
 process.on("SIGTERM", async () => {
 	await chatd.stop();

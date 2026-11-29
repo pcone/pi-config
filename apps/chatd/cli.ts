@@ -16,7 +16,7 @@
  */
 
 import { readFileSync } from "node:fs";
-import { ChatClient, reconnectWindowMs, reconnectWithin } from "./client.ts";
+import { ChatClient, ConnectionLost, reconnectWindowMs, reconnectWithin } from "./client.ts";
 import { socketPath } from "./config.ts";
 import { peerNameFor } from "./names.ts";
 import { type AckResult, ChatError, type HelloResult, type PeerEntry, type Pushed, type WaitResult, mailLabel, whereToRead } from "./protocol.ts";
@@ -301,7 +301,7 @@ async function watch(args: string[]): Promise<number> {
 				return open(identityFrom(self), false);
 			},
 			reconnectWindowMs(),
-			(err) => err instanceof ChatError && err.code === "refused",
+			(err) => err instanceof ConnectionLost,
 		);
 	try {
 		client = await attach();
@@ -313,7 +313,7 @@ async function watch(args: string[]): Promise<number> {
 				mine = await ackAll(client, r.events);
 			} catch (err) {
 				// The connection dropped (chatd restarted): attach again, which finds the registration chatd restored.
-				if (reparented || !(err instanceof ChatError && err.code === "refused")) throw err;
+				if (reparented || !(err instanceof ConnectionLost)) throw err;
 				client.close();
 				client = await attach();
 			}
@@ -335,7 +335,7 @@ async function watch(args: string[]): Promise<number> {
 			return 3;
 		}
 		// The window closed with chatd still away.
-		if (err instanceof ChatError && err.code === "refused") throw new Exit(1, `chat: ${err.message}`);
+		if (err instanceof ConnectionLost) throw new Exit(1, `chat: ${err.message}`);
 		throw err;
 	} finally {
 		clearInterval(tick);
