@@ -214,6 +214,18 @@ export function injectedWith(peer: PiPeer, needle: string, timeoutMs = 15_000): 
 	return until(() => peer.injected.find((m) => m.text.includes(needle)), timeoutMs, `"${needle}" injected into ${peer.name}`);
 }
 
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * A DM as a session reads it: `[<who>, <event id>] <body>` (the mail label,
+ * 015/43). The event id is the homeserver's, so a row pins its shape. `anchored`
+ * false matches the mail anywhere in a larger output.
+ */
+export function dmMail(who: string, body: string, anchored = true): RegExp {
+	const mail = `\\[${escapeRe(who)}, \\$[^,\\]]+\\] ${escapeRe(body)}`;
+	return new RegExp(anchored ? `^${mail}$` : mail);
+}
+
 let nameSeq = 0;
 const runTag = Math.random().toString(36).slice(2, 6);
 

@@ -14,22 +14,32 @@ const OTHER = "!other:test.local";
 const BOB = `@pi-bob:${SERVER}`;
 const reg = { userId: `@pi-alice:${SERVER}`, peer: "alice" } as unknown as Registration;
 
-function stub() {
+function stub(room: { joined: string[]; alias: "peers" | "general" } | undefined = undefined) {
 	const invited: [string, string][] = [];
 	const core = {
 		hs: {
 			resolveAlias: async (alias: string) => (alias.startsWith("#peers") ? PEERS : OTHER),
-			joinedRooms: async () => [PEERS, OTHER],
+			joinedRooms: async () => room?.joined ?? [PEERS, OTHER],
 			joinedMembers: async () => ({}),
 			invite: async (_as: string, room: string, user: string) => void invited.push([room, user]),
 			send: async () => "$sent",
 		},
 		config: { owner: `@scott:${SERVER}`, serverName: SERVER },
 		peersRoom: PEERS,
+		ownedAlias: (id: string) => (room ? (id === (room.alias === "peers" ? PEERS : OTHER) ? room.alias : undefined) : id === PEERS ? "peers" : undefined),
 		peerNames: async () => new Map([["bob", BOB]]),
 	} as unknown as Core;
-	return { verbs: new Verbs(core, {} as never), invited };
+	return { verbs: new Verbs(core, { refuseBanned: async () => {} } as never), invited };
 }
+
+describe("a send by a session missing from a room every puppet is in", () => {
+	for (const alias of ["peers", "general"] as const) {
+		it(`#${alias}: a broken invariant, not a join by need`, async () => {
+			const { verbs } = stub({ joined: [], alias });
+			await expect(verbs.send(reg, { to: `#${alias}`, text: "hi" })).rejects.toThrow(`alice is not in #${alias}, which every puppet is in`);
+		});
+	}
+});
 
 describe("send and the #peers invite path", () => {
 	it("a mention in #peers invites no one; a mention in another room invites the mentioned peer", async () => {

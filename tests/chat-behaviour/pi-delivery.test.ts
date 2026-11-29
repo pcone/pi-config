@@ -9,7 +9,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 import { scrubSubagentEnv } from "../helpers/subagent-env.ts";
 import { ADAPTERS } from "./adapters/index.ts";
-import { type Bus, type PiPeer, fresh, injectedWith } from "./bus.ts";
+import { type Bus, type PiPeer, dmMail, fresh, injectedWith } from "./bus.ts";
 
 const restoreSubagentEnv = scrubSubagentEnv();
 afterAll(restoreSubagentEnv);
@@ -30,12 +30,12 @@ for (const adapter of ADAPTERS) {
 		});
 
 		// inventory: peer-link.test.ts:101
-		it("a send to a connected pi peer is injected as [peer:<sender>] <text>", async () => {
+		it("a send to a connected pi peer is injected as [peer:<sender>, <event id>] <text>", async () => {
 			const bob = await bus.connect(fresh("bob"), "pi");
 			const alice = await bus.connect(fresh("alice"), "pi");
 			await bus.send(alice, bob.name, "hello bob");
 			const got = await injectedWith(bob, "hello bob");
-			expect(got.text).toBe(`[peer:${alice.name}] hello bob`);
+			expect(got.text).toMatch(dmMail(`peer:${alice.name}`, "hello bob"));
 			expect(alice.injected).toEqual([]);
 		}, 30_000);
 
@@ -45,7 +45,7 @@ for (const adapter of ADAPTERS) {
 			const alice = await bus.connect(fresh("alice"), "pi");
 			const body = ["first paragraph", "x".repeat(3_000), "- a list\n- of lines", "last paragraph"].join("\n\n");
 			await bus.send(alice, bob.name, body);
-			expect((await injectedWith(bob, "last paragraph")).text).toBe(`[peer:${alice.name}] ${body}`);
+			expect((await injectedWith(bob, "last paragraph")).text).toMatch(dmMail(`peer:${alice.name}`, body));
 		}, 30_000);
 
 		// inventory: peer-link.test.ts:83 (shape half; path traversal is a file-layout row)
@@ -78,7 +78,7 @@ for (const adapter of ADAPTERS) {
 			expect(r.text).toContain(bobName);
 			const bob = await bus.connect(bobName, "pi");
 			const got = await injectedWith(bob, "queued while you were away");
-			expect(got.text).toBe(`[peer:${alice.name}] queued while you were away`);
+			expect(got.text).toMatch(dmMail(`peer:${alice.name}`, "queued while you were away"));
 		}, 30_000);
 
 		// inventory: peer-link.test.ts:189
@@ -89,7 +89,7 @@ for (const adapter of ADAPTERS) {
 			const alice = await bus.connect(fresh("alice"), "pi");
 			const r = await bus.send(alice, tail, "by tail");
 			expect(r.text).toContain(full);
-			expect((await injectedWith(bob, "by tail")).text).toBe(`[peer:${alice.name}] by tail`);
+			expect((await injectedWith(bob, "by tail")).text).toMatch(dmMail(`peer:${alice.name}`, "by tail"));
 		}, 30_000);
 
 		// inventory: peer-link.test.ts:222–247

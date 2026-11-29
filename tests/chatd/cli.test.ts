@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { join } from "node:path";
 import type { MatrixEvent } from "../../apps/chatd/matrix.ts";
 import type { PeerEntry } from "../../apps/chatd/protocol.ts";
+import { dmMail } from "../chat-behaviour/bus.ts";
 import { ClaudeProcess } from "../chat-behaviour/claude-process.ts";
 import { type TestChatd, startChatdWithHomeserver } from "../helpers/chatd.ts";
 import { TUWUNEL_PLATFORM_OK } from "../helpers/tuwunel.ts";
@@ -56,7 +57,7 @@ chatRows("row 6: a reply-wait ends per 015/33", () => {
 		await p.req("send", { to: c.name, text: "main", replyTo: ask.event_id });
 		const r = await waiter.exited;
 		expect(r.code).toBe(0);
-		expect(r.out).toContain(`[peer:${p.name}] main`);
+		expect(r.out).toMatch(dmMail(`peer:${p.name}`, "main", false));
 	}, 30_000);
 
 	it("on a reply relayed by a third peer", async () => {
@@ -114,6 +115,50 @@ chatRows("row 6: a reply-wait ends per 015/33", () => {
 		watcher.close();
 		expect(entry).toMatchObject({ online: true, session: c.sid });
 	}, 60_000);
+});
+
+chatRows("threads in the CLI (015/43)", () => {
+	it("send --thread replies in the thread; read shows the thread collapsed and read --thread opens it", async () => {
+		const c = await claude();
+		const p = await connectPeer(t, uniq("p"));
+		const root = await p.req<{ event_id: string }>("send", { to: "#peers", text: "cli thread root" });
+		const sent = await c.proc.run(["send", "--from", c.name, "--thread", root.event_id, "#peers", "cli thread reply"]);
+		expect(sent.code).toBe(0);
+		const list = await c.proc.run(["read", "--from", c.name, "#peers", "--limit", "200"]);
+		expect(list.code).toBe(0);
+		expect(list.out).toContain(`cli thread root [${root.event_id}]`);
+		expect(list.out).not.toContain("cli thread reply");
+		expect(list.out).toMatch(/\n  thread: 1 reply, 2 participants, last \d{4}-\d\d-\d\dT[\d:.]+Z\n/);
+		const opened = await c.proc.run(["read", "--from", c.name, "#peers", "--thread", root.event_id]);
+		expect(opened.code).toBe(0);
+		expect(opened.out).toStartWith("#peers (2):\n");
+		expect(opened.out).toContain("cli thread root");
+		expect(opened.out).toContain("cli thread reply");
+	}, 30_000);
+
+	it("send --thread and read --thread without an event id exit 1; a thread outside the room fails naming both", async () => {
+		const c = await claude();
+		const p = await connectPeer(t, uniq("p"));
+		const bare = await c.proc.run(["send", "--from", c.name, "#peers", "x", "--thread"]);
+		expect(bare.code).toBe(1);
+		expect(bare.err).toContain("--thread needs an event id");
+		expect((await c.proc.run(["read", "--from", c.name, "#peers", "--thread"])).err).toContain("--thread needs an event id");
+		const dm = await p.req<{ event_id: string }>("send", { to: c.name, text: "private" });
+		const outside = await c.proc.run(["send", "--from", c.name, "--thread", dm.event_id, "#peers", "x"]);
+		expect(outside.code).toBe(1);
+		expect(outside.err).toContain(`event ${dm.event_id} is not in #peers`);
+	}, 30_000);
+
+	it("a pushed thread reply reaches the prompt whole, naming its thread", async () => {
+		const c = await claude();
+		const p = await connectPeer(t, uniq("p"));
+		const root = await p.req<{ event_id: string }>("send", { to: "#peers", text: `@${c.name} cli root` });
+		const long = `@${c.name} cli reply ${"words ".repeat(700)}end`;
+		const reply = await p.req<{ event_id: string }>("send", { to: "#peers", text: long, thread: root.event_id });
+		const out = JSON.parse((await c.hook("prompt")).out).hookSpecificOutput.additionalContext as string;
+		expect(out).toContain(`[peer:${p.name} in #peers, ${reply.event_id}, thread ${root.event_id}] ${long}`);
+		expect(out).toContain(`[peer:${p.name} in #peers, ${root.event_id}] @${c.name} cli root`);
+	}, 30_000);
 });
 
 chatRows("row 13: what wakes a watch", () => {

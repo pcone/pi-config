@@ -6,7 +6,7 @@
 
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { existsSync, statSync } from "node:fs";
-import { classify } from "../../apps/chatd/classify.ts";
+import { NO_PUSH_CONTEXT, classify } from "../../apps/chatd/classify.ts";
 import { loadConfig, socketPath } from "../../apps/chatd/config.ts";
 import type { MatrixEvent } from "../../apps/chatd/matrix.ts";
 import { isValidPeerName, localpart, peerName } from "../../apps/chatd/names.ts";
@@ -85,7 +85,7 @@ chatRows("rows 1–5: who a message reaches", () => {
 		expect(c.pushes.some((x) => x.body.includes("a question"))).toBe(false);
 		const ev = (await roomMessages(r.room, c.userId)).find((e) => e.event_id === r.event_id)!;
 		ev.room_id = r.room;
-		const verdict = classify(ev, r.room, { userId: c.userId, peer: c.name, kind: "pi", membership: () => "join", isDirect: () => false, level: () => "all" });
+		const verdict = classify(ev, r.room, { userId: c.userId, peer: c.name, kind: "pi", membership: () => "join", isDirect: () => false, level: () => "all" }, NO_PUSH_CONTEXT);
 		expect(verdict).toBe("digest");
 		for (const p of [a, b, c]) p.close();
 	}, 30_000);
@@ -118,7 +118,7 @@ chatRows("rows 1–5: who a message reaches", () => {
 		// Not even a digest: a subagent gets no room traffic (015/30).
 		const chatter = { event_id: "$c", room_id: "!r", sender: a.userId, type: "m.room.message", origin_server_ts: 1, content: { msgtype: "m.text", body: "plain room chatter" } };
 		const subagent = { userId: s.userId, peer: s.name, kind: "subagent" as const, membership: () => "join" as const, isDirect: () => false, level: () => "all" as const };
-		expect(classify(chatter, "!r", subagent)).toBe("none");
+		expect(classify(chatter, "!r", subagent, NO_PUSH_CONTEXT)).toBe("none");
 		const room = await a.req<{ room_id: string }>("rooms", { action: "create", name: uniq("sub-room"), invite: [s.name] });
 		const deadline = Date.now() + 10_000;
 		let joined: string[] = [];

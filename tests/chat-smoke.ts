@@ -80,14 +80,14 @@ rpc(alice, {
 	type: "prompt",
 	message: `Use the chat_send tool to send 'hello from alice' to the peer named '${BOB}' with expectReply true. Use no other tool.`,
 });
-await waitFor(bob, injected(bob, `[peer:${ALICE}]`), "bob received alice's DM", 120_000);
-console.log(`1a. ${BOB} received [peer:${ALICE}] …`);
-await waitFor(alice, injected(alice, `[peer:${BOB}]`), "alice received bob's auto-reply", 180_000);
+await waitFor(bob, injected(bob, `[peer:${ALICE}, `), "bob received alice's DM", 120_000);
+console.log(`1a. ${BOB} received [peer:${ALICE}, …] …`);
+await waitFor(alice, injected(alice, `[peer:${BOB}, `), "alice received bob's auto-reply", 180_000);
 console.log(`1b. ${ALICE} received ${BOB}'s auto-reply`);
 
 console.log(`2. In Element X, in #peers, @mention ${BOB} by picking it from the mention list, then send. Waiting 5 minutes...`);
 try {
-	await waitFor(bob, injected(bob, "[owner in #peers]"), "owner mention", 300_000);
+	await waitFor(bob, injected(bob, "[owner in #peers, "), "owner mention", 300_000);
 	console.log("P4 holds: Element X wrote m.mentions.user_ids (the pill's body does not carry @<peer name>).");
 } catch {
 	console.log("P4 not observed: no owner mention reached bob in 5 minutes. Record it in WO-2026-107 § Premises.");

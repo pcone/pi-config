@@ -5,8 +5,8 @@
  * local socket: no network call, no credential, nothing under ~/.claude.
  *
  *   chat hook session-start|prompt|session-end|notification   (stdin: hook input)
- *   chat send --from <name> [--reply] [--require-online] [--wait <minutes>] <to> <text | ->
- *   chat read --from <name> <room> [--since <event>] [--limit <n>]
+ *   chat send --from <name> [--reply] [--require-online] [--thread <event>] [--wait <minutes>] <to> <text | ->
+ *   chat read --from <name> <room> [--since <event>] [--limit <n>] | --thread <root event>
  *   chat rooms --from <name> [create <name> [topic] | join <room> | leave <room> | level <room> all|mentions]
  *   chat who --from <name>
  *   chat watch --from <name>   (run in background; exits when mail arrives)
@@ -19,7 +19,7 @@ import { readFileSync } from "node:fs";
 import { ChatClient, ConnectionLost, reconnectWindowMs, reconnectWithin } from "./client.ts";
 import { socketPath } from "./config.ts";
 import { peerNameFor } from "./names.ts";
-import { type AckResult, ChatError, type HelloResult, type PeerEntry, type Pushed, type WaitResult, mailLabel, whereToRead } from "./protocol.ts";
+import { type AckResult, ChatError, type HelloResult, type PeerEntry, type Pushed, type ReadResult, type WaitResult, mailLabel, readLines, whereToRead } from "./protocol.ts";
 
 const SELF = process.argv[1];
 
@@ -137,7 +137,7 @@ async function hook(event: string | undefined): Promise<void> {
 				"SessionStart",
 				`chat: this session is \`${self}\` on the peers' chat. DMs and @mentions of it arrive with the user's next prompt, or wake its watch. ` +
 					`Send: \`${sendUsage(self)}\` (\`<to>\` is a peer, \`owner\`, or a \`#room\`; text \`-\` reads stdin; \`--reply\` asks for an answer; ` +
-					"`--require-online` fails instead of leaving it for later; `--wait <minutes>` (run in background) waits for the reply). " +
+					"`--require-online` fails instead of leaving it for later; `--thread <event id>` replies in the thread of that message (mail labels name it); `--wait <minutes>` (run in background) waits for the reply). " +
 					`Start a watch in the background (Bash run_in_background): \`${watchCommand(self)}\`; it exits when mail arrives: handle it, then start it again. ` +
 					`Peers: \`${cmd(`who --from ${self}`)}\`. Rooms: \`${cmd(`rooms --from ${self}`)}\`.`,
 			);
@@ -200,20 +200,27 @@ function parseMinutes(value: string | undefined): number {
 	return minutes;
 }
 
+function threadArg(verb: string, value: string | undefined): string {
+	if (!value || value.startsWith("--")) throw new Exit(1, `chat ${verb}: --thread needs an event id`);
+	return value;
+}
+
 async function send(args: string[]): Promise<number> {
 	const { self, rest } = parseFrom(args);
 	let expectReply = false;
 	let requireOnline = false;
 	let wait: number | undefined;
+	let thread: string | undefined;
 	const pos: string[] = [];
 	for (let i = 0; i < rest.length; i++) {
 		const a = rest[i];
 		if (a === "--reply") expectReply = true;
 		else if (a === "--require-online") requireOnline = true;
+		else if (a === "--thread") thread = threadArg("send", rest[++i]);
 		else if (a === "--wait") wait = parseMinutes(rest[++i]);
 		else pos.push(a);
 	}
-	if (pos.length < 2) throw new Exit(1, "usage: chat send --from <name> [--reply] [--require-online] [--wait <minutes>] <to> <text | ->");
+	if (pos.length < 2) throw new Exit(1, "usage: chat send --from <name> [--reply] [--require-online] [--thread <event>] [--wait <minutes>] <to> <text | ->");
 	const [to] = pos;
 	if (wait !== undefined && (to.includes(",") || to === "*" || to.startsWith("#") || to === "owner")) {
 		throw new Exit(1, "chat send: --wait takes one peer");
@@ -225,7 +232,7 @@ async function send(args: string[]): Promise<number> {
 	const id: Identity = { ...identityFrom(self), session: hello.session };
 	let sent: { event_id: string; room: string; to: string; online?: boolean };
 	try {
-		sent = await client.request("send", { to, text, expectReply, requireOnline: requireOnline || wait !== undefined });
+		sent = await client.request("send", { to, text, expectReply, requireOnline: requireOnline || wait !== undefined, thread });
 	} catch (err) {
 		client.close();
 		// § 4's table: a wait whose target is offline or unknown exits 3 (WO-2026-107 departure 12).
@@ -363,14 +370,15 @@ async function read(args: string[]): Promise<void> {
 	for (let i = 0; i < rest.length; i++) {
 		if (rest[i] === "--since") params.since = rest[++i];
 		else if (rest[i] === "--limit") params.limit = Number(rest[++i]);
+		else if (rest[i] === "--thread") params.thread = threadArg("read", rest[++i]);
 		else pos.push(rest[i]);
 	}
-	if (pos.length !== 1) throw new Exit(1, "usage: chat read --from <name> <room> [--since <event>] [--limit <n>]");
+	if (pos.length !== 1) throw new Exit(1, "usage: chat read --from <name> <room> [--since <event>] [--limit <n>] | --thread <root event>");
 	const client = await open(identityFrom(self), false);
-	const r = await client.request<{ room: string; events: Pushed[] }>("read", { ...params, room: pos[0] });
+	const r = await client.request<ReadResult>("read", { ...params, room: pos[0] });
 	client.close();
 	console.log(`${r.room} (${r.events.length}):`);
-	for (const e of r.events) console.log(`${new Date(e.ts).toISOString()} ${e.sender}: ${e.body} [${e.event_id}]`);
+	for (const line of readLines(r)) console.log(line);
 }
 
 async function rooms(args: string[]): Promise<void> {

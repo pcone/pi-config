@@ -52,23 +52,25 @@ async function pi(name: string, env: Record<string, string> = {}, options: Conne
 }
 
 chatRows("injection", () => {
-	it("row 8: the owner's DM reads [owner] …; a room mention reads [<who> in #room] …", async () => {
+	it("row 8: the owner's DM reads [owner, <event id>] …; a room mention reads [<who> in #room, <event id>] …", async () => {
 		const b = await pi(uniq("b"));
 		const user = `@pi-${b.name}:${t.hs.serverName}`;
 		const dm = (await ownerCall(t, ownerToken, "POST", "/_matrix/client/v3/createRoom", { preset: "trusted_private_chat", is_direct: true, invite: [user] })).json.room_id;
-		await ownerCall(t, ownerToken, "PUT", `/_matrix/client/v3/rooms/${q(dm)}/send/m.room.message/x${Date.now()}`, { msgtype: "m.text", body: "from the phone" });
-		expect((await injectedWith(b, "from the phone")).text).toBe("[owner] from the phone");
+		const phone = (await ownerCall(t, ownerToken, "PUT", `/_matrix/client/v3/rooms/${q(dm)}/send/m.room.message/x${Date.now()}`, { msgtype: "m.text", body: "from the phone" })).json.event_id;
+		expect((await injectedWith(b, "from the phone")).text).toBe(`[owner, ${phone}] from the phone`);
 		const peers = (await asCall(t, "GET", `/_matrix/client/v3/directory/room/${q(`#peers:${t.hs.serverName}`)}`)).json.room_id;
 		await ownerCall(t, ownerToken, "POST", `/_matrix/client/v3/join/${q(peers)}`, {});
-		await ownerCall(t, ownerToken, "PUT", `/_matrix/client/v3/rooms/${q(peers)}/send/m.room.message/y${Date.now()}`, {
-			msgtype: "m.text",
-			body: `@${b.name} in the room`,
-			"m.mentions": { user_ids: [user] },
-		});
-		expect((await injectedWith(b, "in the room")).text).toBe(`[owner in #peers] @${b.name} in the room`);
+		const inRoom = (
+			await ownerCall(t, ownerToken, "PUT", `/_matrix/client/v3/rooms/${q(peers)}/send/m.room.message/y${Date.now()}`, {
+				msgtype: "m.text",
+				body: `@${b.name} in the room`,
+				"m.mentions": { user_ids: [user] },
+			})
+		).json.event_id;
+		expect((await injectedWith(b, "in the room")).text).toBe(`[owner in #peers, ${inRoom}] @${b.name} in the room`);
 		const a = await connectPeer(t, uniq("a"));
-		await a.req("send", { to: "#peers", text: `@${b.name} from a peer` });
-		expect((await injectedWith(b, "from a peer")).text).toBe(`[peer:${a.name} in #peers] @${b.name} from a peer`);
+		const fromPeer = await a.req<{ event_id: string }>("send", { to: "#peers", text: `@${b.name} from a peer` });
+		expect((await injectedWith(b, "from a peer")).text).toBe(`[peer:${a.name} in #peers, ${fromPeer.event_id}] @${b.name} from a peer`);
 		a.close();
 	}, 30_000);
 
@@ -81,6 +83,49 @@ chatRows("injection", () => {
 		const invite = await asCall(t, "GET", `/_matrix/client/v3/rooms/${q(room)}/state/m.room.member/${q(t.hs.owner.userId)}`, user);
 		expect(invite.json.membership).toBe("invite");
 		expect(seen.json.chunk.some((e: { content: { body?: string } }) => e.content.body === "status for the owner")).toBe(true);
+	}, 30_000);
+});
+
+chatRows("threads in the pi tools (015/43)", () => {
+	it("chat_send and chat_read take thread; a pushed thread reply is injected whole with its thread named", async () => {
+		const a = await connectPeer(t, uniq("a"));
+		const b = await pi(uniq("b"));
+		const root = await a.req<{ event_id: string; room: string }>("send", { to: "#peers", text: `@${b.name} the thread root` });
+		const reply = (await b.tool("send", { to: "#peers", message: "plain reply", thread: root.event_id })).details as { event_id: string };
+		const long = `@${b.name} a long reply ${"words ".repeat(700)}end`;
+		const longSent = await a.req<{ event_id: string }>("send", { to: "#peers", text: long, thread: root.event_id });
+		const injected = await injectedWith(b, "a long reply");
+		expect(injected.text).toBe(`[peer:${a.name} in #peers, ${longSent.event_id}, thread ${root.event_id}] ${long}`);
+		const folded = await b.tool("chat_read", { room: "#peers", limit: 200 });
+		expect(folded.text).toContain("the thread root");
+		expect(folded.text).toContain("  thread: 2 replies, 2 participants, last ");
+		expect(folded.text).not.toContain("plain reply");
+		const opened = await b.tool("chat_read", { room: "#peers", thread: root.event_id });
+		expect(opened.text).toContain(`plain reply [${reply.event_id}]`);
+		expect(opened.text).toContain(`the thread root [${root.event_id}]`);
+		expect(opened.text.startsWith("#peers (3):")).toBe(true);
+		a.close();
+	}, 30_000);
+
+	it("chat_send with thread and replyTo fails with chatd's reason", async () => {
+		const b = await pi(uniq("b"));
+		const sent = (await b.tool("send", { to: "#peers", message: "root" })).details as { event_id: string };
+		await expect(b.tool("send", { to: "#peers", message: "x", thread: sent.event_id, replyTo: sent.event_id })).rejects.toThrow("chat_send: send: thread and replyTo are exclusive");
+	}, 30_000);
+
+	it("answering a reply request with thread adds no replyTo of its own, and counts as the answer", async () => {
+		_testClearWaitSources();
+		const a = await connectPeer(t, uniq("a"));
+		const b = await pi(uniq("b"));
+		const ask = await a.req<{ event_id: string; room: string }>("send", { to: b.name, text: "what is the branch?", expectReply: true });
+		await injectedWith(b, "what is the branch?");
+		const answer = (await b.tool("send", { to: a.name, message: "main", thread: ask.event_id })).details as { event_id: string };
+		const rel = (await asCall(t, "GET", `/_matrix/client/v3/rooms/${q(ask.room)}/event/${q(answer.event_id)}`, a.userId)).json.content["m.relates_to"];
+		expect(rel).toEqual({ rel_type: "m.thread", event_id: ask.event_id, is_falling_back: true, "m.in_reply_to": { event_id: ask.event_id } });
+		await b.emit("agent_settled");
+		await quiet();
+		expect(a.pushes.filter((p) => p.sender === b.name).map((p) => p.body)).toEqual(["main"]);
+		a.close();
 	}, 30_000);
 });
 

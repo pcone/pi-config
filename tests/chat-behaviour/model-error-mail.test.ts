@@ -333,7 +333,7 @@ for (const adapter of ADAPTERS) {
 			const me = await bus.connect(fresh("me"), "pi");
 			await me.emit("message_end", errorEnd());
 			const got = await injectedWith(pi, MARK);
-			expect(got.text.startsWith("[peer:system] ")).toBe(true);
+			expect(got.text.startsWith("[peer:system, $")).toBe(true);
 			await until(async () => ((await gotMail(claude)) ? true : undefined), 10_000, "mail at the Claude peer's prompt");
 			expect(await gotMail(sub)).toBe(false);
 		}, 40_000);

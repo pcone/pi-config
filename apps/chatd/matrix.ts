@@ -22,6 +22,12 @@ export function replyToOf(content: Record<string, unknown>): string | undefined 
 	return (content["m.relates_to"] as { "m.in_reply_to"?: { event_id?: string } } | undefined)?.["m.in_reply_to"]?.event_id;
 }
 
+/** The root an `m.thread` relation names: set on a reply inside a thread, absent on the root and on a message outside any thread. */
+export function threadRootOf(content: Record<string, unknown>): string | undefined {
+	const rel = content["m.relates_to"] as { rel_type?: string; event_id?: string } | undefined;
+	return rel?.rel_type === "m.thread" ? rel.event_id : undefined;
+}
+
 export class HomeserverError extends Error {
 	constructor(
 		readonly status: number,
@@ -196,8 +202,11 @@ export class Homeserver {
 		return this.call<MatrixEvent>("GET", `/_matrix/client/v3/rooms/${q(room)}/event/${q(id)}`, { as });
 	}
 
-	/** Every event relating to `id`, unfiltered: a reply is no relation type, so a rel-type filter misses it. */
-	async relations(as: string, room: string, id: string): Promise<MatrixEvent[]> {
+	/**
+	 * Every event relating to `id`: unfiltered by default, since a reply is no relation type and a
+	 * rel-type filter misses it. `relType` filters, as `m.thread` does for a thread's replies.
+	 */
+	async relations(as: string, room: string, id: string, relType?: string): Promise<MatrixEvent[]> {
 		const out: MatrixEvent[] = [];
 		let from: string | undefined;
 		for (;;) {
@@ -205,13 +214,29 @@ export class Homeserver {
 			if (from) query.from = from;
 			const r = await this.call<{ chunk: MatrixEvent[]; next_batch?: string }>(
 				"GET",
-				`/_matrix/client/v1/rooms/${q(room)}/relations/${q(id)}`,
+				`/_matrix/client/v1/rooms/${q(room)}/relations/${q(id)}${relType === undefined ? "" : `/${q(relType)}`}`,
 				{ as, query },
 			);
 			out.push(...r.chunk);
 			if (!r.next_batch) return out;
 			from = r.next_batch;
 		}
+	}
+
+	/**
+	 * A thread as the homeserver holds it (chatd keeps no thread state): its root, its replies
+	 * oldest first, and its participants' user ids, the root's sender and everyone who replied.
+	 * The one read of a thread, for `read` and for the push rule. `root` is its event id, or
+	 * the event when the caller holds it.
+	 */
+	async thread(as: string, room: string, root: string | MatrixEvent): Promise<{ root: MatrixEvent; replies: MatrixEvent[]; participants: Set<string> }> {
+		const id = typeof root === "string" ? root : root.event_id;
+		const [rootEvent, related] = await Promise.all([typeof root === "string" ? this.event(as, room, root) : root, this.relations(as, room, id, "m.thread")]);
+		const replies = related
+			.filter((e) => e.type === "m.room.message")
+			.map((e) => ({ ...e, room_id: room }))
+			.sort((a, b) => a.origin_server_ts - b.origin_server_ts);
+		return { root: { ...rootEvent, room_id: room }, replies, participants: new Set([rootEvent.sender, ...replies.map((r) => r.sender)]) };
 	}
 
 	async joinedRooms(as: string): Promise<string[]> {
