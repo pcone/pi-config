@@ -146,3 +146,6 @@ The owner asked in `#general`: "we should add feature lane implementation/design
   - bug-triage is never a standing member, and joins only when an order closes an issue it filed.
 - **Follow-up work:** the same order stays in the same room. A new order gets its own implement room. Follow-up that is not an order goes to the concept area's design room.
 - **Open for the owner, Q5 (raised by bug-triage):** an implement room whose order stops, is abandoned or is held never lands, so under 015/42 it never archives. Examples: WO-2026-485 (stopped), 482 (abandoned), and 555 mid-replan. Proposed amendment to 42: an implement room is archived when its order reaches a terminal state (landed, abandoned, or held with a named carrier), never on idle. A stalled order's topic line names what it waits on.
+- **Conventions agreed in the thread:**
+  - A topic room is pull plus push. A top-level post reaches members only when they `read` the room. A thread reply pushes to the thread's participants. So the session holding the order opens the room with a top-level post and keeps the work in that post's thread.
+  - The topic line names the order, never a stage, because stages are replanned. A stalled order's topic line says what it waits on.
