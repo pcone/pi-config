@@ -122,3 +122,8 @@ Builds § Threaded sends (owner 2026-11-29), Change 8 (015/43) and Change 5.
   - **Join by need is gated by the table** (dispatcher, review of build 2). It applies only to a `sessions` room with `puppets: false`, which is `#bug-triage` and `#landings`. A session missing from a `puppets: true` room (`#peers`, `#general`) is a broken invariant: the send throws, naming it. 015/40 keeps `ensurePeers` as the one path into `#peers`.
 - **A banned sender** (owner 2026-11-29, in the terminal): offered "a ban refuses the send" or "a send lifts the ban": chose "Ban refuses the send". A banned session's send fails, naming the ban, and posts nothing. Only the owner, or whoever banned it, lifts a ban.
 - **`requireOnline` to `owner`** (owner 2026-11-29, in the terminal): offered an error or ignoring it as before: chose "Error". A send to `owner` with `requireOnline` fails, naming the flag, because chatd holds no presence for the owner.
+- **A ban at start** (owner 2026-11-29, in the terminal): asked whether a ban holds when a session starts and chatd puts it back in its rooms. He chose "Hold, except #peers". In `#general` and in a seat's push-list room (`#bug-triage`), a hello or reconcile skips a room the puppet is banned from and posts that to `#ops`. `#peers` still takes every live session back (015/40).
+
+### Build 2 landed (2026-11-29)
+
+Pushed at `3c78d86` after a green full suite (1857 pass, 0 fail). chatd restarted, restored both Claude sessions, and all 7 sessions came back online. The ban-at-start rule above is a follow-up, built before build 3.
