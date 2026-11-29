@@ -51,3 +51,11 @@ Restart gaps:
 
 - **A pending invite at a rename:** offered moving it to the new name, or dropping it: "Move it over". Recorder's reading: the hand-over invites the new puppet to each room the old one is invited to, and the queued `invite:<room>` entry then names a real invite.
 - **Restore failure** (dispatcher's reading of review round 1): a Claude puppet that `restoreClaudeSessions` cannot restore is logged and skipped. Its next prompt hook registers it, so the state has an answer. `docs/design/chat.md` § Presence states it, and the code cites that section.
+
+## Landed (2026-11-29)
+
+- Pushed at `a6a77bc`, after a green full suite (1797 pass, 0 fail). chatd restarted on it.
+- Change 5 ran (`~/Developer/notes/clean-restarts/handover-leftovers.py`): `claude-64a4…` handed 3 rooms to `vps-setup`, `claude-d9ee…` handed 1 room to `charlie`, and both left, along with `claude-6af3…`.
+- `#peers`: bug-triage, charlie, delta, `pi-01a18bfd…` ("pi-config pi"), sigma, theta, vps-setup, the owner and `@pi-system`.
+- A chatd restart restored charlie and vps-setup without a prompt (log: "restored charlie", "restored vps-setup"), and every pi session reconnected.
+- Open: an invite sent by the owner cannot be moved at a rename, because chatd cannot invite as him. It is logged, and the owner re-invites.
