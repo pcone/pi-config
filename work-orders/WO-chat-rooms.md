@@ -107,8 +107,12 @@ Builds § Threaded sends (owner 2026-11-29), Change 8 (015/43) and Change 5.
   - A thread is read from the homeserver's `/relations/{root}/m.thread`. chatd keeps no thread state.
 - **Pushed messages stay whole (015/38).** A reply pushed to a session is shown in full, with its thread named.
 - **`#bug-triage` hand-offs (Change 5).**
-  - `APPEND_SYSTEM.md` § Don't route around bugs, under *3. Fail hard*, sends the hand-off to `#bug-triage` with an @mention of `bug-triage`. It stays `requireOnline: true` for the mention target.
+  - `APPEND_SYSTEM.md` § Don't route around bugs, under *3. Fail hard*, posts the hand-off in `#bug-triage`, with no @mention and no `requireOnline` (superseded ruling above).
   - bug-triage's own instructions (`extensions/bug-triage.ts`, or wherever its role prompt lives) reply in the hand-off's thread with `thread`.
-  - If `requireOnline` can't apply to a room send, that is a PLAN MISMATCH.
 - **Docs:** `docs/design/chat.md` § Socket protocol, § CLI, § Pushed messages and § Rooms.
 - **`requireOnline` in a room send** (owner 2026-11-29, in the terminal; build 2 PLAN MISMATCH). Offered: check the mentioned peers; refuse the flag in rooms; or keep hand-offs as DMs. He chose "Check mentioned peers". A room send with `requireOnline` must @mention at least one peer. It fails with code `offline`, naming them, if any mentioned peer is offline, and nothing is posted.
+  *Superseded (owner, 2026-11-29, in the terminal):* asked "this wouldn't also be solved by just making bug triage monitor the channel?" and "do we even need the @mention? … maybe that shouldn't be done by @ing bug triage?". He was offered the shape below and answered "yeah this sounds good":
+  - **The room is the signal.** The room table gains a per-room list of the seats pushed every message in that room. For `#bug-triage` the list is `[bug-triage]`. A top-level message in `#bug-triage` is a report; discussion goes in its thread. No @mention is needed.
+  - **A thread reply pushes to the thread's participants,** in every room: the root's sender and everyone who replied. chatd reads them from the homeserver's relations and keeps no list.
+  - **`requireOnline` is for DMs only.** A room send with it fails, naming the flag. Reports need no online check: the room keeps them, and bug-triage gets them from its backlog when it reconnects.
+  - The held "check mentioned peers" patch is dropped.
