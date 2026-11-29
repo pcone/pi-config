@@ -59,3 +59,9 @@ The naming rule today has two producers: `chatIdentity` for pi, and the hook's `
 - An unnamed Claude or pi session keeps the `<repo> <kind>` display name; a named one displays its name.
 - **Unread mail at `/rename`** (owner 2026-11-29, in the terminal): offered delivering the old name's unread mail to the new name at the first prompt after the rename, or leaving it behind with a notice: "Deliver to new name". Recorder's reading: the old puppet's pending, unacked events are pushed to the renamed session, and their acks move the old puppet's `dev.pi.pushed`.
 - **Rename notice** (owner 2026-11-29, in the terminal): the prompt hook after a rename tells the session its new name and to restart its watch (`HelloResult.renamedFrom`): "Keep it".
+
+## Live checks (2026-11-29)
+
+- `claude --name charlie` registers as `charlie` (owner-started; `chat who`).
+- `/clear` in charlie: Claude Code keeps the `--name` title, the new session id registers as `charlie`, and the old registration is released. Review round 1's L7 does not occur.
+- After the move, `chat who` lists `delta`, `sigma`, `theta`, `charlie` and `bug-triage` online.
