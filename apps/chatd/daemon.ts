@@ -16,7 +16,7 @@ import { basename, dirname, join } from "node:path";
 import { defaultOwnerProbe } from "../../extensions/lib/subagent-state.ts";
 import { type PeerKind, type Recipient, classify } from "./classify.ts";
 import type { Config } from "./config.ts";
-import { Homeserver, HomeserverError, type MatrixEvent, replyToOf } from "./matrix.ts";
+import { Homeserver, HomeserverError, type MatrixEvent, replyToOf, threadRootOf } from "./matrix.ts";
 import { SYSTEM_LOCALPART, SYSTEM_NAME, localOf, localpart, peerName, userId, validatePeerName } from "./names.ts";
 import { Finisher, STALE_SWEEP_MS, isUnnamed, recordsProcess } from "./finish.ts";
 import { DISK_PASS_MS, DiskWatch } from "./disk.ts";
@@ -366,6 +366,7 @@ export class Chatd implements Core {
 			expectReply,
 			delivery,
 			replyTo,
+			thread: threadRootOf(c),
 			ts: e.origin_server_ts,
 		};
 	}

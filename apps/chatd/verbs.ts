@@ -6,10 +6,10 @@
 
 import { randomUUID } from "node:crypto";
 import { bodyMentions } from "./classify.ts";
-import type { MatrixEvent } from "./matrix.ts";
+import { HomeserverError, type MatrixEvent, threadRootOf } from "./matrix.ts";
 import { validatePeerName } from "./names.ts";
 import type { OwnedRooms } from "./owned.ts";
-import { ChatError, type Pushed, WAITING_TYPES } from "./protocol.ts";
+import { ChatError, type Pushed, type ReadResult, type ThreadSummary, WAITING_TYPES } from "./protocol.ts";
 import { type Core, type Registration, SHARED_HISTORY } from "./types.ts";
 
 export class Verbs {
@@ -32,11 +32,41 @@ export class Verbs {
 		return this.core.directRoom(reg.userId, target.userId);
 	}
 
+	/** The `thread` parameter of `send` and `read`: an event id, or absent. */
+	private threadParam(verb: string, p: Record<string, unknown>): string | undefined {
+		if (p.thread === undefined) return undefined;
+		if (typeof p.thread !== "string" || !p.thread) throw new ChatError(`${verb}: thread is an event id, got ${JSON.stringify(p.thread)}`);
+		return p.thread;
+	}
+
+	/** `id` as the room's event, else an error naming both: the homeserver answers 404 for an event of another room. */
+	private async eventIn(reg: Registration, room: string, roomName: string, id: string): Promise<MatrixEvent> {
+		const notThere = () => new ChatError(`event ${id} is not in ${roomName}`);
+		let e: MatrixEvent;
+		try {
+			e = await this.core.hs.event(reg.userId, room, id);
+		} catch (err) {
+			if (err instanceof HomeserverError && err.status === 404) throw notThere();
+			throw err;
+		}
+		if (e.room_id !== room) throw notThere();
+		return e;
+	}
+
+	/** The root of the thread `id` is in, or `id`'s event as the root of a thread it would start: one rule for `send` and `read`. */
+	private async threadRoot(reg: Registration, room: string, roomName: string, id: string): Promise<MatrixEvent> {
+		const e = await this.eventIn(reg, room, roomName, id);
+		const root = threadRootOf(e.content);
+		return root === undefined ? e : this.eventIn(reg, room, roomName, root);
+	}
+
 	async send(reg: Registration, p: Record<string, unknown>): Promise<{ event_id: string; room: string; to: string; online?: boolean }> {
 		const { hs, config } = this.core;
 		const to = String(p.to ?? "");
 		const text = String(p.text ?? "");
 		if (!text) throw new ChatError("send: empty message");
+		const thread = this.threadParam("send", p);
+		if (thread !== undefined && p.replyTo) throw new ChatError("send: thread and replyTo are exclusive: a thread reply already quotes its parent");
 		let room: string;
 		let label: string;
 		let online: boolean | undefined;
@@ -56,6 +86,7 @@ export class Verbs {
 			room = await this.core.directRoom(reg.userId, target.userId);
 			label = target.name;
 		}
+		const root = thread === undefined ? undefined : (await this.threadRoot(reg, room, to, thread)).event_id;
 		const names = await this.core.peerNames();
 		const userIds = new Set<string>();
 		for (const m of text.matchAll(/(?:^|[^A-Za-z0-9._@-])@([A-Za-z0-9][A-Za-z0-9._-]*)/g)) {
@@ -78,28 +109,68 @@ export class Verbs {
 			"dev.pi.delivery": expectReply || p.whenIdle === true ? "followUp" : "steer",
 			"dev.pi.expect_reply": expectReply,
 		};
-		if (typeof p.replyTo === "string" && p.replyTo) content["m.relates_to"] = { "m.in_reply_to": { event_id: p.replyTo } };
+		if (root !== undefined) content["m.relates_to"] = { rel_type: "m.thread", event_id: root, is_falling_back: true, "m.in_reply_to": { event_id: thread } };
+		else if (typeof p.replyTo === "string" && p.replyTo) content["m.relates_to"] = { "m.in_reply_to": { event_id: p.replyTo } };
 		const event_id = await hs.send(reg.userId, room, content, randomUUID());
 		return { event_id, room, to: label, online };
 	}
 
-	async read(reg: Registration, p: Record<string, unknown>): Promise<{ room: string; events: Pushed[] }> {
+	async read(reg: Registration, p: Record<string, unknown>): Promise<ReadResult> {
 		const { hs } = this.core;
-		const room = await this.roomOf(reg, String(p.room ?? ""));
+		const roomName = String(p.room ?? "");
+		const room = await this.roomOf(reg, roomName);
+		const thread = this.threadParam("read", p);
+		if (thread !== undefined) {
+			if (p.since !== undefined || p.limit !== undefined) throw new ChatError("read: thread takes no since or limit: it lists the whole thread");
+			return { room: await this.core.roomLabel(room, reg.userId), events: await this.threadEvents(reg, room, roomName, thread), threads: {} };
+		}
 		const limit = Math.min(Number(p.limit ?? 20) || 20, 200);
 		const since = typeof p.since === "string" ? p.since : undefined;
 		const page = await hs.messages(reg.userId, room, undefined, Math.max(limit * 2, 50));
 		const out: MatrixEvent[] = [];
+		// A thread's replies stay out of the list; each names the root that stands for the thread (015/43).
+		const roots = new Set<string>();
 		for (const e of page.chunk) {
 			if (since && e.event_id === since) break;
-			if (e.type === "m.room.message") out.unshift({ ...e, room_id: room });
+			if (e.type === "m.room.message") {
+				const root = threadRootOf(e.content);
+				if (root === undefined) out.unshift({ ...e, room_id: room });
+				else roots.add(root);
+			}
 			if (out.length >= limit) break;
+		}
+		const newest = out.at(-1);
+		// A thread with replies in the window but its root before it still shows, as its root.
+		for (const root of roots) if (!out.some((e) => e.event_id === root)) out.push({ ...(await this.eventIn(reg, room, roomName, root)), room_id: room });
+		out.sort((a, b) => a.origin_server_ts - b.origin_server_ts);
+		const threads: Record<string, ThreadSummary> = {};
+		for (const root of roots) {
+			const replies = await this.replies(reg, room, root);
+			const last = replies.at(-1);
+			if (!last) throw new ChatError(`thread ${root} has a reply in ${roomName} but the homeserver lists none`);
+			const rootSender = out.find((e) => e.event_id === root)!.sender;
+			threads[root] = { replies: replies.length, participants: new Set([rootSender, ...replies.map((r) => r.sender)]).size, last: last.origin_server_ts };
 		}
 		const events: Pushed[] = [];
 		for (const e of out) events.push(await this.core.render(reg, e));
-		const newest = out.at(-1);
 		if (newest) await hs.readMarkers(reg.userId, room, newest.event_id);
-		return { room: await this.core.roomLabel(room, reg.userId), events };
+		return { room: await this.core.roomLabel(room, reg.userId), events, threads };
+	}
+
+	/** A thread's replies from the homeserver, oldest first: chatd keeps no thread state. */
+	private async replies(reg: Registration, room: string, root: string): Promise<MatrixEvent[]> {
+		const related = await this.core.hs.relations(reg.userId, room, root, "m.thread");
+		return related
+			.filter((e) => e.type === "m.room.message")
+			.map((e) => ({ ...e, room_id: room }))
+			.sort((a, b) => a.origin_server_ts - b.origin_server_ts);
+	}
+
+	private async threadEvents(reg: Registration, room: string, roomName: string, id: string): Promise<Pushed[]> {
+		const root = await this.threadRoot(reg, room, roomName, id);
+		const events: Pushed[] = [await this.core.render(reg, { ...root, room_id: room })];
+		for (const e of await this.replies(reg, room, root.event_id)) events.push(await this.core.render(reg, e));
+		return events;
 	}
 
 	async rooms(reg: Registration, p: Record<string, unknown>): Promise<unknown> {

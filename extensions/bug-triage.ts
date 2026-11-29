@@ -69,7 +69,7 @@ function readRole(): string | undefined {
 
 const KICKOFF = `## Role: bug-triage peer
 
-You are the standing bug-triage peer. Await handoffs via chat_send (they arrive as [peer:<caller>] messages). For each: reproduce, pin with a failing .cases, root-cause, file a gh issue. Ping the caller back ONLY if the bug affects their in-flight work. Full role in your system prompt.`;
+You are the standing bug-triage peer. Await handoffs in #bug-triage (they arrive as [peer:<caller> in #bug-triage, $event] messages that @mention you). For each: reproduce, pin with a failing .cases, root-cause, file a gh issue. Ping the caller back ONLY if the bug affects their in-flight work, and reply in the handoff's thread: chat_send to "#bug-triage" with thread set to the handoff's event id. Full role in your system prompt.`;
 
 export default function bugTriageExt(pi: ExtensionAPI): void {
 	let pendingKickoff = false;
@@ -82,7 +82,7 @@ export default function bugTriageExt(pi: ExtensionAPI): void {
 			pi.events.emit("pi-config:startup-summary-item", {
 				key: "bug-triage",
 				order: 31,
-				text: `[bug-triage] Standing peer. Awaiting handoffs via chat_send("${ROLE_NAME}", …).`,
+				text: `[bug-triage] Standing peer. Awaiting handoffs in #${ROLE_NAME}.`,
 			});
 		} else if ((process.env.PI_PEER_NAME ?? "").trim() === ROLE_NAME) {
 			// Stale PI_PEER_NAME in the shell: chat would give this unrelated

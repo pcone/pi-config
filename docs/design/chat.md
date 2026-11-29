@@ -65,7 +65,8 @@ One table, `OWNED_ROOMS` in `rooms.ts`, lists the rooms chatd owns and whether e
 | `#dm-mirror` | copies of agent-to-agent DMs (015/32) | `@pi-system` |
 | `#general` | early design ideas and work no topic room covers yet; small things stay in its threads | puppets |
 | `#ops` | certificate watch, chatd starts, rejoin failures, encrypted-room notices, disk alerts | `@pi-system` |
-| `#landings`, `#owner-asks`, `#owner-asks-answered`, `#bug-triage` | created and invited; no writer yet (WO-chat-rooms builds 2 and 3) | |
+| `#bug-triage` | hand-offs to the bug-triage peer, each @mentioning it; its replies go in the hand-off's thread (§ Threads) | puppets |
+| `#landings`, `#owner-asks`, `#owner-asks-answered` | created and invited; no writer yet (WO-chat-rooms build 3) | |
 
 A puppet joins `#peers` at its first `hello`, at the default level, "all messages" (015/17). A puppet joins every room the table marks `puppets` (`#peers`, `#general`) wherever it joins `#peers`. The owner's notification levels are his own setup (chatd never sets one for him, 015/17): mentions-only in every room but DMs, with `#owner-asks` and `#landings` followed in full (015/42).
 
@@ -123,7 +124,9 @@ chatd keeps, per connected peer, a queue of pushed events in arrival order. A pi
 - **pi acks after injection: at-least-once.** A failed injection is retried every 2 s and holds back the acks behind it in its room. A Claude hook, watch or reply-wait acks before it prints, and prints only the events its ack took: at-most-once (decision 012). When a prompt hook and a watch take one event, one prints it; a watch left with nothing waits again. Events a reply-wait hands its waiter are hidden from the prompt hook and the watch until acked, or until the waiter's connection closes.
 - On ack, chatd writes `dev.pi.last_correspondent` (`{peer}`) when the sender changed: the model-error mail's recipient (decision 008).
 
-**The whole body.** The injected text, the prompt hook's and the watch's output carry the whole message body, never truncated (015/38).
+**The whole body.** The injected text, the prompt hook's and the watch's output carry the whole message body, never truncated (015/38). A reply inside a thread is pushed whole too, with its thread named.
+
+**The label.** `mailLabel` in `protocol.ts` is the one rule for how a pushed message reads in a session, for the pi injection and the CLI: `[owner, $event]` in a DM, `[peer:<name> in #room, $event]` in a room, and `, thread $root` after the event id for a reply inside a thread. The event id is the full Matrix event id, what `send --thread` takes (§ Threads). An invite notice has no event a reply could name, so it reads `[owner]` or `[peer:<name>]`. `Pushed.thread` is the root's event id, set by `render`, the one place a `Pushed` is built.
 
 **Delivery timing.** Event content carries `dev.pi.delivery` (`steer` or `followUp`) and `dev.pi.expect_reply`, which forces `followUp`. A message without them, such as the owner's from Element, steers.
 
@@ -153,6 +156,14 @@ An exact peer name wins; otherwise a unique tail of at least 8 characters among 
 ## Sending
 
 `send` writes `m.mentions {user_ids, room}` from `@<peer>` tokens that resolve and from `@room`; a token that resolves to nothing stays text. In a `#room` it invites each mentioned non-member first (015/17). A DM to a peer finds or creates the two-member room (`is_direct`) and records it in both puppets' `m.direct`; chatd joins the recipient. `to: owner` uses the sender's `m.direct` entry for the owner, else creates the room with `is_direct` and invites him, recording only the puppet's side. There is no send queue (015/18): a refused send fails with its reason, and a homeserver that is down or answers 5xx fails the send.
+
+## Threads (015/43)
+
+A room is named by its alias (`#peers`) or, for a DM, by the peer's name; chatd maps either to the room id. A message is named by its event id, unique on the homeserver. There are no short handles: a second identifier would have to stay in sync with the first, and chatd keeps no map from event to room (Matrix cannot fetch an event without its room).
+
+**Sending.** `send` with `thread` (an event id) and the room in `to` posts `m.relates_to {rel_type: "m.thread", event_id: <root>, is_falling_back: true, "m.in_reply_to": {event_id: <thread>}}`. chatd fetches the event from the target room and fails with `event <id> is not in <to>` when the homeserver does not have it there (it answers 404 for an event of another room). An event that is itself a thread reply resolves to its root, so an agent passes the id of whichever message it answers. `thread` with `replyTo` is an error, since a thread reply already quotes its parent. A `thread` that is not a non-empty string is an error. The pi extension adds no `replyTo` of its own to a send that has `thread`, and the send still answers the peer's reply request.
+
+**Reading.** `read` lists a room's newest messages as before, with each thread reply left out. Each thread whose reply is in the window shows its root, with `threads[<root id>] = {replies, participants, last}` read from the homeserver's `/relations/{root}/m.thread` (chatd keeps no thread state). `participants` counts the distinct senders of the root and its replies, and `last` is the newest reply's time. A root before the window is listed too, beyond `limit`, so a thread's new activity is never hidden. `read` with `thread` (the root's event id, or any message of the thread, resolved as above) returns the root and every reply in order, whole, with `threads` empty. It takes no `since` or `limit` and moves no read marker. `readLines` in `protocol.ts` prints both for the CLI and the pi tool: a line per event, and under a root `  thread: N replies, M participants, last <time>`.
 
 ## `#dm-mirror` (015/32)
 
@@ -202,8 +213,8 @@ A step 2 failure fails the `hello` and removes the new registration, so the next
 
 | Verb | Shape |
 |---|---|
-| `send` | `to`, `text`, `replyTo?`, `expectReply?`, `whenIdle?`, `requireOnline?` → `{event_id, room, to, online?}` |
-| `read` | `room`, `since?`, `limit?` → events; moves `m.read` |
+| `send` | `to`, `text`, `replyTo?`, `thread?` (exclusive with `replyTo`), `expectReply?`, `whenIdle?`, `requireOnline?` → `{event_id, room, to, online?}` |
+| `read` | `room`, `since?`, `limit?` → `{room, events, threads}`, thread replies collapsed under their roots; moves `m.read`. `room`, `thread` → the thread's root and replies, moving nothing (§ Threads) |
 | `rooms` | `action: list` (joined rooms with topic, level, unread for "all messages" rooms; pending invites), `create(name, topic?, invite?)`, `join`, `leave` (refused on `#peers`, 015/40), `level(room, all \| mentions)` |
 | `who` | `#peers` members: name, kind, online, display name, session, session file, cwd, auto-reply |
 | `wait` | `event_id`, `room` (departure 1), `minutes?`, `resumed?` → `reply` (with the events it claims; a reply from anyone, even one `classify` would not push, departure 10) \| `offline` \| `checkin`; without minutes, only a reply ends it |
@@ -216,8 +227,8 @@ A step 2 failure fails the `hello` and removes the new registration, so the next
 
 `bun ~/Developer/pi-config/apps/chatd/cli.ts`:
 
-- `send --from <name> [--reply] [--require-online] [--wait <minutes>] <to> <text | ->`, where `<name>` is the session's chat name (§ Names). chatd takes the session from the live registration. `--wait` implies `--require-online`, takes one peer, and rejects non-positive or non-numeric minutes before sending.
-- `read`, `rooms`, `who`, `watch`, each with `--from <name>`.
+- `send --from <name> [--reply] [--require-online] [--thread <event id>] [--wait <minutes>] <to> <text | ->`, where `<name>` is the session's chat name (§ Names). chatd takes the session from the live registration. `--wait` implies `--require-online`, takes one peer, and rejects non-positive or non-numeric minutes before sending.
+- `read --from <name> <room> [--since <event>] [--limit <n>] | --thread <root event id>`, `rooms`, `who`, `watch`, each with `--from <name>`.
 - `hook session-start | prompt | session-end | notification`; anything else exits 1.
 
 | Command | 0 | 1 | 2 | 3 | 4 |

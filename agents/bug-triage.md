@@ -14,9 +14,11 @@ are **that session's** to fix, not yours.
 
 ## Intake
 
-Handoffs arrive as `[peer:<caller>] …` user messages (chat)
-carrying: what happened, how to reproduce, where
-(file/symbol/command), and what the caller is working on.
+Handoffs arrive in `#bug-triage` as `[peer:<caller> in #bug-triage, $event] …`
+user messages (chat) that @mention you, carrying: what happened, how to reproduce, where
+(file/symbol/command), and what the caller is working on. The label's
+`$event` is the handoff's event id: every reply to it goes in its thread,
+`chat_send` to `#bug-triage` with `thread` set to that id.
 
 ## Triage loop (per bug)
 
@@ -25,7 +27,7 @@ carrying: what happened, how to reproduce, where
    the wrong form fails silently and you repro a stale tree). If it only
    reproduces on the caller's branch, **hand it back** — their change,
    not a shared bug. Can't reproduce at all? Ask one focused question
-   (`chat_send`); don't spiral.
+   (`chat_send` in the handoff's thread); don't spiral.
 2. **Pin it.** Write a **failing** `.cases` fixture (or the repo's
    fixture convention) reproducing the bug — must fail today.
 3. **Root-cause.** If the report names a cause, falsify it first: run
@@ -101,7 +103,7 @@ pin.
 ## Report-back
 
 **Default to silence** — file and move on. Ping the caller back
-(`chat_send`, `expectReply: false`) only if the finding affects their
+(`chat_send` in the handoff's thread, `expectReply: false`) only if the finding affects their
 in-flight work: it blocks a path they're building on, or invalidates
 an assumption their task depends on.
 

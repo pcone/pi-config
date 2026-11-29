@@ -8,7 +8,10 @@
  * the matching name must NOT activate the role.
  */
 import { describe, it, expect } from "bun:test";
-import { isBugTriagePeer } from "../extensions/bug-triage";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import bugTriageExt, { isBugTriagePeer } from "../extensions/bug-triage";
+import { scrubSubagentEnv } from "./helpers/subagent-env.ts";
 
 describe("isBugTriagePeer — name-based trigger", () => {
 	it("is true when the session display name is 'bug-triage'", () => {
@@ -56,5 +59,27 @@ describe("isBugTriagePeer — subagent guard", () => {
 
 	it("ignores an unrelated PI_IS_SUBAGENT value", () => {
 		expect(isBugTriagePeer({ PI_IS_SUBAGENT: "0" }, "bug-triage")).toBe(true);
+	});
+});
+
+describe("bug-triage reads handoffs in #bug-triage and answers in their thread (015/43)", () => {
+	it("the first-turn kickoff and the role file name the room and `thread`", async () => {
+		const handlers = new Map<string, (event: unknown, ctx?: unknown) => Promise<{ message?: { content: string } } | undefined>>();
+		const pi = { on: (name: string, fn: never) => handlers.set(name, fn), getSessionName: () => "bug-triage", events: { emit() {} } };
+		bugTriageExt(pi as never);
+		const ctx = { ui: { setStatus() {}, notify() {}, theme: { fg: (_: string, s: string) => s } } };
+		// The injected gate env can mark this process a subagent, which the role excludes.
+		const restore = scrubSubagentEnv();
+		let out: { message?: { content: string } } | undefined;
+		try {
+			await handlers.get("session_start")!({}, ctx);
+			out = await handlers.get("before_agent_start")!({ systemPrompt: "" });
+		} finally {
+			restore();
+		}
+		expect(out?.message?.content).toContain("Await handoffs in #bug-triage");
+		expect(out?.message?.content).toContain('chat_send to "#bug-triage" with thread set to the handoff\'s event id');
+		const role = readFileSync(join(import.meta.dir, "..", "agents", "bug-triage.md"), "utf8");
+		expect(role).toContain("`chat_send` to `#bug-triage` with `thread` set to that id");
 	});
 });

@@ -19,7 +19,7 @@ import { Type } from "typebox";
 import { ChatClient, reconnectWindowMs, reconnectWithin } from "../../apps/chatd/client.ts";
 import { socketPath } from "../../apps/chatd/config.ts";
 import { peerNameFor } from "../../apps/chatd/names.ts";
-import { type AckResult, ChatError, type HelloResult, type PeerEntry, type Pushed, type WaitResult, mailLabel, whereToRead } from "../../apps/chatd/protocol.ts";
+import { type AckResult, ChatError, type HelloResult, type PeerEntry, type Pushed, type ReadResult, type WaitResult, mailLabel, readLines, whereToRead } from "../../apps/chatd/protocol.ts";
 import { registerWaitSource } from "../lib/waits.ts";
 import { subagentDepth } from "../subagent-async/rpc.ts";
 import { createModelErrorMail } from "./model-error-mail.ts";
@@ -272,6 +272,7 @@ export default function (pi: ExtensionAPI) {
 		followUp?: boolean;
 		requireOnline?: boolean;
 		replyTo?: string;
+		thread?: string;
 	}): Promise<{ event_id: string; room: string; to: string; online?: boolean }> {
 		let replyTo = params.replyTo;
 		if (replyTo === undefined) {
@@ -279,7 +280,8 @@ export default function (pi: ExtensionAPI) {
 				if (p.pushed.sender !== params.to) continue;
 				pendingReplies.delete(id);
 				replied.add(id);
-				replyTo ??= id;
+				// A thread reply already quotes its parent: chatd refuses both.
+				if (params.thread === undefined) replyTo ??= id;
 			}
 		}
 		const sent = await request<{ event_id: string; room: string; to: string; online?: boolean }>("send", {
@@ -289,6 +291,7 @@ export default function (pi: ExtensionAPI) {
 			whenIdle: params.followUp === true,
 			requireOnline: params.requireOnline === true,
 			replyTo,
+			thread: params.thread,
 		});
 		if (params.expectReply) {
 			awaitingReply.set(sent.event_id, { to: sent.to, text: params.text, sentAt: Date.now(), room: sent.room });
@@ -407,6 +410,12 @@ export default function (pi: ExtensionAPI) {
 			),
 			requireOnline: Type.Optional(Type.Boolean({ description: "Fail when the peer is offline instead of leaving it for its next connection." })),
 			replyTo: Type.Optional(Type.String({ description: "The event id this message answers." })),
+			thread: Type.Optional(
+				Type.String({
+					description:
+						"Reply in a thread: the event id of any message in it (a pushed message's label names it), which must be in `to`'s room. Not with replyTo: a thread reply already quotes its parent.",
+				}),
+			),
 		}),
 		async execute(_id, params) {
 			let sent;
@@ -418,6 +427,7 @@ export default function (pi: ExtensionAPI) {
 					followUp: params.followUp,
 					requireOnline: params.requireOnline,
 					replyTo: params.replyTo,
+					thread: params.thread,
 				});
 			} catch (err) {
 				throw new Error(`chat_send: ${(err as Error).message}`);
@@ -453,17 +463,19 @@ export default function (pi: ExtensionAPI) {
 	pi.registerTool({
 		name: "chat_read",
 		label: "Chat Read",
-		description: "Read recent messages of a room (`#room`), or of the DM with a peer or `owner`. Moves the read marker.",
+		description:
+			"Read recent messages of a room (`#room`), or of the DM with a peer or `owner`. Moves the read marker. " +
+			"A thread shows as its root with its reply count, participants and last activity; `thread` expands one.",
 		promptSnippet: "Read a chat room's recent messages",
 		parameters: Type.Object({
 			room: Type.String({ description: "`#room`, a peer name, or `owner`." }),
 			since: Type.Optional(Type.String({ description: "Only messages after this event id." })),
 			limit: Type.Optional(Type.Number({ description: "At most this many messages (default 20)." })),
+			thread: Type.Optional(Type.String({ description: "A thread's root event id: list the root and its replies, whole. Not with since or limit." })),
 		}),
 		async execute(_id, params) {
-			const r = await request<{ room: string; events: Pushed[] }>("read", params);
-			const lines = r.events.map((e) => `${new Date(e.ts).toISOString()} ${e.sender}: ${e.body} [${e.event_id}]`);
-			return { content: [{ type: "text", text: `${r.room} (${r.events.length}):\n${lines.join("\n")}` }], details: r };
+			const r = await request<ReadResult>("read", params);
+			return { content: [{ type: "text", text: `${r.room} (${r.events.length}):\n${readLines(r).join("\n")}` }], details: r };
 		},
 	});
 

@@ -47,7 +47,26 @@ export interface Pushed {
 	expectReply: boolean;
 	delivery: "steer" | "followUp";
 	replyTo?: string;
+	/** The root's event id, when the message is a reply inside a thread. */
+	thread?: string;
 	ts: number;
+}
+
+/** What `read` shows of a thread in place of its replies (015/43). */
+export interface ThreadSummary {
+	replies: number;
+	/** Distinct senders of the root and its replies. */
+	participants: number;
+	/** The newest reply's time. */
+	last: number;
+}
+
+export interface ReadResult {
+	room: string;
+	/** The room's messages with thread replies left out, or a thread's root followed by its replies. */
+	events: Pushed[];
+	/** A thread's summary by its root's event id, for each thread root in `events` of a room read; empty when one thread was expanded. */
+	threads: Record<string, ThreadSummary>;
 }
 
 export interface HelloResult {
@@ -85,12 +104,28 @@ export function whereToRead(p: { sessionFile?: string; cwd?: string; session?: s
 
 /**
  * How a pushed event is labelled for a session, one rule for the pi injection
- * and the CLI's output: `[owner]`, `[peer:<name>]`, or `[… in #room]` for a
- * room message.
+ * and the CLI's output: `[owner, $event]` in a DM, `[peer:<name> in #room,
+ * $event]` in a room, and `, thread $root` after the event id inside a thread.
+ * The event id is what a reply names (`send --thread`). An invite has none a
+ * reply could use, so it reads `[who]`.
  */
 export function mailLabel(p: Pushed): string {
 	const who = p.sender === "owner" ? "owner" : `peer:${p.sender}`;
-	return p.direct || p.what === "invite" ? `[${who}]` : `[${who} in ${p.room}]`;
+	if (p.what === "invite") return `[${who}]`;
+	const parts = [p.direct ? who : `${who} in ${p.room}`, p.event_id];
+	if (p.thread !== undefined) parts.push(`thread ${p.thread}`);
+	return `[${parts.join(", ")}]`;
+}
+
+/** The lines `read` prints, one rule for the CLI and the pi tool: a transcript line per event, and under a thread root its summary. */
+export function readLines(r: ReadResult): string[] {
+	const lines: string[] = [];
+	for (const e of r.events) {
+		lines.push(`${new Date(e.ts).toISOString()} ${e.sender}: ${e.body} [${e.event_id}]`);
+		const t = r.threads[e.event_id];
+		if (t) lines.push(`  thread: ${t.replies} replies, ${t.participants} participants, last ${new Date(t.last).toISOString()}`);
+	}
+	return lines;
 }
 
 export type WaitResult =

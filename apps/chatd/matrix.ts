@@ -22,6 +22,12 @@ export function replyToOf(content: Record<string, unknown>): string | undefined 
 	return (content["m.relates_to"] as { "m.in_reply_to"?: { event_id?: string } } | undefined)?.["m.in_reply_to"]?.event_id;
 }
 
+/** The root an `m.thread` relation names: set on a reply inside a thread, absent on the root and on a message outside any thread. */
+export function threadRootOf(content: Record<string, unknown>): string | undefined {
+	const rel = content["m.relates_to"] as { rel_type?: string; event_id?: string } | undefined;
+	return rel?.rel_type === "m.thread" ? rel.event_id : undefined;
+}
+
 export class HomeserverError extends Error {
 	constructor(
 		readonly status: number,
@@ -196,8 +202,11 @@ export class Homeserver {
 		return this.call<MatrixEvent>("GET", `/_matrix/client/v3/rooms/${q(room)}/event/${q(id)}`, { as });
 	}
 
-	/** Every event relating to `id`, unfiltered: a reply is no relation type, so a rel-type filter misses it. */
-	async relations(as: string, room: string, id: string): Promise<MatrixEvent[]> {
+	/**
+	 * Every event relating to `id`: unfiltered by default, since a reply is no relation type and a
+	 * rel-type filter misses it. `relType` filters, as `m.thread` does for a thread's replies.
+	 */
+	async relations(as: string, room: string, id: string, relType?: string): Promise<MatrixEvent[]> {
 		const out: MatrixEvent[] = [];
 		let from: string | undefined;
 		for (;;) {
@@ -205,7 +214,7 @@ export class Homeserver {
 			if (from) query.from = from;
 			const r = await this.call<{ chunk: MatrixEvent[]; next_batch?: string }>(
 				"GET",
-				`/_matrix/client/v1/rooms/${q(room)}/relations/${q(id)}`,
+				`/_matrix/client/v1/rooms/${q(room)}/relations/${q(id)}${relType === undefined ? "" : `/${q(relType)}`}`,
 				{ as, query },
 			);
 			out.push(...r.chunk);

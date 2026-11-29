@@ -22,7 +22,7 @@ import { type Bus, type PiPeer, fresh, injectedWith, until } from "./bus.ts";
 const restoreSubagentEnv = scrubSubagentEnv();
 afterAll(restoreSubagentEnv);
 
-const fromPeer = (p: PiPeer, sender: string) => p.injected.filter((m) => m.text.startsWith(`[peer:${sender}]`));
+const fromPeer = (p: PiPeer, sender: string) => p.injected.filter((m) => m.text.startsWith(`[peer:${sender}, `));
 
 for (const adapter of ADAPTERS) {
 	describe(`${adapter.name}: live sessions`, () => {
@@ -42,12 +42,12 @@ for (const adapter of ADAPTERS) {
 			const alice = await bus.connect(fresh("alice"), "pi");
 			const bob = await bus.connectLive(fresh("bob"), ["who"]);
 			await bus.send(alice, bob.name, "ping from alice", { expectReply: true });
-			await until(() => bob.userTexts().find((t) => t.startsWith(`[peer:${alice.name}] ping from alice`)), 60_000, "injected in bob");
+			await until(() => bob.userTexts().find((t) => t.startsWith(`[peer:${alice.name}, `) && t.includes("] ping from alice")), 60_000, "injected in bob");
 			await bob.settled();
-			await injectedWith(alice, `[peer:${bob.name}]`, 60_000);
+			await injectedWith(alice, `[peer:${bob.name}, `, 60_000);
 			await Bun.sleep(2_000);
 			expect(fromPeer(alice, bob.name)).toHaveLength(1);
-			expect(fromPeer(alice, bob.name)[0].text.length).toBeGreaterThan(`[peer:${bob.name}] `.length);
+			expect(fromPeer(alice, bob.name)[0].text.replace(/^\[[^\]]*\] /, "").length).toBeGreaterThan(0);
 		}, 240_000);
 
 		// inventory: peer-link.test.ts:889
@@ -60,7 +60,7 @@ for (const adapter of ADAPTERS) {
 			);
 			await alice.settled();
 			const got = await injectedWith(bob, "ping from alice", 60_000);
-			expect(got.text.startsWith(`[peer:${alice.name}]`)).toBe(true);
+			expect(got.text.startsWith(`[peer:${alice.name}, `)).toBe(true);
 			expect(got.deliverAs).toBe("steer");
 		}, 240_000);
 
@@ -94,7 +94,7 @@ for (const adapter of ADAPTERS) {
 				{ expectReply: true },
 			);
 			await injectedWith(carol, "hello from bob", 120_000);
-			await injectedWith(alice, `[peer:${bob.name}]`, 120_000);
+			await injectedWith(alice, `[peer:${bob.name}, `, 120_000);
 			await Bun.sleep(2_000);
 			expect(fromPeer(alice, bob.name)).toHaveLength(1);
 			expect(fromPeer(carol, bob.name).filter((m) => m.text.includes("hello from bob"))).toHaveLength(1);

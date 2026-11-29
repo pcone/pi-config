@@ -118,7 +118,7 @@ wants more reads the sender's session log.
 
 ## Delivery
 
-A DM like any other: injected into a pi peer as `[peer:system] …`, shown to a
+A DM like any other: injected into a pi peer as `[peer:system, $event] …`, shown to a
 Claude Code peer at its next prompt or by its watch (docs/design/chat.md).
 
 ## Cost

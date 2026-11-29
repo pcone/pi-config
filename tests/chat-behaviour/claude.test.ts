@@ -11,7 +11,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 import { scrubSubagentEnv } from "../helpers/subagent-env.ts";
 import { ADAPTERS } from "./adapters/index.ts";
-import { type Bus, type ClaudePeer, type PiPeer, fresh, injectedWith } from "./bus.ts";
+import { type Bus, type ClaudePeer, type PiPeer, dmMail, fresh, injectedWith } from "./bus.ts";
 
 const restoreSubagentEnv = scrubSubagentEnv();
 afterAll(restoreSubagentEnv);
@@ -51,7 +51,7 @@ for (const adapter of ADAPTERS) {
 			expect(prompt.code).toBe(0);
 			const ctx = JSON.parse(prompt.out).hookSpecificOutput;
 			expect(ctx.hookEventName).toBe("UserPromptSubmit");
-			expect(ctx.additionalContext).toContain(`[peer:${bob.name}] issue #42 filed`);
+			expect(ctx.additionalContext).toMatch(dmMail(`peer:${bob.name}`, "issue #42 filed", false));
 			expect((await bus.pushed(me)).out).not.toContain("issue #42 filed");
 
 			expect((await me.hook("session-end")).code).toBe(0);
@@ -80,12 +80,12 @@ for (const adapter of ADAPTERS) {
 			const { me, bob } = await pair();
 			const body = ["first paragraph", "y".repeat(3_000), "last paragraph"].join("\n\n");
 			await bus.send(bob, me.name, body);
-			expect(JSON.parse((await bus.pushed(me)).out).hookSpecificOutput.additionalContext).toContain(`[peer:${bob.name}] ${body}`);
+			expect(JSON.parse((await bus.pushed(me)).out).hookSpecificOutput.additionalContext).toMatch(dmMail(`peer:${bob.name}`, body, false));
 			const watcher = bus.watch(me);
 			try {
 				await bus.untilWatching(me);
 				await bus.send(bob, me.name, `again\n\n${body}`);
-				expect((await watcher.exited).out).toContain(`[peer:${bob.name}] again\n\n${body}`);
+				expect((await watcher.exited).out).toMatch(dmMail(`peer:${bob.name}`, `again\n\n${body}`, false));
 			} finally {
 				watcher.kill();
 			}
@@ -137,7 +137,7 @@ for (const adapter of ADAPTERS) {
 			const r = await me.run(["send", ...me.from, "--reply", bob.name, "-"], "repro: x\nwhere: y\n");
 			expect(r.code).toBe(0);
 			const got = await injectedWith(bob, "repro: x");
-			expect(got.text).toBe(`[peer:${me.name}] repro: x\nwhere: y`);
+			expect(got.text).toMatch(dmMail(`peer:${me.name}`, "repro: x\nwhere: y"));
 			expect(got.deliverAs).toBe("followUp");
 		}, 60_000);
 
@@ -156,7 +156,7 @@ for (const adapter of ADAPTERS) {
 			expect(offline.code).toBe(1);
 			const back = await bus.connect(bob.name, "pi");
 			await Bun.sleep(500);
-			expect(back.injected.map((m) => m.text).join("\n")).not.toContain("[peer:claude-forged]");
+			expect(back.injected.map((m) => m.text).join("\n")).not.toContain("[peer:claude-forged");
 			expect(back.injected).toEqual([]);
 		}, 60_000);
 
@@ -258,7 +258,7 @@ for (const adapter of ADAPTERS) {
 					await bus.send(bob, me.name, "direct ask");
 					const r = await watcher.exited;
 					expect(r.code).toBe(0);
-					expect(r.out).toContain(`[peer:${bob.name}] direct ask`);
+					expect(r.out).toMatch(dmMail(`peer:${bob.name}`, "direct ask", false));
 					expect(r.out).toContain("watch");
 				} finally {
 					watcher.kill();
