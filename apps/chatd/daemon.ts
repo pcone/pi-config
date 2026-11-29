@@ -752,17 +752,25 @@ export class Chatd implements Core {
 		return reg;
 	}
 
-	/** The new puppet of a renamed session joins every room the old puppet is in (except `#peers`, which `ensurePeers` handled), and takes its direct chats. */
+	/**
+	 * The new puppet of a renamed session joins every room the old puppet is in (except `#peers`, which `ensurePeers` handled),
+	 * and takes its direct chats. A room where the new name is banned and the ban is kept is not joined.
+	 */
 	private async joinRoomsOf(oldUser: string, reg: Registration): Promise<void> {
 		const rooms = (await this.hs.joinedRooms(oldUser)).filter((r) => r !== this.peersRoom);
+		// The table rooms were settled by `ensurePuppet` at this hello (`buildRegistration`), which posted any kept ban.
+		const settled = this.owned.puppetRooms(reg.userId);
+		const joined: string[] = [];
 		for (const room of rooms) {
-			await this.owned.ensureMember(room, oldUser, reg.userId, true, "lift");
+			const ok = settled.includes(room) ? await this.owned.isJoined(room, reg.userId) : await this.owned.helloMember(room, oldUser, reg.userId, true);
+			if (!ok) continue;
 			reg.rooms.add(room);
+			joined.push(room);
 		}
 		await this.moveInvites(oldUser, reg);
 		const oldDirect = (await this.hs.accountData<Record<string, string[]>>(oldUser, "m.direct")) ?? {};
 		for (const [other, direct] of Object.entries(oldDirect)) {
-			for (const room of direct) if (rooms.includes(room)) await this.recordDirect(reg.userId, other, room);
+			for (const room of direct) if (joined.includes(room)) await this.recordDirect(reg.userId, other, room);
 		}
 	}
 
@@ -773,6 +781,7 @@ export class Chatd implements Core {
 	 */
 	private async moveInvites(oldUser: string, reg: Registration): Promise<void> {
 		const invites = (await this.hs.sync(oldUser)).rooms?.invite ?? {};
+		const settled = this.owned.puppetRooms(reg.userId);
 		for (const [room, r] of Object.entries(invites)) {
 			const member = (r.invite_state?.events ?? []).find((x) => x.type === "m.room.member" && x.state_key === oldUser);
 			if (!member) throw new Error(`the invite of ${oldUser} to ${room} carries no member event`);
@@ -780,7 +789,9 @@ export class Chatd implements Core {
 				this.log(`chatd: ${oldUser}'s invite to ${room} was sent by ${member.sender}, outside the puppet namespace: not moved to ${reg.userId}`);
 				continue;
 			}
-			await this.owned.ensureMember(room, member.sender, reg.userId, false, "lift");
+			// A table room was settled by `ensurePuppet` at this hello: the new name is in it, or its kept ban was posted.
+			const ok = settled.includes(room) ? await this.owned.isJoined(room, reg.userId) : await this.owned.helloMember(room, member.sender, reg.userId, false);
+			if (!ok) continue;
 			reg.invited.add(room);
 		}
 	}

@@ -59,6 +59,7 @@ function stubCore(opts: { failEnsure?: boolean; failAlert?: boolean; failFor?: s
 		log: (line: string) => logs.push(line),
 		serial: <T>(_key: string, fn: () => Promise<T>) => fn(),
 		roomId: (alias: string) => `!${alias}:test.local`,
+		ownedAlias: (room: string) => room.replace(/^!/, "").split(":")[0],
 		senderLabel: (id: string) => id,
 		deps: {},
 	} as unknown as Core;

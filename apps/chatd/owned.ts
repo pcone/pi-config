@@ -91,17 +91,42 @@ export class OwnedRooms {
 	 * puppet from them with its other rooms.
 	 */
 	async ensurePuppet(user: string): Promise<void> {
-		const peer = peerName(localOf(user, this.core.config.serverName) ?? "");
-		if (peer === undefined) throw new Error(`chatd: ensurePuppet: ${user} is not a puppet`);
-		for (const alias of roomsOf(peer)) {
-			const joined = await this.ensureMember(this.core.roomId(alias), this.core.systemUser, user, true, OWNED_ROOMS[alias].liftsBan ? "lift" : "skip");
-			if (!joined) await this.banSkipped(user, alias);
-		}
+		for (const alias of this.puppetAliases(user)) await this.helloMember(this.core.roomId(alias), this.core.systemUser, user, true);
 	}
 
-	/** A hello that skips a ban posts it to `#ops`; a failure to post is logged, so the hello goes on. */
-	private async banSkipped(user: string, alias: OwnedAlias): Promise<void> {
-		const text = `${this.core.senderLabel(user)} is banned from ${roomLabel(alias)}, so its hello did not put it back there (only the owner, or whoever banned it, lifts a ban).`;
+	/** The table rooms `ensurePuppet` settles for a puppet at its hello: a rename's hand-over leaves them to it, so each skipped ban posts once. */
+	puppetRooms(user: string): string[] {
+		return this.puppetAliases(user).map((alias) => this.core.roomId(alias));
+	}
+
+	private puppetAliases(user: string): OwnedAlias[] {
+		const peer = peerName(localOf(user, this.core.config.serverName) ?? "");
+		if (peer === undefined) throw new Error(`chatd: ${user} is not a puppet`);
+		return roomsOf(peer);
+	}
+
+	/** Whether `user` is joined to `room`, read as `@pi-system`. */
+	async isJoined(room: string, user: string): Promise<boolean> {
+		return (await this.membershipOf(this.core.systemUser, room, user)) === "join";
+	}
+
+	/**
+	 * Put `user` in a room a hello or a rename's hand-over puts it in (015/40; the hand-over is a
+	 * hello). A ban is lifted only where the table's `liftsBan` is set (`#peers`); a ban elsewhere,
+	 * including in a room outside the table, is kept and `#ops` told. Resolves `false` when a ban was kept.
+	 */
+	async helloMember(room: string, inviter: string, user: string, join: boolean): Promise<boolean> {
+		const alias = this.core.ownedAlias(room);
+		const joined = await this.ensureMember(room, inviter, user, join, alias !== undefined && OWNED_ROOMS[alias].liftsBan ? "lift" : "skip");
+		if (!joined) await this.banSkipped(user, room);
+		return joined;
+	}
+
+	/** A hello that keeps a ban posts it to `#ops`; a failure to post is logged, so the hello goes on. */
+	private async banSkipped(user: string, room: string): Promise<void> {
+		const alias = this.core.ownedAlias(room);
+		const label = alias === undefined ? room : roomLabel(alias);
+		const text = `${this.core.senderLabel(user)} is banned from ${label}, so its hello did not put it back there (only the owner, or whoever banned it, lifts a ban).`;
 		try {
 			await this.opsPost(text);
 		} catch (err) {

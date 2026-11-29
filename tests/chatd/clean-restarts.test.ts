@@ -13,7 +13,7 @@ import { ClaudeProcess } from "../chat-behaviour/claude-process.ts";
 import { type TestChatd, startChatdWithHomeserver } from "../helpers/chatd.ts";
 import { childEnv, scrubSubagentEnv } from "../helpers/subagent-env.ts";
 import { TUWUNEL_PLATFORM_OK } from "../helpers/tuwunel.ts";
-import { asCall, connectPeer, ownedRoom, puppet, q, uniq } from "./harness.ts";
+import { asCall, connectPeer, ownedRoom, puppet, q, roomPosts, uniq } from "./harness.ts";
 
 const chatRows = TUWUNEL_PLATFORM_OK ? describe : describe.skip;
 
@@ -235,6 +235,29 @@ chatRows("a hand-over whose finish fails", () => {
 			await c2.dispose();
 		}
 	}, 90_000);
+});
+
+chatRows("a rename keeps a ban the new name has, except in #peers (owner 2026-11-29)", () => {
+	it("a session renamed to a name banned in #general is renamed; the new puppet stays banned there, and #ops names it", async () => {
+		const tag = uniq("rb").toLowerCase();
+		const sid = crypto.randomUUID();
+		const oldName = `old-${tag}`;
+		const newName = `new-${tag}`;
+		const sys = `@pi-system:${t.hs.serverName}`;
+		const general = await ownedRoom(t, "general");
+		expect((await asCall(t, "POST", `/_matrix/client/v3/rooms/${q(general)}/ban`, sys, { user_id: puppet(t, newName) })).status).toBe(200);
+		// A Claude hello with the same session id is a rename of the registration it finds (daemon `hello`).
+		const old = await connectPeer(t, oldName, "claude", { session: sid });
+		const renamed = await connectPeer(t, newName, "claude", { session: sid });
+		expect(renamed.userId).toBe(puppet(t, newName));
+		const member = async (user: string) => (await asCall(t, "GET", `/_matrix/client/v3/rooms/${q(general)}/state/m.room.member/${q(user)}`, sys)).json;
+		expect((await member(puppet(t, newName))).membership).toBe("ban");
+		expect((await member(puppet(t, oldName))).membership).toBe("leave");
+		const ops = await roomPosts(t, "ops");
+		expect(ops.filter((p) => p.body.includes(`${newName} is banned from #general`))).toHaveLength(1);
+		old.close();
+		renamed.close();
+	}, 60_000);
 });
 
 chatRows("a rename moves a pending invite (owner 2026-11-29)", () => {
