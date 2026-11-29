@@ -65,6 +65,8 @@ chatRows("the table of owned rooms (015/42)", () => {
 			expect((await member(room, owner())).membership).toBe("invite");
 			expect((await powerLevels(room)).users?.[owner()]).toBe(100);
 		}
+		// Created at 100, so the start's check had nothing to raise (this is the file's first start).
+		expect(t.log()).not.toContain("raised the owner");
 	}, 30_000);
 
 	it("a start raises the owner to 100 in each owned room where he is lower, and leaves 100 alone", async () => {
