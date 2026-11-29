@@ -57,7 +57,11 @@ function mentioned(event: MatrixEvent, r: Recipient): boolean {
 	return body.includes(r.userId) || bodyMentions(body, `@${r.peer}`);
 }
 
-export function classify(event: MatrixEvent, room: string, r: Recipient, ctx: PushContext): Verdict {
+/**
+ * The arms before the thread arm. A verdict ends it; `thread` means the event is a thread
+ * reply that only its thread's participants can push; `later` leaves the later arms to decide.
+ */
+function early(event: MatrixEvent, room: string, r: Recipient, pushAll: readonly string[]): Verdict | "thread" | "later" {
 	if (event.sender === r.userId) return "none";
 	if (event.type === "m.room.encrypted") return "none";
 	// An invite pushes while the recipient still holds it: one chatd joined on its
@@ -71,11 +75,21 @@ export function classify(event: MatrixEvent, room: string, r: Recipient, ctx: Pu
 	if (r.isDirect(room)) return "push";
 	if (mentioned(event, r)) return "push";
 	// Before the subagent arm: a seat a room pushes everything to, and a thread's participants, are pushed whatever their kind.
-	if (ctx.pushAll.includes(r.peer)) return "push";
-	if (threadRootOf(event.content) !== undefined) {
+	if (pushAll.includes(r.peer)) return "push";
+	return threadRootOf(event.content) !== undefined ? "thread" : "later";
+}
+
+/** Whether `classify` needs the thread's participants for this recipient: the caller reads them only then (a lookup costs two homeserver calls). */
+export function reachesThreadArm(event: MatrixEvent, room: string, r: Recipient, pushAll: readonly string[]): boolean {
+	return early(event, room, r, pushAll) === "thread";
+}
+
+export function classify(event: MatrixEvent, room: string, r: Recipient, ctx: PushContext): Verdict {
+	const verdict = early(event, room, r, ctx.pushAll);
+	if (verdict === "thread") {
 		if (ctx.threadParticipants.size === 0) throw new Error(`classify: thread reply ${event.event_id} has no resolved participants`);
 		if (ctx.threadParticipants.has(r.userId)) return "push";
-	}
+	} else if (verdict !== "later") return verdict;
 	if (mentions(event).room && r.kind !== "subagent") return "push";
 	if (r.kind === "subagent") return "none";
 	return r.level(room) === "all" ? "digest" : "none";

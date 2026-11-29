@@ -10,8 +10,8 @@ import { HomeserverError, type MatrixEvent, threadRootOf } from "./matrix.ts";
 import { validatePeerName } from "./names.ts";
 import type { OwnedRooms } from "./owned.ts";
 import { ChatError, type Pushed, type ReadResult, type ThreadSummary, WAITING_TYPES } from "./protocol.ts";
-import { postersOf, roomLabel } from "./rooms.ts";
-import { type Core, type Registration, SHARED_HISTORY } from "./types.ts";
+import { OWNED_ROOMS, joinsByNeed, roomLabel } from "./rooms.ts";
+import { type Core, type Registration, SHARED_HISTORY, enterRoom } from "./types.ts";
 
 export class Verbs {
 	constructor(
@@ -79,13 +79,17 @@ export class Verbs {
 		} else if (to.startsWith("#")) {
 			room = await this.roomOf(reg, to);
 			const owned = this.core.ownedAlias(room);
-			if (owned !== undefined && postersOf(owned) === "system") throw new ChatError(`${roomLabel(owned)} is posted by @pi-system only — not sent`, "refused");
+			if (owned !== undefined && OWNED_ROOMS[owned].posters === "system") throw new ChatError(`${roomLabel(owned)} is posted by @pi-system only — not sent`, "refused");
 			if (!(await hs.joinedRooms(reg.userId)).includes(room)) {
 				if (owned === undefined) throw new ChatError(`${reg.peer} is not in ${to} — not sent`, "refused");
-				// A `sessions` room of the table: a send joins a session that is not in it yet.
-				await this.owned.ensureMember(room, this.core.systemUser, reg.userId, true);
-				reg.rooms.add(room);
-				reg.invited.delete(room);
+				// Join by need is for a room no hello puts a session in. A session missing from one that has it is a broken invariant, unless it was banned: a ban refuses the send (owner 2026-11-29).
+				if (!joinsByNeed(owned)) {
+					await this.owned.refuseBanned(room, reg.userId);
+					throw new Error(`chatd: ${reg.peer} is not in ${roomLabel(owned)}, which every puppet is in from its hello (015/40, 015/42): a broken invariant, not sent`);
+				}
+				// `refuse`: a ban stays; only the owner, or whoever banned, lifts it.
+				await this.owned.ensureMember(room, this.core.systemUser, reg.userId, true, "refuse");
+				enterRoom(reg, room);
 			}
 			label = to;
 		} else {
@@ -141,46 +145,38 @@ export class Verbs {
 		const out: MatrixEvent[] = [];
 		// A thread's replies stay out of the list; each names the root that stands for the thread (015/43).
 		const roots = new Set<string>();
+		// The read marker follows the newest message the window holds, a thread reply too: its thread is summarised below.
+		let newest: string | undefined;
 		for (const e of page.chunk) {
 			if (since && e.event_id === since) break;
 			if (e.type === "m.room.message") {
+				newest ??= e.event_id;
 				const root = threadRootOf(e.content);
 				if (root === undefined) out.unshift({ ...e, room_id: room });
 				else roots.add(root);
 			}
 			if (out.length >= limit) break;
 		}
-		const newest = out.at(-1);
 		// A thread with replies in the window but its root before it still shows, as its root.
 		for (const root of roots) if (!out.some((e) => e.event_id === root)) out.push({ ...(await this.eventIn(reg, room, roomName, root)), room_id: room });
 		out.sort((a, b) => a.origin_server_ts - b.origin_server_ts);
 		const threads: Record<string, ThreadSummary> = {};
 		for (const root of roots) {
-			const replies = await this.replies(reg, room, root);
+			const { replies, participants } = await hs.thread(reg.userId, room, out.find((e) => e.event_id === root)!);
 			const last = replies.at(-1);
 			if (!last) throw new ChatError(`thread ${root} has a reply in ${roomName} but the homeserver lists none`);
-			const rootSender = out.find((e) => e.event_id === root)!.sender;
-			threads[root] = { replies: replies.length, participants: new Set([rootSender, ...replies.map((r) => r.sender)]).size, last: last.origin_server_ts };
+			threads[root] = { replies: replies.length, participants: participants.size, last: last.origin_server_ts };
 		}
 		const events: Pushed[] = [];
 		for (const e of out) events.push(await this.core.render(reg, e));
-		if (newest) await hs.readMarkers(reg.userId, room, newest.event_id);
+		if (newest) await hs.readMarkers(reg.userId, room, newest);
 		return { room: await this.core.roomLabel(room, reg.userId), events, threads };
 	}
 
-	/** A thread's replies from the homeserver, oldest first: chatd keeps no thread state. */
-	private async replies(reg: Registration, room: string, root: string): Promise<MatrixEvent[]> {
-		const related = await this.core.hs.relations(reg.userId, room, root, "m.thread");
-		return related
-			.filter((e) => e.type === "m.room.message")
-			.map((e) => ({ ...e, room_id: room }))
-			.sort((a, b) => a.origin_server_ts - b.origin_server_ts);
-	}
-
 	private async threadEvents(reg: Registration, room: string, roomName: string, id: string): Promise<Pushed[]> {
-		const root = await this.threadRoot(reg, room, roomName, id);
-		const events: Pushed[] = [await this.core.render(reg, { ...root, room_id: room })];
-		for (const e of await this.replies(reg, room, root.event_id)) events.push(await this.core.render(reg, e));
+		const { root, replies } = await this.core.hs.thread(reg.userId, room, await this.threadRoot(reg, room, roomName, id));
+		const events: Pushed[] = [];
+		for (const e of [root, ...replies]) events.push(await this.core.render(reg, e));
 		return events;
 	}
 
@@ -230,8 +226,7 @@ export class Verbs {
 		const room = await this.roomOf(reg, String(p.room ?? ""));
 		if (action === "join") {
 			await hs.join(reg.userId, room);
-			reg.rooms.add(room);
-			reg.invited.delete(room);
+			enterRoom(reg, room);
 			return { room_id: room };
 		}
 		if (action === "leave") {

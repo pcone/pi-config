@@ -59,6 +59,15 @@ export interface Queued {
 	pushed: Pushed;
 }
 
+/** Reads a thread reply's participants as `as`: `classify`'s thread arm needs them first, because it is synchronous. */
+export type ThreadLookup = (as: string, e: MatrixEvent) => Promise<ReadonlySet<string>>;
+
+/** `reg` is in `room` now: a joined room, no longer an invite. */
+export function enterRoom(reg: Registration, room: string): void {
+	reg.rooms.add(room);
+	reg.invited.delete(room);
+}
+
 export interface Registration {
 	peer: string;
 	userId: string;

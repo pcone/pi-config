@@ -169,6 +169,17 @@ chatRows("thread reading (015/43)", () => {
 		b.close();
 	}, 30_000);
 
+	it("a list read moves the read marker to the newest message, a thread reply too", async () => {
+		const { a, b, room } = await pair();
+		const root = await a.req<Sent>("send", { to: room, text: "root" });
+		const reply = await a.req<Sent>("send", { to: room, text: "newest is a reply", thread: root.event_id });
+		await b.req("read", { room });
+		const marker = await asCall(t, "GET", `/_matrix/client/v3/user/${q(b.userId)}/rooms/${q(root.room)}/account_data/m.fully_read`, b.userId);
+		expect(marker.json.event_id).toBe(reply.event_id);
+		a.close();
+		b.close();
+	}, 30_000);
+
 	it("counts read in the singular: 1 reply, 1 participant", async () => {
 		const { a, b, room } = await pair();
 		const root = await a.req<Sent>("send", { to: room, text: "root" });

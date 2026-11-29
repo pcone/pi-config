@@ -53,6 +53,10 @@ async function joinBugTriage(peer: SocketPeer): Promise<void> {
 
 async function offline(observer: SocketPeer, peer: SocketPeer): Promise<void> {
 	peer.close();
+	await goneFrom(observer, peer);
+}
+
+async function goneFrom(observer: SocketPeer, peer: SocketPeer): Promise<void> {
 	const deadline = Date.now() + 10_000;
 	while ((await observer.req<{ name: string; online: boolean }[]>("who")).find((p) => p.name === peer.name)?.online) {
 		if (Date.now() > deadline) throw new Error(`${peer.name} stayed online`);
@@ -117,6 +121,23 @@ chatRows("who posts in a standing room (posters)", () => {
 		a.close();
 	}, 30_000);
 
+	it("a banned sender's send fails naming the ban, posts nothing, and lifts nothing", async () => {
+		const sys = `@pi-system:${t.hs.serverName}`;
+		const a = await connectPeer(t, uniq("a"));
+		for (const alias of ["bug-triage", "general"] as const) {
+			const room = await ownedRoom(t, alias);
+			await asCall(t, "POST", `/_matrix/client/v3/rooms/${q(room)}/ban`, sys, { user_id: a.userId });
+			const text = `sent while banned ${uniq("x")}`;
+			const err = await a.req("send", { to: `#${alias}`, text }).catch((e) => e);
+			expect(err.message).toContain(`is banned from #${alias}; only the owner, or whoever banned it, lifts a ban`);
+			expect(err.code).toBe("refused");
+			expect((await roomPosts(t, alias)).map((p) => p.body)).not.toContain(text);
+			const state = await asCall(t, "GET", `/_matrix/client/v3/rooms/${q(room)}/state/m.room.member/${q(a.userId)}`, sys);
+			expect(state.json.membership).toBe("ban");
+		}
+		a.close();
+	}, 30_000);
+
 	it("a member's send to #general still works", async () => {
 		const a = await connectPeer(t, uniq("a"));
 		const b = await connectPeer(t, uniq("b"));
@@ -158,6 +179,52 @@ chatRows("a thread reply pushes to the thread's participants", () => {
 		expect(other.pushes.some((p) => p.body.includes("answer to the subagent"))).toBe(false);
 		for (const p of [sub, other, b]) p.close();
 	}, 30_000);
+});
+
+chatRows("a thread reply reaches a participant who was not connected for it", () => {
+	it("catch-up: a participant offline during the reply is pushed it when it connects, and a member who never posted is not", async () => {
+		const a = await connectPeer(t, uniq("a"));
+		const b = await connectPeer(t, uniq("b"));
+		const c = await connectPeer(t, uniq("c"));
+		const room = await roomOf(a, b, c);
+		const root = await a.req<Sent>("send", { to: room, text: "catch-up root" });
+		await offline(b, a);
+		await offline(b, c);
+		await b.req("send", { to: room, text: "reply while away", thread: root.event_id });
+		const back = await connectPeer(t, a.name);
+		const pushed = await back.pushed("reply while away");
+		expect(pushed.thread).toBe(root.event_id);
+		const bystander = await connectPeer(t, c.name);
+		await quiet();
+		expect(bystander.pushes.some((p) => p.body === "reply while away")).toBe(false);
+		for (const p of [back, bystander, b]) p.close();
+	}, 40_000);
+
+	it("sync-buffer replay: a participant mid-sync is pushed a reply that reached it during its backlog hold", async () => {
+		const c2 = await startChatdWithHomeserver({ TEST_BACKLOG_HOLD_MS: "1500" });
+		try {
+			const a = await connectPeer(c2, uniq("a"));
+			const b = await connectPeer(c2, uniq("b"));
+			const room = await roomOf(a, b);
+			const root = await a.req<Sent>("send", { to: room, text: "mid-sync root" });
+			await offline(b, a);
+			const held = () => c2.log().split("holding the backlog of").length - 1;
+			const before = held();
+			const reconnect = connectPeer(c2, a.name);
+			const deadline = Date.now() + 10_000;
+			while (held() <= before) {
+				if (Date.now() > deadline) throw new Error("the backlog hold never began");
+				await Bun.sleep(25);
+			}
+			await b.req("send", { to: room, text: "reply during the sync", thread: root.event_id });
+			const back = await reconnect;
+			expect((await back.pushed("reply during the sync")).thread).toBe(root.event_id);
+			back.close();
+			b.close();
+		} finally {
+			await c2.dispose();
+		}
+	}, 60_000);
 });
 
 chatRows("requireOnline is for DMs only", () => {

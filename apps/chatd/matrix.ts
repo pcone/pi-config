@@ -223,6 +223,22 @@ export class Homeserver {
 		}
 	}
 
+	/**
+	 * A thread as the homeserver holds it (chatd keeps no thread state): its root, its replies
+	 * oldest first, and its participants' user ids, the root's sender and everyone who replied.
+	 * The one read of a thread, for `read` and for the push rule. `root` is its event id, or
+	 * the event when the caller holds it.
+	 */
+	async thread(as: string, room: string, root: string | MatrixEvent): Promise<{ root: MatrixEvent; replies: MatrixEvent[]; participants: Set<string> }> {
+		const id = typeof root === "string" ? root : root.event_id;
+		const [rootEvent, related] = await Promise.all([typeof root === "string" ? this.event(as, room, root) : root, this.relations(as, room, id, "m.thread")]);
+		const replies = related
+			.filter((e) => e.type === "m.room.message")
+			.map((e) => ({ ...e, room_id: room }))
+			.sort((a, b) => a.origin_server_ts - b.origin_server_ts);
+		return { root: { ...rootEvent, room_id: room }, replies, participants: new Set([rootEvent.sender, ...replies.map((r) => r.sender)]) };
+	}
+
 	async joinedRooms(as: string): Promise<string[]> {
 		return (await this.call<{ joined_rooms: string[] }>("GET", "/_matrix/client/v3/joined_rooms", { as })).joined_rooms;
 	}

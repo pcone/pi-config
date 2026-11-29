@@ -8,7 +8,8 @@
 import { randomUUID } from "node:crypto";
 import type { MatrixEvent } from "./matrix.ts";
 import { localOf, peerName } from "./names.ts";
-import { OWNED_ALIASES, OWNER_POWER, type OwnedAlias, PUPPET_ROOMS, roomLabel, roomsOf } from "./rooms.ts";
+import { ChatError } from "./protocol.ts";
+import { OWNED_ALIASES, OWNER_POWER, type OwnedAlias, roomLabel, roomsOf } from "./rooms.ts";
 import { type Core, DAY_MS, FINISH_REASON, SHARED_HISTORY } from "./types.ts";
 
 export const MIRROR_SWEEP_MS = 3_600_000;
@@ -78,7 +79,7 @@ export class OwnedRooms {
 	 * invited is only joined: a second invite would fail, and the invite stands.
 	 */
 	ensurePeers(user: string): Promise<void> {
-		return this.ensureMember(this.core.peersRoom, this.core.systemUser, user, user !== this.core.config.owner);
+		return this.ensureMember(this.core.peersRoom, this.core.systemUser, user, user !== this.core.config.owner, "lift");
 	}
 
 	/**
@@ -90,21 +91,40 @@ export class OwnedRooms {
 	async ensurePuppet(user: string): Promise<void> {
 		const peer = peerName(localOf(user, this.core.config.serverName) ?? "");
 		if (peer === undefined) throw new Error(`chatd: ensurePuppet: ${user} is not a puppet`);
-		for (const alias of roomsOf(peer)) await this.ensureMember(this.core.roomId(alias), this.core.systemUser, user, true);
+		for (const alias of roomsOf(peer)) await this.ensureMember(this.core.roomId(alias), this.core.systemUser, user, true, "lift");
+	}
+
+	/** The membership `user` holds in `room`, read as `reader`. */
+	private async membershipOf(reader: string, room: string, user: string): Promise<string | undefined> {
+		return (await this.core.hs.stateEvent<{ membership: string }>(reader, room, "m.room.member", user))?.membership;
+	}
+
+	/** A banned account's send is refused (owner 2026-11-29): only the owner, or whoever banned it, lifts a ban. */
+	private bannedError(room: string, user: string): ChatError {
+		const alias = this.core.ownedAlias(room);
+		return new ChatError(`${this.core.senderLabel(user)} is banned from ${alias ? roomLabel(alias) : room}; only the owner, or whoever banned it, lifts a ban — not sent`, "refused");
+	}
+
+	async refuseBanned(room: string, user: string): Promise<void> {
+		if ((await this.membershipOf(this.core.systemUser, room, user)) === "ban") throw this.bannedError(room, user);
 	}
 
 	/**
-	 * Put `user` in `room`, inviting as `inviter` (who holds the power to): a ban
-	 * is lifted, an account already invited is only joined, and `join` false
-	 * leaves it at the invite (the owner). The one path into a room for
-	 * `ensurePeers` and a rename's hand-over.
+	 * Put `user` in `room`, inviting as `inviter` (who holds the power to): an account
+	 * already invited is only joined, and `join` false leaves it at the invite (the owner).
+	 * A ban is lifted (`lift`: a hello, a reconcile and a hand-over put a session back, 015/40)
+	 * or refuses (`refuse`: a send never lifts one). The one path into a room for `ensurePeers`,
+	 * `ensurePuppet`, a rename's hand-over and a send's join by need.
 	 */
-	ensureMember(room: string, inviter: string, user: string, join: boolean): Promise<void> {
+	ensureMember(room: string, inviter: string, user: string, join: boolean, ban: "lift" | "refuse"): Promise<void> {
 		return this.core.serial(`member ${room} ${user}`, async () => {
 			const { hs } = this.core;
-			const membership = (await hs.stateEvent<{ membership: string }>(inviter, room, "m.room.member", user))?.membership;
+			const membership = await this.membershipOf(inviter, room, user);
 			if (membership === "join") return;
-			if (membership === "ban") await hs.unban(inviter, room, user);
+			if (membership === "ban") {
+				if (ban === "refuse") throw this.bannedError(room, user);
+				await hs.unban(inviter, room, user);
+			}
 			if (membership !== "invite") await hs.invite(inviter, room, user);
 			if (join) await hs.join(user, room);
 		});
@@ -143,7 +163,7 @@ export class OwnedRooms {
 			try {
 				await this.ensurePuppet(user);
 			} catch (err) {
-				await this.rejoinFailed(user, PUPPET_ROOMS.map(roomLabel).join(" and "), "at start", err);
+				await this.rejoinFailed(user, roomsOf(peerName(localOf(user, this.core.config.serverName) ?? "")!).map(roomLabel).join(" and "), "at start", err);
 			}
 		}
 	}
