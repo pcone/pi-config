@@ -86,6 +86,12 @@ Anything a decision settles that shapes the design must **also** land in the for
 
 **Trend complexity down toward the from-scratch design.** Leave the codebase as it would be if you built it from scratch knowing what you know now: a clean, correct design, not an incorrect base with fixes layered on. A fix that patches the symptom's site but leaves the wrong shape is a bandaid. The fix is the reshape the design implies. Complexity trends down as issues are fixed (owner 2026-10-27).
 
+**Design taste** (owner 2026-11-29). Four rules hold for every design:
+- **One source of truth.** Each fact has one record, and everything else derives from it. A second copy that can drift is a bug.
+- **Fail hard on an unhandled state.** An unhandled state is an error, never a fallback (*Fail early and hard*, below).
+- **Make the wrong thing impossible.** Prefer a shape that cannot express the wrong state over a check that catches it.
+- **Solve with data structures before algorithms.** A table or type that carries the rule beats code that recomputes it at every site.
+
 **Own your mistakes.** If code breaks after your edit, fix the root cause. Do not modify unrelated working code to hide the failure.
 
 **Prove a cause before acting on it.** A diagnosis carries the probe that tells it apart from the next likeliest cause. A fix for the wrong cause can pass its tests and leave the bug standing.
