@@ -329,16 +329,13 @@ chatRows("display names follow the current members (015/20)", () => {
 		const repo = uniq("same");
 		const a = await session(t, undefined, `/x/${repo}`);
 		const name = `claude-${a.sid}`;
-		const peers = await peersRoom();
-		const memberEvents = async () => {
-			const r = await asCall(t, "GET", `/_matrix/client/v3/rooms/${q(peers)}/messages?dir=b&limit=200`, sys());
-			return (r.json.chunk as { type: string; state_key?: string }[]).filter((e) => e.type === "m.room.member" && e.state_key === user(name)).length;
-		};
-		await a.hook("prompt");
-		const before = await memberEvents();
-		await a.hook("prompt");
-		await a.hook("prompt");
-		expect(await memberEvents()).toBe(before);
+		const shown = async () => (await asCall(t, "GET", `/_matrix/client/v3/profile/${q(user(name))}/displayname`, user(name))).json.displayname;
+		expect(await shown()).toBe(`${repo} claude`);
+		// Change the name behind chatd's back: a hello that writes the name would put it back.
+		const r = await asCall(t, "PUT", `/_matrix/client/v3/profile/${q(user(name))}/displayname`, user(name), { displayname: "set elsewhere" });
+		expect(r.status).toBe(200);
+		expect((await a.hook("prompt")).code).toBe(0);
+		expect(await shown()).toBe("set elsewhere");
 	}, 60_000);
 });
 
