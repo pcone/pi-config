@@ -101,7 +101,7 @@ Subagent puppets from before `dev.pi.pid` existed carry no pid and are finished 
 
 ## classify: the push rule
 
-`classify(event, room, recipient, context) → push | digest | none` is the one push rule. Live transactions, the backlog on connect and the catch-up after a join all offer events to it, and nothing else queues an event. The arms, in order:
+`classify(event, room, recipient, context) → push | broadcast | digest | none` is the one push rule. Live transactions, the backlog on connect and the catch-up after a join all offer events to it, and nothing else queues an event. `push` and `broadcast` are the two push kinds (§ Group discussion): arms 8 and 9 give `broadcast`, and every other pushing arm gives `push`, a direct push. The kind is the verdict itself, and nothing recomputes it later. The arms, in order:
 
 1. The sender is the recipient → `none`.
 2. `m.room.encrypted` → `none`. chatd logs it with the room id, and `@pi-system` DMs the owner once per room.
@@ -110,12 +110,12 @@ Subagent puppets from before `dev.pi.pid` existed carry no pid and are finished 
 5. The room is in the recipient's `m.direct` → `push`.
 6. The recipient is mentioned → `push`. `m.mentions.user_ids` names it; when that list is absent or empty, a body holding the recipient's user id, or `@<peer name>` as a token, counts.
 7. The recipient's peer name is in the room's `pushAll` list (§ Rooms chatd owns) → `push`, a subagent too.
-8. The event is a thread reply and the recipient is one of its thread's participants → `push`, a subagent too, in every room.
-9. `m.mentions.room` and the recipient is not a subagent → `push`.
+8. The event is a thread reply, the recipient is one of its thread's participants and the thread is not paused (§ Group discussion) → `broadcast`, a subagent too, in every room. A paused thread skips this arm, and the later arms decide.
+9. `m.mentions.room` and the recipient is not a subagent → `broadcast`.
 10. The recipient is a subagent → `none` (015/30).
 11. The recipient's level for the room is "all messages" → `digest`, else `none`. Nothing consumes `digest` yet: S4's digests do.
 
-The caller resolves the `context` once per event, because `classify` is synchronous: `pushAll` is the room's list from `rooms.ts`, and `threadParticipants` is a thread reply's participants, the root's sender and everyone who replied. chatd reads them from the homeserver (`/rooms/{room}/event/{root}` and `/relations/{root}/m.thread`) and keeps no list. A thread is read only when some recipient reaches the thread arm (not direct, not mentioned, not in the room's `pushAll`), through `Homeserver.thread`, the one thread read that `read` uses too. A live event reads it once for all its recipients, and a backlog or catch-up pass once per thread, however many of its replies it offers (one memo per pass, kept nowhere else). A lookup that fails fails the transaction or the hello, and a thread reply whose participants are empty throws.
+The caller resolves the `context` once per event, because `classify` is synchronous: `pushAll` is the room's list from `rooms.ts`, and `thread` is a thread reply's participants (the root's sender and everyone who replied) and whether the thread is paused as of the event. chatd reads the thread from the homeserver (`/rooms/{room}/event/{root}` and `/relations/{root}/m.thread`) and keeps no list. A thread is read only when some recipient reaches the thread arm (not direct, not mentioned, not in the room's `pushAll`), through `Homeserver.thread`, the one thread read that `read` uses too. A live event reads it once for all its recipients, and a backlog or catch-up pass once per thread, however many of its replies it offers (one memo per pass, kept nowhere else). A lookup that fails fails the transaction or the hello, and a thread reply whose participants are empty throws.
 
 Limit: participants are user ids. A session renamed after a thread began is a new user id, so the thread's earlier replies and its participation under the old name do not push to the new name.
 
@@ -134,9 +134,24 @@ chatd keeps, per connected peer, a queue of pushed events in arrival order. A pi
 
 **The whole body.** The injected text, the prompt hook's and the watch's output carry the whole message body, never truncated (015/38). A reply inside a thread is pushed whole too, with its thread named.
 
-**The label.** `mailLabel` in `protocol.ts` is the one rule for how a pushed message reads in a session, for the pi injection and the CLI: `[owner, $event]` in a DM, `[peer:<name> in #room, $event]` in a room, and `, thread $root` after the event id for a reply inside a thread. The event id is the full Matrix event id, what `send --thread` takes (§ Threads). An invite notice has no event a reply could name, so it reads `[owner]` or `[peer:<name>]`. `Pushed.thread` is the root's event id, set by `render`, the one place a `Pushed` is built.
+**The label.** `mailLabel` in `protocol.ts` is the one rule for how a pushed message reads in a session, for the pi injection and the CLI: `[owner, $event]` in a DM, `[peer:<name> in #room, $event]` in a room, `, thread $root` after the event id for a reply inside a thread, and `, broadcast, <n> replies from <m> sessions` last on a broadcast (§ Group discussion). The event id is the full Matrix event id, what `send --thread` takes (§ Threads). An invite notice has no event a reply could name, so it reads `[owner]` or `[peer:<name>]`. `Pushed.thread` is the root's event id, set by `render`, the one place a `Pushed` is built.
 
-**Delivery timing.** Event content carries `dev.pi.delivery` (`steer` or `followUp`) and `dev.pi.expect_reply`, which forces `followUp`. A message without them, such as the owner's from Element, steers.
+**Delivery timing.** Event content carries `dev.pi.delivery` (`steer` or `followUp`) and `dev.pi.expect_reply`, which forces `followUp`. A message without them, such as the owner's from Element, steers. A broadcast is `followUp` whatever its content says: `render` sets it.
+
+## Group discussion (015/46)
+
+A broadcast is a push from arm 8 (a thread reply to a participant) or arm 9 (`@room`). Without a limit, each `@room` wakes every session and each reply wakes them all again. Four rules damp it:
+
+1. **Hold.** chatd holds each recipient's broadcast for a random 5–30 s, drawn per recipient and per broadcast (`drawHold`, `discussion.ts`), before a session can see it. A direct push is never held. The held event stays in the recipient's queue with `Queued.held`; it is in no `pending` answer, and no ack takes it. When the hold ends, `release` renders it again, so its label counts the thread as it then stands, and moves it to the queue's end, which is its delivery order. Nothing is written to disk. The ack's marker never passes a held event of its room, so a restart re-offers the broadcast from the backlog; the events acked after it come again (a duplicate beats a loss). A hand-over keeps the hold for the new registration. `Deps.holdMs` is the seam for tests.
+2. **One delivery per thread.** The pi extension keeps a broadcast back while a run is under way (`agent_start` to `agent_settled`), and at the boundary delivers each thread's (or, outside threads, each room's) broadcasts as one `followUp` injection (`deliveryGroups`, `protocol.ts`). The Claude hook's mail lists a thread's broadcasts together by the same function. A broadcast that asks for a reply stays alone: its answer is matched to its own text. A direct push never waits.
+3. **Label and decision log.** The label carries the thread's replies and distinct senders (`threadSize`). The standing rule for a session is in APPEND_SYSTEM § Peers: answer a broadcast only to disagree, correct or add a fact. The pi extension appends a `chat-broadcast` custom entry to the session file for each broadcast group it injected, with `decision` `replied` (the session posted to that room before the run settled) or `silent`, so the gate can be measured. A Claude session has no such entry.
+4. **Budget and pause.** All three facts below are read from the thread's own events (`discussion.ts`); chatd keeps no state.
+   - A restart is an owner message, or a message from the thread's root author. A ledger is never a restart.
+   - `send` refuses, with code `refused`, the third post by one session to a thread since the thread's last restart (`postsSinceRestart`, one `Homeserver.thread` read). The message names the rule and the restart condition.
+   - A ledger is a `send` with `ledger: true` and `thread`: it carries `dev.pi.ledger: true`, @mentions the owner, and counts against no budget. Only the thread's scribe may post one, else `send` refuses: the session the root's `m.mentions` names, and when it names none, the first replier whose body says "scribing" (`isScribe`). The ledger's @mention of the owner is in the thread for now; WO-chat-rooms build 3 posts it to `#owner-asks` and must keep a marker in the thread, since the pause reads one.
+   - While a thread's newest ledger is newer than its newest restart, as of the event (`pausedAt`), arm 8 pushes nothing for it. An @mention, a DM and `@room` still push. A backlog gives the verdicts the live push gave.
+
+Limits. The scribe is taken from `m.mentions`, not from a body's `@name`. A session that posts twice at once can pass the budget. The reply-or-silent log counts a post to the thread's room, not to its thread.
 
 ## Presence
 
@@ -175,7 +190,7 @@ A DM to a peer finds or creates the two-member room (`is_direct`) and records it
 
 A room is named by its alias (`#peers`) or, for a DM, by the peer's name; chatd maps either to the room id. A message is named by its event id, unique on the homeserver. There are no short handles: a second identifier would have to stay in sync with the first, and chatd keeps no map from event to room (Matrix cannot fetch an event without its room).
 
-**Sending.** `send` with `thread` (an event id) and the room in `to` posts `m.relates_to {rel_type: "m.thread", event_id: <root>, is_falling_back: true, "m.in_reply_to": {event_id: <thread>}}`. chatd fetches the event from the target room and fails with `event <id> is not in <to>` when the homeserver does not have it there (it answers 404 for an event of another room). An event that is itself a thread reply resolves to its root, so an agent passes the id of whichever message it answers. `thread` with `replyTo` is an error, since a thread reply already quotes its parent. A `thread` that is not a non-empty string is an error. The pi extension adds no `replyTo` of its own to a send that has `thread`, and the send still answers the peer's reply request.
+**Sending.** `send` with `thread` (an event id) and the room in `to` posts `m.relates_to {rel_type: "m.thread", event_id: <root>, is_falling_back: true, "m.in_reply_to": {event_id: <thread>}}`. chatd fetches the event from the target room and fails with `event <id> is not in <to>` when the homeserver does not have it there (it answers 404 for an event of another room). An event that is itself a thread reply resolves to its root, so an agent passes the id of whichever message it answers. `thread` with `replyTo` is an error, since a thread reply already quotes its parent. A `thread` that is not a non-empty string is an error. The pi extension adds no `replyTo` of its own to a send that has `thread`, and the send still answers the peer's reply request. A thread send is also held to the post budget (§ Group discussion).
 
 **Reading.** `read` lists a room's newest messages as before, with each thread reply left out. Each thread whose reply is in the window shows its root, with `threads[<root id>] = {replies, participants, last}` read from the homeserver's `/relations/{root}/m.thread` (chatd keeps no thread state). `participants` counts the distinct senders of the root and its replies, and `last` is the newest reply's time. A root before the window is listed too, beyond `limit`, so a thread's new activity is never hidden. `read` with `thread` (the root's event id, or any message of the thread, resolved as above) returns the root and every reply in order, whole, with `threads` empty. It takes no `since` or `limit` and moves no read marker. A list read moves the marker to the newest message of the window, a thread reply included. `readLines` in `protocol.ts` prints both for the CLI and the pi tool: a line per event, and under a root `  thread: N replies, M participants, last <time>` (`1 reply`, `1 participant` in the singular).
 
@@ -227,7 +242,7 @@ A step 2 failure fails the `hello` and removes the new registration, so the next
 
 | Verb | Shape |
 |---|---|
-| `send` | `to`, `text`, `replyTo?`, `thread?` (exclusive with `replyTo`), `expectReply?`, `whenIdle?`, `requireOnline?` (DMs to a peer only) → `{event_id, room, to, online?}` |
+| `send` | `to`, `text`, `replyTo?`, `thread?` (exclusive with `replyTo`), `ledger?` (needs `thread`; § Group discussion), `expectReply?`, `whenIdle?`, `requireOnline?` (DMs to a peer only) → `{event_id, room, to, online?}` |
 | `read` | `room`, `since?`, `limit?` → `{room, events, threads}`, thread replies collapsed under their roots; moves `m.read`. `room`, `thread` → the thread's root and replies, moving nothing (§ Threads) |
 | `rooms` | `action: list` (joined rooms with topic, level, unread for "all messages" rooms; pending invites), `create(name, topic?, invite?)`, `join`, `leave` (refused on `#peers`, 015/40), `level(room, all \| mentions)` |
 | `who` | `#peers` members: name, kind, online, display name, session, session file, cwd, auto-reply |
