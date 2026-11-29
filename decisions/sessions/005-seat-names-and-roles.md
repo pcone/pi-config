@@ -32,4 +32,6 @@ On the mechanism, after the work order's draft proposed a variable for the Claud
 
 **Ruling (owner, 2026-11-28, over Matrix).** Offered: a `/rename` mid-session re-registers under the new name at the next prompt, the old puppet keeps its rooms, and a permanent session is named once at start. Scott: "agree on all".
 
+*Superseded (owner, 2026-11-29, in the terminal):* the old account no longer keeps its rooms. Offered "on a rename, the new name is invited into every room the old one was in, gets its unread mail, and the old account leaves at once", or the old account staying: chose "Hand over and leave". Carried by `work-orders/WO-chat-clean-restarts.md`.
+
 **Not ruled yet:** nothing in this decision.

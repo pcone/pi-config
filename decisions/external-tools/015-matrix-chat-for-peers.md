@@ -214,12 +214,16 @@ Both guard against mistakes, not a hostile process. Built as WO-2026-110. Runnin
 - At the landing of this rule, every subagent puppet not connected at that moment is finished; puppets from before the pid record carry no pid to check.
 - The owner is re-invited to `#peers` even after banning himself.
 - chatd fails to start when it cannot read `#peers`'s member list, and says why.
+- A renamed session hands over: the new name joins every room the old one held and takes its unread mail, and the old account is finished at once.
+- An unnamed Claude session is finished when it is quit (its session-end hook); a resume rejoins at its first prompt. The 3-day mark stays as the backstop. A named session keeps its seat when quit.
 
 **Ruling (owner, 2026-11-28, over Matrix).** Review of the build found a `chat finish <name>` command (allowed by the dispatcher's brief without an owner ask) that could finish any session, and scripted sessions finished on a dropped connection. Offered: no manual command; finish a scripted session on process exit, never a named one; the 3-day clock from last contact. Scott: "Q1 agree / Q2 agree / Q3 agree".
 
 **Ruling (owner, 2026-11-29, over Matrix).** Round-3 review found the dispatcher's run-end report lost on a chatd restart, on reboot (the retry mark sat in tmpfs `/tmp`), and retried only at the dispatcher's next start. Offered: subagents finish on process exit instead; a failed startup rejoin skips with an alert; exits checked every 30 s and the 3-day mark hourly, each recommended. Scott: "Q1 agree / Q2 agree / Q3 agree".
 
 **Ruling (owner, 2026-11-29, over Matrix).** Round-4 review found subagent puppets from before the pid record that nothing could finish. Offered: the landing cleanup finishes every subagent puppet not connected then; keep re-inviting the owner after a ban; fail chatd's start when `#peers`'s member list cannot be read, each recommended. Scott: "Q1 agree / Q2 agree / Q3 agree".
+
+**Ruling (owner, 2026-11-29, in the terminal).** Asked to examine duplicates in `#peers` and make restarts work cleanly. Offered: a rename hands over its rooms and mail and the old account leaves, or the old account stays; an unnamed Claude session leaves on quit, or keeps the 3-day mark, each recommended. Scott chose "Hand over and leave" and "Leave on quit".
 
 **Ruling (owner, 2026-11-28, over Matrix).** Told that the six test puppets could not be deactivated and would rejoin `#peers` under rule 40, Scott asked "this seems messy - explain what's going on here in more detail? how much of this is chatd and how much is matrix?", then: "right so the real gap is just accounts for finished sessions not leaving peers?" Offered finished-per-kind with a `session finished` removal as the record: asked whether a finished puppet "still exist[s] somewhere in some form?", and offered clearing its profile, rooms and account data on finish: "yeah that all sounds good, I agree". Offered the failed-rejoin containment, the immediate owner re-invite, the invite-state reconcile and the 3-day mark for unnamed sessions, each recommended: "agree on all".
 
