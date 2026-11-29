@@ -46,7 +46,7 @@ To be written at dispatch, one row per change, after Q-a and Q-b are settled.
 
 The order lands in three builds, each reviewed and landed on its own:
 1. **Standing rooms and alerts:** Changes 1, 4, 7 (docs only), 10 and 11, plus the Preparatory refactor.
-2. **Threads:** Changes 8 and 5, plus threaded sends. A threaded send needs a `thread` parameter on `chat_send` and the CLI `send`, which is public surface, so it is asked of the owner at that build's dispatch.
+2. **Threads:** Changes 8 and 5, plus threaded sends (§ Threaded sends, owner 2026-11-29).
 3. **Registry and landings:** Changes 3, 2 and 6, then Change 9.
 
 ### Build 1 spike
@@ -72,3 +72,13 @@ The order lands in three builds, each reviewed and landed on its own:
   - Its state survives a restart, in `@pi-system`'s account data, the way `dev.pi.daily_dms` does.
   - The VPS's disk is deferred: `docs/TODO.md` § Chat deferrals.
 - `docs/design/chat.md` § Rooms gains the table. It also states the owner's notification levels as a setup step for him (Change 7): mentions-only everywhere but DMs, with `#owner-asks` and `#landings` followed in full.
+
+## Threaded sends (owner 2026-11-29, in the terminal)
+
+Asked "how are we uniquely identifying messages, rooms etc to reply in", the owner was offered the shape below, and answered "yeah I like all of this":
+- **Ids.** A room is named by its alias (`#peers`) or, for a DM, by the peer's name. chatd maps either to the Matrix room id. A message is named by its Matrix event id, which is unique on the server.
+- **Pushed mail shows the event id,** for example `[owner in #peers, $…] text`. Mail inside a thread also names the thread root.
+- **`send <room> --thread <event id> <text>`,** and a `thread` parameter on `chat_send`. The room stays explicit. chatd checks that the event is in that room, and fails naming both when it is not.
+- **chatd resolves the root.** An event id inside a thread resolves to that thread's root, so an agent passes the id of whichever message it answers.
+- **Full event ids,** with no short handles: a second identifier would have to stay in sync with the first.
+- **Rejected:** omitting the room and having chatd look up the room from the event. Matrix cannot fetch an event without its room, so chatd would keep a map from event to room, a second record that can drift.
