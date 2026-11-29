@@ -16,6 +16,15 @@ export interface Config {
 	tokensFile: string;
 	asToken: string;
 	hsToken: string;
+	disk: DiskConfig;
+}
+
+/** The disk watch's paths and thresholds, in percent used (015/45). `clearPct < warnPct < criticalPct`. */
+export interface DiskConfig {
+	paths: string[];
+	warnPct: number;
+	criticalPct: number;
+	clearPct: number;
 }
 
 /** The socket path clients and chatd agree on. */
@@ -48,6 +57,22 @@ function readTokens(file: string): { asToken: string; hsToken: string } {
 	return { asToken: asToken!, hsToken: hsToken! };
 }
 
+function pct(env: NodeJS.ProcessEnv, key: string, dflt: number): number {
+	const n = Number(env[key] ?? dflt);
+	if (!Number.isInteger(n) || n <= 0 || n > 100) throw new Error(`chatd: ${key} ${env[key]} is not a whole percentage from 1 to 100`);
+	return n;
+}
+
+function diskConfig(env: NodeJS.ProcessEnv): DiskConfig {
+	const paths = (env.CHATD_DISK_PATHS ?? "/,/tmp").split(",").map((p) => p.trim());
+	if (paths.some((p) => !p.startsWith("/"))) throw new Error(`chatd: CHATD_DISK_PATHS ${env.CHATD_DISK_PATHS} must list absolute paths, comma-separated`);
+	const disk = { paths, warnPct: pct(env, "CHATD_DISK_WARN_PCT", 80), criticalPct: pct(env, "CHATD_DISK_CRITICAL_PCT", 90), clearPct: pct(env, "CHATD_DISK_CLEAR_PCT", 75) };
+	if (!(disk.clearPct < disk.warnPct && disk.warnPct < disk.criticalPct)) {
+		throw new Error(`chatd: the disk thresholds must satisfy clear < warn < critical, got ${disk.clearPct}, ${disk.warnPct}, ${disk.criticalPct}`);
+	}
+	return disk;
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 	const listenRaw = env.CHATD_LISTEN ?? "10.213.47.1:9009";
 	const colon = listenRaw.lastIndexOf(":");
@@ -62,5 +87,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 		owner: env.CHATD_OWNER ?? "@scott:chat.sjmcd.me",
 		tokensFile,
 		...readTokens(tokensFile),
+		disk: diskConfig(env),
 	};
 }

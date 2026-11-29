@@ -235,6 +235,12 @@ export class Homeserver {
 		}
 	}
 
+	/** Set a room's state event; the homeserver answers the new event id. */
+	async putState(as: string, room: string, type: string, content: unknown, key = ""): Promise<string> {
+		const r = await this.call<{ event_id: string }>("PUT", `/_matrix/client/v3/rooms/${q(room)}/state/${q(type)}/${q(key)}`, { as, body: content });
+		return r.event_id;
+	}
+
 	pushRules(as: string): Promise<{ global?: { room?: { rule_id: string; actions: unknown[] }[] } }> {
 		return this.call("GET", "/_matrix/client/v3/pushrules/", { as });
 	}

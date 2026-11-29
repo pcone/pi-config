@@ -8,18 +8,25 @@
  *   TEST_NOW_OFFSET_MS   added to Date.now() for chatd's clock
  *   TEST_EXIT_AFTER_MIRROR  exit after the first mirror copy, before answering the transaction
  *   TEST_PRESENCE_PASS_MS, TEST_SWEEP_MS  the presence pass's and the mirror sweep's intervals
+ *   TEST_STATFS          JSON of percent used per path, `{"/": 50}`; every other path reads 10%. Never the host's real disk.
+ *   TEST_DISK_PASS_MS    the disk watch's interval
  *   TEST_ACK_DELAY_MS    hold each ack, so two readers take one event
  *   TEST_STALE_SWEEP_MS  the 3-day sweep's interval
  *   TEST_KEY_HOLD_MS     hold each finish key once taken, so a hello and a finish meet on it
  *   TEST_BACKLOG_HOLD_MS hold each registration before its backlog, so a row can send mail in that window
  *   TEST_FAIL_FINISH     `rooms:N` or `profile:N`: stop N finishes part way, after the rooms or after the profile fields
- * stdin control lines: sweep, cert, presence, finish (the finish sweep), skew <ms> (advance the clock)
+ *   TEST_FAIL_OPS_POSTS  fail this many #ops posts from the start, the start line first
+ *   TEST_STATFS_FAIL     JSON list of paths whose statfs throws
+ * stdin control lines: sweep, cert, presence, finish (the finish sweep), skew <ms> (advance the clock), statfs <path> <pct> (set a path's percent used), statfs-fail <path> (its statfs then throws), failops <n> (fail the next n #ops posts), disk (the disk pass)
  */
 
 import { loadConfig } from "../../apps/chatd/config.ts";
 import { startChatd } from "../../apps/chatd/main.ts";
 
 let offset = Number(process.env.TEST_NOW_OFFSET_MS ?? 0);
+const used: Record<string, number> = JSON.parse(process.env.TEST_STATFS ?? "{}");
+const unreadable = new Set<string>(JSON.parse(process.env.TEST_STATFS_FAIL ?? "[]"));
+const failOpsPosts = { times: Number(process.env.TEST_FAIL_OPS_POSTS ?? 0) };
 const chatd = await startChatd(loadConfig(), {
 	now: () => Date.now() + offset,
 	checkCertificate: async () => {
@@ -29,6 +36,13 @@ const chatd = await startChatd(loadConfig(), {
 	afterMirrorCopy: process.env.TEST_EXIT_AFTER_MIRROR ? () => process.exit(137) : undefined,
 	presencePassMs: process.env.TEST_PRESENCE_PASS_MS ? Number(process.env.TEST_PRESENCE_PASS_MS) : undefined,
 	sweepMs: process.env.TEST_SWEEP_MS ? Number(process.env.TEST_SWEEP_MS) : undefined,
+	diskPassMs: process.env.TEST_DISK_PASS_MS ? Number(process.env.TEST_DISK_PASS_MS) : undefined,
+	failOpsPosts,
+	statfs: async (path) => {
+		if (unreadable.has(path)) throw new Error("test seam: statfs fails");
+		const pct = used[path] ?? 10;
+		return { blocks: 1000, bfree: 1000 - pct * 10, bavail: 1000 - pct * 10 };
+	},
 	ackDelayMs: process.env.TEST_ACK_DELAY_MS ? Number(process.env.TEST_ACK_DELAY_MS) : undefined,
 	staleSweepMs: process.env.TEST_STALE_SWEEP_MS ? Number(process.env.TEST_STALE_SWEEP_MS) : undefined,
 	keyHoldMs: process.env.TEST_KEY_HOLD_MS ? Number(process.env.TEST_KEY_HOLD_MS) : undefined,
@@ -54,6 +68,23 @@ for await (const line of console) {
 	if (line.startsWith("skew ")) {
 		offset += Number(line.slice(5));
 		console.log("skewed");
+	}
+	if (line.startsWith("statfs ")) {
+		const [, path, pct] = line.split(" ");
+		used[path] = Number(pct);
+		console.log("statfs set");
+	}
+	if (line.startsWith("statfs-fail ")) {
+		unreadable.add(line.slice(12));
+		console.log("statfs failing");
+	}
+	if (line.startsWith("failops ")) {
+		failOpsPosts.times = Number(line.slice(8));
+		console.log("ops posts failing");
+	}
+	if (line === "disk") {
+		await chatd.diskWatch();
+		console.log("disk done");
 	}
 	if (line === "presence") {
 		await chatd.presencePass();

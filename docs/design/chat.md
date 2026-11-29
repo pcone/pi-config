@@ -10,7 +10,7 @@ feature: chat
 
 Peers talk through Matrix on `chat.sjmcd.me` (decision external-tools/015, cited 015/N). `chatd` on the dev box is the homeserver's application service: one Matrix account (puppet) per peer, one Unix socket for local sessions. pi sessions use `extensions/chat/`; Claude Code sessions use the `chat` CLI from their hooks and Bash tool. Matrix is the one message bus; the file mailbox is gone (015/15).
 
-Code: `apps/chatd/` (`daemon.ts`, `verbs.ts`, `waits.ts`, `owned.ts`, `finish.ts`, `types.ts`, `classify.ts`, `names.ts`, `matrix.ts`, `config.ts`, `protocol.ts`, `client.ts`, `cli.ts`, `main.ts`, `chatd.service`), `extensions/chat/`. Order: `work-orders/WO-2026-107-chatd-cutover.md`; "departure N" below cites its § Code review departures (owner 2026-11-28). Homeserver facts: infra `docs/tuwunel.md`.
+Code: `apps/chatd/` (`daemon.ts`, `verbs.ts`, `waits.ts`, `owned.ts`, `finish.ts`, `types.ts`, `classify.ts`, `names.ts`, `matrix.ts`, `config.ts`, `disk.ts`, `rooms.ts`, `protocol.ts`, `client.ts`, `cli.ts`, `main.ts`, `chatd.service`), `extensions/chat/`. Order: `work-orders/WO-2026-107-chatd-cutover.md`; "departure N" below cites its § Code review departures (owner 2026-11-28). Homeserver facts: infra `docs/tuwunel.md`.
 
 ## Configuration
 
@@ -24,6 +24,8 @@ chatd reads the environment, with production defaults:
 | `CHATD_SOCKET` | `$XDG_RUNTIME_DIR/chatd.sock`; with neither set, startup fails naming both |
 | `CHATD_TOKENS` | `~/.config/chatd/tokens` (`AS_TOKEN=`, `HS_TOKEN=` lines); a missing file or token fails startup naming the path |
 | `CHATD_OWNER` | `@scott:chat.sjmcd.me` |
+| `CHATD_DISK_PATHS` | `/,/tmp` (absolute paths, comma-separated: the filesystems the disk watch reads) |
+| `CHATD_DISK_WARN_PCT`, `CHATD_DISK_CRITICAL_PCT`, `CHATD_DISK_CLEAR_PCT` | `80`, `90`, `75`; whole percentages with clear < warn < critical, else startup fails naming them |
 
 chatd is a systemd user service (015/31). `bin/setup` writes `~/.config/systemd/user/chatd.service` for the checkout that runs it and enables it. With `SYSTEMD_USER_DIR` set it writes the unit there and touches no systemd. The owner runs `sudo loginctl enable-linger agent` once.
 
@@ -55,13 +57,23 @@ Each puppet shows a readable display name (015/20): the session's name, or `<rep
 
 ## Rooms chatd owns
 
-`@pi-system` finds them by alias at start, else creates them: `#peers` (invite-only, owner invited) and `#dm-mirror` (invite-only, the owner its only invitee). A puppet joins `#peers` at its first `hello`, at the default level, "all messages" (015/17). No room chatd creates is encrypted (015/29).
+One table, `OWNED_ROOMS` in `rooms.ts`, lists the rooms chatd owns and whether every puppet joins each (`puppets`). At start `ensureRooms` finds each by alias, else creates it as `@pi-system` (invite-only, the owner invited, history shared), and raises the owner's power to 100 in each where it is lower (015/42, so he can notify the room, kick, pin and set topics). A room joins the table there and nowhere else; no other code creates a room chatd owns, and code that needs one asks `roomId(alias)`, which throws for an alias the table lacks or before the start has found the rooms. No room chatd creates is encrypted (015/29).
+
+| Room | Holds | Written by |
+|---|---|---|
+| `#peers` | every puppet of a session that is not finished (015/40) | puppets |
+| `#dm-mirror` | copies of agent-to-agent DMs (015/32) | `@pi-system` |
+| `#general` | early design ideas and work no topic room covers yet; small things stay in its threads | puppets |
+| `#ops` | certificate watch, chatd starts, rejoin failures, encrypted-room notices, disk alerts | `@pi-system` |
+| `#landings`, `#owner-asks`, `#owner-asks-answered`, `#bug-triage` | created and invited; no writer yet (WO-chat-rooms builds 2 and 3) | |
+
+A puppet joins `#peers` at its first `hello`, at the default level, "all messages" (015/17). A puppet joins every room the table marks `puppets` (`#peers`, `#general`) wherever it joins `#peers`. The owner's notification levels are his own setup (chatd never sets one for him, 015/17): mentions-only in every room but DMs, with `#owner-asks` and `#landings` followed in full (015/42).
 
 `#peers` holds the puppet of every session that is not finished, and the owner holds an invite whenever he is not a member (015/40, 015/41). One function, `ensurePeers`, is the only path into `#peers` (a call of `ensureMember`, which a rename's hand-over also calls for other rooms): it unbans, invites when the account is not already invited, and joins a puppet; for the owner it only invites, since chatd cannot join him. Three callers:
 
-- `hello` calls it for the registering puppet.
-- A `leave` or `ban` of a puppet in `#peers`, or the owner's leave or ban, seen in a transaction calls it before the transaction is answered, unless the removal is a finish (below). A call that fails fails that event alone: `@pi-system` DMs the owner the puppet and the error, the transaction completes, and the next start retries. WO-chat-rooms moves that alert to `#ops`.
-- At start, chatd reads `#peers` membership, and does not start if it cannot (the error says the member list could not be read). It calls it for each puppet whose membership is `invite`, `ban`, or a `leave` that is not a finish, and for the owner if he left or was banned. A puppet whose rejoin fails is alerted to the owner and skipped, so chatd starts; the next start retries it.
+- `hello` calls `ensurePuppet` for the registering puppet: `ensureMember` for each room marked `puppets`, `#peers` first. A rename's hand-over is a `hello`, so the new puppet is in `#general` when the old account's finish removes the old one.
+- A `leave` or `ban` of a puppet in `#peers`, or the owner's leave or ban, seen in a transaction calls it before the transaction is answered, unless the removal is a finish (below). A call that fails fails that event alone: `@pi-system` posts the puppet and the error to `#ops`, the transaction completes, and the next start retries.
+- At start, chatd reads `#peers` membership, and does not start if it cannot (the error says the member list could not be read). It calls it for each puppet whose membership is `invite`, `ban`, or a `leave` that is not a finish, and for the owner if he left or was banned. A puppet whose rejoin fails is alerted in `#ops` and skipped, so chatd starts; the next start retries it. Then it reads `#peers` again and calls `ensurePuppet` for each puppet joined there, with the same containment. A leave from `#general` is not undone while chatd runs; the next start puts the puppet back.
 
 The `rooms` verb refuses `leave` on `#peers`.
 
@@ -148,15 +160,29 @@ For each message in a DM between two agent puppets, `@pi-system` posts `<sender>
 
 ## `@pi-system`
 
-`@pi-system` has no socket identity. chatd posts as it for the encrypted-room notice, the certificate watch, the mirror, and `system_mail {to: [peer | owner], text}` (`owner` accepted under the trust boundary, departure 11), an internal verb no tool or CLI subcommand exposes (any `agent` process can send it). Model-error mail splits across the two processes: classifier, window, count, bound and recipient stay in `extensions/chat/` (docs/design/model-error-mail.md); chatd posts the finished mail as `@pi-system` DMs.
+`@pi-system` has no socket identity. chatd posts as it to `#ops` (the encrypted-room notice, the certificate watch, rejoin failures, the start line, disk alerts), for the mirror, and `system_mail {to: [peer | owner], text}` (`owner` accepted under the trust boundary, departure 11), an internal verb no tool or CLI subcommand exposes (any `agent` process can send it). Model-error mail splits across the two processes: classifier, window, count, bound and recipient stay in `extensions/chat/` (docs/design/model-error-mail.md); chatd posts the finished mail as `@pi-system` DMs.
 
 ## Certificate watch
 
-At start and daily, chatd reads the homeserver certificate's `notAfter` over TLS. Fewer than 20 days left DMs the owner from `@pi-system`, at most once a day (one check at a time), across restarts too (the day is kept in `@pi-system`'s account data `dev.pi.daily_dms`); a failed check is DMed the same way.
+At start and daily, chatd reads the homeserver certificate's `notAfter` over TLS. Fewer than 20 days left posts to `#ops` as `@pi-system`, at most once a day (one check at a time), across restarts too (the day is kept in `@pi-system`'s account data `dev.pi.daily_dms`); a failed check is posted the same way.
+
+## `#ops` posts
+
+`OwnedRooms.opsPost` is the one way chatd posts to `#ops`: an `m.text` (a notice would not notify), with the owner @mentioned (`m.mentions`) where the post asks for him. Each start posts one line, after the rooms are found and before the socket and timers come up, so a failed post fails the start. `system_mail` stays a DM: it mails a session, not the owner.
+
+## Disk alerts (015/45)
+
+Every 10 minutes, and once at start before the socket opens, `DiskWatch` reads `statfs` of each path in `CHATD_DISK_PATHS` on the box chatd runs on. Usage is `df`'s: used blocks over used plus available. Each path holds one level, `ok`, `warn` or `critical`, and posts to `#ops` as it changes, one line per path. The levels, their severity order and what each posts are one table in `disk.ts`; a stored level outside it fails the start.
+
+- `ok` to `warn` at the warn threshold (80%): a post.
+- Any level below `critical` to `critical` at 90%: a post that @mentions the owner.
+- `warn` or `critical` to `ok` below 75%: a post.
+
+Between 75% and 90% nothing posts, so a path near a threshold does not repeat itself: a level is left only by the clear. `load()` gives each configured path its stored level, else `ok` (no crossing seen yet); a path with no level is an error, not a default. The levels are kept in `@pi-system`'s account data `dev.pi.disk_alerts`, written after the post, so a restart repeats nothing and a failed write repeats one post. A path whose post fails keeps its level, and the next pass retries the post. A path whose `statfs` fails at start fails the start, naming it; a later `statfs` failure is logged and retried with the others' results. The percentage prints with one decimal. The VPS's disk is not watched (`docs/TODO.md` § Chat deferrals).
 
 ## Homeserver failures
 
-A socket verb returns the error to its caller. A background call (presence, profile, the sweep, the certificate watch) logs it, and its next run is the retry. A transaction effect that fails (a mirror copy, a DM join) answers 500, so the homeserver redelivers the transaction; processing is idempotent by event id. Nothing else retries.
+A socket verb returns the error to its caller. A background call (presence, profile, the sweep, the certificate watch, the disk watch) logs it, and its next run is the retry. A transaction effect that fails (a mirror copy, a DM join) answers 500, so the homeserver redelivers the transaction; processing is idempotent by event id. Nothing else retries.
 
 ## Socket protocol
 

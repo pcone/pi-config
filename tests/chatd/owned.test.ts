@@ -13,7 +13,7 @@ const SYSTEM = `@pi-system:${SERVER}`;
 const OWNER = `@scott:${SERVER}`;
 const PUPPET = `@pi-puppet:${SERVER}`;
 
-/** A Core whose homeserver records the calls `ensurePeers` makes; `failEnsure` makes its first read throw, and `failAlert` makes the owner DM throw. */
+/** A Core whose homeserver records the calls `ensurePeers` makes; `failEnsure` makes its first read throw, and `failAlert` makes the post to `#ops` throw. */
 function stubCore(opts: { failEnsure?: boolean; failAlert?: boolean; failFor?: string; failMembers?: boolean; state?: string; members?: Record<string, { membership: string; sender: string; reason?: string }> } = {}) {
 	const calls: string[] = [];
 	const logs: string[] = [];
@@ -30,6 +30,11 @@ function stubCore(opts: { failEnsure?: boolean; failAlert?: boolean; failFor?: s
 		invite: async () => void calls.push("invite"),
 		join: async () => void calls.push("join"),
 		unban: async () => void calls.push("unban"),
+		// The only send is the alert to `#ops`.
+		send: async () => {
+			calls.push("alert");
+			if (opts.failAlert) throw new Error("no ops post");
+		},
 	};
 	const core = {
 		hs,
@@ -38,11 +43,8 @@ function stubCore(opts: { failEnsure?: boolean; failAlert?: boolean; failFor?: s
 		peersRoom: "!peers:test.local",
 		log: (line: string) => logs.push(line),
 		serial: <T>(_key: string, fn: () => Promise<T>) => fn(),
-		directRoom: async () => {
-			calls.push("alert");
-			if (opts.failAlert) throw new Error("no owner DM");
-			throw new Error("stub: no DM room");
-		},
+		roomId: (alias: string) => `!${alias}:test.local`,
+		deps: {},
 	} as unknown as Core;
 	return { owned: new OwnedRooms(core), calls, logs };
 }
@@ -56,7 +58,7 @@ describe("OwnedRooms.undoRemoval", () => {
 		await owned.undoRemoval(member(PUPPET, "leave", OWNER));
 		expect(calls).toEqual([`state ${PUPPET}`, "alert"]);
 		expect(logs.some((l) => l.includes("could not put") && l.includes("homeserver down"))).toBe(true);
-		expect(logs.some((l) => l.includes("could not alert the owner") && l.includes("no owner DM"))).toBe(true);
+		expect(logs.some((l) => l.includes("could not alert #ops") && l.includes("no ops post"))).toBe(true);
 	});
 
 	it("a leave carrying the finish reason is a finish whether `@pi-system` kicked or the puppet left itself; any other leave is undone", async () => {

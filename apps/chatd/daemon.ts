@@ -19,7 +19,9 @@ import type { Config } from "./config.ts";
 import { Homeserver, HomeserverError, type MatrixEvent, replyToOf } from "./matrix.ts";
 import { SYSTEM_LOCALPART, SYSTEM_NAME, localOf, localpart, peerName, userId, validatePeerName } from "./names.ts";
 import { Finisher, STALE_SWEEP_MS, isUnnamed, recordsProcess } from "./finish.ts";
+import { DISK_PASS_MS, DiskWatch } from "./disk.ts";
 import { MIRROR_SWEEP_MS, OwnedRooms } from "./owned.ts";
+import type { OwnedAlias } from "./rooms.ts";
 import { type AckResult, ChatError, type Hello, type HelloResult, type PeerEntry, type Pushed } from "./protocol.ts";
 import { type Conn, type Core, DAY_MS, DEFERRED, type Deps, type Queued, type Registration, SHARED_HISTORY } from "./types.ts";
 import { Verbs } from "./verbs.ts";
@@ -55,6 +57,7 @@ export class Chatd implements Core {
 	private readonly verbs: Verbs;
 	private readonly waits: Waits;
 	private readonly owned: OwnedRooms;
+	private readonly disk: DiskWatch;
 	private readonly finisher: Finisher;
 	private regs = new Map<string, Registration>();
 	private processed = new Set<string>();
@@ -71,8 +74,7 @@ export class Chatd implements Core {
 	private presence = new Map<string, { want: "online" | "offline"; status: string; written?: string }>();
 	private connSeq = 0;
 	private conns = new Set<Conn>();
-	peersRoom = "";
-	mirrorRoom = "";
+	private roomIds?: Record<OwnedAlias, string>;
 	private http?: ReturnType<typeof Bun.serve>;
 	private server?: Server;
 	private timers: ReturnType<typeof setInterval>[] = [];
@@ -87,6 +89,7 @@ export class Chatd implements Core {
 		this.systemUser = userId(SYSTEM_LOCALPART, config.serverName);
 		this.kinds.set(this.systemUser, "system");
 		this.owned = new OwnedRooms(this);
+		this.disk = new DiskWatch(this, this.owned);
 		this.finisher = new Finisher(this);
 		this.verbs = new Verbs(this, this.owned);
 		this.waits = new Waits(this);
@@ -101,9 +104,12 @@ export class Chatd implements Core {
 		await this.hs.setProfileField(this.systemUser, "dev.pi.kind", "system");
 		this.systemDirect = (await this.hs.accountData<Record<string, string[]>>(this.systemUser, "m.direct")) ?? {};
 		await this.owned.loadDailyDms();
-		this.peersRoom = await this.owned.room("peers", [this.config.owner]);
+		await this.disk.load();
+		this.roomIds = await this.owned.ensureRooms();
 		await this.owned.reconcilePeers();
-		this.mirrorRoom = await this.owned.room("dm-mirror", [this.config.owner]);
+		// A failed post or an unreadable disk path fails the start here, before the socket and the timers exist.
+		await this.owned.opsPost(`chatd started, socket ${this.config.socket}, appservice ${this.config.listen.host}:${this.config.listen.port}.`);
+		this.logDiskFailures(await this.disk.run(true));
 		// Before the socket opens: a client that connects finds its session registered.
 		await this.restoreClaudeSessions();
 		this.http = Bun.serve({
@@ -115,9 +121,24 @@ export class Chatd implements Core {
 		this.timers.push(setInterval(() => void this.presencePass(), this.deps.presencePassMs ?? PRESENCE_PASS_MS));
 		this.timers.push(setInterval(() => void this.sweepMirror(), this.deps.sweepMs ?? MIRROR_SWEEP_MS));
 		this.timers.push(setInterval(() => void this.certificateWatch(), DAY_MS));
+		this.timers.push(setInterval(() => void this.diskWatch(), this.deps.diskPassMs ?? DISK_PASS_MS));
 		this.timers.push(setInterval(() => void this.finisher.sweepStale().catch((err) => this.log(`chatd: stale sweep failed; the next pass retries: ${(err as Error).message}`)), this.deps.staleSweepMs ?? STALE_SWEEP_MS));
 		void this.certificateWatch();
 		this.log(`chatd: listening on ${this.config.socket} and ${this.config.listen.host}:${this.config.listen.port}`);
+	}
+
+	roomId(alias: OwnedAlias): string {
+		const id = this.roomIds?.[alias];
+		if (!id) throw new Error(`chatd: room #${alias} is not set up (the start has not found the owned rooms)`);
+		return id;
+	}
+
+	get peersRoom(): string {
+		return this.roomId("peers");
+	}
+
+	get mirrorRoom(): string {
+		return this.roomId("dm-mirror");
 	}
 
 	/** Test and ops entry points: the mirror sweep and the certificate watch run on their own timers too. */
@@ -127,6 +148,15 @@ export class Chatd implements Core {
 
 	certificateWatch(): Promise<void> {
 		return this.owned.certificateWatch();
+	}
+
+	/** The disk pass: on its own timer, and here for a row. A path that fails is logged; the next pass retries it. */
+	async diskWatch(): Promise<void> {
+		this.logDiskFailures(await this.disk.run(false));
+	}
+
+	private logDiskFailures(failed: string[]): void {
+		for (const f of failed) this.log(`chatd: disk watch: ${f}; the next pass retries`);
 	}
 
 	/** Both finish passes at once (015/41): the test entry point. Process exits run in each presence pass, the 3-day mark hourly. */
@@ -270,8 +300,7 @@ export class Chatd implements Core {
 	private async onEncrypted(e: MatrixEvent): Promise<void> {
 		this.log(`chatd: encrypted event in ${e.room_id} not delivered (agent rooms are unencrypted, 015/29)`);
 		if (this.encryptedNotified.has(e.room_id)) return;
-		await this.owned.systemDm(
-			this.config.owner,
+		await this.owned.opsPost(
 			`An encrypted message was sent in ${await this.roomLabel(e.room_id)} (${e.room_id}). Agent rooms are unencrypted and agents cannot read encrypted messages, so it was not delivered.`,
 		);
 		this.encryptedNotified.add(e.room_id);
@@ -822,7 +851,7 @@ export class Chatd implements Core {
 		// The session's process: a subagent or unnamed pi session finishes when it exits (015/41); a Claude session is restored from it at chatd's start. The token was checked readable at hello.
 		await this.finisher.recordProcess(user, this.recordedProcess(peer, h));
 		if (h.model) await this.hs.setProfileField(user, "dev.pi.model", h.model);
-		await this.owned.ensurePeers(user);
+		await this.owned.ensurePuppet(user);
 		reg.mdirect = (await this.hs.accountData<Record<string, string[]>>(user, "m.direct")) ?? {};
 		for (const rooms of Object.values(reg.mdirect)) for (const r of rooms) reg.directRooms.add(r);
 		for (const rule of (await this.hs.pushRules(user)).global?.room ?? []) {

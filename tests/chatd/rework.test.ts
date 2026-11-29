@@ -20,7 +20,7 @@ import { ClaudeProcess } from "../chat-behaviour/claude-process.ts";
 import { type TestChatd, startChatdWithHomeserver } from "../helpers/chatd.ts";
 import { childEnv, scrubSubagentEnv } from "../helpers/subagent-env.ts";
 import { TUWUNEL_PLATFORM_OK, ownerLogin } from "../helpers/tuwunel.ts";
-import { asCall, connectPeer, ownerCall, q, quiet, uniq } from "./harness.ts";
+import { asCall, connectPeer, ownerCall, q, quiet, roomPosts, uniq } from "./harness.ts";
 
 /** The pinned Tuwunel runs on Linux x86_64 only; elsewhere these rows skip. */
 const chatRows = TUWUNEL_PLATFORM_OK ? describe : describe.skip;
@@ -458,18 +458,12 @@ chatRows("LOWs pinned", () => {
 		b.close();
 	}, 30_000);
 
-	it("the certificate DM is once a day across a chatd restart", async () => {
+	it("the certificate post to #ops is once a day across a chatd restart", async () => {
 		const day = 86_400_000;
-		const sys = `@pi-system:${t.hs.serverName}`;
-		const certDms = async () => {
-			const room = (await asCall(t, "GET", `/_matrix/client/v3/user/${q(sys)}/account_data/m.direct`, sys)).json[t.hs.owner.userId]?.[0];
-			if (!room) return 0;
-			const chunk = (await asCall(t, "GET", `/_matrix/client/v3/rooms/${q(room)}/messages?dir=b&limit=100`, sys)).json.chunk as MatrixEvent[];
-			return chunk.filter((e) => String(e.content.body ?? "").includes("certificate expires")).length;
-		};
+		const certDms = async () => (await roomPosts(t, "ops")).filter((p) => p.body.includes("certificate expires")).length;
 		const env = { TEST_CERT_NOT_AFTER: new Date(Date.now() + 10 * day).toISOString() };
 		await t.restart(env);
-		await until(async () => ((await certDms()) > 0 ? true : undefined), 10_000, "the first DM");
+		await until(async () => ((await certDms()) > 0 ? true : undefined), 10_000, "the first post");
 		const n = await certDms();
 		await t.restart(env);
 		await t.control("cert");

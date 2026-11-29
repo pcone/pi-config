@@ -9,6 +9,7 @@ import type { Level } from "./classify.ts";
 import type { Config } from "./config.ts";
 import type { Homeserver, MatrixEvent } from "./matrix.ts";
 import type { ClientKind, PeerEntry, Pushed } from "./protocol.ts";
+import type { OwnedAlias } from "./rooms.ts";
 
 export const DAY_MS = 86_400_000;
 /** Rooms chatd and agents create keep their history readable to later members (WO-2026-107 departure 4). */
@@ -28,6 +29,11 @@ export interface Deps {
 	/** Test seams for the schedules. */
 	presencePassMs?: number;
 	sweepMs?: number;
+	diskPassMs?: number;
+	/** Test seam: fail this many `#ops` posts, so a row can see what a failed post leaves. */
+	failOpsPosts?: { times: number };
+	/** Test seam: the filesystem's block counts, as `statfs` answers them. */
+	statfs?: (path: string) => Promise<{ blocks: number; bfree: number; bavail: number }>;
 	/** Test seam: hold each ack this long, so two readers can take one event. */
 	ackDelayMs?: number;
 	/** Test seam: the interval of the 3-day sweep. */
@@ -98,6 +104,8 @@ export interface Core {
 	readonly log: (line: string) => void;
 	readonly peersRoom: string;
 	readonly mirrorRoom: string;
+	/** The id of a room of the table in `rooms.ts`; throws before the start has found the rooms. */
+	roomId(alias: OwnedAlias): string;
 	senderLabel(id: string): string;
 	render(reg: Registration, e: MatrixEvent): Promise<Pushed>;
 	roomLabel(room: string, ...readers: string[]): Promise<string>;

@@ -1,12 +1,14 @@
 /**
- * The rooms chatd owns and the posts it makes as `@pi-system`: `#peers` and
- * `#dm-mirror` (found by alias, else created), the agent-DM mirror and its
- * sweep, and the certificate watch.
+ * The rooms chatd owns and the posts it makes as `@pi-system`: the table of
+ * owned rooms (found by alias, else created, the owner at power 100), the
+ * `#peers` and `#general` membership paths, the agent-DM mirror and its
+ * sweep, the certificate watch, and the posts to `#ops`.
  */
 
 import { randomUUID } from "node:crypto";
 import type { MatrixEvent } from "./matrix.ts";
 import { localOf } from "./names.ts";
+import { OWNED_ALIASES, OWNER_POWER, type OwnedAlias, PUPPET_ROOMS, roomLabel } from "./rooms.ts";
 import { type Core, DAY_MS, FINISH_REASON, SHARED_HISTORY } from "./types.ts";
 
 export const MIRROR_SWEEP_MS = 3_600_000;
@@ -15,7 +17,7 @@ export const CERT_MIN_DAYS = 20;
 
 export class OwnedRooms {
 	private dmPairs = new Map<string, [string, string] | null>();
-	/** Day of the last owner DM per key, kept in `@pi-system`'s account data `dev.pi.daily_dms` so a restart does not repeat it. */
+	/** Day of the last `#ops` post per key, kept in `@pi-system`'s account data `dev.pi.daily_dms` so a restart does not repeat it. */
 	private dailyDms: Record<string, number> = {};
 
 	constructor(private readonly core: Core) {}
@@ -25,8 +27,21 @@ export class OwnedRooms {
 		this.dailyDms = (await hs.accountData<Record<string, number>>(systemUser, "dev.pi.daily_dms")) ?? {};
 	}
 
-	/** Find a room chatd owns by its alias, or create it as `@pi-system`. Never encrypted (015/29). */
-	async room(alias: string, invite: string[]): Promise<string> {
+	/**
+	 * At start: every room of the table (`rooms.ts`) is found or created, and the owner's
+	 * power in each is raised to 100 where it is lower. The one path that creates a room chatd owns.
+	 */
+	async ensureRooms(): Promise<Record<OwnedAlias, string>> {
+		const ids = {} as Record<OwnedAlias, string>;
+		for (const alias of OWNED_ALIASES) {
+			ids[alias] = await this.findOrCreate(alias);
+			await this.ensureOwnerPower(ids[alias], alias);
+		}
+		return ids;
+	}
+
+	/** Find a room by its alias, or create it as `@pi-system` with the owner invited and at power 100. Never encrypted (015/29). */
+	private async findOrCreate(alias: OwnedAlias): Promise<string> {
 		const { hs, config, systemUser, log } = this.core;
 		const full = `#${alias}:${config.serverName}`;
 		const found = await hs.resolveAlias(full);
@@ -35,11 +50,25 @@ export class OwnedRooms {
 			room_alias_name: alias,
 			name: alias,
 			preset: "private_chat",
-			invite,
+			invite: [config.owner],
 			initial_state: SHARED_HISTORY,
+			// The creator's power is implicit (room version 12 refuses it in `users`).
+			power_level_content_override: { users: { [config.owner]: OWNER_POWER } },
 		});
 		log(`chatd: created ${full}`);
 		return room;
+	}
+
+	/** The owner's entry in a room's power levels is at least 100; a lower one (or his default level) is raised, the rest of the event kept. */
+	private async ensureOwnerPower(room: string, alias: OwnedAlias): Promise<void> {
+		const { hs, config, systemUser, log } = this.core;
+		const levels = await hs.stateEvent<{ users?: Record<string, number>; users_default?: number }>(systemUser, room, "m.room.power_levels");
+		if (!levels) throw new Error(`chatd cannot start: #${alias} (${room}) has no m.room.power_levels`);
+		// An absent entry means the room's `users_default` (Matrix spec), 0 when that is absent too.
+		const held = levels.users?.[config.owner] ?? levels.users_default ?? 0;
+		if (held >= OWNER_POWER) return;
+		await hs.putState(systemUser, room, "m.room.power_levels", { ...levels, users: { ...levels.users, [config.owner]: OWNER_POWER } });
+		log(`chatd: raised the owner to power ${OWNER_POWER} in #${alias} (was ${held})`);
 	}
 
 	/**
@@ -50,6 +79,15 @@ export class OwnedRooms {
 	 */
 	ensurePeers(user: string): Promise<void> {
 		return this.ensureMember(this.core.peersRoom, this.core.systemUser, user, user !== this.core.config.owner);
+	}
+
+	/**
+	 * Put a puppet in every room the table marks for puppets (`#peers`, `#general`; 015/42):
+	 * invited and joined as `@pi-system`. Runs at a hello (a rename's hand-over is one) and in
+	 * the start's reconcile. A finish removes the puppet from them with its other rooms.
+	 */
+	async ensurePuppet(user: string): Promise<void> {
+		for (const alias of PUPPET_ROOMS) await this.ensureMember(this.core.roomId(alias), this.core.systemUser, user, true);
 	}
 
 	/**
@@ -72,7 +110,7 @@ export class OwnedRooms {
 	/**
 	 * At start: every puppet whose `#peers` membership is `invite`, `ban`, or a
 	 * `leave` that is not a `session finished` removal is put back, and the owner
-	 * is re-invited if he left (015/41).
+	 * is re-invited if he left (015/41). Then every puppet joined in `#peers` is put in the other puppet rooms.
 	 */
 	async reconcilePeers(): Promise<void> {
 		const { hs, systemUser, peersRoom, config } = this.core;
@@ -81,7 +119,7 @@ export class OwnedRooms {
 			members = await hs.memberships(systemUser, peersRoom);
 		} catch (err) {
 			// chatd cannot tell who left `#peers`, so it does not start (015/41).
-			throw new Error(`chatd cannot start: the member list of #peers could not be read: ${(err as Error).message}`);
+			throw new Error(`chatd cannot start: the member list of ${roomLabel("peers")} could not be read: ${(err as Error).message}`);
 		}
 		for (const [user, m] of Object.entries(members)) {
 			const lapsed =
@@ -93,7 +131,16 @@ export class OwnedRooms {
 			try {
 				await this.ensurePeers(user);
 			} catch (err) {
-				await this.rejoinFailed(user, "at start", err);
+				await this.rejoinFailed(user, roomLabel("peers"), "at start", err);
+			}
+		}
+		// Read again: the membership after the restore is what the other puppet rooms follow.
+		for (const [user, m] of Object.entries(await hs.memberships(systemUser, peersRoom))) {
+			if (!this.isPuppet(user) || m.membership !== "join") continue;
+			try {
+				await this.ensurePuppet(user);
+			} catch (err) {
+				await this.rejoinFailed(user, PUPPET_ROOMS.map(roomLabel).join(" and "), "at start", err);
 			}
 		}
 	}
@@ -122,23 +169,32 @@ export class OwnedRooms {
 		try {
 			await this.ensurePeers(user);
 		} catch (err) {
-			await this.rejoinFailed(user, `after a ${membership}`, err);
+			await this.rejoinFailed(user, roomLabel("peers"), `after a ${membership}`, err);
 		}
 	}
 
-	/** A rejoin failed: log it and tell the owner; a failure to tell is logged too, so the event or the start goes on. */
-	private async rejoinFailed(user: string, when: string, err: unknown): Promise<void> {
-		this.core.log(`chatd: could not put ${user} back in #peers ${when}: ${(err as Error).message}`);
+	/** A rejoin failed: log it and post to `#ops`; a failure to post is logged too, so the event or the start goes on. */
+	private async rejoinFailed(user: string, room: string, when: string, err: unknown): Promise<void> {
+		this.core.log(`chatd: could not put ${user} back in ${room} ${when}: ${(err as Error).message}`);
 		try {
-			await this.alert(`chatd could not put ${user} back in #peers ${when}: ${(err as Error).message}. The next start retries it.`);
+			await this.opsPost(`chatd could not put ${user} back in ${room} ${when}: ${(err as Error).message}. The next start retries it.`);
 		} catch (alertErr) {
-			this.core.log(`chatd: could not alert the owner about ${user}: ${(alertErr as Error).message}`);
+			this.core.log(`chatd: could not alert #ops about ${user}: ${(alertErr as Error).message}`);
 		}
 	}
 
-	/** Tell the owner something needs him. WO-chat-rooms moves this to `#ops`: change this one line. */
-	alert(text: string): Promise<void> {
-		return this.systemDm(this.core.config.owner, text);
+	/** Post a line to `#ops` as `@pi-system` (015/42); `mention` also notifies the owner. */
+	async opsPost(text: string, mention = false): Promise<void> {
+		const seam = this.core.deps.failOpsPosts;
+		if (seam && seam.times > 0) {
+			seam.times--;
+			throw new Error("test seam: the #ops post fails");
+		}
+		const { hs, systemUser, config } = this.core;
+		const body = mention ? `${config.owner} ${text}` : text;
+		const content: Record<string, unknown> = { msgtype: "m.text", body };
+		if (mention) content["m.mentions"] = { user_ids: [config.owner] };
+		await hs.send(systemUser, this.core.roomId("ops"), content, randomUUID());
 	}
 
 	/** A DM room between two agent puppets, as `directRoom` creates it. */
@@ -146,17 +202,18 @@ export class OwnedRooms {
 		this.dmPairs.set(room, pair);
 	}
 
+	/** A DM from `@pi-system` to a session. The owner is told in `#ops`, not here. */
 	async systemDm(to: string, text: string): Promise<void> {
 		const room = await this.core.directRoom(this.core.systemUser, to);
 		await this.core.hs.send(this.core.systemUser, room, { msgtype: "m.text", body: text }, randomUUID());
 	}
 
 	/** One at a time: the watch at start and a later run must not both pass the day check. */
-	private dailyOwnerDm(key: string, text: string): Promise<void> {
+	private dailyOpsPost(key: string, text: string): Promise<void> {
 		return this.core.serial("daily-dm", async () => {
 			const day = Math.floor(this.core.now() / DAY_MS);
 			if (this.dailyDms[key] === day) return;
-			await this.systemDm(this.core.config.owner, text);
+			await this.opsPost(text);
 			this.dailyDms = { ...this.dailyDms, [key]: day };
 			await this.core.hs.putAccountData(this.core.systemUser, "dev.pi.daily_dms", this.dailyDms);
 		});
@@ -216,7 +273,7 @@ export class OwnedRooms {
 		return redacted;
 	}
 
-	/** At start and daily: fewer than 20 days on the homeserver's certificate, or a failed check, DMs the owner. */
+	/** At start and daily: fewer than 20 days on the homeserver's certificate, or a failed check, posts to `#ops`. */
 	async certificateWatch(): Promise<void> {
 		const { config, deps } = this.core;
 		try {
@@ -224,18 +281,18 @@ export class OwnedRooms {
 			try {
 				notAfter = await deps.checkCertificate();
 			} catch (err) {
-				await this.dailyOwnerDm("cert-failed", `The certificate check for ${config.serverName} failed: ${(err as Error).message}`);
+				await this.dailyOpsPost("cert-failed", `The certificate check for ${config.serverName} failed: ${(err as Error).message}`);
 				return;
 			}
 			const days = (notAfter.getTime() - this.core.now()) / DAY_MS;
 			if (days < CERT_MIN_DAYS) {
-				await this.dailyOwnerDm(
+				await this.dailyOpsPost(
 					"cert",
 					`${config.serverName}'s certificate expires ${notAfter.toISOString()}: ${Math.floor(days)} days left (fewer than ${CERT_MIN_DAYS}).`,
 				);
 			}
 		} catch (err) {
-			this.core.log(`chatd: certificate watch could not DM the owner; tomorrow's run retries: ${(err as Error).message}`);
+			this.core.log(`chatd: certificate watch could not post to #ops; tomorrow's run retries: ${(err as Error).message}`);
 		}
 	}
 }
