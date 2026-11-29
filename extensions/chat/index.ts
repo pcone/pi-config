@@ -353,11 +353,18 @@ export default function (pi: ExtensionAPI) {
 		busy = true;
 	});
 
-	// The turn boundary: log what the run did with the broadcasts it was shown, then let the waiting ones in.
+	// The turn boundary: log what the run did with the broadcasts it was shown, report the turn end, then let the waiting ones in.
 	pi.on("agent_settled", async () => {
 		busy = false;
 		for (const s of shown.splice(0)) {
 			pi.appendEntry(BROADCAST_ENTRY, { room_id: s.room_id, thread: s.thread, events: s.events, decision: s.replied ? "replied" : "silent" });
+		}
+		// Before the acks of what this boundary lets in: chatd counts a turn end only after the broadcast it released was acked.
+		try {
+			await request("turn_end");
+		} catch (err) {
+			// A dropped connection reports itself on reconnect; the chain's wait covers the lost report.
+			if (client && !client.closed) notifyOnce(`chat: the turn-end report failed: ${(err as Error).message}`);
 		}
 		void deliver();
 	});

@@ -100,11 +100,11 @@ describe("classify: the push kind (015/46)", () => {
 	const inThread = { "m.relates_to": { rel_type: "m.thread", event_id: "$root" } };
 	const participants = { pushAll: [], thread: { participants: new Set(["@me:t", "@other:t"]), paused: false } };
 
-	it("a thread reply to a participant (arm 8) and an @room (arm 9) are broadcast; every other push arm is direct", () => {
-		expect(classify(event(inThread), "!r", me, participants)).toBe("broadcast");
-		expect(classify(event({ "m.mentions": { room: true } }), "!r", me, NO_PUSH_CONTEXT)).toBe("broadcast");
+	it("a thread reply to a participant (arm 8) and an @room (arm 9) are broadcasts, thread and room; every other push arm is direct", () => {
+		expect(classify(event(inThread), "!r", me, participants)).toBe("thread");
+		expect(classify(event({ "m.mentions": { room: true } }), "!r", me, NO_PUSH_CONTEXT)).toBe("room");
 		// A thread reply from a non-participant that is an @room: arm 9.
-		expect(classify(event({ ...inThread, "m.mentions": { room: true } }), "!r", me, { pushAll: [], thread: { participants: new Set(["@x:t"]), paused: false } })).toBe("broadcast");
+		expect(classify(event({ ...inThread, "m.mentions": { room: true } }), "!r", me, { pushAll: [], thread: { participants: new Set(["@x:t"]), paused: false } })).toBe("room");
 		// The direct arms: a DM, a mention (also inside a thread), a room's push list, an invite.
 		expect(classify(event({}), "!r", { ...me, isDirect: () => true }, NO_PUSH_CONTEXT)).toBe("direct");
 		expect(classify(event({ "m.mentions": { user_ids: ["@me:t"] } }), "!r", me, NO_PUSH_CONTEXT)).toBe("direct");
@@ -338,6 +338,30 @@ chatRows("the hold", () => {
 				return r.events.some((e) => e.body === "a held word") ? r : undefined;
 			}, 6_000, "the released broadcast in pending");
 			expect(later.events.find((e) => e.body === "a held word")!.delivery).toBe("followUp");
+		} finally {
+			await t.control("hold 0");
+		}
+		closeAll(a, cl);
+	}, 30_000);
+
+	it("a hand-over keeps a held broadcast held, and the new name gets it at the release", async () => {
+		const a = await connectPeer(t, uniq("a"));
+		const cl = await connectPeer(t, uniq("claude"), "claude");
+		const name = uniq("handover");
+		await a.req("rooms", { action: "create", name, invite: [cl.name] });
+		await cl.req("rooms", { action: "join", room: `#${name}` });
+		const root = await a.req<Sent>("send", { to: `#${name}`, text: "root" });
+		await cl.req("send", { to: `#${name}`, text: "claude joins", thread: root.event_id });
+		await tick();
+		await t.control("hold 1500");
+		try {
+			await a.req("send", { to: `#${name}`, text: "held over the rename", thread: root.event_id });
+			await Bun.sleep(200);
+			const renamed = await connectPeer(t, uniq("renamed"), "claude", { session: `${cl.name}-session` });
+			const early = await renamed.req<{ events: Pushed[] }>("pending");
+			expect(early.events.map((e) => e.body)).not.toContain("held over the rename");
+			await until(async () => ((await renamed.req<{ events: Pushed[] }>("pending")).events.some((e) => e.body === "held over the rename") ? true : undefined), 6_000, "the released broadcast under the new name");
+			renamed.close();
 		} finally {
 			await t.control("hold 0");
 		}

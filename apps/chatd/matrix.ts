@@ -96,6 +96,11 @@ export class Homeserver {
 		return this.call("PUT", `/_matrix/client/v3/profile/${q(user)}/displayname`, { as: user, body: { displayname: name } });
 	}
 
+	/** The puppet's typing notice in `room`: `timeoutMs` with `typing: true`, none with `false`. */
+	setTyping(user: string, room: string, typing: boolean, timeoutMs: number): Promise<unknown> {
+		return this.call("PUT", `/_matrix/client/v3/rooms/${q(room)}/typing/${q(user)}`, { as: user, body: typing ? { typing, timeout: timeoutMs } : { typing } });
+	}
+
 	setProfileField(user: string, key: string, value: string): Promise<unknown> {
 		return this.call("PUT", `/_matrix/client/v3/profile/${q(user)}/${q(key)}`, { as: user, body: { [key]: value } });
 	}

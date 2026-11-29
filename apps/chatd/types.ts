@@ -40,6 +40,10 @@ export interface Deps {
 	failReleases?: { times: number };
 	/** Test seam: the hold of one broadcast for one recipient, in ms; the default draws 5–30 s (`drawHold`). */
 	holdMs?: () => number;
+	/** Test seam: how long a wake chain waits on a released recipient's turn end, in ms; the default is `CHAIN_WAIT_MS`. */
+	chainWaitMs?: () => number;
+	/** Test seam: the wake chain's random draw, uniform in [0, 1); the default is `Math.random`. */
+	random?: () => number;
 	/** Test seam: the interval of the 3-day sweep. */
 	staleSweepMs?: number;
 	/** Test seam: hold every finish key this long once taken, so a hello and a finish can meet on it. */
@@ -55,6 +59,8 @@ export interface Conn {
 	socket: Socket;
 	reg?: Registration;
 	closed: boolean;
+	/** This connection has asked for a watch: a watch start, which ends a Claude session's turn, happens once per watch process. */
+	watched?: boolean;
 	send(msg: unknown): void;
 }
 
@@ -68,11 +74,12 @@ export interface Queued {
 	 */
 	pushed?: Pushed;
 	/**
-	 * A broadcast waiting out its hold (015/46): in the queue, so a re-offer finds it and a hand-over
-	 * moves it, but no session sees it and no ack takes it. `failures` counts releases that failed.
-	 * Not written to disk: a restart re-offers it from the backlog.
+	 * A broadcast not released yet (015/46): in the queue, so a re-offer finds it and a hand-over
+	 * moves it, but no session sees it and no ack takes it. A thread reply (arm 8) waits out its
+	 * `hold`, `failures` counting releases that failed; an `@room` (arm 9) waits for its root's
+	 * `chain` (`chain.ts`). Not written to disk: a restart re-offers it from the backlog.
 	 */
-	held?: { timer: ReturnType<typeof setTimeout>; failures: number };
+	held?: { by: "hold"; cancel: () => void; failures: number } | { by: "chain" };
 }
 
 /** The rendered event of a queue entry that is not held. */

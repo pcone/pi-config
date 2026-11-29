@@ -7,16 +7,22 @@
 import { type MatrixEvent, threadRootOf } from "./matrix.ts";
 
 /**
- * What `classify` decides: a push is `direct` or `broadcast` (arm 8 and arm 9), which chatd
- * holds and the session takes as a follow-up (docs/design/chat.md § Group discussion).
+ * What `classify` decides: a push is `direct`, or a broadcast the session takes as a follow-up
+ * (docs/design/chat.md § Group discussion): `thread` (arm 8), which chatd holds, or `room`
+ * (arm 9, `@room`), which its wake chain releases.
  */
-export type Verdict = "direct" | "broadcast" | "digest" | "none";
+export type Verdict = "direct" | "thread" | "room" | "digest" | "none";
 /** The verdicts that push; a pushed event is rendered, queued and delivered with one. */
-export type PushKind = Extract<Verdict, "direct" | "broadcast">;
+export type PushKind = Extract<Verdict, "direct" | "thread" | "room">;
 
 /** The push kind a verdict carries; undefined for a verdict that pushes nothing. */
 export function pushKindOf(v: Verdict): PushKind | undefined {
-	return v === "direct" || v === "broadcast" ? v : undefined;
+	return v === "direct" || v === "thread" || v === "room" ? v : undefined;
+}
+
+/** Arms 8 and 9: a push that never steers and whose label counts its thread (015/46). */
+export function isBroadcast(kind: PushKind): boolean {
+	return kind !== "direct";
 }
 export type PeerKind = "pi" | "claude" | "subagent" | "system";
 export type Level = "all" | "mentions";
@@ -117,9 +123,9 @@ export function classify(event: MatrixEvent, room: string, r: Recipient, ctx: Pu
 	if (verdict === "thread") {
 		if (ctx.thread.participants.size === 0) throw new Error(`classify: thread reply ${event.event_id} has no resolved participants`);
 		// A paused thread pushes nothing by this arm: the later arms decide.
-		if (ctx.thread.participants.has(r.userId) && !ctx.thread.paused) return "broadcast";
+		if (ctx.thread.participants.has(r.userId) && !ctx.thread.paused) return "thread";
 	} else if (verdict !== "later") return verdict;
-	if (mentions(event).room && r.kind !== "subagent") return "broadcast";
+	if (mentions(event).room && r.kind !== "subagent") return "room";
 	if (r.kind === "subagent") return "none";
 	return r.level(room) === "all" ? "digest" : "none";
 }
