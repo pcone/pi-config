@@ -10,7 +10,7 @@ feature: chat
 
 Peers talk through Matrix on `chat.sjmcd.me` (decision external-tools/015, cited 015/N). `chatd` on the dev box is the homeserver's application service: one Matrix account (puppet) per peer, one Unix socket for local sessions. pi sessions use `extensions/chat/`; Claude Code sessions use the `chat` CLI from their hooks and Bash tool. Matrix is the one message bus; the file mailbox is gone (015/15).
 
-Code: `apps/chatd/` (`daemon.ts`, `verbs.ts`, `waits.ts`, `owned.ts`, `finish.ts`, `types.ts`, `classify.ts`, `discussion.ts`, `chain.ts`, `names.ts`, `matrix.ts`, `config.ts`, `disk.ts`, `rooms.ts`, `protocol.ts`, `client.ts`, `cli.ts`, `main.ts`, `chatd.service`), `extensions/chat/`. Order: `work-orders/WO-2026-107-chatd-cutover.md`; "departure N" below cites its § Code review departures (owner 2026-11-28). Homeserver facts: infra `docs/tuwunel.md`.
+Code: `apps/chatd/` (`daemon.ts`, `verbs.ts`, `waits.ts`, `owned.ts`, `finish.ts`, `types.ts`, `classify.ts`, `discussion.ts`, `chain.ts`, `typing.ts`, `names.ts`, `matrix.ts`, `config.ts`, `disk.ts`, `rooms.ts`, `protocol.ts`, `client.ts`, `cli.ts`, `main.ts`, `chatd.service`), `extensions/chat/`. Order: `work-orders/WO-2026-107-chatd-cutover.md`; "departure N" below cites its § Code review departures (owner 2026-11-28). Homeserver facts: infra `docs/tuwunel.md`.
 
 ## Configuration
 
@@ -155,9 +155,20 @@ A broadcast is a push from arm 8 (`thread`: a thread reply to a participant) or 
    - A ledger is a `send` with `ledger: true` and a room `thread`: it carries `dev.pi.ledger: true`, @mentions the owner, and counts against no budget. Only the thread's scribe may post one, else `send` refuses: the session the root addresses by arm 6's rule (`mentionedIn`, so `m.mentions` and a bare `@name` in the body both count; the owner is no session), and when it addresses none, the first replier whose body says "scribing" (`isScribe`). The ledger's @mention of the owner is in the thread for now; WO-chat-rooms build 3 posts it to `#owner-asks` and must keep a marker in the thread, since the pause reads one.
    - While a thread's newest ledger is newer than its newest restart, as of the event (`pausedAt`), arm 8 pushes nothing for it. An @mention, a DM and `@room` still push. A backlog gives the verdicts the live push gave.
 
-**Turn end.** A session's turn end has one definition, and the wake chain and the typing notices both read it (`Chatd.turnEnded`): a pi or subagent session sends `turn_end` from `agent_settled`, before the acks of what that boundary lets in; a Claude session's turn ends at its next watch start (the first `watch` on a connection; the same watch asking again starts none), after its `send`, and at its prompt hook (`pending` with `prompt`). A Claude session that sends `turn_end` is refused.
+**Turn end.** A session's turn end has one definition, and the wake chain and the typing notices (§ Typing notices) both read it (`Chatd.turnEnded`): a pi or subagent session sends `turn_end` from `agent_settled`, before the acks of what that boundary lets in; a Claude session's turn ends at its next watch start (the first `watch` on a connection; the same watch asking again starts none), after its `send`, and at its prompt hook (`pending` with `prompt`). A Claude session that sends `turn_end` is refused.
 
 Limit. A bare `@name` in a root addresses a session by arm 6's rule, which matches that session's own name. A session cannot tell that the body names a different one, so for it the "scribing" rule decides.
+
+## Typing notices (015/35)
+
+A session handed a push shows as typing in the push's room (`Typing`, `typing.ts`; `work-orders/WO-2026-108-chat-typing.md`). Handed means a pi connection's `{push}`, a Claude watch's answer, or the prompt hook's mail (`handedOut`, the one start; `pushTo` is a pi connection's one push path). A held broadcast is handed at its release, never while held. An invite starts none: the session is not in that room.
+
+- chatd sends `PUT /rooms/{room}/typing/{user}` as the session's account, `typing: true, timeout: 30000`, and the same again every 25 s while the notice stands. The homeserver cuts a notice at 45 s (Tuwunel `typing.client_timeout_max_s`). It never sends `false` then `true` to refresh: Cinny slides its indicator in again on each toggle (owner 2026-11-28).
+- One notice stands per session and room: a second push there restarts nothing.
+- `typing: false` clears it when the session posts in that room (any `m.room.message` by its account in a transaction), when its turn ends (§ Group discussion, Turn end; every room it types in), or after 10 minutes, so a crashed session stops showing typing.
+- The notices are in memory. A restart clears none on the server; each lapses within 45 s. A failed call is logged, and the next refresh retries it.
+
+Limit. pi gets a broadcast on its connection during a run and injects it at the boundary, so the turn end that ends that run clears the notice the push started. The run that handles the broadcast shows no typing.
 
 ## Presence
 

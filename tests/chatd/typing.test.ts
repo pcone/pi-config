@@ -1,0 +1,212 @@
+/**
+ * WO-2026-108: a session handed a push shows as typing in its room until it
+ * posts there or its turn ends (015/35, docs/design/chat.md § Typing notices).
+ * The homeserver rows read the typing set from a member's sync; the timing rows
+ * drive `Typing` with the clock as a seam.
+ */
+
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import type { Pushed } from "../../apps/chatd/protocol.ts";
+import { TYPING_CAP_MS, TYPING_REFRESH_MS, TYPING_TIMEOUT_MS, Typing } from "../../apps/chatd/typing.ts";
+import { until } from "../chat-behaviour/bus.ts";
+import { type TestChatd, startChatdWithHomeserver } from "../helpers/chatd.ts";
+import { scrubSubagentEnv } from "../helpers/subagent-env.ts";
+import { TUWUNEL_PLATFORM_OK } from "../helpers/tuwunel.ts";
+import { type SocketPeer, asCall, connectPeer, q, quiet, uniq } from "./harness.ts";
+
+const chatRows = TUWUNEL_PLATFORM_OK ? describe : describe.skip;
+
+const restoreSubagentEnv = scrubSubagentEnv();
+afterAll(restoreSubagentEnv);
+
+let t: TestChatd;
+beforeAll(async () => {
+	if (!TUWUNEL_PLATFORM_OK) return;
+	t = await startChatdWithHomeserver();
+}, 60_000);
+afterAll(async () => {
+	if (!TUWUNEL_PLATFORM_OK) return;
+	await t.dispose();
+});
+
+interface Sent {
+	event_id: string;
+	room: string;
+}
+
+/** The accounts typing in `room`, as `as` (a member) syncs it. */
+async function typingIn(room: string, as: SocketPeer): Promise<string[]> {
+	const s = await asCall(t, "GET", "/_matrix/client/v3/sync?timeout=0", as.userId);
+	const typing = (s.json.rooms?.join?.[room]?.ephemeral?.events ?? []).find((e: { type: string }) => e.type === "m.typing");
+	return typing?.content.user_ids ?? [];
+}
+
+const roomIdOf = async (alias: string) => (await asCall(t, "GET", `/_matrix/client/v3/directory/room/${q(`${alias}:${t.hs.serverName}`)}`)).json.room_id as string;
+
+async function pair(kind: "pi" | "claude" = "pi"): Promise<{ a: SocketPeer; b: SocketPeer; alias: string; room: string }> {
+	const a = await connectPeer(t, uniq("a"));
+	const b = await connectPeer(t, uniq("b"), kind);
+	const name = uniq("typing");
+	await a.req("rooms", { action: "create", name, invite: [b.name] });
+	await b.req("rooms", { action: "join", room: `#${name}` });
+	return { a, b, alias: `#${name}`, room: await roomIdOf(`#${name}`) };
+}
+
+const typingNow = (room: string, observer: SocketPeer, who: SocketPeer) =>
+	until(async () => ((await typingIn(room, observer)).includes(who.userId) ? true : undefined), 5_000, `${who.name} typing`);
+const typingStopped = (room: string, observer: SocketPeer, who: SocketPeer) =>
+	until(async () => (!(await typingIn(room, observer)).includes(who.userId) ? true : undefined), 5_000, `${who.name} no longer typing`);
+
+chatRows("typing notices at the homeserver", () => {
+	it("a push sets typing in its room for the recipient's account: a pi connection's push, a Claude prompt hook's mail and watch answer", async () => {
+		const { a, b, alias, room } = await pair();
+		expect(await typingIn(room, a)).not.toContain(b.userId);
+		await a.req("send", { to: alias, text: `@${b.name} over to you` });
+		await b.pushed("over to you");
+		await typingNow(room, a, b);
+
+		const c = await pair("claude");
+		await c.a.req("send", { to: c.alias, text: `@${c.b.name} your turn` });
+		await quiet(500);
+		// Queued is not handed: the hook's mail is.
+		expect(await typingIn(c.room, c.a)).not.toContain(c.b.userId);
+		const mail = await c.b.req<{ events: Pushed[] }>("pending", { prompt: true });
+		expect(mail.events.some((e) => e.body.includes("your turn"))).toBe(true);
+		await typingNow(c.room, c.a, c.b);
+
+		// A Claude watch's answer.
+		const w = await pair("claude");
+		const watch = await t.client();
+		await watch.request("hello", { peer: w.b.name, kind: "claude", claudePid: process.pid, register: false });
+		await w.b.ack(...(await w.b.req<{ events: Pushed[] }>("pending")).events);
+		const woke = watch.request<{ events: Pushed[] }>("watch");
+		await w.a.req("send", { to: w.alias, text: `@${w.b.name} wake up` });
+		expect((await woke).events.some((e) => e.body.includes("wake up"))).toBe(true);
+		await typingNow(w.room, w.a, w.b);
+		watch.close();
+		for (const p of [a, b, c.a, c.b, w.a, w.b]) p.close();
+	}, 30_000);
+
+	it("a held broadcast sends nothing until its release", async () => {
+		const { a, b, alias, room } = await pair();
+		const root = await a.req<Sent>("send", { to: alias, text: "a root" });
+		await b.req("send", { to: alias, text: "b is in the thread", thread: root.event_id });
+		await t.control("hold 1500");
+		try {
+			await a.req("send", { to: alias, text: "held for b", thread: root.event_id });
+			await quiet(600);
+			expect(has(b, "held for b")).toBe(false);
+			expect(await typingIn(room, a)).not.toContain(b.userId);
+			await b.pushed("held for b", 6_000);
+			await typingNow(room, a, b);
+		} finally {
+			await t.control("hold 0");
+		}
+		a.close();
+		b.close();
+	}, 30_000);
+
+	it("a post by the session in the room sends typing false", async () => {
+		const { a, b, alias, room } = await pair();
+		await a.req("send", { to: alias, text: `@${b.name} a question` });
+		await b.pushed("a question");
+		await typingNow(room, a, b);
+		await b.req("send", { to: alias, text: "an answer" });
+		await typingStopped(room, a, b);
+		a.close();
+		b.close();
+	}, 30_000);
+
+	it("a turn-end report sends typing false in every room the session is typing in", async () => {
+		const one = await pair();
+		const b = one.b;
+		const other = uniq("typing2");
+		await one.a.req("rooms", { action: "create", name: other, invite: [b.name] });
+		await b.req("rooms", { action: "join", room: `#${other}` });
+		const otherRoom = await roomIdOf(`#${other}`);
+		await one.a.req("send", { to: one.alias, text: `@${b.name} in the first room` });
+		await one.a.req("send", { to: `#${other}`, text: `@${b.name} in the second room` });
+		await b.pushed("in the second room");
+		await typingNow(one.room, one.a, b);
+		await typingNow(otherRoom, one.a, b);
+		await b.req("turn_end");
+		await typingStopped(one.room, one.a, b);
+		await typingStopped(otherRoom, one.a, b);
+		one.a.close();
+		b.close();
+	}, 30_000);
+});
+
+const has = (p: SocketPeer, needle: string) => p.pushes.some((x) => x.body.includes(needle));
+
+describe("Typing with the clock as a seam", () => {
+	function harness() {
+		let now = 0;
+		const timers: { at: number; fn: () => void; cancelled: boolean }[] = [];
+		const puts: { at: number; user: string; room: string; typing: boolean }[] = [];
+		const typing = new Typing({
+			put: async (user, room, on) => {
+				puts.push({ at: now, user, room, typing: on });
+			},
+			after: (ms, fn) => {
+				const timer = { at: now + ms, fn, cancelled: false };
+				timers.push(timer);
+				return () => {
+					timer.cancelled = true;
+				};
+			},
+			log: () => {},
+		});
+		/** Move the clock to `to`, firing each timer due on the way, in order. */
+		const advance = (to: number) => {
+			for (;;) {
+				const due = timers.filter((x) => !x.cancelled && x.at <= to).sort((x, y) => x.at - y.at)[0];
+				if (!due) break;
+				due.cancelled = true;
+				now = due.at;
+				due.fn();
+			}
+			now = to;
+		};
+		return { typing, puts, advance };
+	}
+
+	it("asks 30 s at a time, and the notice is re-sent every 25 s, plain, never false then true; a second push restarts nothing", () => {
+		expect(TYPING_TIMEOUT_MS).toBe(30_000);
+		expect(TYPING_REFRESH_MS).toBe(25_000);
+		const h = harness();
+		h.typing.start("@b", "!r");
+		h.advance(10_000);
+		h.typing.start("@b", "!r");
+		h.advance(80_000);
+		expect(h.puts.map((p) => [p.at, p.typing])).toEqual([
+			[0, true],
+			[25_000, true],
+			[50_000, true],
+			[75_000, true],
+		]);
+	});
+
+	it("at 10 minutes the notice is cleared, and no refresh follows", () => {
+		expect(TYPING_CAP_MS).toBe(600_000);
+		const h = harness();
+		h.typing.start("@b", "!r");
+		h.advance(599_999);
+		expect(h.puts.at(-1)?.typing).toBe(true);
+		h.advance(700_000);
+		expect(h.puts.at(-1)).toEqual({ at: 600_000, user: "@b", room: "!r", typing: false });
+		expect(h.puts.filter((p) => p.at > 600_000)).toEqual([]);
+	});
+
+	it("a turn end clears every room of that session and no other session's; a post clears its room only", () => {
+		const h = harness();
+		h.typing.start("@b", "!r1");
+		h.typing.start("@b", "!r2");
+		h.typing.start("@c", "!r1");
+		h.typing.posted("@b", "!r2");
+		h.typing.turnEnded("@b");
+		expect(h.puts.filter((p) => !p.typing).map((p) => `${p.user} ${p.room}`)).toEqual(["@b !r2", "@b !r1"]);
+		h.advance(30_000);
+		expect(h.puts.filter((p) => p.at === 25_000).map((p) => `${p.user} ${p.room}`)).toEqual(["@c !r1"]);
+	});
+});

@@ -26,6 +26,7 @@ import { MIRROR_SWEEP_MS, OwnedRooms } from "./owned.ts";
 import { type OwnedAlias, pushAllOf } from "./rooms.ts";
 import { type AckResult, ChatError, type Hello, type HelloResult, type PeerEntry, type Pushed } from "./protocol.ts";
 import { type Conn, type Core, DAY_MS, DEFERRED, type Deps, type Queued, type Registration, SHARED_HISTORY, type ThreadLookup, type ThreadRead, enterRoom, readyPushed } from "./types.ts";
+import { TYPING_TIMEOUT_MS, Typing } from "./typing.ts";
 import { Verbs } from "./verbs.ts";
 import { Waits } from "./waits.ts";
 
@@ -63,6 +64,8 @@ export class Chatd implements Core {
 	private readonly finisher: Finisher;
 	/** The `@room` wake chains (015/46 as the owner ruled 2026-11-30): one per root event. */
 	private readonly chains: WakeChains;
+	/** Typing notices of the sessions handed a push (015/35). */
+	private readonly typing: Typing;
 	private regs = new Map<string, Registration>();
 	private processed = new Set<string>();
 	/** Serialized sections, by key: DM creation per pair, `m.direct` writes per user. */
@@ -113,6 +116,13 @@ export class Chatd implements Core {
 			after: (ms, fn) => this.after(ms, fn),
 			waitMs: () => (this.deps.chainWaitMs ?? (() => CHAIN_WAIT_MS))(),
 			random: this.deps.random ?? Math.random,
+			log: this.log,
+		});
+		this.typing = new Typing({
+			put: async (user, room, typing) => {
+				await this.hs.setTyping(user, room, typing, TYPING_TIMEOUT_MS);
+			},
+			after: (ms, fn) => this.after(ms, fn),
 			log: this.log,
 		});
 	}
@@ -276,7 +286,10 @@ export class Chatd implements Core {
 	private async onEvent(e: MatrixEvent): Promise<void> {
 		if (e.type === "m.room.member") await this.onMember(e);
 		if (e.type === "m.room.encrypted") await this.onEncrypted(e);
-		if (e.type === "m.room.message") await this.owned.mirror(e);
+		if (e.type === "m.room.message") {
+			await this.owned.mirror(e);
+			this.typing.posted(e.sender, e.room_id);
+		}
 		// One pass: one thread read serves every recipient of the event, and only when one of them needs it.
 		await this.offerPass(async (offer) => {
 			for (const reg of this.regs.values()) {
@@ -395,8 +408,24 @@ export class Chatd implements Core {
 	}
 
 	private deliverTo(reg: Registration, q: Queued): void {
-		if (reg.conn && !reg.conn.closed) reg.conn.send({ push: readyPushed(q) });
+		if (reg.conn && !reg.conn.closed) this.pushTo(reg, reg.conn, [q]);
 		this.wakeWatch(reg);
+	}
+
+	/** A pi or subagent connection's one push path: each entry goes out as `{push}`, and the session is handed it. */
+	private pushTo(reg: Registration, conn: Conn, queued: Queued[]): void {
+		const pushed = queued.map(readyPushed);
+		for (const p of pushed) conn.send({ push: p });
+		this.handedOut(reg, pushed);
+	}
+
+	/**
+	 * The session now has these pushes (docs/design/chat.md § Typing notices): a pi connection's
+	 * `{push}`, a Claude watch's answer, the prompt hook's mail. Its account shows typing in
+	 * each message's room. An invite's room is one it has not joined, where it cannot type.
+	 */
+	private handedOut(reg: Registration, pushed: Pushed[]): void {
+		for (const p of pushed) if (p.what === "message") this.typing.start(reg.userId, p.room_id);
 	}
 
 	/** The one one-shot timer of chatd: `fn` runs after `ms` unless the returned cancel runs first, or `stop` does. */
@@ -581,6 +610,7 @@ export class Chatd implements Core {
 		const { conn, id } = reg.watch;
 		reg.watch = undefined;
 		conn.send({ id, ok: true, result: { events } });
+		this.handedOut(reg, events);
 	}
 
 	/**
@@ -901,7 +931,7 @@ export class Chatd implements Core {
 		}
 		reg.syncing = false;
 		this.setPresence(reg, "online");
-		if (reg.conn) for (const q of reg.queue) if (!q.held) reg.conn.send({ push: readyPushed(q) });
+		if (reg.conn && !reg.conn.closed) this.pushTo(reg, reg.conn, reg.queue.filter((q) => !q.held));
 		if (old) await this.handOver(old, reg);
 		return reg;
 	}
@@ -1353,10 +1383,11 @@ export class Chatd implements Core {
 
 	/**
 	 * The one turn-end report (docs/design/chat.md § Turn end): pi's `turn_end`, or a Claude
-	 * session's next watch start, send or prompt hook. The wake chains consume it.
+	 * session's next watch start, send or prompt hook. The wake chains and the typing notices consume it.
 	 */
 	private turnEnded(reg: Registration): void {
 		this.chains.turnEnded(reg);
+		this.typing.turnEnded(reg.userId);
 	}
 
 	private registered(conn: Conn): Registration {
@@ -1399,7 +1430,10 @@ export class Chatd implements Core {
 					// The prompt hook is Claude's: its run ends the session's turn.
 					if (reg.kind === "claude") this.turnEnded(reg);
 				}
-				return { events: this.visible(reg), watchLive: !!reg.watch && !reg.watch.conn.closed };
+				const events = this.visible(reg);
+				// The prompt hook prints and acks these: the session has them.
+				if (req.prompt === true) this.handedOut(reg, events);
+				return { events, watchLive: !!reg.watch && !reg.watch.conn.closed };
 			}
 			case "bye": {
 				const reg = this.registered(conn);
