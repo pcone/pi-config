@@ -126,7 +126,7 @@ A claim that a path is the only one ("one X", "zero residue", "no other site", "
 
 **Don't route around bugs you hit but weren't assigned.** Don't hoist a call, reorder code, or weaken a test to dodge a pre-existing miscompile, crash, or wrong result. Surface it so the fix can be scoped. A silent workaround makes the next person re-derive it.
 
-If the bug is **pre-existing in `main`** and not your own, hand it off with `chat_send` to `bug-triage` (`requireOnline: true`, so a down peer fails loud instead of waiting unread). Include symptom, repro, where, and your current task. Your own bugs you fix. Keep working: the peer reproduces against `main`, pins a failing regression test, files the issue, and pings you back only if it affects your in-flight work. If the send fails because the peer is offline, note or file it yourself. Don't block.
+If the bug is **pre-existing in `main`** and not your own, post the hand-off with `chat_send` to `#bug-triage`, with no @mention and no `requireOnline`: the room pushes every message to bug-triage, and keeps a report for it until it reconnects. Include symptom, repro, where, and your current task. Your own bugs you fix. Keep working: the peer reproduces against `main`, pins a failing regression test, files the issue, and pings you back, in your report's thread, only if it affects your in-flight work. Don't block.
 
 **Always-on work has a cost budget.** A check, hook or preflight that runs on every push or test run adds its cost to all of them, and the machine is shared. Measure wall time and process spawns before and after, and read what an existing pass already loads instead of adding a walk. Review the always-on set as a whole when adding to it: costs that are small one at a time add up.
 

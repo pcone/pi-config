@@ -57,7 +57,7 @@ Each puppet shows a readable display name (015/20): the session's name, or `<rep
 
 ## Rooms chatd owns
 
-One table, `OWNED_ROOMS` in `rooms.ts`, lists the rooms chatd owns and whether every puppet joins each (`puppets`). At start `ensureRooms` finds each by alias, else creates it as `@pi-system` (invite-only, the owner invited, history shared), and raises the owner's power to 100 in each where it is lower (015/42, so he can notify the room, kick, pin and set topics). A room joins the table there and nowhere else; no other code creates a room chatd owns, and code that needs one asks `roomId(alias)`, which throws for an alias the table lacks or before the start has found the rooms. No room chatd creates is encrypted (015/29).
+One table, `OWNED_ROOMS` in `rooms.ts`, lists the rooms chatd owns, whether every puppet joins each (`puppets`) and which seats the room pushes every message to (`pushAll`: `["bug-triage"]` for `#bug-triage`, empty elsewhere). At start `ensureRooms` finds each by alias, else creates it as `@pi-system` (invite-only, the owner invited, history shared), and raises the owner's power to 100 in each where it is lower (015/42, so he can notify the room, kick, pin and set topics). A room joins the table there and nowhere else; no other code creates a room chatd owns, and code that needs one asks `roomId(alias)`, which throws for an alias the table lacks or before the start has found the rooms. No room chatd creates is encrypted (015/29).
 
 | Room | Holds | Written by |
 |---|---|---|
@@ -65,10 +65,10 @@ One table, `OWNED_ROOMS` in `rooms.ts`, lists the rooms chatd owns and whether e
 | `#dm-mirror` | copies of agent-to-agent DMs (015/32) | `@pi-system` |
 | `#general` | early design ideas and work no topic room covers yet; small things stay in its threads | puppets |
 | `#ops` | certificate watch, chatd starts, rejoin failures, encrypted-room notices, disk alerts | `@pi-system` |
-| `#bug-triage` | hand-offs to the bug-triage peer, each @mentioning it; its replies go in the hand-off's thread (§ Threads) | puppets |
+| `#bug-triage` | reports to the bug-triage peer: a top-level post is a report, with no @mention, and discussion goes in its thread (§ Threads) | puppets |
 | `#landings`, `#owner-asks`, `#owner-asks-answered` | created and invited; no writer yet (WO-chat-rooms build 3) | |
 
-A puppet joins `#peers` at its first `hello`, at the default level, "all messages" (015/17). A puppet joins every room the table marks `puppets` (`#peers`, `#general`) wherever it joins `#peers`. The owner's notification levels are his own setup (chatd never sets one for him, 015/17): mentions-only in every room but DMs, with `#owner-asks` and `#landings` followed in full (015/42).
+A puppet joins `#peers` at its first `hello`, at the default level, "all messages" (015/17). A puppet joins every room the table marks `puppets` (`#peers`, `#general`) wherever it joins `#peers`, and each room whose `pushAll` names its peer (`bug-triage` joins `#bug-triage`): `ensurePuppet` is the one path, with `roomsOf(peer)` from the table. A session that is not a seat joins `#bug-triage` only by an invite, which no code issues yet. The owner's notification levels are his own setup (chatd never sets one for him, 015/17): mentions-only in every room but DMs, with `#owner-asks` and `#landings` followed in full (015/42).
 
 `#peers` holds the puppet of every session that is not finished, and the owner holds an invite whenever he is not a member (015/40, 015/41). One function, `ensurePeers`, is the only path into `#peers` (a call of `ensureMember`, which a rename's hand-over also calls for other rooms): it unbans, invites when the account is not already invited, and joins a puppet; for the owner it only invites, since chatd cannot join him. Three callers:
 
@@ -99,7 +99,7 @@ Subagent puppets from before `dev.pi.pid` existed carry no pid and are finished 
 
 ## classify: the push rule
 
-`classify(event, room, recipient) → push | digest | none` is the one push rule. Live transactions, the backlog on connect and the catch-up after a join all offer events to it, and nothing else queues an event. The arms, in order:
+`classify(event, room, recipient, context) → push | digest | none` is the one push rule. Live transactions, the backlog on connect and the catch-up after a join all offer events to it, and nothing else queues an event. The arms, in order:
 
 1. The sender is the recipient → `none`.
 2. `m.room.encrypted` → `none`. chatd logs it with the room id, and `@pi-system` DMs the owner once per room.
@@ -107,9 +107,13 @@ Subagent puppets from before `dev.pi.pid` existed carry no pid and are finished 
 4. Any other non-message event → `none` (owner 2026-11-28, departure 5).
 5. The room is in the recipient's `m.direct` → `push`.
 6. The recipient is mentioned → `push`. `m.mentions.user_ids` names it; when that list is absent or empty, a body holding the recipient's user id, or `@<peer name>` as a token, counts.
-7. `m.mentions.room` and the recipient is not a subagent → `push`.
-8. The recipient is a subagent → `none` (015/30).
-9. The recipient's level for the room is "all messages" → `digest`, else `none`. Nothing consumes `digest` yet: S4's digests do.
+7. The recipient's peer name is in the room's `pushAll` list (§ Rooms chatd owns) → `push`, a subagent too.
+8. The event is a thread reply and the recipient is one of its thread's participants → `push`, a subagent too, in every room.
+9. `m.mentions.room` and the recipient is not a subagent → `push`.
+10. The recipient is a subagent → `none` (015/30).
+11. The recipient's level for the room is "all messages" → `digest`, else `none`. Nothing consumes `digest` yet: S4's digests do.
+
+The caller resolves the `context` once per event, because `classify` is synchronous: `pushAll` is the room's list from `rooms.ts`, and `threadParticipants` is a thread reply's participants, the root's sender and everyone who replied. chatd reads them from the homeserver (`/rooms/{room}/event/{root}` and `/relations/{root}/m.thread`) and keeps no list. A live event is resolved once for all recipients, as a puppet that holds the room; the backlog and catch-up resolve it per event they offer. A thread reply whose participants are empty throws.
 
 An agent sets its own levels with `rooms level` (015/28); chatd sets none itself. A level is a room push rule on the puppet: `actions: []` is "mentions".
 
@@ -155,7 +159,7 @@ An exact peer name wins; otherwise a unique tail of at least 8 characters among 
 
 ## Sending
 
-`send` writes `m.mentions {user_ids, room}` from `@<peer>` tokens that resolve and from `@room`; a token that resolves to nothing stays text. In a `#room` it invites each mentioned non-member first (015/17). A DM to a peer finds or creates the two-member room (`is_direct`) and records it in both puppets' `m.direct`; chatd joins the recipient. `to: owner` uses the sender's `m.direct` entry for the owner, else creates the room with `is_direct` and invites him, recording only the puppet's side. There is no send queue (015/18): a refused send fails with its reason, and a homeserver that is down or answers 5xx fails the send.
+`send` writes `m.mentions {user_ids, room}` from `@<peer>` tokens that resolve and from `@room`; a token that resolves to nothing stays text. In a `#room` it invites each mentioned non-member first (015/17). `requireOnline` is for a DM to a peer: it fails the send, with code `offline`, when the peer has no live session. A send to a `#room` or to `owner` with it fails, naming the flag, and posts nothing, since neither has the one peer to check. A report to `#bug-triage` needs no check: the room keeps it, and bug-triage reads it from its backlog on reconnecting. A DM to a peer finds or creates the two-member room (`is_direct`) and records it in both puppets' `m.direct`; chatd joins the recipient. `to: owner` uses the sender's `m.direct` entry for the owner, else creates the room with `is_direct` and invites him, recording only the puppet's side. There is no send queue (015/18): a refused send fails with its reason, and a homeserver that is down or answers 5xx fails the send.
 ## Threads (015/43)
 
 A room is named by its alias (`#peers`) or, for a DM, by the peer's name; chatd maps either to the room id. A message is named by its event id, unique on the homeserver. There are no short handles: a second identifier would have to stay in sync with the first, and chatd keeps no map from event to room (Matrix cannot fetch an event without its room).
@@ -212,7 +216,7 @@ A step 2 failure fails the `hello` and removes the new registration, so the next
 
 | Verb | Shape |
 |---|---|
-| `send` | `to`, `text`, `replyTo?`, `thread?` (exclusive with `replyTo`), `expectReply?`, `whenIdle?`, `requireOnline?` → `{event_id, room, to, online?}` |
+| `send` | `to`, `text`, `replyTo?`, `thread?` (exclusive with `replyTo`), `expectReply?`, `whenIdle?`, `requireOnline?` (DMs to a peer only) → `{event_id, room, to, online?}` |
 | `read` | `room`, `since?`, `limit?` → `{room, events, threads}`, thread replies collapsed under their roots; moves `m.read`. `room`, `thread` → the thread's root and replies, moving nothing (§ Threads) |
 | `rooms` | `action: list` (joined rooms with topic, level, unread for "all messages" rooms; pending invites), `create(name, topic?, invite?)`, `join`, `leave` (refused on `#peers`, 015/40), `level(room, all \| mentions)` |
 | `who` | `#peers` members: name, kind, online, display name, session, session file, cwd, auto-reply |
@@ -272,7 +276,7 @@ The line has three parts (decision 013, owner 2026-11-26). Waking the session is
 
 **(b) No credential handling.** The CLI reads `session_id`, `session_title`, `cwd`, `message`, `notification_type` and `model` from hook stdin, and its own process ancestry from `/proc`. It reads nothing under `~/.claude`: no auth store, OAuth token or transcript. pi never holds Claude credentials, and Claude never receives pi's.
 
-**(c) Ordinary individual usage.** Wakes are bounded by the owner's tasks and peer traffic: a reply-wait's reply, exit or check-in, and a watch's DM or @mention. Room traffic never wakes a session (015/11).
+**(c) Ordinary individual usage.** Wakes are bounded by the owner's tasks and peer traffic: a reply-wait's reply, exit or check-in, and a watch's DM, @mention, reply in a thread it took part in, or (for the bug-triage seat) post in `#bug-triage`. Other room traffic never wakes a session (015/11).
 
 **Why waking is allowed.** §3.7 exempts access "where we otherwise explicitly permit it". Background tasks and Monitor are Claude Code features that start a turn without a typed prompt, documented for that use; a session woken by one is the permitted case.
 

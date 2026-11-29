@@ -67,6 +67,8 @@ export class Verbs {
 		if (!text) throw new ChatError("send: empty message");
 		const thread = this.threadParam("send", p);
 		if (thread !== undefined && p.replyTo) throw new ChatError("send: thread and replyTo are exclusive: a thread reply already quotes its parent");
+		// An online check names the one peer a DM goes to: a room or the owner has no such peer.
+		if (p.requireOnline === true && (to === "owner" || to.startsWith("#"))) throw new ChatError(`send: requireOnline applies to a DM to a peer, not to ${to} — not sent`);
 		let room: string;
 		let label: string;
 		let online: boolean | undefined;

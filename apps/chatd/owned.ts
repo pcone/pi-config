@@ -7,8 +7,8 @@
 
 import { randomUUID } from "node:crypto";
 import type { MatrixEvent } from "./matrix.ts";
-import { localOf } from "./names.ts";
-import { OWNED_ALIASES, OWNER_POWER, type OwnedAlias, PUPPET_ROOMS, roomLabel } from "./rooms.ts";
+import { localOf, peerName } from "./names.ts";
+import { OWNED_ALIASES, OWNER_POWER, type OwnedAlias, PUPPET_ROOMS, roomLabel, roomsOf } from "./rooms.ts";
 import { type Core, DAY_MS, FINISH_REASON, SHARED_HISTORY } from "./types.ts";
 
 export const MIRROR_SWEEP_MS = 3_600_000;
@@ -82,12 +82,15 @@ export class OwnedRooms {
 	}
 
 	/**
-	 * Put a puppet in every room the table marks for puppets (`#peers`, `#general`; 015/42):
+	 * Put a puppet in every room the table marks for puppets (`#peers`, `#general`; 015/42),
+	 * and in each room that pushes its seat every message (`#bug-triage` for `bug-triage`):
 	 * invited and joined as `@pi-system`. Runs at a hello (a rename's hand-over is one) and in
 	 * the start's reconcile. A finish removes the puppet from them with its other rooms.
 	 */
 	async ensurePuppet(user: string): Promise<void> {
-		for (const alias of PUPPET_ROOMS) await this.ensureMember(this.core.roomId(alias), this.core.systemUser, user, true);
+		const peer = peerName(localOf(user, this.core.config.serverName) ?? "");
+		if (peer === undefined) throw new Error(`chatd: ensurePuppet: ${user} is not a puppet`);
+		for (const alias of roomsOf(peer)) await this.ensureMember(this.core.roomId(alias), this.core.systemUser, user, true);
 	}
 
 	/**

@@ -15,10 +15,13 @@ are **that session's** to fix, not yours.
 ## Intake
 
 Handoffs arrive in `#bug-triage` as `[peer:<caller> in #bug-triage, $event] …`
-user messages (chat) that @mention you, carrying: what happened, how to reproduce, where
+user messages (chat), each a top-level post with no @mention: the room pushes you every
+message, and one posted while you were offline reaches you when you reconnect. A report carries:
+what happened, how to reproduce, where
 (file/symbol/command), and what the caller is working on. The label's
-`$event` is the handoff's event id: every reply to it goes in its thread,
-`chat_send` to `#bug-triage` with `thread` set to that id.
+`$event` is the report's event id: every reply to it goes in its thread,
+`chat_send` to `#bug-triage` with `thread` set to that id. A thread reply reaches the
+thread's participants, so the caller sees it.
 
 ## Triage loop (per bug)
 

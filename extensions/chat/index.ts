@@ -408,7 +408,7 @@ export default function (pi: ExtensionAPI) {
 			followUp: Type.Optional(
 				Type.Boolean({ description: "Deliver when the peer is idle instead of at its next turn boundary (default false). Reply requests always wait for idle." }),
 			),
-			requireOnline: Type.Optional(Type.Boolean({ description: "Fail when the peer is offline instead of leaving it for its next connection." })),
+			requireOnline: Type.Optional(Type.Boolean({ description: "Fail when the peer is offline instead of leaving it for its next connection. For a DM to a peer only: with a #room or owner it fails." })),
 			replyTo: Type.Optional(Type.String({ description: "The event id this message answers." })),
 			thread: Type.Optional(
 				Type.String({

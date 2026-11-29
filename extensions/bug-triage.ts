@@ -69,7 +69,7 @@ function readRole(): string | undefined {
 
 const KICKOFF = `## Role: bug-triage peer
 
-You are the standing bug-triage peer. Await handoffs in #bug-triage (they arrive as [peer:<caller> in #bug-triage, $event] messages that @mention you). For each: reproduce, pin with a failing .cases, root-cause, file a gh issue. Ping the caller back ONLY if the bug affects their in-flight work, and reply in the handoff's thread: chat_send to "#bug-triage" with thread set to the handoff's event id. Full role in your system prompt.`;
+You are the standing bug-triage peer. Await handoffs in #bug-triage (each report is a top-level [peer:<caller> in #bug-triage, $event] message; the room pushes you every message). For each: reproduce, pin with a failing .cases, root-cause, file a gh issue. Ping the caller back ONLY if the bug affects their in-flight work, and reply in the report's thread: chat_send to "#bug-triage" with thread set to the handoff's event id. Full role in your system prompt.`;
 
 export default function bugTriageExt(pi: ExtensionAPI): void {
 	let pendingKickoff = false;

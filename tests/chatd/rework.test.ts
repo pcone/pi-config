@@ -8,7 +8,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { classify } from "../../apps/chatd/classify.ts";
+import { NO_PUSH_CONTEXT, classify } from "../../apps/chatd/classify.ts";
 import type { MatrixEvent } from "../../apps/chatd/matrix.ts";
 import { localpart } from "../../apps/chatd/names.ts";
 import type { PeerEntry, Pushed } from "../../apps/chatd/protocol.ts";
@@ -445,8 +445,8 @@ chatRows("LOWs pinned", () => {
 	it("an @mention at a sentence end mentions the peer", () => {
 		const e: MatrixEvent = { event_id: "$e", room_id: "!r", sender: "@x:s", type: "m.room.message", origin_server_ts: 1, content: { body: "thanks @bob." } };
 		const r = { userId: "@pi-bob:s", peer: "bob", kind: "pi" as const, membership: () => "join" as const, isDirect: () => false, level: () => "mentions" as const };
-		expect(classify(e, "!r", r)).toBe("push");
-		expect(classify({ ...e, content: { body: "see @bob.tail" } }, "!r", r)).toBe("none");
+		expect(classify(e, "!r", r, NO_PUSH_CONTEXT)).toBe("push");
+		expect(classify({ ...e, content: { body: "see @bob.tail" } }, "!r", r, NO_PUSH_CONTEXT)).toBe("none");
 	});
 
 	it("row 16 companion: a body @mention with no m.mentions at all pushes", async () => {

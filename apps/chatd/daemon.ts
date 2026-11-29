@@ -14,14 +14,14 @@ import { chmodSync, existsSync, statSync, unlinkSync } from "node:fs";
 import { createConnection, createServer, type Server, type Socket } from "node:net";
 import { basename, dirname, join } from "node:path";
 import { defaultOwnerProbe } from "../../extensions/lib/subagent-state.ts";
-import { type PeerKind, type Recipient, classify } from "./classify.ts";
+import { NO_PUSH_CONTEXT, type PeerKind, type Recipient, classify } from "./classify.ts";
 import type { Config } from "./config.ts";
 import { Homeserver, HomeserverError, type MatrixEvent, replyToOf, threadRootOf } from "./matrix.ts";
 import { SYSTEM_LOCALPART, SYSTEM_NAME, localOf, localpart, peerName, userId, validatePeerName } from "./names.ts";
 import { Finisher, STALE_SWEEP_MS, isUnnamed, recordsProcess } from "./finish.ts";
 import { DISK_PASS_MS, DiskWatch } from "./disk.ts";
 import { MIRROR_SWEEP_MS, OwnedRooms } from "./owned.ts";
-import type { OwnedAlias } from "./rooms.ts";
+import { OWNED_ALIASES, type OwnedAlias, pushAllOf } from "./rooms.ts";
 import { type AckResult, ChatError, type Hello, type HelloResult, type PeerEntry, type Pushed } from "./protocol.ts";
 import { type Conn, type Core, DAY_MS, DEFERRED, type Deps, type Queued, type Registration, SHARED_HISTORY } from "./types.ts";
 import { Verbs } from "./verbs.ts";
@@ -252,13 +252,16 @@ export class Chatd implements Core {
 		if (e.type === "m.room.member") await this.onMember(e);
 		if (e.type === "m.room.encrypted") await this.onEncrypted(e);
 		if (e.type === "m.room.message") await this.owned.mirror(e);
+		// A thread reply's participants are read once, before the recipients are classified, as a puppet that holds the room.
+		const holder = [...this.regs.values()].find((r) => r.rooms.has(e.room_id));
+		const participants = holder ? await this.threadParticipants(holder.userId, e) : NO_PUSH_CONTEXT.threadParticipants;
 		for (const reg of this.regs.values()) {
 			if (reg.syncing) {
 				reg.buffer.push(e);
 				continue;
 			}
 			const invited = e.type === "m.room.member" && e.state_key === reg.userId;
-			if (reg.rooms.has(e.room_id) || invited) await this.offer(reg, e);
+			if (reg.rooms.has(e.room_id) || invited) await this.offer(reg, e, participants);
 		}
 		this.waits.match(e);
 	}
@@ -320,8 +323,8 @@ export class Chatd implements Core {
 	}
 
 	/** Queue `e` for `reg` when `classify` pushes it; deliver to a live pi connection. */
-	private async offer(reg: Registration, e: MatrixEvent, deliver = true): Promise<void> {
-		if (classify(e, e.room_id, this.recipient(reg)) !== "push") return;
+	private async offer(reg: Registration, e: MatrixEvent, threadParticipants: ReadonlySet<string>, deliver = true): Promise<void> {
+		if (classify(e, e.room_id, this.recipient(reg), { pushAll: this.pushAllOf(e.room_id), threadParticipants }) !== "push") return;
 		if (reg.queue.some((q) => q.event.event_id === e.event_id)) return;
 		if (this.invitedAlready(reg, e)) return;
 		// Acked already: a transaction redelivered after a restart, or a re-read page.
@@ -333,6 +336,24 @@ export class Chatd implements Core {
 		if (!deliver) return;
 		if (reg.conn && !reg.conn.closed) reg.conn.send({ push: q.pushed });
 		this.wakeWatch(reg);
+	}
+
+	/** The seats an owned room pushes every message to; a room outside the table has none. */
+	private pushAllOf(room: string): readonly string[] {
+		const alias = OWNED_ALIASES.find((a) => this.roomId(a) === room);
+		return alias ? pushAllOf(alias) : [];
+	}
+
+	/**
+	 * The user ids of a thread reply's thread: the root's sender and everyone who replied,
+	 * read as `as` from the homeserver's relations (chatd keeps no list). Empty for an event
+	 * that is no thread reply. The caller resolves them once per event: `classify` is synchronous.
+	 */
+	private async threadParticipants(as: string, e: MatrixEvent): Promise<ReadonlySet<string>> {
+		const root = e.type === "m.room.message" ? threadRootOf(e.content) : undefined;
+		if (root === undefined) return NO_PUSH_CONTEXT.threadParticipants;
+		const [rootEvent, replies] = await Promise.all([this.hs.event(as, e.room_id, root), this.hs.relations(as, e.room_id, root, "m.thread")]);
+		return new Set([rootEvent.sender, e.sender, ...replies.map((r) => r.sender)]);
 	}
 
 	/** An invite to the puppet whose room already has an invite notice queued: the live event and the one read from sync name the same invite. */
@@ -538,7 +559,7 @@ export class Chatd implements Core {
 				state_key: reg.userId,
 				origin_server_ts: this.now(),
 				content: member.content,
-			}, false);
+			}, NO_PUSH_CONTEXT.threadParticipants, false);
 		}
 	}
 
@@ -572,7 +593,7 @@ export class Chatd implements Core {
 			if (!page.end || page.chunk.length === 0) break;
 			from = page.end;
 		}
-		for (const e of events) await this.offer(reg, e, !reg.syncing);
+		for (const e of events) await this.offer(reg, e, await this.threadParticipants(reg.userId, e), !reg.syncing);
 	}
 
 	// ── registry ─────────────────────────────────────────────────────────
@@ -699,7 +720,7 @@ export class Chatd implements Core {
 			await this.backlog(reg);
 			for (const e of reg.buffer.splice(0)) {
 				const invited = e.type === "m.room.member" && e.state_key === reg.userId;
-				if (reg.rooms.has(e.room_id) || invited) await this.offer(reg, e, false);
+				if (reg.rooms.has(e.room_id) || invited) await this.offer(reg, e, await this.threadParticipants(reg.userId, e), false);
 			}
 		} catch (err) {
 			this.regs.delete(peer);
