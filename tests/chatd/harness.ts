@@ -90,6 +90,23 @@ export async function ownerCall(t: TestChatd, token: string, method: string, pat
 export const puppet = (t: TestChatd, name: string) => `@${localpart(name)}:${t.hs.serverName}`;
 export const q = encodeURIComponent;
 
+/** The id of the room chatd owns under `alias`, as the directory resolves it. */
+export async function ownedRoom(t: TestChatd, alias: string): Promise<string> {
+	const r = await asCall(t, "GET", `/_matrix/client/v3/directory/room/${q(`#${alias}:${t.hs.serverName}`)}`);
+	if (r.status !== 200) throw new Error(`#${alias} does not resolve: ${r.status}`);
+	return r.json.room_id;
+}
+
+/** The `m.room.message` events of a chatd-owned room, newest first, read as `@pi-system`. */
+export async function roomPosts(t: TestChatd, alias: string): Promise<{ body: string; mentions?: { user_ids?: string[] } }[]> {
+	const room = await ownedRoom(t, alias);
+	const sys = `@pi-system:${t.hs.serverName}`;
+	const r = await asCall(t, "GET", `/_matrix/client/v3/rooms/${q(room)}/messages?dir=b&limit=200`, sys);
+	return (r.json.chunk as { type: string; content: Record<string, any> }[])
+		.filter((e) => e.type === "m.room.message" && typeof e.content.body === "string")
+		.map((e) => ({ body: e.content.body as string, mentions: e.content["m.mentions"] }));
+}
+
 export async function quiet(ms = 600): Promise<void> {
 	await Bun.sleep(ms);
 }

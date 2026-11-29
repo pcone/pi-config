@@ -19,6 +19,7 @@ import type { Config } from "./config.ts";
 import { Homeserver, HomeserverError, type MatrixEvent, replyToOf } from "./matrix.ts";
 import { SYSTEM_LOCALPART, SYSTEM_NAME, localOf, localpart, peerName, userId, validatePeerName } from "./names.ts";
 import { Finisher, STALE_SWEEP_MS, isUnnamed, recordsProcess } from "./finish.ts";
+import { DISK_PASS_MS, DiskWatch } from "./disk.ts";
 import { MIRROR_SWEEP_MS, OwnedRooms } from "./owned.ts";
 import { type AckResult, ChatError, type Hello, type HelloResult, type PeerEntry, type Pushed } from "./protocol.ts";
 import { type Conn, type Core, DAY_MS, DEFERRED, type Deps, type Queued, type Registration, SHARED_HISTORY } from "./types.ts";
@@ -55,6 +56,7 @@ export class Chatd implements Core {
 	private readonly verbs: Verbs;
 	private readonly waits: Waits;
 	private readonly owned: OwnedRooms;
+	private readonly disk: DiskWatch;
 	private readonly finisher: Finisher;
 	private regs = new Map<string, Registration>();
 	private processed = new Set<string>();
@@ -73,6 +75,8 @@ export class Chatd implements Core {
 	private conns = new Set<Conn>();
 	peersRoom = "";
 	mirrorRoom = "";
+	generalRoom = "";
+	opsRoom = "";
 	private http?: ReturnType<typeof Bun.serve>;
 	private server?: Server;
 	private timers: ReturnType<typeof setInterval>[] = [];
@@ -87,6 +91,7 @@ export class Chatd implements Core {
 		this.systemUser = userId(SYSTEM_LOCALPART, config.serverName);
 		this.kinds.set(this.systemUser, "system");
 		this.owned = new OwnedRooms(this);
+		this.disk = new DiskWatch(this, this.owned);
 		this.finisher = new Finisher(this);
 		this.verbs = new Verbs(this, this.owned);
 		this.waits = new Waits(this);
@@ -101,9 +106,13 @@ export class Chatd implements Core {
 		await this.hs.setProfileField(this.systemUser, "dev.pi.kind", "system");
 		this.systemDirect = (await this.hs.accountData<Record<string, string[]>>(this.systemUser, "m.direct")) ?? {};
 		await this.owned.loadDailyDms();
-		this.peersRoom = await this.owned.room("peers", [this.config.owner]);
+		await this.disk.load();
+		const rooms = await this.owned.ensureRooms();
+		this.peersRoom = rooms.peers;
+		this.mirrorRoom = rooms["dm-mirror"];
+		this.generalRoom = rooms.general;
+		this.opsRoom = rooms.ops;
 		await this.owned.reconcilePeers();
-		this.mirrorRoom = await this.owned.room("dm-mirror", [this.config.owner]);
 		// Before the socket opens: a client that connects finds its session registered.
 		await this.restoreClaudeSessions();
 		this.http = Bun.serve({
@@ -115,9 +124,14 @@ export class Chatd implements Core {
 		this.timers.push(setInterval(() => void this.presencePass(), this.deps.presencePassMs ?? PRESENCE_PASS_MS));
 		this.timers.push(setInterval(() => void this.sweepMirror(), this.deps.sweepMs ?? MIRROR_SWEEP_MS));
 		this.timers.push(setInterval(() => void this.certificateWatch(), DAY_MS));
+		this.timers.push(setInterval(() => void this.diskWatch(), this.deps.diskPassMs ?? DISK_PASS_MS));
 		this.timers.push(setInterval(() => void this.finisher.sweepStale().catch((err) => this.log(`chatd: stale sweep failed; the next pass retries: ${(err as Error).message}`)), this.deps.staleSweepMs ?? STALE_SWEEP_MS));
 		void this.certificateWatch();
-		this.log(`chatd: listening on ${this.config.socket} and ${this.config.listen.host}:${this.config.listen.port}`);
+		void this.diskWatch();
+		const listening = `listening on ${this.config.socket} and ${this.config.listen.host}:${this.config.listen.port}`;
+		// Posted before the listening line, which a row (and an operator) reads as "up".
+		await this.owned.opsPost(`chatd started, ${listening}.`);
+		this.log(`chatd: ${listening}`);
 	}
 
 	/** Test and ops entry points: the mirror sweep and the certificate watch run on their own timers too. */
@@ -127,6 +141,11 @@ export class Chatd implements Core {
 
 	certificateWatch(): Promise<void> {
 		return this.owned.certificateWatch();
+	}
+
+	/** The disk pass: on its own timer, at start, and here for a row. A pass that fails is logged; the next one retries. */
+	diskWatch(): Promise<void> {
+		return this.disk.run().catch((err) => this.log(`chatd: ${(err as Error).message}; the next pass retries`));
 	}
 
 	/** Both finish passes at once (015/41): the test entry point. Process exits run in each presence pass, the 3-day mark hourly. */
@@ -270,8 +289,7 @@ export class Chatd implements Core {
 	private async onEncrypted(e: MatrixEvent): Promise<void> {
 		this.log(`chatd: encrypted event in ${e.room_id} not delivered (agent rooms are unencrypted, 015/29)`);
 		if (this.encryptedNotified.has(e.room_id)) return;
-		await this.owned.systemDm(
-			this.config.owner,
+		await this.owned.opsPost(
 			`An encrypted message was sent in ${await this.roomLabel(e.room_id)} (${e.room_id}). Agent rooms are unencrypted and agents cannot read encrypted messages, so it was not delivered.`,
 		);
 		this.encryptedNotified.add(e.room_id);
@@ -823,6 +841,7 @@ export class Chatd implements Core {
 		await this.finisher.recordProcess(user, this.recordedProcess(peer, h));
 		if (h.model) await this.hs.setProfileField(user, "dev.pi.model", h.model);
 		await this.owned.ensurePeers(user);
+		await this.owned.ensureGeneral(user);
 		reg.mdirect = (await this.hs.accountData<Record<string, string[]>>(user, "m.direct")) ?? {};
 		for (const rooms of Object.values(reg.mdirect)) for (const r of rooms) reg.directRooms.add(r);
 		for (const rule of (await this.hs.pushRules(user)).global?.room ?? []) {

@@ -13,7 +13,7 @@ import { ClaudeProcess } from "../chat-behaviour/claude-process.ts";
 import { type TestChatd, startChatdWithHomeserver } from "../helpers/chatd.ts";
 import { childEnv, scrubSubagentEnv } from "../helpers/subagent-env.ts";
 import { TUWUNEL_PLATFORM_OK } from "../helpers/tuwunel.ts";
-import { asCall, connectPeer, puppet, q, uniq } from "./harness.ts";
+import { asCall, connectPeer, ownedRoom, puppet, q, uniq } from "./harness.ts";
 
 const chatRows = TUWUNEL_PLATFORM_OK ? describe : describe.skip;
 
@@ -115,12 +115,13 @@ chatRows("a rename hands over (sessions/005, 015/41)", () => {
 		const sent = await p.req<{ room: string }>("send", { to: oldName, text: `dm before rename ${tag}` });
 		expect((await c.hook("notification", { notification_type: "permission_prompt", message: "ok?" })).code).toBe(0);
 		const peers = await peersRoom();
+		const general = await ownedRoom(t, "general");
 		const directOf = async (name: string) => (await asCall(t, "GET", `/_matrix/client/v3/user/${q(user(name))}/account_data/m.direct`, user(name))).json as Record<string, string[]>;
 		const oldDirect = await directOf(oldName);
 		expect(Object.keys(oldDirect).sort()).toEqual([t.hs.owner.userId, user(p.name)].sort());
 		const before = await joined(oldName);
-		expect(before).toEqual(expect.arrayContaining([made, sent.room, peers]));
-		expect(before.length).toBe(4);
+		expect(before).toEqual(expect.arrayContaining([made, sent.room, peers, general]));
+		expect(before.length).toBe(5);
 
 		c.rename(`New ${tag}`);
 		const prompt = await c.hook("prompt");
@@ -132,6 +133,8 @@ chatRows("a rename hands over (sessions/005, 015/41)", () => {
 		expect(await joined(oldName)).toEqual([]);
 		// The old account left `#peers` and the rooms with the finish reason, so it is not listed.
 		expect(await memberOf(peers, user(oldName), sys())).toMatchObject({ membership: "leave", reason: "session finished" });
+		expect(await memberOf(general, user(oldName), sys())).toMatchObject({ membership: "leave", reason: "session finished" });
+		expect(await memberOf(general, user(newName), sys())).toMatchObject({ membership: "join" });
 		expect(await memberOf(made, user(oldName), user(newName))).toMatchObject({ membership: "leave", reason: "session finished" });
 		expect(await memberOf(sent.room, user(oldName), user(newName))).toMatchObject({ membership: "leave", reason: "session finished" });
 		expect(await peerEntry(oldName)).toBeUndefined();

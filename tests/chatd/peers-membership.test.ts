@@ -16,7 +16,7 @@ import { existsSync } from "node:fs";
 import { type TestChatd, startChatdWithHomeserver } from "../helpers/chatd.ts";
 import { childEnv, scrubSubagentEnv } from "../helpers/subagent-env.ts";
 import { TUWUNEL_PLATFORM_OK, ownerLogin } from "../helpers/tuwunel.ts";
-import { asCall, connectPeer, ownerCall, q, uniq } from "./harness.ts";
+import { asCall, connectPeer, ownerCall, q, roomPosts, uniq } from "./harness.ts";
 
 const chatRows = TUWUNEL_PLATFORM_OK ? describe : describe.skip;
 const DAY_MS = 86_400_000;
@@ -148,7 +148,7 @@ chatRows("015/40: #peers membership", () => {
 		b.close();
 	}, 30_000);
 
-	it("a rejoin that fails alerts the owner, answers the transaction, and a later event in it is still delivered", async () => {
+	it("a rejoin that fails alerts #ops, answers the transaction, and a later event in it is still delivered", async () => {
 		const b = await connectPeer(t, uniq("b"));
 		const dm = (await ownerCall(t, ownerToken, "POST", "/_matrix/client/v3/createRoom", { preset: "trusted_private_chat", is_direct: true, invite: [b.userId] })).json.room_id;
 		await until("chatd to join the DM", async () => (await joinedRooms(b.userId)).includes(dm));
@@ -158,8 +158,7 @@ chatRows("015/40: #peers membership", () => {
 		const message = { event_id: `$${uniq("m")}`, room_id: dm, sender: t.hs.owner.userId, type: "m.room.message", origin_server_ts: Date.now(), content: { msgtype: "m.text", body } };
 		expect(await transaction([await memberEvent(ghost, "ban"), message])).toBe(200);
 		await b.pushed(body);
-		const sysRoom = (await asCall(t, "GET", `/_matrix/client/v3/user/${q(sys())}/account_data/m.direct`, sys())).json[t.hs.owner.userId][0];
-		const said = (await asCall(t, "GET", `/_matrix/client/v3/rooms/${q(sysRoom)}/messages?dir=b&limit=50`, sys())).json.chunk.map((e: { content: { body?: string } }) => e.content.body ?? "");
+		const said = (await roomPosts(t, "ops")).map((p) => p.body);
 		expect(said.some((m: string) => m.includes(ghost) && m.includes("could not put"))).toBe(true);
 		b.close();
 	}, 30_000);

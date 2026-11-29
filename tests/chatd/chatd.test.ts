@@ -14,7 +14,7 @@ import type { Pushed } from "../../apps/chatd/protocol.ts";
 import { type TestChatd, startChatdWithHomeserver } from "../helpers/chatd.ts";
 import { childEnv, scrubSubagentEnv } from "../helpers/subagent-env.ts";
 import { TUWUNEL_PLATFORM_OK, ownerLogin } from "../helpers/tuwunel.ts";
-import { asCall, connectPeer, ownerCall, puppet, q, quiet, uniq } from "./harness.ts";
+import { asCall, connectPeer, ownerCall, puppet, q, quiet, roomPosts, uniq } from "./harness.ts";
 
 /** The pinned Tuwunel runs on Linux x86_64 only; elsewhere these rows skip. */
 const chatRows = TUWUNEL_PLATFORM_OK ? describe : describe.skip;
@@ -47,11 +47,9 @@ async function roomMessages(room: string, as: string): Promise<MatrixEvent[]> {
 	return r.json.chunk ?? [];
 }
 
-/** What `@pi-system` has said to the owner, newest first. */
+/** What `@pi-system` has posted to `#ops`, newest first: the owner's alerts (015/42). */
 async function systemToOwner(): Promise<string[]> {
-	const room = (await mdirect(sys()))[t.hs.owner.userId]?.[0];
-	if (!room) return [];
-	return (await roomMessages(room, sys())).filter((e) => e.type === "m.room.message").map((e) => String(e.content.body));
+	return (await roomPosts(t, "ops")).map((p) => p.body);
 }
 
 async function peersRoom(): Promise<string> {
@@ -361,7 +359,7 @@ chatRows("row 14: #dm-mirror", () => {
 });
 
 chatRows("rows 15–20", () => {
-	it("row 15: an m.room.encrypted event is not pushed, is logged, and the owner is told once per room", async () => {
+	it("row 15: an m.room.encrypted event is not pushed, is logged, and #ops is told once per room", async () => {
 		const b = await connectPeer(t, uniq("b"));
 		const created = await ownerCall(t, ownerToken, "POST", "/_matrix/client/v3/createRoom", { preset: "trusted_private_chat", is_direct: true, invite: [b.userId] });
 		const room = created.json.room_id;
@@ -456,7 +454,7 @@ chatRows("rows 15–20", () => {
 		a.close();
 	}, 60_000);
 
-	it("row 19: certificate watch: 19 days left DMs the owner once a day; 21 days does not; a failed check does", async () => {
+	it("row 19: certificate watch: 19 days left posts to #ops once a day; 21 days does not; a failed check does", async () => {
 		const day = 86_400_000;
 		const certDms = async () => (await systemToOwner()).filter((m) => m.includes("certificate"));
 		const before = (await certDms()).length;

@@ -28,6 +28,9 @@ export interface Deps {
 	/** Test seams for the schedules. */
 	presencePassMs?: number;
 	sweepMs?: number;
+	diskPassMs?: number;
+	/** Test seam: the filesystem's block counts, as `statfs` answers them. */
+	statfs?: (path: string) => Promise<{ blocks: number; bfree: number; bavail: number }>;
 	/** Test seam: hold each ack this long, so two readers can take one event. */
 	ackDelayMs?: number;
 	/** Test seam: the interval of the 3-day sweep. */
@@ -98,6 +101,8 @@ export interface Core {
 	readonly log: (line: string) => void;
 	readonly peersRoom: string;
 	readonly mirrorRoom: string;
+	readonly generalRoom: string;
+	readonly opsRoom: string;
 	senderLabel(id: string): string;
 	render(reg: Registration, e: MatrixEvent): Promise<Pushed>;
 	roomLabel(room: string, ...readers: string[]): Promise<string>;
