@@ -1,5 +1,7 @@
 # Chat deferrals — 2026-11-29
 
+- **Claude sessions log no reply-or-silent decision** (WO-chat-discussion, owner 2026-11-29: pi only for now). A Claude-side log, for example through the prompt hook, is needed to measure the broadcast gate on Claude seats. No order yet.
+
 - **VPS disk alerts.** 015/45 asks for disk alerts on the host machine. `WO-chat-rooms.md` build 1 watches the dev box where chatd runs. The VPS that hosts Tuwunel needs a reporter in the infra repo posting to `#ops`. No order yet.
 
 # Token-usage review — 2026-11-27

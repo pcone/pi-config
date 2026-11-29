@@ -33,6 +33,11 @@ An `@room` (classify arm 9) wakes every non-subagent member at once, each starts
 - **Order and scope.** Offered: build items 1–4 and the etiquette now, before WO-chat-rooms build 3; a fixed random 5–30 s gap; and pause-with-ledger in place of a hard cap on rounds, with a 2-round budget and the ledger going to `#owner-asks` once it exists. He answered "I agree on your recommendations".
 - **Why a pause, not a cap.** In his words: "suspect the hard limit on rounds might help with things with straight answers, less sure about design discussion, especially where the thing being discussed has multiple facets … we could wait for me to read and reply if we want to cap turns without ending discussions?"
 
+- **After review** (owner 2026-11-29, in the terminal), each offered with a recommendation:
+  - The ledger marker is a `ledger` option on `chat_send` and `chat send --ledger`, refused for anyone but the scribe: "Add it".
+  - The budget and pause apply only to threads in rooms, never in a DM: "Rooms only".
+  - The reply-or-silent log is pi only for now, counted per thread: "pi only for now". Claude-side logging is carried to a later order.
+
 Recorder's reading: the "2-round budget" is implemented as 2 posts per session per thread since the last restart. It counts posts per session because a round is not a thing chatd can observe.
 
 ## Not in scope
