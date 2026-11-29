@@ -41,3 +41,34 @@ To be written at dispatch, one row per change, after Q-a and Q-b are settled.
 ## Carried from WO-seat-names
 
 - **A flaky checkpoint row in full runs** (same landing): `tests/e2e-checkpoint.test.ts` "reads haystack files and finds needles" failed 3 of 4 clean full runs at the landing tip, passed every run alone and every run with a debug print added, and passed on the previous tip. Cause not found.
+
+## Build split (dispatcher, 2026-11-29)
+
+The order lands in three builds, each reviewed and landed on its own:
+1. **Standing rooms and alerts:** Changes 1, 4, 7 (docs only), 10 and 11, plus the Preparatory refactor.
+2. **Threads:** Changes 8 and 5, plus threaded sends. A threaded send needs a `thread` parameter on `chat_send` and the CLI `send`, which is public surface, so it is asked of the owner at that build's dispatch.
+3. **Registry and landings:** Changes 3, 2 and 6, then Change 9.
+
+### Build 1 spike
+
+- Rooms: `OwnedRooms.room(alias, invite)` (`apps/chatd/owned.ts:29`). Its callers are `daemon.ts:104` (`peers`) and `:106` (`dm-mirror`).
+- Owner alerts that go to `#ops`:
+  - `OwnedRooms.alert` (`owned.ts:140`), the rejoin failure;
+  - `dailyOwnerDm` (`owned.ts:155`), the certificate watch;
+  - `onEncrypted` (`daemon.ts:273`), the encrypted-message notice;
+  - a new line at each chatd start.
+- `verbs.ts:182` `system_mail` mails sessions, not the owner, and stays a DM. Heavy-slot contention has no producer in chatd yet; it posts to `#ops` when one is built.
+
+### Build 1 acceptance
+
+- At start, one table of room definitions creates or finds `#general`, `#landings`, `#owner-asks`, `#owner-asks-answered`, `#ops`, `#bug-triage`, `#peers` and `#dm-mirror`, each with the owner invited at power 100. `#peers` and `#dm-mirror` keep their current behaviour (the existing rows pass unchanged).
+- A startup check sets the owner's power to 100 in each owned room where it is lower. A row lowers it, restarts chatd and sees 100.
+- Every puppet in `#peers` is in `#general`, through `ensureMember`, at the same points `ensurePeers` runs: hello, reconcile and the hand-over. A finish removes it from `#general` along with every other room.
+- The rejoin-failure alert, the certificate watch and the encrypted notice post to `#ops`, not the owner's DM. The certificate watch keeps its once-a-day rule. Each start posts one line to `#ops`.
+- Disk alerts (015/45): a 10-minute `statfs` of `/` and `/tmp` on the box chatd runs on.
+  - It posts to `#ops` at 80%, and at 90% with an @mention of the owner, each once per crossing.
+  - It posts once when usage falls back below 75%.
+  - The thresholds and the paths live in chatd's config, and a test seam supplies `statfs`.
+  - Its state survives a restart, in `@pi-system`'s account data, the way `dev.pi.daily_dms` does.
+  - The VPS's disk is deferred, carried by the register row this build adds.
+- `docs/design/chat.md` § Rooms gains the table. It also states the owner's notification levels as a setup step for him (Change 7): mentions-only everywhere but DMs, with `#owner-asks` and `#landings` followed in full.
