@@ -19,7 +19,7 @@ import { Type } from "typebox";
 import { ChatClient, reconnectWindowMs, reconnectWithin } from "../../apps/chatd/client.ts";
 import { socketPath } from "../../apps/chatd/config.ts";
 import { peerNameFor } from "../../apps/chatd/names.ts";
-import { type AckResult, ChatError, type HelloResult, type PeerEntry, type Pushed, type ReadResult, type WaitResult, deliveryGroups, mailLabel, readLines, whereToRead } from "../../apps/chatd/protocol.ts";
+import { type AckResult, ChatError, type HelloResult, type PeerEntry, type Pushed, type ReadResult, type SendResult, type WaitResult, deliveryGroups, mailLabel, readLines, whereToRead } from "../../apps/chatd/protocol.ts";
 import { registerWaitSource } from "../lib/waits.ts";
 import { subagentDepth } from "../subagent-async/rpc.ts";
 import { createModelErrorMail } from "./model-error-mail.ts";
@@ -291,7 +291,7 @@ export default function (pi: ExtensionAPI) {
 		replyTo?: string;
 		thread?: string;
 		ledger?: boolean;
-	}): Promise<{ event_id: string; room: string; to: string; online?: boolean }> {
+	}): Promise<SendResult> {
 		let replyTo = params.replyTo;
 		if (replyTo === undefined) {
 			for (const [id, p] of pendingReplies) {
@@ -302,7 +302,7 @@ export default function (pi: ExtensionAPI) {
 				if (params.thread === undefined) replyTo ??= id;
 			}
 		}
-		const sent = await request<{ event_id: string; room: string; to: string; online?: boolean }>("send", {
+		const sent = await request<SendResult>("send", {
 			to: params.to,
 			text: params.text,
 			expectReply: params.expectReply === true,
@@ -312,8 +312,11 @@ export default function (pi: ExtensionAPI) {
 			thread: params.thread,
 			ledger: params.ledger,
 		});
-		// A post to the room of a broadcast it was shown is its answer; the decision log is per room, not per thread.
-		for (const s of shown) if (s.room_id === sent.room) s.replied = true;
+		// A post into the thread of a broadcast it was shown is its answer. An `@room` outside any thread is answered by a post to its room: top level, or in the thread it starts.
+		for (const s of shown) {
+			if (s.room_id !== sent.room) continue;
+			if (s.thread !== undefined ? sent.thread === s.thread : sent.thread === undefined || s.events.includes(sent.thread)) s.replied = true;
+		}
 		if (params.expectReply) {
 			awaitingReply.set(sent.event_id, { to: sent.to, text: params.text, sentAt: Date.now(), room: sent.room });
 			void watchReply(sent.event_id, sent.room);

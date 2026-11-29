@@ -19,7 +19,7 @@ import { readFileSync } from "node:fs";
 import { ChatClient, ConnectionLost, reconnectWindowMs, reconnectWithin } from "./client.ts";
 import { socketPath } from "./config.ts";
 import { peerNameFor } from "./names.ts";
-import { type AckResult, ChatError, type HelloResult, type PeerEntry, type Pushed, type ReadResult, type WaitResult, deliveryGroups, mailLabel, readLines, whereToRead } from "./protocol.ts";
+import { type AckResult, ChatError, type HelloResult, type PeerEntry, type Pushed, type ReadResult, type SendResult, type WaitResult, deliveryGroups, mailLabel, readLines, whereToRead } from "./protocol.ts";
 
 const SELF = process.argv[1];
 
@@ -235,7 +235,7 @@ async function send(args: string[]): Promise<number> {
 	let { client, hello } = await connect(identityFrom(self), false);
 	// chatd restarting loses the registration; the reconnect registers it again under the session this hello found.
 	const id: Identity = { ...identityFrom(self), session: hello.session };
-	let sent: { event_id: string; room: string; to: string; online?: boolean };
+	let sent: SendResult;
 	try {
 		sent = await client.request("send", { to, text, expectReply, requireOnline: requireOnline || wait !== undefined, thread, ledger: ledger || undefined });
 	} catch (err) {

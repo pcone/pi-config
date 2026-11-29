@@ -445,7 +445,7 @@ chatRows("LOWs pinned", () => {
 	it("an @mention at a sentence end mentions the peer", () => {
 		const e: MatrixEvent = { event_id: "$e", room_id: "!r", sender: "@x:s", type: "m.room.message", origin_server_ts: 1, content: { body: "thanks @bob." } };
 		const r = { userId: "@pi-bob:s", peer: "bob", kind: "pi" as const, membership: () => "join" as const, isDirect: () => false, level: () => "mentions" as const };
-		expect(classify(e, "!r", r, NO_PUSH_CONTEXT)).toBe("push");
+		expect(classify(e, "!r", r, NO_PUSH_CONTEXT)).toBe("direct");
 		expect(classify({ ...e, content: { body: "see @bob.tail" } }, "!r", r, NO_PUSH_CONTEXT)).toBe("none");
 	});
 

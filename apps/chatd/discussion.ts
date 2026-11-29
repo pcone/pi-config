@@ -4,6 +4,7 @@
  * thread's own events. chatd keeps no state for any of them.
  */
 
+import { mentionedIds, mentionedIn } from "./classify.ts";
 import type { MatrixEvent } from "./matrix.ts";
 
 /** A broadcast reaches each recipient after a random hold in this range. */
@@ -14,6 +15,9 @@ export const HOLD_MAX_MS = 30_000;
 export function drawHold(random: () => number = Math.random): number {
 	return HOLD_MIN_MS + Math.floor(random() * (HOLD_MAX_MS - HOLD_MIN_MS));
 }
+
+/** A release that fails is tried again after another hold, this many times in all; then chatd drops the broadcast and says so in `#ops`. */
+export const RELEASE_ATTEMPTS = 3;
 
 /** Posts one session may make to a thread between restarts. */
 export const POST_BUDGET = 2;
@@ -58,14 +62,16 @@ export function postsSinceRestart(t: ThreadEvents, sender: string, owner: string
 
 /**
  * The thread's scribe, the only session whose ledger is accepted: the session the root
- * was addressed to, else the first replier that said "scribing" (015/46).
+ * addressed (arm 6's rule, so a bare `@name` counts; the owner is no session), else the
+ * first replier that said "scribing" (015/46).
  */
-export function isScribe(t: ThreadEvents, sender: string): boolean {
-	const m = t.root.content["m.mentions"] as { user_ids?: unknown } | undefined;
-	const addressed = Array.isArray(m?.user_ids) ? m.user_ids.filter((u): u is string => typeof u === "string") : [];
-	if (addressed.length > 0) return addressed.includes(sender);
+export function isScribe(t: ThreadEvents, who: { userId: string; peer: string }, owner: string): boolean {
+	const listed = mentionedIds(t.root);
+	const named = listed.filter((u) => u !== owner);
+	if (named.length > 0) return named.includes(who.userId);
+	if (listed.length === 0 && mentionedIn(t.root, who.userId, who.peer)) return true;
 	const first = t.replies.find((e) => /\bscribing\b/i.test(String(e.content.body ?? "")));
-	return first?.sender === sender;
+	return first?.sender === who.userId;
 }
 
 /** The label's counts: replies in the thread and the distinct senders of the root and its replies. */

@@ -126,22 +126,24 @@ const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : 
 /**
  * Pushed events grouped for delivery, in order of each group's first event: the broadcasts of
  * one thread (or one room, outside threads) form one group, and every other event is its own.
- * A broadcast that asks for a reply stays alone, since its answer is matched to its own text.
+ * A direct push, and a broadcast that asks for a reply (its answer is matched to its own text),
+ * keep their place: they close every open group, so nothing moves across them.
  */
 export function deliveryGroups(events: Pushed[]): Pushed[][] {
 	const groups: Pushed[][] = [];
-	const byThread = new Map<string, Pushed[]>();
+	let open = new Map<string, Pushed[]>();
 	for (const p of events) {
 		if (!p.broadcast || p.expectReply) {
 			groups.push([p]);
+			open = new Map();
 			continue;
 		}
 		const key = `${p.room_id} ${p.thread ?? ""}`;
-		const group = byThread.get(key);
+		const group = open.get(key);
 		if (group) group.push(p);
 		else {
 			const fresh = [p];
-			byThread.set(key, fresh);
+			open.set(key, fresh);
 			groups.push(fresh);
 		}
 	}
@@ -185,3 +187,12 @@ export class ChatError extends Error {
 
 /** Waiting notification types a Notification hook forwards (015/34). */
 export const WAITING_TYPES = ["permission_prompt", "idle_prompt", "elicitation_dialog"] as const;
+
+/** What `send` answers. `thread` is the root of the thread the message was posted in, when it was. */
+export interface SendResult {
+	event_id: string;
+	room: string;
+	to: string;
+	online?: boolean;
+	thread?: string;
+}

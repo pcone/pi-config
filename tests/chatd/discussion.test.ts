@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { type Recipient, NO_PUSH_CONTEXT, classify } from "../../apps/chatd/classify.ts";
-import { HOLD_MAX_MS, HOLD_MIN_MS, drawHold } from "../../apps/chatd/discussion.ts";
+import { HOLD_MAX_MS, HOLD_MIN_MS, drawHold, isScribe, pausedAt, postsSinceRestart } from "../../apps/chatd/discussion.ts";
 import { renderMail } from "../../apps/chatd/cli.ts";
 import type { MatrixEvent } from "../../apps/chatd/matrix.ts";
 import { type Pushed, deliveryGroups, mailLabel } from "../../apps/chatd/protocol.ts";
@@ -21,7 +21,7 @@ import { makePiPeer, type PiStandin } from "../chat-behaviour/adapters/pi-standi
 import { type TestChatd, startChatdWithHomeserver } from "../helpers/chatd.ts";
 import { scrubSubagentEnv } from "../helpers/subagent-env.ts";
 import { TUWUNEL_PLATFORM_OK, ownerLogin } from "../helpers/tuwunel.ts";
-import { type SocketPeer, asCall, connectPeer, ownerCall, q, quiet, uniq } from "./harness.ts";
+import { type SocketPeer, asCall, connectPeer, ownerCall, q, quiet, roomPosts, uniq } from "./harness.ts";
 
 const chatRows = TUWUNEL_PLATFORM_OK ? describe : describe.skip;
 
@@ -45,6 +45,8 @@ afterAll(async () => {
 interface Sent {
 	event_id: string;
 	room: string;
+	/** The root of the thread it was posted in. */
+	thread?: string;
 }
 
 /** Distinct millisecond stamps: a thread's order is its events' times. */
@@ -73,11 +75,11 @@ const reply = async (p: SocketPeer, room: string, root: string, text: string, ex
 };
 
 /** The owner posts in `#peers`, optionally inside a thread. The owner joins first. */
-async function ownerPost(body: string, root?: string): Promise<string> {
+async function ownerPost(body: string, root?: string, mentions?: { user_ids: string[] }): Promise<string> {
 	const peers = (await asCall(t, "GET", `/_matrix/client/v3/directory/room/${q(`#peers:${t.hs.serverName}`)}`)).json.room_id;
 	await ownerCall(t, ownerToken, "POST", `/_matrix/client/v3/join/${q(peers)}`, {});
 	const relates = root ? { "m.relates_to": { rel_type: "m.thread", event_id: root, is_falling_back: true, "m.in_reply_to": { event_id: root } } } : {};
-	const r = await ownerCall(t, ownerToken, "PUT", `/_matrix/client/v3/rooms/${q(peers)}/send/m.room.message/o${uniq("x")}`, { msgtype: "m.text", body, ...relates });
+	const r = await ownerCall(t, ownerToken, "PUT", `/_matrix/client/v3/rooms/${q(peers)}/send/m.room.message/o${uniq("x")}`, { msgtype: "m.text", body, ...relates, ...(mentions ? { "m.mentions": mentions } : {}) });
 	await tick();
 	return r.json.event_id;
 }
@@ -104,11 +106,11 @@ describe("classify: the push kind (015/46)", () => {
 		// A thread reply from a non-participant that is an @room: arm 9.
 		expect(classify(event({ ...inThread, "m.mentions": { room: true } }), "!r", me, { pushAll: [], thread: { participants: new Set(["@x:t"]), paused: false } })).toBe("broadcast");
 		// The direct arms: a DM, a mention (also inside a thread), a room's push list, an invite.
-		expect(classify(event({}), "!r", { ...me, isDirect: () => true }, NO_PUSH_CONTEXT)).toBe("push");
-		expect(classify(event({ "m.mentions": { user_ids: ["@me:t"] } }), "!r", me, NO_PUSH_CONTEXT)).toBe("push");
-		expect(classify(event({ ...inThread, "m.mentions": { user_ids: ["@me:t"] } }), "!r", me, participants)).toBe("push");
-		expect(classify(event({}), "!r", me, { ...NO_PUSH_CONTEXT, pushAll: ["me"] })).toBe("push");
-		expect(classify(event({ membership: "invite" }, { type: "m.room.member", state_key: "@me:t" }), "!r", { ...me, membership: () => "invite" }, NO_PUSH_CONTEXT)).toBe("push");
+		expect(classify(event({}), "!r", { ...me, isDirect: () => true }, NO_PUSH_CONTEXT)).toBe("direct");
+		expect(classify(event({ "m.mentions": { user_ids: ["@me:t"] } }), "!r", me, NO_PUSH_CONTEXT)).toBe("direct");
+		expect(classify(event({ ...inThread, "m.mentions": { user_ids: ["@me:t"] } }), "!r", me, participants)).toBe("direct");
+		expect(classify(event({}), "!r", me, { ...NO_PUSH_CONTEXT, pushAll: ["me"] })).toBe("direct");
+		expect(classify(event({ membership: "invite" }, { type: "m.room.member", state_key: "@me:t" }), "!r", { ...me, membership: () => "invite" }, NO_PUSH_CONTEXT)).toBe("direct");
 		// No push stays no push.
 		expect(classify(event({}), "!r", { ...me, level: () => "mentions" }, NO_PUSH_CONTEXT)).toBe("none");
 	});
@@ -117,7 +119,56 @@ describe("classify: the push kind (015/46)", () => {
 		const paused = { pushAll: [], thread: { participants: new Set(["@me:t", "@other:t"]), paused: true } };
 		expect(classify(event(inThread), "!r", { ...me, level: () => "mentions" }, paused)).toBe("none");
 		expect(classify(event(inThread), "!r", me, paused)).toBe("digest");
-		expect(classify(event({ ...inThread, "m.mentions": { user_ids: ["@me:t"] } }), "!r", me, paused)).toBe("push");
+		expect(classify(event({ ...inThread, "m.mentions": { user_ids: ["@me:t"] } }), "!r", me, paused)).toBe("direct");
+	});
+});
+
+describe("the thread's facts (015/46)", () => {
+	const OWNER = "@owner:t";
+	const ev = (id: string, sender: string, ts: number, content: Record<string, unknown> = {}): MatrixEvent => ({
+		event_id: id,
+		room_id: "!r",
+		sender,
+		type: "m.room.message",
+		origin_server_ts: ts,
+		content: { msgtype: "m.text", body: id, ...content },
+	});
+	const ledger = (id: string, sender: string, ts: number) => ev(id, sender, ts, { "dev.pi.ledger": true });
+
+	it("a ledger from the thread's author is no restart: the pause stands until the author posts for real", () => {
+		const root = ev("$root", "@author:t", 1);
+		const t = { root, replies: [ev("$x1", "@x:t", 2), ledger("$ledger", "@author:t", 3), ev("$x2", "@x:t", 4), ev("$author2", "@author:t", 5), ev("$x3", "@x:t", 6)] };
+		expect(pausedAt(t, t.replies[1], OWNER)).toBe(true);
+		expect(pausedAt(t, t.replies[2], OWNER)).toBe(true);
+		expect(pausedAt(t, t.replies[3], OWNER)).toBe(false);
+		expect(pausedAt(t, t.replies[4], OWNER)).toBe(false);
+		expect(pausedAt(t, t.replies[0], OWNER)).toBe(false);
+		// The author's ledger restarts no budget either: x posted twice before it.
+		const spent = { root, replies: [ev("$x1", "@x:t", 2), ev("$x2", "@x:t", 3), ledger("$ledger", "@author:t", 4)] };
+		expect(postsSinceRestart(spent, "@x:t", OWNER)).toBe(2);
+	});
+
+	it("post, ledger, post is two posts: a ledger is not counted", () => {
+		const root = ev("$root", "@a:t", 1);
+		const x = "@x:t";
+		expect(postsSinceRestart({ root, replies: [ev("$1", x, 2), ledger("$l", x, 3)] }, x, OWNER)).toBe(1);
+		expect(postsSinceRestart({ root, replies: [ev("$1", x, 2), ledger("$l", x, 3), ev("$2", x, 4)] }, x, OWNER)).toBe(2);
+		expect(postsSinceRestart({ root, replies: [ev("$1", x, 2), ev("$2", x, 3), ev("$o", OWNER, 4), ev("$3", x, 5)] }, x, OWNER)).toBe(1);
+	});
+
+	it("the scribe is who the root addresses by arm 6's rule, the owner aside, else the first 'scribing'", () => {
+		const me = { userId: "@s:t", peer: "s-peer" };
+		const other = { userId: "@o:t", peer: "o-peer" };
+		const named = { root: ev("$r", "@a:t", 1, { "m.mentions": { user_ids: ["@s:t"] } }), replies: [] };
+		expect(isScribe(named, me, OWNER)).toBe(true);
+		expect(isScribe(named, other, OWNER)).toBe(false);
+		const bare = { root: ev("$r", "@a:t", 1, { body: "@s-peer which one?" }), replies: [] };
+		expect(isScribe(bare, me, OWNER)).toBe(true);
+		expect(isScribe(bare, other, OWNER)).toBe(false);
+		const ownerOnly = { root: ev("$r", "@a:t", 1, { "m.mentions": { user_ids: [OWNER] }, body: "@s-peer ?" }), replies: [ev("$1", "@o:t", 2, { body: "scribing" })] };
+		expect(isScribe(ownerOnly, other, OWNER)).toBe(true);
+		expect(isScribe(ownerOnly, me, OWNER)).toBe(false);
+		expect(isScribe({ root: ev("$r", "@a:t", 1), replies: [] }, me, OWNER)).toBe(false);
 	});
 });
 
@@ -150,12 +201,30 @@ describe("delivery groups and labels (015/46)", () => {
 	});
 	const b = (id: string, thread: string | undefined, extra: Partial<Pushed> = {}) => push(id, { thread, broadcast: { replies: 1, sessions: 2 }, ...extra });
 
-	it("the broadcasts of one thread form one group; a direct push, another thread and a reply request stand alone", () => {
-		const events = [b("$1", "$t"), push("$d", { delivery: "steer" }), b("$2", "$t"), b("$3", "$u"), b("$4", "$t", { expectReply: true })];
-		expect(deliveryGroups(events).map((g) => g.map((p) => p.event_id))).toEqual([["$1", "$2"], ["$d"], ["$3"], ["$4"]]);
-		// Outside threads the room is the key.
+	const ids = (events: Pushed[]) => deliveryGroups(events).map((g) => g.map((p) => p.event_id));
+
+	it("the broadcasts of one thread form one group, whatever other thread's broadcasts lie between", () => {
+		expect(ids([b("$1", "$t"), b("$3", "$u"), b("$2", "$t"), b("$4", "$u")])).toEqual([["$1", "$2"], ["$3", "$4"]]);
+	});
+
+	it("a direct push and a reply request keep their place: nothing moves across them", () => {
+		// The order that pinned `[["$1", "$2"], ["$d"], ...]` moved the direct push behind $2 (review round 1, finding 6).
+		const d = push("$d", { delivery: "steer" });
+		expect(ids([b("$1", "$t"), d, b("$2", "$t")])).toEqual([["$1"], ["$d"], ["$2"]]);
+		expect(ids([b("$1", "$t"), b("$3", "$u"), d, b("$2", "$t"), b("$4", "$u")])).toEqual([["$1"], ["$3"], ["$d"], ["$2"], ["$4"]]);
+		expect(ids([b("$1", "$t"), b("$4", "$t", { expectReply: true }), b("$2", "$t")])).toEqual([["$1"], ["$4"], ["$2"]]);
+	});
+
+	it("outside threads the room is the key", () => {
 		expect(deliveryGroups([b("$5", undefined), b("$6", undefined)]).map((g) => g.length)).toEqual([2]);
 		expect(deliveryGroups([b("$5", undefined), b("$6", undefined, { room_id: "!other" })]).map((g) => g.length)).toEqual([1, 1]);
+	});
+
+	it("the Claude hook's mail keeps a direct push between a thread's broadcasts where it came", () => {
+		const events = [b("$1", "$t", { ts: 1 }), push("$d", { delivery: "steer", ts: 2 }), b("$2", "$t", { ts: 3 })];
+		const text = renderMail("me", events);
+		expect(text.indexOf("$1")).toBeLessThan(text.indexOf("$d"));
+		expect(text.indexOf("$d")).toBeLessThan(text.indexOf("$2"));
 	});
 
 	it("the Claude hook's mail reads a thread's broadcasts together", () => {
@@ -300,6 +369,75 @@ chatRows("the hold", () => {
 		await a2.pushed("a mention");
 		a2.close();
 	}, 60_000);
+
+	it("the label counts the thread when the hold ends, not when the broadcast arrived", async () => {
+		const { a, b, c, room } = await trio();
+		const root = await a.req<Sent>("send", { to: room, text: "root" });
+		await t.control("hold 1500");
+		try {
+			await reply(b, room, root.event_id, "first, held");
+			await Bun.sleep(300);
+			await reply(c, room, root.event_id, "second, lands inside the hold");
+			const got = await a.pushed("first, held", 6_000);
+			expect(got.broadcast).toEqual({ replies: 2, sessions: 3 });
+		} finally {
+			await t.control("hold 0");
+		}
+		closeAll(a, b, c);
+	}, 30_000);
+
+	it("a release that keeps failing is dropped after 3 tries and named in #ops; fewer failures only delay the broadcast", async () => {
+		const a = await connectPeer(t, uniq("a"));
+		const b = await connectPeer(t, uniq("b"));
+		const name = uniq("fail");
+		await a.req("rooms", { action: "create", name, invite: [b.name] });
+		await b.req("rooms", { action: "join", room: `#${name}` });
+		const root = await a.req<Sent>("send", { to: `#${name}`, text: "root" });
+		await t.control("hold 200");
+		try {
+			await t.control("failrelease 2");
+			await reply(b, `#${name}`, root.event_id, "delayed twice");
+			await a.pushed("delayed twice", 6_000);
+			await t.control("failrelease 3");
+			const lost = await reply(b, `#${name}`, root.event_id, "dropped for good");
+			await Bun.sleep(1_800);
+			expect(has(a, "dropped for good")).toBe(false);
+			const ops = await roomPosts(t, "ops");
+			expect(ops.some((post) => post.body.includes(a.name) && post.body.includes(lost.event_id) && post.body.includes("dropped"))).toBe(true);
+		} finally {
+			await t.control("hold 0");
+			await t.control("failrelease 0");
+		}
+		closeAll(a, b);
+	}, 30_000);
+
+	it("the marker does not pass a broadcast that was released and is not acked yet", async () => {
+		const a = await connectPeer(t, uniq("a"));
+		const b = await connectPeer(t, uniq("b"));
+		const name = uniq("marker");
+		await a.req("rooms", { action: "create", name, invite: [b.name] });
+		await b.req("rooms", { action: "join", room: `#${name}` });
+		const root = await a.req<Sent>("send", { to: `#${name}`, text: "root" });
+		await reply(b, `#${name}`, root.event_id, "b is in the thread");
+		await a.ack(await a.pushed("b is in the thread"));
+		await t.control("hold 700");
+		try {
+			await reply(b, `#${name}`, root.event_id, "held, then released");
+			await b.req("send", { to: `#${name}`, text: `@${a.name} first mention` });
+			await b.req("send", { to: `#${name}`, text: `@${a.name} second mention` });
+			await a.ack(await a.pushed("first mention"));
+			// The broadcast is released now and queued behind the second mention, which is acked first.
+			await a.pushed("held, then released", 6_000);
+			await a.ack(await a.pushed("second mention"));
+		} finally {
+			await t.control("hold 0");
+		}
+		closeAll(a, b);
+		await t.restart({ TEST_BROADCAST_HOLD_MS: "0" });
+		const a2 = await connectPeer(t, a.name);
+		await a2.pushed("held, then released");
+		a2.close();
+	}, 60_000);
 });
 
 chatRows("one delivery per thread, at the turn boundary", () => {
@@ -343,9 +481,11 @@ chatRows("one delivery per thread, at the turn boundary", () => {
 	it("a direct push does not wait for the run, and the session's file logs reply or silent for each broadcast it was shown", async () => {
 		const p = await pi(uniq("pi"));
 		const b = await connectPeer(t, uniq("b"));
+		const c = await connectPeer(t, uniq("c"));
 		const name = uniq("log");
-		await p.tool("chat_rooms", { action: "create", name, invite: [b.name] });
+		await p.tool("chat_rooms", { action: "create", name, invite: [b.name, c.name] });
 		await b.req("rooms", { action: "join", room: `#${name}` });
+		await c.req("rooms", { action: "join", room: `#${name}` });
 		const root = (await p.tool("send", { to: `#${name}`, message: "the question" })).details as Sent;
 		await reply(b, `#${name}`, root.event_id, "an answer to weigh");
 		await until(() => p.injected.find((m) => m.text.includes("an answer to weigh")), 5_000, "the broadcast");
@@ -357,15 +497,26 @@ chatRows("one delivery per thread, at the turn boundary", () => {
 		const first = p.entries.filter((e) => e.customType === "chat-broadcast");
 		expect(first).toHaveLength(1);
 		expect(first[0].data).toMatchObject({ events: [expect.any(String)], decision: "silent" });
-		// Next run: it answers in the room.
+		// Next run: it posts to the room, but into another thread: that answers nothing it was shown.
 		await reply(b, `#${name}`, root.event_id, "a second answer to weigh");
 		await until(() => p.injected.find((m) => m.text.includes("a second answer to weigh")), 5_000, "the second broadcast");
-		await p.tool("send", { to: `#${name}`, message: "my reply", thread: root.event_id });
+		const other = (await p.tool("send", { to: `#${name}`, message: "an unrelated top-level post" })).details as Sent;
+		const sideThread = (await p.tool("send", { to: `#${name}`, message: "in another thread", thread: other.event_id })).details as Sent;
+		expect(sideThread.thread).toBe(other.event_id);
+		await p.emit("agent_settled");
+		const second = p.entries.filter((e) => e.customType === "chat-broadcast");
+		expect(second).toHaveLength(2);
+		expect(second[1].data).toMatchObject({ thread: root.event_id, decision: "silent" });
+		// Third run: it answers in the thread it was shown.
+		await reply(c, `#${name}`, root.event_id, "a third answer to weigh");
+		await until(() => p.injected.find((m) => m.text.includes("a third answer to weigh")), 5_000, "the third broadcast");
+		const mine = (await p.tool("send", { to: `#${name}`, message: "my reply", thread: root.event_id })).details as Sent;
+		expect(mine.thread).toBe(root.event_id);
 		await p.emit("agent_settled");
 		const all = p.entries.filter((e) => e.customType === "chat-broadcast");
-		expect(all).toHaveLength(2);
-		expect(all[1].data).toMatchObject({ decision: "replied" });
-		b.close();
+		expect(all).toHaveLength(3);
+		expect(all[2].data).toMatchObject({ decision: "replied" });
+		closeAll(b, c);
 	}, 30_000);
 });
 
@@ -423,6 +574,32 @@ chatRows("the post budget", () => {
 		await reply(a, room, root.event_id, "a answers");
 		await reply(b2, room, root.event_id, "b2 three, after the author");
 		closeAll(b, a, b2);
+	}, 30_000);
+
+	it("three sends at once from one session pass two", async () => {
+		const { a, b, c, room } = await trio();
+		const root = await a.req<Sent>("send", { to: room, text: "root" });
+		const results = await Promise.allSettled([1, 2, 3].map((i) => b.req("send", { to: room, text: `parallel ${i}`, thread: root.event_id })));
+		expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(2);
+		const refused = results.filter((r) => r.status === "rejected") as PromiseRejectedResult[];
+		expect(refused).toHaveLength(1);
+		expect(String(refused[0].reason.message)).toContain("015/46");
+		closeAll(a, b, c);
+	}, 30_000);
+
+	it("in a DM thread the budget does not apply, replies are direct pushes, and a ledger is refused", async () => {
+		const a = await connectPeer(t, uniq("a"));
+		const b = await connectPeer(t, uniq("b"));
+		const root = await a.req<Sent>("send", { to: b.name, text: "a DM root" });
+		for (const n of [1, 2, 3, 4]) {
+			await b.req("send", { to: a.name, text: `dm reply ${n}`, thread: root.event_id });
+			await tick();
+		}
+		const got = await a.pushed("dm reply 4");
+		expect(got.broadcast).toBeUndefined();
+		expect(got.delivery).toBe("steer");
+		await expect(a.req("send", { to: b.name, text: "a ledger", thread: root.event_id, ledger: true })).rejects.toThrow("room thread");
+		closeAll(a, b);
 	}, 30_000);
 });
 
@@ -497,6 +674,41 @@ chatRows("the ledger and the pause", () => {
 		await d.y.req("send", { to: d.x.name, text: "a DM in the pause" });
 		await d.x.pushed("a DM in the pause");
 		closeAll(...d.all);
+	}, 40_000);
+
+
+	it("post, ledger, post is allowed: a ledger counts against no budget", async () => {
+		const d = await discussion();
+		await reply(d.scribe, d.room, d.root.event_id, "scribe one");
+		await d.scribe.req("send", { to: d.room, text: "a ledger between", thread: d.root.event_id, ledger: true });
+		await tick();
+		await reply(d.scribe, d.room, d.root.event_id, "scribe two");
+		await expect(d.scribe.req("send", { to: d.room, text: "scribe three", thread: d.root.event_id })).rejects.toThrow("015/46");
+		closeAll(...d.all);
+	}, 40_000);
+
+	it("a root that names the session in its body only (no m.mentions) makes it the scribe", async () => {
+		const scribe = await connectPeer(t, uniq("scribe"));
+		const x = await connectPeer(t, uniq("x"));
+		const root = await ownerPost(`@${scribe.name} what do we do about the cache?`);
+		await x.req("send", { to: "#peers", text: "x: drop it", thread: root });
+		await tick();
+		await expect(x.req("send", { to: "#peers", text: "x's ledger", thread: root, ledger: true })).rejects.toThrow("scribe");
+		await scribe.req("send", { to: "#peers", text: "the ledger", thread: root, ledger: true });
+		closeAll(scribe, x);
+	}, 40_000);
+
+	it("a root that mentions only the owner addresses no session: the first replier that said 'scribing' is the scribe", async () => {
+		const scribe = await connectPeer(t, uniq("scribe"));
+		const x = await connectPeer(t, uniq("x"));
+		const root = await ownerPost("owner asks the room", undefined, { user_ids: [t.hs.owner.userId] });
+		await scribe.req("send", { to: "#peers", text: "scribe: has thoughts", thread: root });
+		await tick();
+		await x.req("send", { to: "#peers", text: "x: I can take it, scribing", thread: root });
+		await tick();
+		await expect(scribe.req("send", { to: "#peers", text: "scribe's ledger", thread: root, ledger: true })).rejects.toThrow("scribe");
+		await x.req("send", { to: "#peers", text: "x's ledger", thread: root, ledger: true });
+		closeAll(scribe, x);
 	}, 40_000);
 
 	it("a backlog gives the verdicts the live push gave: a reply from before the ledger arrives, the ledger and what follows do not", async () => {
