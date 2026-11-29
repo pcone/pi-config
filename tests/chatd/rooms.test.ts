@@ -7,7 +7,7 @@
 
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../../apps/chatd/config.ts";
@@ -205,6 +205,18 @@ chatRows("alerts post to #ops (015/42)", () => {
 		expect(await started()).toBe(before + 1);
 		await t.restart();
 		expect(await started()).toBe(before + 2);
+	}, 60_000);
+});
+
+chatRows("the start line", () => {
+	it("a failed start post fails the start before the socket exists", async () => {
+		try {
+			await expect(t.restart({ TEST_FAIL_OPS_POSTS: "1" })).rejects.toThrow("test seam: the #ops post fails");
+			expect(existsSync(t.socket)).toBe(false);
+		} finally {
+			await t.kill();
+		}
+		await t.start({});
 	}, 60_000);
 });
 

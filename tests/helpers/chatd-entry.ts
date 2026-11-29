@@ -15,6 +15,7 @@
  *   TEST_KEY_HOLD_MS     hold each finish key once taken, so a hello and a finish meet on it
  *   TEST_BACKLOG_HOLD_MS hold each registration before its backlog, so a row can send mail in that window
  *   TEST_FAIL_FINISH     `rooms:N` or `profile:N`: stop N finishes part way, after the rooms or after the profile fields
+ *   TEST_FAIL_OPS_POSTS  fail this many #ops posts from the start, the start line first
  *   TEST_STATFS_FAIL     JSON list of paths whose statfs throws
  * stdin control lines: sweep, cert, presence, finish (the finish sweep), skew <ms> (advance the clock), statfs <path> <pct> (set a path's percent used), statfs-fail <path> (its statfs then throws), failops <n> (fail the next n #ops posts), disk (the disk pass)
  */
@@ -25,7 +26,7 @@ import { startChatd } from "../../apps/chatd/main.ts";
 let offset = Number(process.env.TEST_NOW_OFFSET_MS ?? 0);
 const used: Record<string, number> = JSON.parse(process.env.TEST_STATFS ?? "{}");
 const unreadable = new Set<string>(JSON.parse(process.env.TEST_STATFS_FAIL ?? "[]"));
-const failOpsPosts = { times: 0 };
+const failOpsPosts = { times: Number(process.env.TEST_FAIL_OPS_POSTS ?? 0) };
 const chatd = await startChatd(loadConfig(), {
 	now: () => Date.now() + offset,
 	checkCertificate: async () => {
