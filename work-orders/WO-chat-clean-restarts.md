@@ -46,3 +46,8 @@ Restart gaps:
 - A display-name row: the suffix drops once its base leaves.
 - A chatd restart row: a live Claude session's `--from` command works without a prompt, and a running watch reconnects.
 - After landing, `#peers` lists only live sessions, named seats and the owner.
+
+## Answered (owner, 2026-11-29, in the terminal)
+
+- **A pending invite at a rename:** offered moving it to the new name, or dropping it: "Move it over". Recorder's reading: the hand-over invites the new puppet to each room the old one is invited to, and the queued `invite:<room>` entry then names a real invite.
+- **Restore failure** (dispatcher's reading of review round 1): a Claude puppet that `restoreClaudeSessions` cannot restore is logged and skipped. Its next prompt hook registers it, so the state has an answer. `docs/design/chat.md` § Presence states it, and the code cites that section.
