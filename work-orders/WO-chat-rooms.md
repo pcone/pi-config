@@ -137,7 +137,7 @@ The owner asked in `#general`: "we should add feature lane implementation/design
   - pi-config: `chat` (chatd, seats, membership), `subagents` (lifecycle, routes, checkpoint).
 - **Implement rooms,** one per live order, archived at landing: `implement-tfd-555`, `implement-tfd-518`, `implement-tfd-548`, `implement-pi-config-chat-rooms`.
 - **Not yet:** loops and chains, landing, checkpoint. Each opens with its order.
-- **Topic line:** `<repo> <order|decision> — <goal> <record path>`, plus one line saying that only @mentions and thread replies reach members until digests are built.
+- **Topic line:** `WO-<n> — <title> · <record path> · <what it waits on> · pull, @mention to wake`. The order part is fixed. The wait is rewritten when it changes, so a stage or a stall never replaces the order.
 - **Q2 as proposed:**
   - the order's sessions at `all`;
   - charlie and the owner at `mentions`;
