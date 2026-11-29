@@ -83,3 +83,7 @@ Asked "how are we uniquely identifying messages, rooms etc to reply in", the own
 - **chatd resolves the root.** An event id inside a thread resolves to that thread's root, so an agent passes the id of whichever message it answers.
 - **Full event ids,** with no short handles: a second identifier would have to stay in sync with the first.
 - **Rejected:** omitting the room and having chatd look up the room from the event. Matrix cannot fetch an event without its room, so chatd would keep a map from event to room, a second record that can drift.
+
+### Build 1 landed (2026-11-29)
+
+Pushed at `1991904` after a green full suite (1821 pass, 0 fail), and chatd was restarted on it. The start created `#general`, `#landings`, `#owner-asks`, `#owner-asks-answered`, `#ops` and `#bug-triage`, with the owner invited at power 100 in each. `#general` holds all 7 live sessions and `@pi-system`. `#ops` holds the start line.
