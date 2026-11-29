@@ -276,7 +276,8 @@ chatRows("a chatd restart (015/41)", () => {
 		const name = `dead-${tag}`;
 		await c.proc.exit();
 		await t.restart();
-		expect(t.log()).not.toContain(`restored ${name}`);
+		// Not attempted at all: neither restored nor a failed restore.
+		expect(t.log()).not.toMatch(new RegExp(`restor(ed|e) ${name}`));
 		expect(await peerEntry(name)).toMatchObject({ online: false });
 	}, 60_000);
 });
