@@ -14,7 +14,7 @@ import { chmodSync, existsSync, statSync, unlinkSync } from "node:fs";
 import { createConnection, createServer, type Server, type Socket } from "node:net";
 import { basename, dirname, join } from "node:path";
 import { defaultOwnerProbe } from "../../extensions/lib/subagent-state.ts";
-import { CHAIN_WAIT_MS, WakeChains } from "./chain.ts";
+import { CHAIN_WAIT_MS, type ReleaseFailure, WakeChains } from "./chain.ts";
 import { NO_PUSH_CONTEXT, type PeerKind, type PushKind, type Recipient, classify, isBroadcast, pushKindOf, reachesThreadArm } from "./classify.ts";
 import type { Config } from "./config.ts";
 import { RELEASE_ATTEMPTS, chainPosters, drawHold, pausedAt, threadSize } from "./discussion.ts";
@@ -110,9 +110,12 @@ export class Chatd implements Core {
 				chainPosters(await this.hs.thread(reg.userId, q.event.room_id, threadRootOf(q.event.content) ?? q.event), q.event, (u) => u !== this.systemUser && !!localOf(u, this.config.serverName)?.startsWith("pi-")),
 			release: ({ reg, q }) => this.release(reg, q),
 			withdraw: ({ reg, q }) => {
-				reg.queue.splice(reg.queue.indexOf(q), 1);
+				const i = reg.queue.indexOf(q);
+				if (i < 0) throw new Error(`chatd: withdraw: ${q.event.event_id} is not in ${reg.peer}'s queue`);
+				reg.queue.splice(i, 1);
 			},
-			dropUnreleased: ({ reg, q }, failures, err) => this.dropUnreleased(reg, q, failures, err),
+			releaseFailed: ({ reg, q }, failures, err) => this.releaseFailed(reg, q, failures, err),
+			retryMs: () => this.holdDraw(),
 			after: (ms, fn) => this.after(ms, fn),
 			waitMs: () => (this.deps.chainWaitMs ?? (() => CHAIN_WAIT_MS))(),
 			random: this.deps.random ?? Math.random,
@@ -408,27 +411,25 @@ export class Chatd implements Core {
 	}
 
 	private deliverTo(reg: Registration, q: Queued): void {
-		if (reg.conn && !reg.conn.closed) this.pushTo(reg, reg.conn, [q]);
+		if (reg.conn && !reg.conn.closed) this.pushTo(reg.conn, [q]);
 		this.wakeWatch(reg);
 	}
 
-	/** A pi or subagent connection's one push path: each entry goes out as `{push}`, and the session is handed it. */
-	private pushTo(reg: Registration, conn: Conn, queued: Queued[]): void {
-		const pushed = queued.map(readyPushed);
-		for (const p of pushed) conn.send({ push: p });
-		this.handedOut(reg, pushed);
+	/** A pi or subagent connection's one push path: each entry goes out as `{push}`. The session takes it into a turn at its ack. */
+	private pushTo(conn: Conn, queued: Queued[]): void {
+		for (const q of queued) conn.send({ push: readyPushed(q) });
 	}
 
 	/**
-	 * The session now has these pushes (docs/design/chat.md § Typing notices): a pi connection's
-	 * `{push}`, a Claude watch's answer, the prompt hook's mail. Its account shows typing in
-	 * each message's room. An invite's room is one it has not joined, where it cannot type.
+	 * The session now has these pushes (docs/design/chat.md § Typing notices): a pi or subagent
+	 * session's ack (it acks what it injected), a Claude watch's answer, the prompt hook's mail.
+	 * Its account shows typing in each message's room. An invite starts none (owner 2026-11-30).
 	 */
 	private handedOut(reg: Registration, pushed: Pushed[]): void {
 		for (const p of pushed) if (p.what === "message") this.typing.start(reg.userId, p.room_id);
 	}
 
-	/** The one one-shot timer of chatd: `fn` runs after `ms` unless the returned cancel runs first, or `stop` does. */
+	/** The one-shot timer of the hold, the wake chain and the typing notices: `fn` runs after `ms` unless the returned cancel runs first, or `stop` does. A reply-wait's check-in keeps its own (`waits.ts`). */
 	private after(ms: number, fn: () => void): () => void {
 		const timer = setTimeout(() => {
 			this.pending.delete(cancel);
@@ -442,10 +443,17 @@ export class Chatd implements Core {
 		return cancel;
 	}
 
+	/** One hold's length: 5–30 s (`drawHold`), or the test seam. A failed release of either arm waits one before it is tried again. */
+	private holdDraw(): number {
+		return (this.deps.holdMs ?? drawHold)();
+	}
+
 	/** Hold `q` for a fresh draw; a session sees it when the hold ends. `failures` is how many releases of it have failed. */
 	private hold(reg: Registration, q: Queued, failures: number): void {
-		const cancel = this.after((this.deps.holdMs ?? drawHold)(), () => {
-			this.release(reg, q).catch((err) => this.releaseFailed(reg, q, failures + 1, err as Error));
+		const cancel = this.after(this.holdDraw(), () => {
+			this.release(reg, q).catch((err) => {
+				if (this.releaseFailed(reg, q, failures + 1, err as Error) === "again") this.hold(reg, q, failures + 1);
+			});
 		});
 		q.held = { by: "hold", cancel, failures };
 	}
@@ -474,17 +482,20 @@ export class Chatd implements Core {
 		return true;
 	}
 
-	/** A release failed: hold it again, up to `RELEASE_ATTEMPTS`, then drop it and say so in `#ops`. A restart re-offers a dropped broadcast from the backlog. */
-	private releaseFailed(reg: Registration, q: Queued, failures: number, err: Error): void {
-		const i = reg.queue.indexOf(q);
-		// The registration ended meanwhile: the next one reads the backlog, and nothing here is armed again.
-		if (i < 0 || this.regs.get(reg.peer) !== reg) return;
+	/**
+	 * 015/46's rule for the `failures`th failed release, of a hold or a chain: `again` when the caller
+	 * tries again after another hold's draw, up to `RELEASE_ATTEMPTS`; then the broadcast is dropped and
+	 * `#ops` told (`dropped`); a restart re-offers it from the backlog. `gone`: the registration ended
+	 * meanwhile, the next one reads the backlog, and nothing is tried again.
+	 */
+	private releaseFailed(reg: Registration, q: Queued, failures: number, err: Error): ReleaseFailure {
+		if (!reg.queue.includes(q) || this.regs.get(reg.peer) !== reg) return "gone";
 		if (failures < RELEASE_ATTEMPTS) {
 			this.log(`chatd: releasing ${q.event.event_id} to ${reg.peer} failed (${failures} of ${RELEASE_ATTEMPTS}), held again: ${err.message}`);
-			this.hold(reg, q, failures);
-			return;
+			return "again";
 		}
 		this.dropUnreleased(reg, q, failures, err);
+		return "dropped";
 	}
 
 	/** A broadcast whose release failed `RELEASE_ATTEMPTS` times leaves the queue; the room's floor keeps the marker behind it, and `#ops` is told. */
@@ -671,6 +682,8 @@ export class Chatd implements Core {
 			reg.queue.splice(i, 1);
 			reg.claimed.delete(id);
 			this.chains.shown(queued);
+			// A Claude session was handed it at its watch or prompt hook; a pi session takes it into its turn now.
+			if (reg.kind !== "claude") this.handedOut(reg, [pushed]);
 			result.acked.push(id);
 		}
 		return result;
@@ -931,7 +944,7 @@ export class Chatd implements Core {
 		}
 		reg.syncing = false;
 		this.setPresence(reg, "online");
-		if (reg.conn && !reg.conn.closed) this.pushTo(reg, reg.conn, reg.queue.filter((q) => !q.held));
+		if (reg.conn && !reg.conn.closed) this.pushTo(reg.conn, reg.queue.filter((q) => !q.held));
 		if (old) await this.handOver(old, reg);
 		return reg;
 	}
@@ -987,7 +1000,6 @@ export class Chatd implements Core {
 	 */
 	private async handOver(old: Registration, reg: Registration): Promise<void> {
 		reg.renamedFrom = old.peer;
-		this.dropRegistration(old, `renamed to ${reg.peer}`);
 		const queued = new Set(reg.queue.map((q) => q.event.event_id));
 		for (const q of old.queue.splice(0)) {
 			if (queued.has(q.event.event_id)) continue;
@@ -1002,6 +1014,8 @@ export class Chatd implements Core {
 		}
 		this.chains.moved(old, reg);
 		reg.queue.sort((a, b) => a.event.origin_server_ts - b.event.origin_server_ts);
+		// After the move: the old registration's end is its turn end, and finds its chain links on the new one.
+		this.dropRegistration(old, `renamed to ${reg.peer}`);
 		try {
 			await this.finisher.finish(old.userId, () => true);
 		} catch (err) {
@@ -1150,6 +1164,8 @@ export class Chatd implements Core {
 			reg.watch = undefined;
 		}
 		this.waits.registrationEnded(reg);
+		// A registration's end is its turn end (owner 2026-11-30): its typing clears and its chain moves on.
+		this.turnEnded(reg);
 		return true;
 	}
 

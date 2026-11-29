@@ -18,6 +18,7 @@ Offered: (1) wake recipients one after another, each only after the previous has
 2. **Critical mass.** The chain stops once 3 sessions have posted in the thread. Recipients not yet released get no push for that root, but `read` still shows it. A silent session does not count, so a quiet thread keeps waking sessions until the chain runs out.
 3. **Turn end, pi.** pi reports it from `agent_settled`, which already logs reply-or-silent per thread (`extensions/chat/index.ts`). This is a new socket message from pi to chatd.
 4. **Turn end, Claude.** A Claude session's next `watch` start or `send` after the release ends its turn. No settings change.
+   For every kind, a registration's end is a turn end (owner 2026-11-30, E below): a `bye`, a closed connection, or a rename's hand-over away from the old registration. The chain then moves on at once instead of waiting the 2 minutes.
    Recorder's reading: a prompt-hook run also ends it, because mail that arrives with a prompt is handled in that turn and the next prompt starts a new one. Typing notices (WO-2026-108) clear on the same report, so turn end has one definition for both.
 5. **A busy recipient.** A session mid-task does not see a follow-up until its turn ends. After 2 minutes without a turn end, the chain moves on. The skipped session still receives the broadcast at its turn boundary. This is the design-expected case of a busy session, not a fallback.
 6. **Scope.** The chain covers arm 9. A thread reply (arm 8) keeps the hold and coalescing of 015/46.
@@ -31,9 +32,13 @@ Each offered with a recommendation, each answered with it:
 - Q3, the Claude turn-end signal: "Next watch or send", over a `Stop` hook in `~/.claude/settings.json`.
 - Q4, a gap between releases: "Wake immediately", over keeping the 5–30 s hold.
 
+After the build's review:
+- B, what counts toward the 3: "Thread replies only (Recommended)". Sessions other than the asker that post in the thread after the `@room`; a top-level answer does not count.
+- E, whether a registration's end is a turn end: "Yes, treat as turn end (Recommended)". It clears the session's typing, and the chain advances at once.
+
 ## Preparatory refactor
 
-To be settled at the spike: the hold (`daemon.ts` `hold`/`Queued.held`) is per recipient and per event. A chain is per root event across recipients, so the release decision moves from a per-queue timer to a per-root structure that owns the order, the position and the reply count.
+Settled at the build (commit `36b651c`, behind the existing rows plus one characterization row for a hand-over of a held broadcast): chatd's one-shot timer for the hold, the chain and typing (`Chatd.after`), `release` answering whether it released, and the drop path split out (`dropUnreleased`). The arm-9 release decision moves from the per-entry hold timer to one structure per root event (`WakeChains`, `chain.ts`), holding the order, the recipient being released or awaiting its turn end, and its pass-over. The reply count is not stored: each release reads the thread (`chainPosters`). The release-failure rule stays one function for both arms (`releaseFailed`).
 
 ## Acceptance
 
@@ -45,3 +50,4 @@ One row each:
 - A thread reply's delivery is unchanged.
 - A restart starts a fresh chain from the backlog.
 - A Claude session's next `watch` or `send` advances the chain.
+- A released recipient whose connection closes advances the chain at once (E).

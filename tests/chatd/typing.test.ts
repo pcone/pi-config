@@ -52,17 +52,24 @@ async function pair(kind: "pi" | "claude" = "pi"): Promise<{ a: SocketPeer; b: S
 	return { a, b, alias: `#${name}`, room: await roomIdOf(`#${name}`) };
 }
 
+/** A pi peer takes its pushes into a turn: it acks them all, in delivery order. */
+const takeAll = (p: SocketPeer) => p.ack(...p.pushes);
+
 const typingNow = (room: string, observer: SocketPeer, who: SocketPeer) =>
 	until(async () => ((await typingIn(room, observer)).includes(who.userId) ? true : undefined), 5_000, `${who.name} typing`);
 const typingStopped = (room: string, observer: SocketPeer, who: SocketPeer) =>
 	until(async () => (!(await typingIn(room, observer)).includes(who.userId) ? true : undefined), 5_000, `${who.name} no longer typing`);
 
 chatRows("typing notices at the homeserver", () => {
-	it("a push sets typing in its room for the recipient's account: a pi connection's push, a Claude prompt hook's mail and watch answer", async () => {
+	it("a push sets typing in its room for the recipient's account: a pi session's ack, a Claude prompt hook's mail and watch answer", async () => {
 		const { a, b, alias, room } = await pair();
 		expect(await typingIn(room, a)).not.toContain(b.userId);
 		await a.req("send", { to: alias, text: `@${b.name} over to you` });
 		await b.pushed("over to you");
+		// On its connection, not yet in a turn (owner 2026-11-30: pi starts when it reads it).
+		await quiet(500);
+		expect(await typingIn(room, a)).not.toContain(b.userId);
+		await takeAll(b);
 		await typingNow(room, a, b);
 
 		const c = await pair("claude");
@@ -98,6 +105,7 @@ chatRows("typing notices at the homeserver", () => {
 			expect(has(b, "held for b")).toBe(false);
 			expect(await typingIn(room, a)).not.toContain(b.userId);
 			await b.pushed("held for b", 6_000);
+			await takeAll(b);
 			await typingNow(room, a, b);
 		} finally {
 			await t.control("hold 0");
@@ -110,6 +118,7 @@ chatRows("typing notices at the homeserver", () => {
 		const { a, b, alias, room } = await pair();
 		await a.req("send", { to: alias, text: `@${b.name} a question` });
 		await b.pushed("a question");
+		await takeAll(b);
 		await typingNow(room, a, b);
 		await b.req("send", { to: alias, text: "an answer" });
 		await typingStopped(room, a, b);
@@ -127,6 +136,7 @@ chatRows("typing notices at the homeserver", () => {
 		await one.a.req("send", { to: one.alias, text: `@${b.name} in the first room` });
 		await one.a.req("send", { to: `#${other}`, text: `@${b.name} in the second room` });
 		await b.pushed("in the second room");
+		await takeAll(b);
 		await typingNow(one.room, one.a, b);
 		await typingNow(otherRoom, one.a, b);
 		await b.req("turn_end");
@@ -134,6 +144,45 @@ chatRows("typing notices at the homeserver", () => {
 		await typingStopped(otherRoom, one.a, b);
 		one.a.close();
 		b.close();
+	}, 30_000);
+});
+
+chatRows("typing notices: invites and a registration's end (owner 2026-11-30)", () => {
+	it("an invite starts no typing: the prompt hook hands it, and nothing is sent for its room", async () => {
+		const a = await connectPeer(t, uniq("a"));
+		const cl = await connectPeer(t, uniq("cl"), "claude");
+		const name = uniq("invite");
+		await a.req("rooms", { action: "create", name, invite: [cl.name] });
+		const room = await roomIdOf(`#${name}`);
+		const mail = await until(async () => {
+			const r = await cl.req<{ events: Pushed[] }>("pending", { prompt: true });
+			return r.events.some((e) => e.what === "invite" && e.room_id === room) ? r : undefined;
+		}, 5_000, "the invite in the hook's mail");
+		expect(mail.events.length).toBeGreaterThan(0);
+		await quiet(500);
+		expect(await typingIn(room, a)).not.toContain(cl.userId);
+		// A call for the room it is not in would fail, and the failure is logged.
+		expect(t.log()).not.toContain(`typing true for ${cl.userId} in ${room}`);
+		a.close();
+		cl.close();
+	}, 20_000);
+
+	it("a closed connection and a bye clear the session's typing", async () => {
+		const { a, b, alias, room } = await pair();
+		await a.req("send", { to: alias, text: `@${b.name} then you go` });
+		await b.pushed("then you go");
+		await takeAll(b);
+		await typingNow(room, a, b);
+		b.close();
+		await typingStopped(room, a, b);
+
+		const c = await pair("claude");
+		await c.a.req("send", { to: c.alias, text: `@${c.b.name} before you leave` });
+		await until(async () => ((await c.b.req<{ events: Pushed[] }>("pending", { prompt: true })).events.some((e) => e.body.includes("before you leave")) ? true : undefined), 5_000, "the hook's mail");
+		await typingNow(c.room, c.a, c.b);
+		await c.b.req("bye");
+		await typingStopped(c.room, c.a, c.b);
+		for (const p of [a, c.a, c.b]) p.close();
 	}, 30_000);
 });
 

@@ -7,7 +7,8 @@
 
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { CHAIN_QUORUM, CHAIN_WAIT_MS, type ChainHost, type Link, WakeChains } from "../../apps/chatd/chain.ts";
+import { CHAIN_QUORUM, CHAIN_WAIT_MS, type ChainHost, type Link, type ReleaseFailure, WakeChains } from "../../apps/chatd/chain.ts";
+import { chainPosters } from "../../apps/chatd/discussion.ts";
 import type { MatrixEvent } from "../../apps/chatd/matrix.ts";
 import type { Pushed } from "../../apps/chatd/protocol.ts";
 import type { Queued, Registration } from "../../apps/chatd/types.ts";
@@ -18,7 +19,7 @@ import { makePiPeer, type PiStandin } from "../chat-behaviour/adapters/pi-standi
 import { type TestChatd, startChatdWithHomeserver } from "../helpers/chatd.ts";
 import { scrubSubagentEnv } from "../helpers/subagent-env.ts";
 import { TUWUNEL_PLATFORM_OK } from "../helpers/tuwunel.ts";
-import { type SocketPeer, connectPeer, quiet, uniq } from "./harness.ts";
+import { type SocketPeer, connectPeer, quiet, roomPosts, uniq } from "./harness.ts";
 
 const chatRows = TUWUNEL_PLATFORM_OK ? describe : describe.skip;
 
@@ -253,6 +254,72 @@ chatRows("the wake chain", () => {
 		closeAll(pi, cl);
 	}, 20_000);
 
+	it("a released recipient's connection closing ends its turn: the chain moves on at once", async () => {
+		const { a, rs, room: r } = await room(2);
+		await withWait(60_000, async () => {
+			await a.req<Sent>("send", { to: r, text: "@room gone mid-turn" });
+			const [first] = await exactly(rs, "gone mid-turn", 1);
+			first.close();
+			const other = rs.find((p) => p !== first)!;
+			await other.pushed("gone mid-turn", 5_000);
+		});
+		a.close();
+		rs.forEach((p) => p.close());
+	}, 40_000);
+
+	it("a release that fails is tried again after a hold's draw, and after 3 failures it is dropped with its #ops post and the next is released", async () => {
+		const { a, rs, room: r } = await room(2);
+		await t.control("hold 600");
+		try {
+			await withWait(60_000, async () => {
+				await t.control("failrelease 2");
+				await a.req<Sent>("send", { to: r, text: "@room late but there" });
+				// Two failures, each waiting a hold: nobody has it inside the first hold.
+				await quiet(400);
+				expect(await woken(rs, "late but there")).toHaveLength(0);
+				await exactly(rs, "late but there", 1);
+				await t.control("failrelease 3");
+				const lost = await a.req<Sent>("send", { to: r, text: "@room never shown to one" });
+				const [next] = await exactly(rs, "never shown to one", 1);
+				const ops = await roomPosts(t, "ops");
+				const dropped = rs.find((p) => p !== next)!;
+				expect(ops.some((post) => post.body.includes(dropped.name) && post.body.includes(lost.event_id) && post.body.includes("dropped"))).toBe(true);
+			});
+		} finally {
+			await t.control("hold 0");
+			await t.control("failrelease 0");
+		}
+		closeAll(a, ...rs);
+	}, 40_000);
+
+	it("a rename while its recipient is being released moves the release to the new name", async () => {
+		const a = await connectPeer(t, uniq("ask"));
+		const cl = await connectPeer(t, uniq("cl"), "claude");
+		const name = uniq("rename");
+		await a.req("rooms", { action: "create", name, invite: [cl.name] });
+		await cl.req("rooms", { action: "join", room: `#${name}` });
+		await t.control("hold 1500");
+		try {
+			await withWait(60_000, async () => {
+				// The first release fails, and the retry waits a hold: the rename lands in that wait.
+				await t.control("failrelease 1");
+				await a.req<Sent>("send", { to: `#${name}`, text: "@room through the rename" });
+				await quiet(300);
+				const renamed = await connectPeer(t, uniq("renamed"), "claude", { session: `${cl.name}-session` });
+				const got = await until(async () => {
+					const events = await pendingOf(renamed);
+					return events.some((e) => e.body.includes("through the rename")) ? true : undefined;
+				}, 6_000, "the release under the new name");
+				expect(got).toBe(true);
+				renamed.close();
+			});
+		} finally {
+			await t.control("hold 0");
+			await t.control("failrelease 0");
+		}
+		closeAll(a, cl);
+	}, 40_000);
+
 	it("a restart starts a fresh chain from the backlog", async () => {
 		const { a, rs, room: r } = await room(3);
 		await t.control("chainwait 60000");
@@ -277,25 +344,56 @@ chatRows("the wake chain", () => {
 	}, 60_000);
 });
 
+describe("chainPosters: the sessions that answered an @room", () => {
+	const ev = (id: string, sender: string, extra: Record<string, unknown> = {}): MatrixEvent => ({ event_id: id, room_id: "!r", sender, type: "m.room.message", origin_server_ts: 1, content: { body: id, ...extra } });
+	const isSession = (u: string) => u.startsWith("@pi-") && u !== "@pi-system:t";
+	const root = ev("$root", "@pi-ask:t");
+
+	it("counts distinct sessions among the replies to a root @room, not the asker, the owner, @pi-system or another account", () => {
+		const t = { root, replies: [ev("$1", "@pi-b:t"), ev("$2", "@pi-b:t"), ev("$3", "@pi-ask:t"), ev("$4", "@owner:t"), ev("$5", "@pi-system:t"), ev("$6", "@someone:t"), ev("$7", "@pi-c:t")] };
+		expect(chainPosters(t, root, isSession)).toBe(2);
+	});
+
+	it("for an @room inside a thread, counts only the replies after it, its own sender left out", () => {
+		const at = ev("$at", "@pi-x:t");
+		const t = { root, replies: [ev("$1", "@pi-b:t"), at, ev("$2", "@pi-c:t"), ev("$3", "@pi-x:t"), ev("$4", "@pi-ask:t")] };
+		// The root's author answers the @room like anyone else; b answered before it.
+		expect(chainPosters(t, at, isSession)).toBe(2);
+	});
+
+	it("an @room that is neither the root nor in the thread is an error naming both", () => {
+		expect(() => chainPosters({ root, replies: [ev("$1", "@pi-b:t")] }, ev("$elsewhere", "@pi-x:t"), isSession)).toThrow("$elsewhere is not in the thread of $root");
+	});
+});
+
 describe("WakeChains with the clock and the draw as seams", () => {
 	const event = (id: string): MatrixEvent => ({ event_id: id, room_id: "!r", sender: "@ask:t", type: "m.room.message", origin_server_ts: 1, content: { body: "@room" } });
 	const reg = (peer: string) => ({ peer }) as Registration;
 
-	function harness(draws: number[], posters = () => 0) {
+	function harness(draws: number[], posters = () => 0, fail: { times: number; outcomes: ReleaseFailure[] } = { times: 0, outcomes: [] }) {
 		const timers: { ms: number; fn: () => void; cancelled: boolean }[] = [];
 		const released: string[] = [];
 		const withdrawn: string[] = [];
+		const failures: string[] = [];
 		const host: ChainHost = {
 			live: () => true,
 			posters: async () => posters(),
 			release: async (l: Link) => {
+				if (fail.times > 0) {
+					fail.times--;
+					throw new Error("the release fails");
+				}
 				released.push(l.reg.peer);
 				return true;
 			},
 			withdraw: (l: Link) => withdrawn.push(l.reg.peer),
-			dropUnreleased: () => {
-				throw new Error("no release fails here");
+			releaseFailed: (l: Link, n: number) => {
+				failures.push(`${l.reg.peer} ${n}`);
+				const outcome = fail.outcomes.shift();
+				if (!outcome) throw new Error("no outcome left");
+				return outcome;
 			},
+			retryMs: () => 7_000,
 			after: (ms, fn) => {
 				const timer = { ms, fn, cancelled: false };
 				timers.push(timer);
@@ -307,7 +405,7 @@ describe("WakeChains with the clock and the draw as seams", () => {
 			random: () => draws.shift() ?? 0,
 			log: () => {},
 		};
-		return { chains: new WakeChains(host), timers, released, withdrawn };
+		return { chains: new WakeChains(host), timers, released, withdrawn, failures };
 	}
 	const settle = () => Bun.sleep(0);
 
@@ -341,6 +439,28 @@ describe("WakeChains with the clock and the draw as seams", () => {
 		await settle();
 		expect(h.released).toEqual(["b", "c"]);
 		expect(h.withdrawn).toEqual([]);
+	});
+
+	it("a failed release asks 015/46's rule, waits the hold's draw before each retry, and after a drop the chain moves on", async () => {
+		const h = harness([0.99, 0.99], () => 0, { times: 3, outcomes: ["again", "again", "dropped"] });
+		const e = event("$e");
+		const b = { reg: reg("b"), q: { event: e, kind: "room", held: { by: "chain" } } as Queued };
+		const c = { reg: reg("c"), q: { event: e, kind: "room", held: { by: "chain" } } as Queued };
+		h.chains.add(b.reg, b.q);
+		h.chains.add(c.reg, c.q);
+		h.chains.startIdle();
+		await settle();
+		expect(h.failures).toEqual(["b 1"]);
+		// No retry until the wait: the next try is the timer's.
+		expect(h.timers.map((x) => x.ms)).toEqual([7_000]);
+		h.timers[0].fn();
+		await settle();
+		expect(h.failures).toEqual(["b 1", "b 2"]);
+		h.timers[1].fn();
+		await settle();
+		expect(h.failures).toEqual(["b 1", "b 2", "b 3"]);
+		// Dropped: c is released at once.
+		expect(h.released).toEqual(["c"]);
 	});
 
 	it(`at ${CHAIN_QUORUM} posters the recipients still waiting are withdrawn`, async () => {

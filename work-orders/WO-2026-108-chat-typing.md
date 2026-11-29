@@ -27,12 +27,20 @@ When chatd hands a pushed message to a session, it sets the session's puppet typ
 
 ### Behaviour
 
-- **Start.** When chatd hands a push to a session (pi socket delivery; a Claude `watch` exit or prompt-hook mail), it sets that session's account typing in the push's room: `typing: true, timeout: 30000`. A held broadcast starts typing at its release, never while held.
+- **Start.** When a session takes a push into its turn (pi's ack of what it injected; a Claude `watch` exit or prompt-hook mail), chatd sets that session's account typing in the push's room: `typing: true, timeout: 30000`. A held broadcast starts typing only after its release. Only messages start typing; an invite starts none. A reply-wait's reply starts none.
 - **Refresh.** Every 25 s while the notice stands, the same request again. No `false`/`true` toggle (owner 2026-11-28).
 - **Clear.** `typing: false` when the session posts in that room, or its turn ends.
 - **Cap.** A notice standing 10 min is cleared, so a crashed session stops showing typing.
 - **One notice per session and room.** A second push into the same room while typing restarts nothing.
 - The typing state lives in memory. A restart clears none on the server; each lapses within 45 s.
+
+### Answered (owner, 2026-11-30, in the terminal)
+
+Each offered with a recommendation after the build's review:
+- A, when pi's notice starts (start at the ack, or at socket delivery as first written): "Start when it reads it (Recommended)". pi's notice starts at its ack, when the broadcast is taken into the turn; the Claude starts are unchanged.
+- C, whether a reply-wait's reply starts typing: "No (Recommended)".
+- D, whether invites start typing: "Leave invites out (Recommended)". Only messages start it.
+- E (shared with `WO-chat-discussion-chain.md`), whether a registration's end is a turn end: "Yes, treat as turn end (Recommended)". A `bye`, a closed connection or a rename's hand-over away from the old registration clears its typing.
 
 ### Acceptance
 
@@ -43,4 +51,7 @@ One row each, the clock a seam:
 - A post by the session in the room sends `typing: false`.
 - A turn-end report sends `typing: false` in every room the session is typing in.
 - At 10 min the notice is cleared.
+- A pi session's push starts no typing until its ack (A).
+- An invite starts no typing (D).
+- A closed connection and a `bye` clear the session's typing (E).
 
