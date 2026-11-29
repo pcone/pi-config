@@ -81,8 +81,8 @@ export class Chatd implements Core {
 	private http?: ReturnType<typeof Bun.serve>;
 	private server?: Server;
 	private timers: ReturnType<typeof setInterval>[] = [];
-	/** The timers of the broadcasts in their hold; `stop` clears them. */
-	private holdTimers = new Set<ReturnType<typeof setTimeout>>();
+	/** The cancels of every one-shot timer `after` armed and has not fired; `stop` runs them. */
+	private pending = new Set<() => void>();
 
 	constructor(
 		readonly config: Config,
@@ -184,8 +184,8 @@ export class Chatd implements Core {
 
 	async stop(): Promise<void> {
 		for (const t of this.timers) clearInterval(t);
-		for (const t of this.holdTimers) clearTimeout(t);
-		this.holdTimers.clear();
+		for (const cancel of this.pending) cancel();
+		this.pending.clear();
 		this.http?.stop(true);
 		for (const c of this.conns) c.socket.destroy();
 		await new Promise<void>((resolve) => (this.server ? this.server.close(() => resolve()) : resolve()));
@@ -363,37 +363,50 @@ export class Chatd implements Core {
 		this.wakeWatch(reg);
 	}
 
+	/** The one one-shot timer of chatd: `fn` runs after `ms` unless the returned cancel runs first, or `stop` does. */
+	private after(ms: number, fn: () => void): () => void {
+		const timer = setTimeout(() => {
+			this.pending.delete(cancel);
+			fn();
+		}, ms);
+		const cancel = () => {
+			clearTimeout(timer);
+			this.pending.delete(cancel);
+		};
+		this.pending.add(cancel);
+		return cancel;
+	}
+
 	/** Hold `q` for a fresh draw; a session sees it when the hold ends. `failures` is how many releases of it have failed. */
 	private hold(reg: Registration, q: Queued, failures: number): void {
-		const timer = setTimeout(() => {
-			this.holdTimers.delete(timer);
+		const cancel = this.after((this.deps.holdMs ?? drawHold)(), () => {
 			this.release(reg, q).catch((err) => this.releaseFailed(reg, q, failures + 1, err as Error));
-		}, (this.deps.holdMs ?? drawHold)());
-		this.holdTimers.add(timer);
-		q.held = { timer, failures };
+		});
+		q.held = { cancel, failures };
 	}
 
 	/**
 	 * The hold ended: the session gets the broadcast rendered now, with the thread's size as it
 	 * stands, so a session woken later sees the replies that came before it. It joins the queue's
-	 * end, which is its delivery order: acks follow that order.
+	 * end, which is its delivery order: acks follow that order. False when nothing was released:
+	 * the registration ended, or a hand-over moved the event to the new one, which holds it again.
 	 */
-	private async release(reg: Registration, q: Queued): Promise<void> {
-		// The registration ended, or a hand-over moved the event to the new one, which holds it again.
-		if (this.regs.get(reg.peer) !== reg || !reg.queue.includes(q)) return;
+	private async release(reg: Registration, q: Queued): Promise<boolean> {
+		if (this.regs.get(reg.peer) !== reg || !reg.queue.includes(q)) return false;
 		if (this.deps.failReleases && this.deps.failReleases.times > 0) {
 			this.deps.failReleases.times--;
 			throw new Error("test seam: the release fails");
 		}
 		const pushed = await this.renderPush(reg, q.event, q.kind);
 		const i = reg.queue.indexOf(q);
-		if (this.regs.get(reg.peer) !== reg || i < 0) return;
+		if (this.regs.get(reg.peer) !== reg || i < 0) return false;
 		reg.queue.splice(i, 1);
 		reg.queue.push(q);
 		q.pushed = pushed;
 		q.held = undefined;
 		// A registration still reading its backlog sends its whole queue when it is done.
 		if (!reg.syncing) this.deliverTo(reg, q);
+		return true;
 	}
 
 	/** A release failed: hold it again, up to `RELEASE_ATTEMPTS`, then drop it and say so in `#ops`. A restart re-offers a dropped broadcast from the backlog. */
@@ -406,6 +419,13 @@ export class Chatd implements Core {
 			this.hold(reg, q, failures);
 			return;
 		}
+		this.dropUnreleased(reg, q, failures, err);
+	}
+
+	/** A broadcast whose release failed `RELEASE_ATTEMPTS` times leaves the queue; the room's floor keeps the marker behind it, and `#ops` is told. */
+	private dropUnreleased(reg: Registration, q: Queued, failures: number, err: Error): void {
+		const i = reg.queue.indexOf(q);
+		if (i < 0) throw new Error(`chatd: dropUnreleased: ${q.event.event_id} is not in ${reg.peer}'s queue`);
 		reg.queue.splice(i, 1);
 		reg.floors.set(q.event.room_id, Math.min(q.event.origin_server_ts, reg.floors.get(q.event.room_id) ?? Infinity));
 		const what = `${reg.peer} was not shown ${q.event.event_id} in ${q.event.room_id}: its release failed ${failures} times, so chatd dropped it (${err.message}). It comes again when that session reconnects.`;
@@ -904,8 +924,7 @@ export class Chatd implements Core {
 			reg.queue.push(q);
 			// A held broadcast keeps waiting, now for the new registration.
 			if (q.held) {
-				clearTimeout(q.held.timer);
-				this.holdTimers.delete(q.held.timer);
+				q.held.cancel();
 				this.hold(reg, q, q.held.failures);
 			}
 		}

@@ -344,6 +344,30 @@ chatRows("the hold", () => {
 		closeAll(a, cl);
 	}, 30_000);
 
+	it("a hand-over keeps a held broadcast held, and the new name gets it at the release", async () => {
+		const a = await connectPeer(t, uniq("a"));
+		const cl = await connectPeer(t, uniq("claude"), "claude");
+		const name = uniq("handover");
+		await a.req("rooms", { action: "create", name, invite: [cl.name] });
+		await cl.req("rooms", { action: "join", room: `#${name}` });
+		const root = await a.req<Sent>("send", { to: `#${name}`, text: "root" });
+		await cl.req("send", { to: `#${name}`, text: "claude joins", thread: root.event_id });
+		await tick();
+		await t.control("hold 1500");
+		try {
+			await a.req("send", { to: `#${name}`, text: "held over the rename", thread: root.event_id });
+			await Bun.sleep(200);
+			const renamed = await connectPeer(t, uniq("renamed"), "claude", { session: `${cl.name}-session` });
+			const early = await renamed.req<{ events: Pushed[] }>("pending");
+			expect(early.events.map((e) => e.body)).not.toContain("held over the rename");
+			await until(async () => ((await renamed.req<{ events: Pushed[] }>("pending")).events.some((e) => e.body === "held over the rename") ? true : undefined), 6_000, "the released broadcast under the new name");
+			renamed.close();
+		} finally {
+			await t.control("hold 0");
+		}
+		closeAll(a, cl);
+	}, 30_000);
+
 	it("a restart re-offers a held broadcast from the backlog, even after a direct push in its room was acked", async () => {
 		const a = await connectPeer(t, uniq("a"));
 		const b = await connectPeer(t, uniq("b"));

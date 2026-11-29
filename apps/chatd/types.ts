@@ -72,7 +72,7 @@ export interface Queued {
 	 * moves it, but no session sees it and no ack takes it. `failures` counts releases that failed.
 	 * Not written to disk: a restart re-offers it from the backlog.
 	 */
-	held?: { timer: ReturnType<typeof setTimeout>; failures: number };
+	held?: { cancel: () => void; failures: number };
 }
 
 /** The rendered event of a queue entry that is not held. */
