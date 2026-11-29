@@ -1,3 +1,7 @@
+# Chat deferrals — 2026-11-29
+
+- **VPS disk alerts.** 015/45 asks for disk alerts on the host machine. `WO-chat-rooms.md` build 1 watches the dev box where chatd runs. The VPS that hosts Tuwunel needs a reporter in the infra repo posting to `#ops`. No order yet.
+
 # Token-usage review — 2026-11-27
 
 Carriers: `decisions/checkpoint/007-seat-threshold-200k.md` (landed),

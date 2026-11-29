@@ -70,5 +70,5 @@ The order lands in three builds, each reviewed and landed on its own:
   - It posts once when usage falls back below 75%.
   - The thresholds and the paths live in chatd's config, and a test seam supplies `statfs`.
   - Its state survives a restart, in `@pi-system`'s account data, the way `dev.pi.daily_dms` does.
-  - The VPS's disk is deferred, carried by the register row this build adds.
+  - The VPS's disk is deferred: `docs/TODO.md` § Chat deferrals.
 - `docs/design/chat.md` § Rooms gains the table. It also states the owner's notification levels as a setup step for him (Change 7): mentions-only everywhere but DMs, with `#owner-asks` and `#landings` followed in full.
