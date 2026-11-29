@@ -59,6 +59,8 @@ export interface Conn {
 export interface Queued {
 	event: MatrixEvent;
 	pushed: Pushed;
+	/** The push kind `classify` gave the event, kept here: nothing derives it again. */
+	kind: PushKind;
 	/**
 	 * A broadcast waiting out its hold (015/46): in the queue, so a re-offer finds it and a hand-over
 	 * moves it, but no session sees it and no ack takes it. Not written to disk: a restart re-offers it from the backlog.

@@ -211,8 +211,9 @@ chatRows("the hold", () => {
 		try {
 			await reply(b, room, root.event_id, "held reply");
 			await b.req("send", { to: a.name, text: "an unheld DM" });
-			await a.pushed("an unheld DM");
-			await Bun.sleep(500);
+			// Inside the hold: the DM is already here, the broadcast is not.
+			await a.pushed("an unheld DM", 400);
+			await Bun.sleep(400);
 			expect(has(a, "held reply")).toBe(false);
 			expect(has(c, "held reply")).toBe(false);
 			await a.pushed("held reply", 6_000);
@@ -402,6 +403,17 @@ chatRows("the post budget", () => {
 		await b.req("send", { to: "#peers", text: "b four", thread: ownerRoot });
 		await expect(b.req("send", { to: "#peers", text: "b five", thread: ownerRoot })).rejects.toThrow("015/46");
 
+		// An owner message restarts a thread a peer started: the owner is no root author there.
+		const author = await connectPeer(t, uniq("author"));
+		const peerRoot = await author.req<Sent>("send", { to: "#peers", text: "a peer's question" });
+		await b.req("send", { to: "#peers", text: "b one", thread: peerRoot.event_id });
+		await tick();
+		await b.req("send", { to: "#peers", text: "b two", thread: peerRoot.event_id });
+		await expect(b.req("send", { to: "#peers", text: "b three", thread: peerRoot.event_id })).rejects.toThrow("015/46");
+		await ownerPost("owner steps in", peerRoot.event_id);
+		await b.req("send", { to: "#peers", text: "b three, after the owner", thread: peerRoot.event_id });
+		author.close();
+
 		// The thread's author restarts it by posting.
 		const { a, b: b2, room } = await trio();
 		const root = await a.req<Sent>("send", { to: room, text: "a's root" });
@@ -485,6 +497,21 @@ chatRows("the ledger and the pause", () => {
 		await d.y.req("send", { to: d.x.name, text: "a DM in the pause" });
 		await d.x.pushed("a DM in the pause");
 		closeAll(...d.all);
+	}, 40_000);
+
+	it("a backlog gives the verdicts the live push gave: a reply from before the ledger arrives, the ledger and what follows do not", async () => {
+		const d = await discussion();
+		d.y.close();
+		await reply(d.x, d.room, d.root.event_id, "x: said earlier");
+		await d.scribe.req("send", { to: d.room, text: "LEDGER: settled nothing", thread: d.root.event_id, ledger: true });
+		await tick();
+		await reply(d.scribe, d.room, d.root.event_id, "scribe: said inside the pause");
+		const y = await connectPeer(t, d.y.name);
+		await y.pushed("x: said earlier");
+		await quiet(500);
+		expect(has(y, "LEDGER")).toBe(false);
+		expect(has(y, "said inside the pause")).toBe(false);
+		closeAll(d.asker, d.scribe, d.x, y);
 	}, 40_000);
 
 	it("an owner message in a paused thread restores arm 8 pushes", async () => {

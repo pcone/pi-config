@@ -346,10 +346,10 @@ export class Chatd implements Core {
 		// A same-millisecond neighbour of the marker is queued: a duplicate beats a loss.
 		const m = reg.markers.get(e.room_id);
 		if (m && (e.origin_server_ts < m.ts || e.event_id === m.id)) return;
-		const q: Queued = { event: e, pushed: await this.render(reg, e, kind) };
+		const q: Queued = { event: e, pushed: await this.render(reg, e, kind), kind };
 		reg.queue.push(q);
 		// A broadcast waits out its hold first (015/46); a direct push never does.
-		if (kind === "broadcast") return this.hold(reg, q);
+		if (q.kind === "broadcast") return this.hold(reg, q);
 		if (!deliver) return;
 		this.deliverTo(reg, q);
 	}
@@ -380,7 +380,7 @@ export class Chatd implements Core {
 	private async release(reg: Registration, q: Queued): Promise<void> {
 		// The registration ended, or a hand-over moved the event to the new one, which holds it again.
 		if (this.regs.get(reg.peer) !== reg || !reg.queue.includes(q)) return;
-		const pushed = await this.render(reg, q.event, "broadcast");
+		const pushed = await this.render(reg, q.event, q.kind);
 		const i = reg.queue.indexOf(q);
 		if (this.regs.get(reg.peer) !== reg || i < 0) return;
 		reg.queue.splice(i, 1);
