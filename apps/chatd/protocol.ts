@@ -119,11 +119,12 @@ export function mailLabel(p: Pushed): string {
 
 /** The lines `read` prints, one rule for the CLI and the pi tool: a transcript line per event, and under a thread root its summary. */
 export function readLines(r: ReadResult): string[] {
+	const n = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 	const lines: string[] = [];
 	for (const e of r.events) {
 		lines.push(`${new Date(e.ts).toISOString()} ${e.sender}: ${e.body} [${e.event_id}]`);
 		const t = r.threads[e.event_id];
-		if (t) lines.push(`  thread: ${t.replies} replies, ${t.participants} participants, last ${new Date(t.last).toISOString()}`);
+		if (t) lines.push(`  thread: ${n(t.replies, "reply", "replies")}, ${n(t.participants, "participant", "participants")}, last ${new Date(t.last).toISOString()}`);
 	}
 	return lines;
 }

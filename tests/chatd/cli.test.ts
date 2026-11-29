@@ -128,7 +128,7 @@ chatRows("threads in the CLI (015/43)", () => {
 		expect(list.code).toBe(0);
 		expect(list.out).toContain(`cli thread root [${root.event_id}]`);
 		expect(list.out).not.toContain("cli thread reply");
-		expect(list.out).toMatch(/\n  thread: 1 replies, 2 participants, last \d{4}-\d\d-\d\dT[\d:.]+Z\n/);
+		expect(list.out).toMatch(/\n  thread: 1 reply, 2 participants, last \d{4}-\d\d-\d\dT[\d:.]+Z\n/);
 		const opened = await c.proc.run(["read", "--from", c.name, "#peers", "--thread", root.event_id]);
 		expect(opened.code).toBe(0);
 		expect(opened.out).toStartWith("#peers (2):\n");

@@ -169,6 +169,16 @@ chatRows("thread reading (015/43)", () => {
 		b.close();
 	}, 30_000);
 
+	it("counts read in the singular: 1 reply, 1 participant", async () => {
+		const { a, b, room } = await pair();
+		const root = await a.req<Sent>("send", { to: room, text: "root" });
+		await a.req("send", { to: room, text: "only reply", thread: root.event_id });
+		const lines = readLines(await b.req<ReadResult>("read", { room }));
+		expect(lines[1]).toMatch(/^  thread: 1 reply, 1 participant, last /);
+		a.close();
+		b.close();
+	}, 30_000);
+
 	it("shows a thread whose root is before the window, as its root", async () => {
 		const { a, b, room } = await pair();
 		const root = await a.req<Sent>("send", { to: room, text: "old root" });
