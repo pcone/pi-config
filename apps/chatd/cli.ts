@@ -5,7 +5,7 @@
  * local socket: no network call, no credential, nothing under ~/.claude.
  *
  *   chat hook session-start|prompt|session-end|notification   (stdin: hook input)
- *   chat send --from <name> [--reply] [--require-online] [--thread <event>] [--wait <minutes>] <to> <text | ->
+ *   chat send --from <name> [--reply] [--require-online] [--thread <event>] [--ledger] [--wait <minutes>] <to> <text | ->
  *   chat read --from <name> <room> [--since <event>] [--limit <n>] | --thread <root event>
  *   chat rooms --from <name> [create <name> [topic] | join <room> | leave <room> | level <room> all|mentions]
  *   chat who --from <name>
@@ -19,7 +19,7 @@ import { readFileSync } from "node:fs";
 import { ChatClient, ConnectionLost, reconnectWindowMs, reconnectWithin } from "./client.ts";
 import { socketPath } from "./config.ts";
 import { peerNameFor } from "./names.ts";
-import { type AckResult, ChatError, type HelloResult, type PeerEntry, type Pushed, type ReadResult, type WaitResult, mailLabel, readLines, whereToRead } from "./protocol.ts";
+import { type AckResult, ChatError, type HelloResult, type PeerEntry, type Pushed, type ReadResult, type WaitResult, deliveryGroups, mailLabel, readLines, whereToRead } from "./protocol.ts";
 
 const SELF = process.argv[1];
 
@@ -82,12 +82,15 @@ const sendUsage = (self: string, to = "<peer>") => cmd(`send --from ${self} ${to
 const watchCommand = (self: string) => cmd(`watch --from ${self}`);
 
 export function renderMail(self: string, events: Pushed[]): string {
-	const blocks = [...events]
-		.sort((a, b) => a.ts - b.ts)
-		.map((e) => {
-			const reply = e.expectReply ? `\n(${e.sender} asked for a reply: send one with \`${sendUsage(self, e.sender)}\`)` : "";
-			return `${mailLabel(e)} ${e.body}${reply}`;
-		});
+	// A thread's broadcasts read together, as the pi injection does (015/46).
+	const blocks = deliveryGroups([...events].sort((a, b) => a.ts - b.ts)).map((group) =>
+		group
+			.map((e) => {
+				const reply = e.expectReply ? `\n(${e.sender} asked for a reply: send one with \`${sendUsage(self, e.sender)}\`)` : "";
+				return `${mailLabel(e)} ${e.body}${reply}`;
+			})
+			.join("\n\n"),
+	);
 	return `chat mail for ${self} (${events.length}):\n\n${blocks.join("\n\n")}`;
 }
 
@@ -211,16 +214,18 @@ async function send(args: string[]): Promise<number> {
 	let requireOnline = false;
 	let wait: number | undefined;
 	let thread: string | undefined;
+	let ledger = false;
 	const pos: string[] = [];
 	for (let i = 0; i < rest.length; i++) {
 		const a = rest[i];
 		if (a === "--reply") expectReply = true;
+		else if (a === "--ledger") ledger = true;
 		else if (a === "--require-online") requireOnline = true;
 		else if (a === "--thread") thread = threadArg("send", rest[++i]);
 		else if (a === "--wait") wait = parseMinutes(rest[++i]);
 		else pos.push(a);
 	}
-	if (pos.length < 2) throw new Exit(1, "usage: chat send --from <name> [--reply] [--require-online] [--thread <event>] [--wait <minutes>] <to> <text | ->");
+	if (pos.length < 2) throw new Exit(1, "usage: chat send --from <name> [--reply] [--require-online] [--thread <event>] [--ledger] [--wait <minutes>] <to> <text | ->");
 	const [to] = pos;
 	if (wait !== undefined && (to.includes(",") || to === "*" || to.startsWith("#") || to === "owner")) {
 		throw new Exit(1, "chat send: --wait takes one peer");
@@ -232,7 +237,7 @@ async function send(args: string[]): Promise<number> {
 	const id: Identity = { ...identityFrom(self), session: hello.session };
 	let sent: { event_id: string; room: string; to: string; online?: boolean };
 	try {
-		sent = await client.request("send", { to, text, expectReply, requireOnline: requireOnline || wait !== undefined, thread });
+		sent = await client.request("send", { to, text, expectReply, requireOnline: requireOnline || wait !== undefined, thread, ledger: ledger || undefined });
 	} catch (err) {
 		client.close();
 		// § 4's table: a wait whose target is offline or unknown exits 3 (WO-2026-107 departure 12).

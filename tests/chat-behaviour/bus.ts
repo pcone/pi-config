@@ -64,6 +64,8 @@ export interface PiPeer {
 	readonly injected: Injected[];
 	/** Notifications the extension raised. */
 	readonly notices: { message: string; level?: string }[];
+	/** The custom entries the extension appended to the session file. */
+	readonly entries: { customType: string; data: unknown }[];
 	/** Emit a pi event to the extension (`message_end`, `agent_settled`, …). */
 	emit(event: string, payload?: Record<string, unknown>): Promise<void>;
 	/** The branch the extension sees at `agent_settled`. */

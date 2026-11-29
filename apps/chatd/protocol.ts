@@ -49,6 +49,8 @@ export interface Pushed {
 	replyTo?: string;
 	/** The root's event id, when the message is a reply inside a thread. */
 	thread?: string;
+	/** Set on a broadcast push (a thread reply to its participants, or an `@room`): the thread's size when chatd released it to the session (015/46). */
+	broadcast?: { replies: number; sessions: number };
 	ts: number;
 }
 
@@ -105,7 +107,8 @@ export function whereToRead(p: { sessionFile?: string; cwd?: string; session?: s
 /**
  * How a pushed event is labelled for a session, one rule for the pi injection
  * and the CLI's output: `[owner, $event]` in a DM, `[peer:<name> in #room,
- * $event]` in a room, and `, thread $root` after the event id inside a thread.
+ * $event]` in a room, `, thread $root` after the event id inside a thread, and
+ * `, broadcast, <n> replies from <m> sessions` last on a broadcast (015/46).
  * The event id is what a reply names (`send --thread`). An invite has none a
  * reply could use, so it reads `[who]`.
  */
@@ -114,12 +117,40 @@ export function mailLabel(p: Pushed): string {
 	if (p.what === "invite") return `[${who}]`;
 	const parts = [p.direct ? who : `${who} in ${p.room}`, p.event_id];
 	if (p.thread !== undefined) parts.push(`thread ${p.thread}`);
+	if (p.broadcast) parts.push(`broadcast, ${count(p.broadcast.replies, "reply", "replies")} from ${count(p.broadcast.sessions, "session", "sessions")}`);
 	return `[${parts.join(", ")}]`;
+}
+
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * Pushed events grouped for delivery, in order of each group's first event: the broadcasts of
+ * one thread (or one room, outside threads) form one group, and every other event is its own.
+ * A broadcast that asks for a reply stays alone, since its answer is matched to its own text.
+ */
+export function deliveryGroups(events: Pushed[]): Pushed[][] {
+	const groups: Pushed[][] = [];
+	const byThread = new Map<string, Pushed[]>();
+	for (const p of events) {
+		if (!p.broadcast || p.expectReply) {
+			groups.push([p]);
+			continue;
+		}
+		const key = `${p.room_id} ${p.thread ?? ""}`;
+		const group = byThread.get(key);
+		if (group) group.push(p);
+		else {
+			const fresh = [p];
+			byThread.set(key, fresh);
+			groups.push(fresh);
+		}
+	}
+	return groups;
 }
 
 /** The lines `read` prints, one rule for the CLI and the pi tool: a transcript line per event, and under a thread root its summary. */
 export function readLines(r: ReadResult): string[] {
-	const n = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+	const n = count;
 	const lines: string[] = [];
 	for (const e of r.events) {
 		lines.push(`${new Date(e.ts).toISOString()} ${e.sender}: ${e.body} [${e.event_id}]`);

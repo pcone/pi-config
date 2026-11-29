@@ -5,7 +5,7 @@
  */
 
 import type { Socket } from "node:net";
-import type { Level } from "./classify.ts";
+import type { Level, PushKind } from "./classify.ts";
 import type { Config } from "./config.ts";
 import type { Homeserver, MatrixEvent } from "./matrix.ts";
 import type { ClientKind, PeerEntry, Pushed } from "./protocol.ts";
@@ -36,6 +36,8 @@ export interface Deps {
 	statfs?: (path: string) => Promise<{ blocks: number; bfree: number; bavail: number }>;
 	/** Test seam: hold each ack this long, so two readers can take one event. */
 	ackDelayMs?: number;
+	/** Test seam: the hold of one broadcast for one recipient, in ms; the default draws 5–30 s (`drawHold`). */
+	holdMs?: () => number;
 	/** Test seam: the interval of the 3-day sweep. */
 	staleSweepMs?: number;
 	/** Test seam: hold every finish key this long once taken, so a hello and a finish can meet on it. */
@@ -57,10 +59,16 @@ export interface Conn {
 export interface Queued {
 	event: MatrixEvent;
 	pushed: Pushed;
+	/**
+	 * A broadcast waiting out its hold (015/46): in the queue, so a re-offer finds it and a hand-over
+	 * moves it, but no session sees it and no ack takes it. Not written to disk: a restart re-offers it from the backlog.
+	 */
+	held?: { timer: ReturnType<typeof setTimeout> };
 }
 
-/** Reads a thread reply's participants as `as`: `classify`'s thread arm needs them first, because it is synchronous. */
-export type ThreadLookup = (as: string, e: MatrixEvent) => Promise<ReadonlySet<string>>;
+/** The thread a reply belongs to as `Homeserver.thread` reads it: `classify`'s thread arm needs it first, because it is synchronous. */
+export type ThreadLookup = (as: string, e: MatrixEvent) => Promise<ThreadRead>;
+export type ThreadRead = Awaited<ReturnType<Homeserver["thread"]>>;
 
 /** `reg` is in `room` now: a joined room, no longer an invite. */
 export function enterRoom(reg: Registration, room: string): void {
@@ -118,7 +126,8 @@ export interface Core {
 	/** The table's alias of a room id, or undefined for a room outside the table. */
 	ownedAlias(room: string): OwnedAlias | undefined;
 	senderLabel(id: string): string;
-	render(reg: Registration, e: MatrixEvent): Promise<Pushed>;
+	/** `kind` is the push kind the event was classified with; omitted for an event read, not pushed. */
+	render(reg: Registration, e: MatrixEvent, kind?: PushKind): Promise<Pushed>;
 	roomLabel(room: string, ...readers: string[]): Promise<string>;
 	online(reg: Registration | undefined): boolean;
 	regByName(peer: string): Registration | undefined;

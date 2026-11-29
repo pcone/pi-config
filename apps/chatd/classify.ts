@@ -6,7 +6,18 @@
 
 import { type MatrixEvent, threadRootOf } from "./matrix.ts";
 
-export type Verdict = "push" | "digest" | "none";
+/**
+ * `push` is a direct push; `broadcast` is a push to many at once (arm 8 and arm 9), which
+ * chatd holds and the session takes as a follow-up (docs/design/chat.md § Group discussion).
+ */
+export type Verdict = "push" | "broadcast" | "digest" | "none";
+export type PushKind = "direct" | "broadcast";
+
+/** The push kind a verdict carries; undefined for a verdict that pushes nothing. */
+export function pushKindOf(v: Verdict): PushKind | undefined {
+	if (v === "push") return "direct";
+	return v === "broadcast" ? "broadcast" : undefined;
+}
 export type PeerKind = "pi" | "claude" | "subagent" | "system";
 export type Level = "all" | "mentions";
 
@@ -27,12 +38,19 @@ export interface Recipient {
 export interface PushContext {
 	/** The seats (peer names) the event's room pushes every message to: `pushAll` in `rooms.ts`. */
 	pushAll: readonly string[];
-	/** The user ids of a thread reply's thread: the root's sender and everyone who replied. Empty for an event that is no thread reply. */
-	threadParticipants: ReadonlySet<string>;
+	/** What arm 8 needs of a thread reply's thread; empty for an event that is no thread reply. */
+	thread: ThreadContext;
+}
+
+export interface ThreadContext {
+	/** The user ids of the root's sender and everyone who replied. */
+	participants: ReadonlySet<string>;
+	/** A ledger is newer than the newest restart as of the event: arm 8 pushes nothing (015/46). */
+	paused: boolean;
 }
 
 /** An event in no room with a list and outside any thread. */
-export const NO_PUSH_CONTEXT: PushContext = { pushAll: [], threadParticipants: new Set() };
+export const NO_PUSH_CONTEXT: PushContext = { pushAll: [], thread: { participants: new Set(), paused: false } };
 
 function mentions(event: MatrixEvent): { userIds: string[]; room: boolean } {
 	const m = event.content["m.mentions"] as { user_ids?: unknown; room?: unknown } | undefined;
@@ -61,7 +79,7 @@ function mentioned(event: MatrixEvent, r: Recipient): boolean {
  * The arms before the thread arm. A verdict ends it; `thread` means the event is a thread
  * reply that only its thread's participants can push; `later` leaves the later arms to decide.
  */
-function early(event: MatrixEvent, room: string, r: Recipient, pushAll: readonly string[]): Verdict | "thread" | "later" {
+function early(event: MatrixEvent, room: string, r: Recipient, pushAll: readonly string[]): "push" | "none" | "thread" | "later" {
 	if (event.sender === r.userId) return "none";
 	if (event.type === "m.room.encrypted") return "none";
 	// An invite pushes while the recipient still holds it: one chatd joined on its
@@ -87,10 +105,11 @@ export function reachesThreadArm(event: MatrixEvent, room: string, r: Recipient,
 export function classify(event: MatrixEvent, room: string, r: Recipient, ctx: PushContext): Verdict {
 	const verdict = early(event, room, r, ctx.pushAll);
 	if (verdict === "thread") {
-		if (ctx.threadParticipants.size === 0) throw new Error(`classify: thread reply ${event.event_id} has no resolved participants`);
-		if (ctx.threadParticipants.has(r.userId)) return "push";
+		if (ctx.thread.participants.size === 0) throw new Error(`classify: thread reply ${event.event_id} has no resolved participants`);
+		// A paused thread pushes nothing by this arm: the later arms decide.
+		if (ctx.thread.participants.has(r.userId) && !ctx.thread.paused) return "broadcast";
 	} else if (verdict !== "later") return verdict;
-	if (mentions(event).room && r.kind !== "subagent") return "push";
+	if (mentions(event).room && r.kind !== "subagent") return "broadcast";
 	if (r.kind === "subagent") return "none";
 	return r.level(room) === "all" ? "digest" : "none";
 }
