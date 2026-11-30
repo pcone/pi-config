@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import loadExtension from "../extensions/owner-asks/index.ts";
 import { ack, attention, countText, fableAge, list, ownerAsks } from "../extensions/owner-asks/lib.ts";
+import { gitShim, withPathPrefix } from "./helpers/git-shim.ts";
 import { childEnv, scrubSubagentEnv } from "./helpers/subagent-env.ts";
 
 const CLI = join(import.meta.dir, "..", "extensions", "owner-asks", "external.ts");
@@ -229,6 +230,24 @@ const waitFor = async (ready: () => boolean, ms = 20_000): Promise<void> => {
 		await new Promise((resolve) => setTimeout(resolve, 50));
 	}
 };
+
+describe("owner asks: the checkout fetch is throttled", () => {
+	it("starts one background git fetch, and starts none again within FETCH_INTERVAL_MS", async () => {
+		const { root, cache } = makeRepo(ASKS_AB);
+		const shim = gitShim(tmp("shim"));
+		const fetches = () => shim.calls().filter((call) => call === "fetch --quiet").length;
+		await withPathPrefix(shim.dir, async () => {
+			await ownerAsks(root, cache);
+			await waitFor(() => fetches() > 0, 5_000);
+			expect(fetches()).toBe(1);
+
+			await ownerAsks(root, cache);
+			// The fetch is detached and the second call returns at once: give a second fetch time to start.
+			await new Promise((resolve) => setTimeout(resolve, 500));
+			expect(fetches()).toBe(1);
+		});
+	}, 30_000);
+});
 
 describe("owner asks: pi extension wiring", () => {
 	it("does not register handlers in a subagent session (the depth guard)", () => {
