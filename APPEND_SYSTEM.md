@@ -70,6 +70,8 @@ The search applies to a reviewer's expected outputs and a brief's stated rules t
 
 **Before that push, run tests only when they help the work:** to check a change, reproduce a bug or show a mutation red. Run the rows the change can affect, not the full suite. Implementers and reviewers leave the full suite to whoever pushes.
 
+**A landing that touches a file another repo imports also runs that repo's full suite** (owner 2026-11-30), on the landing tip, before pushing. Each repo's README gives the `rg` that lists what it imports from its siblings. A sibling's own push cannot catch a break that comes from outside it.
+
 **When the remote moves during the run** (owner 2026-11-23), rebuild the landing on the new tip. If every new remote commit touches no file the landing touches, re-run only the project's docs validator and the tests covering the landing's files, then push. Otherwise re-run the full suite. The new commits were each pushed green by their own seats.
 
 **Tests are a lower bound on intended behavior, not a definition of it.** Missing coverage never makes a behavior undefined or optional. When the suite doesn't cover a behavior:
