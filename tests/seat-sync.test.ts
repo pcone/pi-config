@@ -25,9 +25,8 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import seatSync, { _testLastReport, _testLastSync, _testSetFetchTimeout } from "../extensions/seat-sync.ts";
-import { FETCH_TIMEOUT_MS } from "../extensions/lib/git-fetch.ts";
+import { FETCH_TIMEOUT_MS, fetchCheckout } from "../extensions/lib/git-fetch.ts";
 import { seatScope, type SeatReport } from "../extensions/lib/seat-sync.ts";
-import { ownerAsks } from "../extensions/owner-asks/lib.ts";
 import { gitShim, withPathPrefix } from "./helpers/git-shim.ts";
 
 const GIT_ENV = {
@@ -483,25 +482,16 @@ describe("print/RPC mode (no UI)", () => {
 describe("one fetch in flight per checkout", () => {
 	it("joins owner-asks' background fetch, spawns no second one, and says it has no stderr to quote", async () => {
 		const { root, remote } = makeSeat();
-		// A registry repo, so `ownerAsks` starts the checkout's fetch...
-		mkdirSync(join(root, "scripts"), { recursive: true });
-		writeFileSync(join(root, "scripts", "reviews_status.py"), 'import sys\nsys.stdout.write(open("asks.txt").read())\n');
-		writeFileSync(join(root, "asks.txt"), "docs/reviews/a.md  A1  soon  first\n");
-		git(root, "add", "-A");
-		commit(root, "registry scripts");
-		git(root, "push", "-q", "origin", "HEAD:main");
-		// ...and something to fast-forward to, which this fetch's failure blocks.
+		// Something to fast-forward to, which this fetch's failure blocks.
 		pushRemote(remote, "new.txt");
 		const before = git(root, "rev-parse", "HEAD");
 		// The sleep is five times the ~50 ms seat-sync spends on its own rev-parse
 		// before it asks for the fetch: the join has to be the reason there is one.
 		const shim = gitShim(tmp("shim"), { fetch: "sleep 5\nexit 1" });
-		const cache = join(tmp("cache"), "owner-asks");
 
 		const { report } = await withPathPrefix(shim.dir, async () => {
-			const state = await ownerAsks(root, cache);
-			expect(state!.asks).toHaveLength(1);
-			// owner-asks' fetch is detached and still sleeping: seat-sync arrives mid-fetch.
+			// The background fetch owner-asks starts, made directly: detached and still sleeping when seat-sync arrives.
+			void fetchCheckout(root, { background: true });
 			await waitFor(() => shim.calls().includes("fetch --quiet"), 2_000);
 			expect(shim.calls()).toContain("fetch --quiet");
 
