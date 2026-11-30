@@ -21,7 +21,7 @@ import { socketPath } from "../../apps/chatd/config.ts";
 import { peerNameFor } from "../../apps/chatd/names.ts";
 import { type AckResult, ChatError, type HelloResult, type PeerEntry, type Pushed, type ReadResult, type SendResult, type WaitResult, deliveryGroups, mailLabel, readLines, whereToRead } from "../../apps/chatd/protocol.ts";
 import { registerWaitSource } from "../lib/waits.ts";
-import { subagentDepth } from "../subagent-async/rpc.ts";
+import { subagentDepth } from "../lib/subagent-depth.ts";
 import { createModelErrorMail } from "./model-error-mail.ts";
 
 const RETRY_MS = 2_000;
