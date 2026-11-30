@@ -129,6 +129,34 @@ chatRows("threaded send (§ Threaded sends)", () => {
 		b.close();
 	}, 30_000);
 
+	it("refuses a replyTo whose event is in another room, and sends nothing (owner 2026-11-30)", async () => {
+		const { a, b, room } = await pair();
+		const elsewhere = await a.req<Sent>("send", { to: "#peers", text: "posted in #peers" });
+		const here = await a.req<Sent>("send", { to: room, text: "posted here" });
+		await expect(b.req("send", { to: room, text: "x", replyTo: elsewhere.event_id })).rejects.toThrow(`event ${elsewhere.event_id} is not in ${room}`);
+		await expect(b.req("send", { to: a.name, text: "x", replyTo: here.event_id })).rejects.toThrow(`event ${here.event_id} is not in ${a.name}`);
+		await expect(b.req("send", { to: room, text: "x", replyTo: "" })).rejects.toThrow('send: replyTo is an event id, got ""');
+		expect(bodies((await b.req<ReadResult>("read", { room })).events)).toEqual(["posted here"]);
+		const answer = await b.req<Sent>("send", { to: room, text: "answer", replyTo: here.event_id });
+		expect((await eventOf(b, answer.room, answer.event_id)).content["m.relates_to"]).toEqual({ "m.in_reply_to": { event_id: here.event_id } });
+		a.close();
+		b.close();
+	}, 30_000);
+
+	it("a DM question answered in a room: the answer posts unquoted, and a pointer DM replies to the question (owner 2026-11-30)", async () => {
+		const { a, b, room } = await pair();
+		const ask = await a.req<Sent>("send", { to: b.name, text: "which branch?" });
+		const answer = await b.req<Sent & { pointer?: string }>("send", { to: room, text: "main", replyTo: ask.event_id });
+		expect((await eventOf(b, answer.room, answer.event_id)).content["m.relates_to"]).toBeUndefined();
+		expect(answer.pointer).toBeDefined();
+		const pointer = await eventOf(b, ask.room, answer.pointer as string);
+		expect(pointer.content["m.relates_to"]).toEqual({ "m.in_reply_to": { event_id: ask.event_id } });
+		expect(pointer.content.body).toBe(`replied in ${room}: https://matrix.to/#/${encodeURIComponent(answer.room)}/${encodeURIComponent(answer.event_id)}`);
+		await a.pushed("replied in");
+		a.close();
+		b.close();
+	}, 30_000);
+
 	it("refuses thread together with replyTo, and sends nothing", async () => {
 		const { a, b, room } = await pair();
 		const root = await a.req<Sent>("send", { to: room, text: "root" });

@@ -60,16 +60,19 @@ chatRows("row 6: a reply-wait ends per 015/33", () => {
 		expect(r.out).toMatch(dmMail(`peer:${p.name}`, "main", false));
 	}, 30_000);
 
-	it("on a reply relayed by a third peer", async () => {
+	// 015/47 (owner 2026-11-30): a third peer cannot reply into another pair's DM, and the target's answer in a room
+	// reaches the waiter as the pointer DM.
+	it("on the pointer DM to a question answered in a room; a third peer's reply to it is refused", async () => {
 		const c = await claude();
 		const p = await connectPeer(t, uniq("p"));
 		const relay = await connectPeer(t, uniq("relay"));
 		const waiter = c.proc.spawn(["send", "--from", c.name, "--wait", "1", p.name, "route this"]);
 		const ask = await p.pushed("route this");
-		await relay.req("send", { to: "#peers", text: "p says: main", replyTo: ask.event_id });
+		await expect(relay.req("send", { to: "#peers", text: "p says: main", replyTo: ask.event_id })).rejects.toThrow(`event ${ask.event_id} is not in #peers or in a DM of ${relay.name}`);
+		await p.req("send", { to: "#peers", text: "main, in the room", replyTo: ask.event_id });
 		const r = await waiter.exited;
 		expect(r.code).toBe(0);
-		expect(r.out).toContain("p says: main");
+		expect(r.out).toContain("replied in #peers: https://matrix.to/#/");
 	}, 30_000);
 
 	it("on a DM from the target, with no reply stamp", async () => {

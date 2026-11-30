@@ -9,9 +9,10 @@ import { randomUUID } from "node:crypto";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import chat from "../../extensions/chat/index.ts";
 import { _testClearWaitSources, pendingWaits } from "../../extensions/lib/waits.ts";
-import { type ConnectOptions, injectedWith, until } from "../chat-behaviour/bus.ts";
+import { type ConnectOptions, injectedWith, type PiPeer, until } from "../chat-behaviour/bus.ts";
 import { makePiPeer, type PiStandin } from "../chat-behaviour/adapters/pi-standin.ts";
 import { type TestChatd, startChatdWithHomeserver } from "../helpers/chatd.ts";
+import type { ReadResult } from "../../apps/chatd/protocol.ts";
 import { scrubSubagentEnv } from "../helpers/subagent-env.ts";
 import { TUWUNEL_PLATFORM_OK, ownerLogin } from "../helpers/tuwunel.ts";
 import { asCall, connectPeer, ownerCall, q, quiet, uniq } from "./harness.ts";
@@ -125,6 +126,50 @@ chatRows("threads in the pi tools (015/43)", () => {
 		await b.emit("agent_settled");
 		await quiet();
 		expect(a.pushes.filter((p) => p.sender === b.name).map((p) => p.body)).toEqual(["main"]);
+		a.close();
+	}, 30_000);
+});
+
+chatRows("the auto-reply answers where it was asked (owner 2026-11-30)", () => {
+	async function answered(b: PiPeer, asked: { text: string }, text: string): Promise<void> {
+		b.branch.push(
+			{ type: "message", message: { role: "user", content: asked.text } },
+			{ type: "message", message: { role: "assistant", content: [{ type: "text", text }] } },
+		);
+		await b.emit("agent_settled");
+	}
+
+	it("a room ask is answered in its room, as a reply to it", async () => {
+		const a = await connectPeer(t, uniq("a"));
+		const b = await pi(uniq("b"));
+		const ask = await a.req<{ event_id: string }>("send", { to: "#peers", text: `@${b.name} which branch, in the room?`, expectReply: true });
+		await answered(b, await injectedWith(b, "which branch, in the room?"), "main, in the room");
+		const reply = await until(async () => (await a.req<ReadResult>("read", { room: "#peers" })).events.find((e) => e.body === "main, in the room"), 15_000, "the auto-reply in #peers");
+		expect(reply.replyTo).toBe(ask.event_id);
+		a.close();
+	}, 30_000);
+
+	it("a DM ask answered in a room by an explicit replyTo gets no auto-reply as well", async () => {
+		const a = await connectPeer(t, uniq("a"));
+		const b = await pi(uniq("b"));
+		const ask = await a.req<{ event_id: string }>("send", { to: b.name, text: "which branch, by DM?", expectReply: true });
+		const asked = await injectedWith(b, "which branch, by DM?");
+		await b.tool("send", { to: "#peers", message: "main, posted in the room", replyTo: ask.event_id });
+		await a.pushed("replied in #peers");
+		await answered(b, asked, "the turn's closing text");
+		await quiet();
+		expect(a.pushes.filter((p) => p.body === "the turn's closing text")).toEqual([]);
+		a.close();
+	}, 30_000);
+
+	it("a thread ask is answered in its thread", async () => {
+		const a = await connectPeer(t, uniq("a"));
+		const b = await pi(uniq("b"));
+		const root = await a.req<{ event_id: string }>("send", { to: "#peers", text: "a thread root for the auto-reply" });
+		await a.req("send", { to: "#peers", text: `@${b.name} which branch, in the thread?`, thread: root.event_id, expectReply: true });
+		await answered(b, await injectedWith(b, "which branch, in the thread?"), "main, in the thread");
+		const reply = await until(async () => (await a.req<ReadResult>("read", { room: "#peers", thread: root.event_id })).events.find((e) => e.body === "main, in the thread"), 15_000, "the auto-reply in the thread");
+		expect(reply.thread).toBe(root.event_id);
 		a.close();
 	}, 30_000);
 });
