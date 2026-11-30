@@ -134,9 +134,8 @@ export class Verbs {
 		const inRoom = to.startsWith("#");
 		if (ledger && !inRoom) throw new ChatError("send: a ledger is a room thread post, not a DM", "refused");
 		const root = thread === undefined ? undefined : (await this.threadRoot(reg, room, to, thread)).event_id;
-		// A reply answers in the room of the message it answers (owner 2026-11-30): clients render the quote only there.
-		if (replyTo !== undefined) await this.eventIn(reg, room, to, replyTo);
-		const sent = { to, room, label, online, thread, root, replyTo, ledger };
+		const reply = replyTo === undefined ? undefined : { event: replyTo, room: await this.questionRoom(reg, room, to, inRoom, replyTo) };
+		const sent = { to, room, label, online, thread, root, reply, ledger };
 		// The budget and the pause are for threads in rooms, never in a DM (owner 2026-11-29). Check and post run
 		// one at a time per session and thread, so parallel sends cannot all pass the check.
 		if (root === undefined || !inRoom) return this.post(reg, p, sent);
@@ -146,11 +145,32 @@ export class Verbs {
 		});
 	}
 
+	/**
+	 * The room of the message a reply answers (015/47): `to`'s room, or for a post to a room, one of the sender's DMs,
+	 * whose question then gets a pointer to the answer. Anything else is refused: clients render a quote only in its room.
+	 */
+	private async questionRoom(reg: Registration, room: string, to: string, inRoom: boolean, id: string): Promise<string> {
+		try {
+			return (await this.eventIn(reg, room, to, id)).room_id;
+		} catch (err) {
+			if (!(err instanceof ChatError) || !inRoom) throw err;
+			for (const dm of reg.directRooms) {
+				if (dm === room) continue;
+				try {
+					return (await this.eventIn(reg, dm, dm, id)).room_id;
+				} catch (dmErr) {
+					if (!(dmErr instanceof ChatError)) throw dmErr;
+				}
+			}
+			throw new ChatError(`event ${id} is not in ${to} or in a DM of ${reg.peer}`);
+		}
+	}
+
 	/** The tail of `send`: mentions, invites, the event. */
 	private async post(
 		reg: Registration,
 		p: Record<string, unknown>,
-		{ to, room, label, online, thread, root, replyTo, ledger }: { to: string; room: string; label: string; online: boolean | undefined; thread: string | undefined; root: string | undefined; replyTo: string | undefined; ledger: boolean },
+		{ to, room, label, online, thread, root, reply, ledger }: { to: string; room: string; label: string; online: boolean | undefined; thread: string | undefined; root: string | undefined; reply: { event: string; room: string } | undefined; ledger: boolean },
 	): Promise<SendResult> {
 		const { hs, config } = this.core;
 		const text = String(p.text);
@@ -180,9 +200,24 @@ export class Verbs {
 		};
 		if (ledger) content["dev.pi.ledger"] = true;
 		if (root !== undefined) content["m.relates_to"] = { rel_type: "m.thread", event_id: root, is_falling_back: true, "m.in_reply_to": { event_id: thread } };
-		else if (replyTo !== undefined) content["m.relates_to"] = { "m.in_reply_to": { event_id: replyTo } };
+		else if (reply?.room === room) content["m.relates_to"] = { "m.in_reply_to": { event_id: reply.event } };
 		const event_id = await hs.send(reg.userId, room, content, randomUUID());
-		return { event_id, room, to: label, online, thread: root };
+		if (reply === undefined || reply.room === room) return { event_id, room, to: label, online, thread: root };
+		// A DM question answered in a room: its pointer is the reply that ends the asker's wait (owner 2026-11-30).
+		const pointer = await hs.send(
+			reg.userId,
+			reply.room,
+			{
+				msgtype: "m.text",
+				body: `replied in ${label}: https://matrix.to/#/${encodeURIComponent(room)}/${encodeURIComponent(event_id)}`,
+				"m.mentions": { user_ids: [] },
+				"dev.pi.delivery": "steer",
+				"dev.pi.expect_reply": false,
+				"m.relates_to": { "m.in_reply_to": { event_id: reply.event } },
+			},
+			randomUUID(),
+		);
+		return { event_id, room, to: label, online, thread: root, pointer };
 	}
 
 	async read(reg: Registration, p: Record<string, unknown>): Promise<ReadResult> {

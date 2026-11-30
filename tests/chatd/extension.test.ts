@@ -149,6 +149,19 @@ chatRows("the auto-reply answers where it was asked (owner 2026-11-30)", () => {
 		a.close();
 	}, 30_000);
 
+	it("a DM ask answered in a room by an explicit replyTo gets no auto-reply as well", async () => {
+		const a = await connectPeer(t, uniq("a"));
+		const b = await pi(uniq("b"));
+		const ask = await a.req<{ event_id: string }>("send", { to: b.name, text: "which branch, by DM?", expectReply: true });
+		const asked = await injectedWith(b, "which branch, by DM?");
+		await b.tool("send", { to: "#peers", message: "main, posted in the room", replyTo: ask.event_id });
+		await a.pushed("replied in #peers");
+		await answered(b, asked, "the turn's closing text");
+		await quiet();
+		expect(a.pushes.filter((p) => p.body === "the turn's closing text")).toEqual([]);
+		a.close();
+	}, 30_000);
+
 	it("a thread ask is answered in its thread", async () => {
 		const a = await connectPeer(t, uniq("a"));
 		const b = await pi(uniq("b"));

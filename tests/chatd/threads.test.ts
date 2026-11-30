@@ -143,6 +143,20 @@ chatRows("threaded send (§ Threaded sends)", () => {
 		b.close();
 	}, 30_000);
 
+	it("a DM question answered in a room: the answer posts unquoted, and a pointer DM replies to the question (owner 2026-11-30)", async () => {
+		const { a, b, room } = await pair();
+		const ask = await a.req<Sent>("send", { to: b.name, text: "which branch?" });
+		const answer = await b.req<Sent & { pointer?: string }>("send", { to: room, text: "main", replyTo: ask.event_id });
+		expect((await eventOf(b, answer.room, answer.event_id)).content["m.relates_to"]).toBeUndefined();
+		expect(answer.pointer).toBeDefined();
+		const pointer = await eventOf(b, ask.room, answer.pointer as string);
+		expect(pointer.content["m.relates_to"]).toEqual({ "m.in_reply_to": { event_id: ask.event_id } });
+		expect(pointer.content.body).toBe(`replied in ${room}: https://matrix.to/#/${encodeURIComponent(answer.room)}/${encodeURIComponent(answer.event_id)}`);
+		await a.pushed("replied in");
+		a.close();
+		b.close();
+	}, 30_000);
+
 	it("refuses thread together with replyTo, and sends nothing", async () => {
 		const { a, b, room } = await pair();
 		const root = await a.req<Sent>("send", { to: room, text: "root" });

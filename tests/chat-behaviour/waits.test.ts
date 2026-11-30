@@ -68,17 +68,16 @@ for (const adapter of ADAPTERS) {
 			await until(() => (alice.waits().length === 0 ? true : undefined), 10_000, "both waits to end");
 		}, 40_000);
 
-		// inventory: checkpoint-waits.test.ts:689
-		it("a reply relayed by a third peer ends the wait it names", async () => {
-			const bobName = fresh("bob");
-			await bus.disconnect(await bus.connect(bobName, "pi"));
-			const carol = await bus.connect(fresh("carol"), "pi");
+		// inventory: checkpoint-waits.test.ts:689, reshaped by 015/47 (owner 2026-11-30): a reply stays in the
+		// question's room, so a DM question answered in a room ends the wait through chatd's pointer DM.
+		it("a DM question answered in a room ends the wait it names, through the pointer DM", async () => {
+			const bob = await bus.connect(fresh("bob"), "pi");
 			const alice = await bus.connect(fresh("alice"), "pi");
-			await bus.send(alice, bobName, "route this through carol", { expectReply: true });
-			const ask = await bus.sentId(alice, bobName);
+			await bus.send(alice, bob.name, "which branch, answer in #peers?", { expectReply: true });
+			const ask = await bus.sentId(alice, bob.name);
 			expect(alice.waits()).toHaveLength(1);
-			await bus.send(carol, alice.name, "bob says: main", { replyTo: ask });
-			await injectedWith(alice, "bob says: main");
+			await bus.send(bob, "#peers", "main, answered in the room", { replyTo: ask });
+			await injectedWith(alice, "replied in #peers: https://matrix.to/#/");
 			await until(() => (alice.waits().length === 0 ? true : undefined), 10_000, "the wait to end");
 		}, 40_000);
 	});

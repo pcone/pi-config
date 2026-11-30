@@ -298,14 +298,13 @@ export default function (pi: ExtensionAPI) {
 		ledger?: boolean;
 	}): Promise<SendResult> {
 		let replyTo = params.replyTo;
-		if (replyTo === undefined) {
-			for (const [id, p] of pendingReplies) {
-				if (answerPlace(p.pushed) !== params.to) continue;
-				pendingReplies.delete(id);
-				replied.add(id);
-				// A thread reply already quotes its parent: chatd refuses both.
-				if (params.thread === undefined) replyTo ??= id;
-			}
+		// A send answers a reply request that it names, or, naming none, every one asked where it goes.
+		for (const [id, p] of pendingReplies) {
+			if (params.replyTo !== undefined ? params.replyTo !== id : answerPlace(p.pushed) !== params.to) continue;
+			pendingReplies.delete(id);
+			replied.add(id);
+			// A thread reply already quotes its parent: chatd refuses both.
+			if (params.thread === undefined) replyTo ??= id;
 		}
 		const sent = await request<SendResult>("send", {
 			to: params.to,
@@ -459,7 +458,7 @@ export default function (pi: ExtensionAPI) {
 				Type.Boolean({ description: "Deliver when the peer is idle instead of at its next turn boundary (default false). Reply requests always wait for idle." }),
 			),
 			requireOnline: Type.Optional(Type.Boolean({ description: "Fail when the peer is offline instead of leaving it for its next connection. For a DM to a peer only: with a #room or owner it fails." })),
-			replyTo: Type.Optional(Type.String({ description: "The event id this message answers, which must be in `to`'s room: answer a room message in that room." })),
+			replyTo: Type.Optional(Type.String({ description: "The event id this message answers, in `to`'s room; a DM question may be answered in a room, and chatd then DMs the asker a pointer to the answer." })),
 			thread: Type.Optional(
 				Type.String({
 					description:

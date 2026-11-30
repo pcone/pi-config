@@ -195,4 +195,6 @@ export interface SendResult {
 	to: string;
 	online?: boolean;
 	thread?: string;
+	/** The "replied in" DM to a DM question answered in a room (015/47). */
+	pointer?: string;
 }
