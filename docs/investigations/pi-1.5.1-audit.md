@@ -133,7 +133,7 @@ not tool arguments.
 **No provider completion body is built in this repo.** Every model call goes
 through pi's runtime; the only `api: "openai-completions"` mentions are model
 *descriptors* in two tests, never an outbound payload. Two HTTP bodies are built
-elsewhere — `kagi-search.ts:161` (`body: JSON.stringify(body)`) and the quota
+elsewhere — `kagi-search.ts:195` (`body: JSON.stringify(body)`) and the quota
 probes — and neither is a completion request:
 
 ```

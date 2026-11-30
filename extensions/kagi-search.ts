@@ -61,6 +61,40 @@ interface KagiSearchResponse {
 }
 
 // ---------------------------------------------------------------------------
+// Auth
+// ---------------------------------------------------------------------------
+
+const KAGI_CONFIG_PATH = join(homedir(), ".pi", "agent", "kagi.json");
+
+/**
+ * Build the Authorization header value for the Kagi v1 API.
+ *
+ * Kagi requires the `Bearer` scheme and answers any other scheme, including
+ * the retired `Bot`, with HTTP 400 `general.malformed_token`. A key carrying a
+ * scheme prefix or whitespace is a broken config, so it throws here, before a
+ * request is made, rather than being silently repaired.
+ *
+ * The messages never echo the key.
+ */
+export function authHeader(apiKey: string): string {
+	const key = apiKey.trim();
+	if (key === "") {
+		throw new Error(
+			"Kagi API key is empty. Set the bare key with `/kagi-key <key>` " +
+				`(stored in ${KAGI_CONFIG_PATH}) or in the KAGI_API_KEY environment variable.`,
+		);
+	}
+	if (/\s/.test(key)) {
+		throw new Error(
+			"Kagi API key contains whitespace. Store the bare key, with no " +
+				"`Bot `/`Bearer ` prefix and no line breaks, via `/kagi-key <key>` " +
+				`(rewrites ${KAGI_CONFIG_PATH}).`,
+		);
+	}
+	return `Bearer ${key}`;
+}
+
+// ---------------------------------------------------------------------------
 // Extension
 // ---------------------------------------------------------------------------
 
@@ -68,11 +102,11 @@ export default function (pi: ExtensionAPI) {
 	// Load API key: env var > global config > empty
 	let apiKey = process.env.KAGI_API_KEY ?? "";
 
-	// Try loading from ~/.pi/agent/kagi.json (global config)
-	const configPath = join(homedir(), ".pi", "agent", "kagi.json");
+	// Try loading from ~/.pi/agent/kagi.json (global config). The key is loaded
+	// once at extension init, so a hand-edited file needs a pi restart.
 	try {
-		if (existsSync(configPath)) {
-			const config: KagiConfig = JSON.parse(readFileSync(configPath, "utf-8"));
+		if (existsSync(KAGI_CONFIG_PATH)) {
+			const config: KagiConfig = JSON.parse(readFileSync(KAGI_CONFIG_PATH, "utf-8"));
 			if (config.apiKey) {
 				apiKey = config.apiKey;
 			}
@@ -155,7 +189,7 @@ export default function (pi: ExtensionAPI) {
 			const response = await fetch(KAGI_API_URL, {
 				method: "POST",
 				headers: {
-					Authorization: `Bot ${apiKey}`,
+					Authorization: authHeader(apiKey),
 					"Content-Type": "application/json",
 				},
 				body: JSON.stringify(body),
@@ -164,6 +198,33 @@ export default function (pi: ExtensionAPI) {
 
 			if (!response.ok) {
 				const body = await response.text();
+
+				// A rejected auth scheme is a config fault, not a transient API error:
+				// name the scheme and the fix instead of echoing the raw body, which is
+				// how a `Bot` token went unnoticed across many calls.
+				if ((response.status === 400 || response.status === 401) && /malformed_token|invalid_token/.test(body)) {
+					return {
+						content: [
+							{
+								type: "text",
+								text:
+									`Kagi Search rejected the API key (HTTP ${response.status} ${response.statusText}).\n\n` +
+									"The authorization scheme is `Bearer`. Kagi's v1 API requires it and " +
+									"answers any other scheme, including the retired `Bot`, with " +
+									"`general.malformed_token`.\n\n" +
+									"The key is read from `~/.pi/agent/kagi.json` or the `KAGI_API_KEY` " +
+									"environment variable, and must be stored bare — no `Bot `/`Bearer ` " +
+									"prefix, no whitespace. Fix it with `/kagi-key <key>`, which also " +
+									"updates this process. Editing `~/.pi/agent/kagi.json` by hand needs " +
+									"a pi restart, since the key is loaded at extension init.\n\n" +
+									`Response body:\n${body.slice(0, 1000)}`,
+							},
+						],
+						details: { error: "auth_scheme", status: response.status },
+						isError: true,
+					};
+				}
+
 				return {
 					content: [
 						{
@@ -290,19 +351,18 @@ export default function (pi: ExtensionAPI) {
 			}
 
 			// Save to global config
-			const filePath = join(homedir(), ".pi", "agent", "kagi.json");
 			try {
-				writeFileSync(filePath, JSON.stringify({ apiKey: key }, null, 2));
+				writeFileSync(KAGI_CONFIG_PATH, JSON.stringify({ apiKey: key }, null, 2));
 			} catch (err) {
 				ctx.ui.notify(
-					`Failed to write ${filePath}: ${(err as Error).message}`,
+					`Failed to write ${KAGI_CONFIG_PATH}: ${(err as Error).message}`,
 					"error",
 				);
 				return;
 			}
 
 			apiKey = key;
-			ctx.ui.notify("Kagi API key saved to " + filePath, "info");
+			ctx.ui.notify("Kagi API key saved to " + KAGI_CONFIG_PATH, "info");
 		},
 	});
 }
