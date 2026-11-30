@@ -27,3 +27,4 @@ isn't re-litigated every time the tool trends on HN.
 | [013](013-tos-line-credentials-not-turns.md) | The ToS line for Claude Code peers is no Claude outside Claude Code, no credential handling, and ordinary usage; documented wake features may start turns | accepted |
 | [014](014-unsolicited-mail-watch.md) | A Claude Code session watches its inbox in the background and wakes on direct mail; broadcasts, flagged by their sender, wait for the next prompt | accepted |
 | [015](015-matrix-chat-for-peers.md) | Peers chat on a self-hosted Matrix server on its own VPS; a message from the owner's chat account is the owner speaking | accepted |
+| [016](016-mcp-servers-in-pi.md) | MCP servers are tracked in `mcp.json` and linked into `~/.pi/agent`; `chrome-devtools` is the first, baba is not (the extension already serves pi) | accepted |

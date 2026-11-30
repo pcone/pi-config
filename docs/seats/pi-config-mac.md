@@ -51,4 +51,4 @@ bun test                                             # expect 1623 pass on a cle
 - `/tmp` is tmpfs: RAM-backed, empty after reboot. Worktrees, notes and scratch go under
   `/home/agent/Developer/`.
 - One checkout runs `bin/setup` at a time on a machine: the last run wins, and removing that checkout
-  leaves all twelve `~/.pi/agent` links dangling.
+  leaves all thirteen `~/.pi/agent` links dangling.

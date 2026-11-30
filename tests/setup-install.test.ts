@@ -28,6 +28,7 @@ const AGENT_LINKS: Record<string, string> = {
 	"auto-checkpoint.json": ".pi/auto-checkpoint.json",
 	extensions: "extensions",
 	"keybindings.json": "keybindings.json",
+	"mcp.json": "mcp.json",
 	"models.json": "models.json",
 	prompts: "prompts",
 	rules: "rules",
@@ -252,13 +253,17 @@ describe("bin/setup — node_modules links into the global pi", () => {
 describe("bin/setup — ~/.pi/agent links", () => {
 	it("links every entry pi reads, each resolving into the repo", async () => {
 		const env = await skeleton({ baba: "repo" });
-		expect((await run(env)).code).toBe(0);
+		const result = await run(env);
+		expect(result.code).toBe(0);
 		for (const [name, source] of Object.entries(AGENT_LINKS)) {
 			const link = join(env.home, ".pi", "agent", name);
 			expect(lstatSync(link).isSymbolicLink()).toBe(true);
 			expect(readlinkSync(link)).toBe(join(env.repo, source));
 			expect(existsSync(link)).toBe(true);
 		}
+		// The count the script prints, so an entry added to `bin/setup` alone turns this red
+		// instead of going untested behind this map's smaller list.
+		expect(result.out).toContain(`(${AGENT_ENTRIES.length} entries)`);
 		// The two renamed on the way in, spelled out: a wrong source path here is a
 		// link that resolves to nothing pi can read.
 		expect(readlinkSync(join(env.home, ".pi", "agent", "auto-checkpoint.json")))

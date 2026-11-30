@@ -124,6 +124,7 @@ AGENT_LINKS=(
   "auto-checkpoint.json:.pi/auto-checkpoint.json"
   "extensions:extensions"
   "keybindings.json:keybindings.json"
+  "mcp.json:mcp.json"
   "models.json:models.json"
   "prompts:prompts"
   "rules:rules"

@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "chrome-devtools": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "chrome-devtools-mcp@1.14.0",
+        "--headless",
+        "--isolated",
+        "--no-usage-statistics"
+      ],
+      "description": "Headless Chrome: pages, navigation, clicks and form fills, console and network inspection, screenshots, performance traces",
+      "timeout": 180
+    }
+  }
+}
