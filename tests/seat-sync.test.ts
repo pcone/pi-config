@@ -21,13 +21,14 @@
 
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import seatSync, { _testLastReport, _testLastSync, _testSetFetchTimeout } from "../extensions/seat-sync.ts";
 import { FETCH_TIMEOUT_MS } from "../extensions/lib/git-fetch.ts";
 import { seatScope, type SeatReport } from "../extensions/lib/seat-sync.ts";
 import { ownerAsks } from "../extensions/owner-asks/lib.ts";
+import { gitShim, withPathPrefix } from "./helpers/git-shim.ts";
 
 const GIT_ENV = {
 	...process.env,
@@ -37,8 +38,6 @@ const GIT_ENV = {
 	GIT_COMMITTER_EMAIL: "t@t",
 	GIT_TERMINAL_PROMPT: "0",
 };
-
-const REAL_GIT = execFileSync("sh", ["-c", "command -v git"], { env: GIT_ENV, encoding: "utf8" }).trim();
 
 const git = (cwd: string, ...args: string[]): string =>
 	execFileSync("git", args, { cwd, env: GIT_ENV, encoding: "utf8" }).trim();
@@ -152,34 +151,6 @@ async function withWarnCapture<T>(body: () => Promise<T>): Promise<{ value: T; w
 async function waitFor(ready: () => boolean, ms: number): Promise<void> {
 	const deadline = Date.now() + ms;
 	while (!ready() && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
-}
-
-/** Prepend `dir` to PATH for the duration of `body`, restoring on failure too. */
-async function withPathPrefix<T>(dir: string, body: () => Promise<T>): Promise<T> {
-	const saved = process.env.PATH;
-	process.env.PATH = saved === undefined ? dir : `${dir}:${saved}`;
-	try {
-		return await body();
-	} finally {
-		if (saved === undefined) delete process.env.PATH;
-		else process.env.PATH = saved;
-	}
-}
-
-/**
- * A `git` that logs its argv, runs `bodies[subcommand]` when one is given, and
- * delegates to the real git otherwise. A body that must fail exits non-zero.
- */
-function gitShim(bodies: Record<string, string> = {}): { dir: string; calls: () => string[] } {
-	const dir = tmp("shim");
-	const log = join(dir, "calls.log");
-	const cases = Object.entries(bodies)
-		.map(([verb, body]) => `if [ "$1" = "${verb}" ]; then\n${body}\nfi`)
-		.join("\n");
-	writeFileSync(join(dir, "git"), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\n${cases}\nexec '${REAL_GIT}' "$@"\n`);
-	chmodSync(join(dir, "git"), 0o755);
-	const calls = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").filter((line) => line !== "") : []);
-	return { dir, calls };
 }
 
 // ── Rows ───────────────────────────────────────────────────────────────────
@@ -314,7 +285,7 @@ describe("R6 a worktree is never a seat", () => {
 		expect(seatScope(tree)).toEqual({ isSeat: false, reason: "worktree", root: tree });
 
 		// A shim that logs every git invocation: the gate must spawn none.
-		const shim = gitShim({ fetch: "exit 0" });
+		const shim = gitShim(tmp("shim"), { fetch: "exit 0" });
 		const { report, statuses, notes } = await withPathPrefix(shim.dir, () => fire(tree));
 
 		expect(report).toBeUndefined();
@@ -368,7 +339,7 @@ describe("R8 fetch fails", () => {
 		const { root, remote } = makeSeat();
 		pushRemote(remote, "new.txt");
 		const before = git(root, "rev-parse", "HEAD");
-		const shim = gitShim({
+		const shim = gitShim(tmp("shim"), {
 			fetch: `echo "fatal: unable to access 'https://example.invalid/x.git': Could not resolve host" >&2\nexit 1`,
 		});
 
@@ -388,7 +359,7 @@ describe("R8 fetch fails", () => {
 		// The order's box: 10 s. Pinned because every row below overrides it.
 		expect(FETCH_TIMEOUT_MS).toBe(10_000);
 		const { root } = makeSeat();
-		const shim = gitShim({ fetch: "exec sleep 600" });
+		const shim = gitShim(tmp("shim"), { fetch: "exec sleep 600" });
 		_testSetFetchTimeout(300);
 		try {
 			const { report } = await withPathPrefix(shim.dir, () => fire(root));
@@ -404,7 +375,7 @@ describe("R8 fetch fails", () => {
 describe("R9 the first prompt is not delayed", () => {
 	it("returns from session_start while the fetch is still running, then reports", async () => {
 		const { root } = makeSeat();
-		const shim = gitShim({ fetch: "exec sleep 600" });
+		const shim = gitShim(tmp("shim"), { fetch: "exec sleep 600" });
 		_testSetFetchTimeout(2_000);
 		try {
 			await withPathPrefix(shim.dir, async () => {
@@ -524,7 +495,7 @@ describe("one fetch in flight per checkout", () => {
 		const before = git(root, "rev-parse", "HEAD");
 		// The sleep is five times the ~50 ms seat-sync spends on its own rev-parse
 		// before it asks for the fetch: the join has to be the reason there is one.
-		const shim = gitShim({ fetch: "sleep 5\nexit 1" });
+		const shim = gitShim(tmp("shim"), { fetch: "sleep 5\nexit 1" });
 		const cache = join(tmp("cache"), "owner-asks");
 
 		const { report } = await withPathPrefix(shim.dir, async () => {
@@ -584,7 +555,7 @@ describe("git read and merge failures", () => {
 		const { root, remote } = makeSeat();
 		pushRemote(remote, "new.txt");
 		const before = git(root, "rev-parse", "HEAD");
-		const shim = gitShim({ status: `echo "fatal: index file smaller than expected" >&2\nexit 128` });
+		const shim = gitShim(tmp("shim"), { status: `echo "fatal: index file smaller than expected" >&2\nexit 128` });
 
 		const { report, notes } = await withPathPrefix(shim.dir, () => fire(root));
 
@@ -600,7 +571,7 @@ describe("git read and merge failures", () => {
 		const { root, remote } = makeSeat();
 		pushRemote(remote, "new.txt");
 		const before = git(root, "rev-parse", "HEAD");
-		const shim = gitShim({ "rev-list": `echo "fatal: bad revision '@{u}...HEAD'" >&2\nexit 128` });
+		const shim = gitShim(tmp("shim"), { "rev-list": `echo "fatal: bad revision '@{u}...HEAD'" >&2\nexit 128` });
 
 		const { report } = await withPathPrefix(shim.dir, () => fire(root));
 
@@ -615,7 +586,7 @@ describe("git read and merge failures", () => {
 		const { root, remote } = makeSeat();
 		pushRemote(remote, "new.txt");
 		const before = git(root, "rev-parse", "HEAD");
-		const shim = gitShim({ merge: `echo "fatal: Not possible to fast-forward, aborting." >&2\nexit 128` });
+		const shim = gitShim(tmp("shim"), { merge: `echo "fatal: Not possible to fast-forward, aborting." >&2\nexit 128` });
 
 		const { report, statuses, notes } = await withPathPrefix(shim.dir, () => fire(root));
 
@@ -636,7 +607,7 @@ describe("git read and merge failures", () => {
 			commit(root, subject);
 		}
 		const before = git(root, "rev-parse", "HEAD");
-		const shim = gitShim({ log: `echo "fatal: bad revision" >&2\nexit 128` });
+		const shim = gitShim(tmp("shim"), { log: `echo "fatal: bad revision" >&2\nexit 128` });
 
 		const { report } = await withPathPrefix(shim.dir, () => fire(root));
 
