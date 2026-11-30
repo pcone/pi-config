@@ -7,14 +7,12 @@
 import { chmodSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { TUWUNEL_ASSET } from "./tuwunel.ts";
-
 export interface ShimOpts {
 	/** Platform `uname -s` answers (default Darwin). */
 	platform?: string;
 	/** Machine `uname -m` answers (default arm64). */
 	machine?: string;
-	/** What the `gh` shim's release download writes: a copy of this file, or nothing. */
+	/** What the `gh` shim's release download writes, under the `-p` asset name: a copy of this file, or nothing. */
 	ghAsset?: string;
 	/** Leave `npm` off PATH. */
 	noNpm?: boolean;
@@ -36,11 +34,11 @@ export function writeShims(opts: ShimOpts & { root: string; bin: string; bunCall
 			"uname",
 			`#!/bin/sh\nif [ "$1" = -m ]; then echo "${opts.machine ?? "arm64"}"; else echo "${opts.platform ?? "Darwin"}"; fi\n`,
 		],
-		// `gh release download … -D <dir>`: records its args, writes the asset it was given.
+		// `gh release download … -p <asset> -D <dir>`: records its args, writes the asset it was given.
 		[
 			"gh",
-			`#!/bin/sh\necho "$@" >> "${join(root, "gh-calls")}"\nwhile [ $# -gt 0 ]; do [ "$1" = -D ] && dir="$2"; shift; done\n` +
-				(opts.ghAsset ? `cp "${opts.ghAsset}" "$dir/${TUWUNEL_ASSET}"\n` : "exit 1\n"),
+			`#!/bin/sh\necho "$@" >> "${join(root, "gh-calls")}"\nwhile [ $# -gt 0 ]; do [ "$1" = -D ] && dir="$2"; [ "$1" = -p ] && asset="$2"; shift; done\n` +
+				(opts.ghAsset ? `cp "${opts.ghAsset}" "$dir/$asset"\n` : "exit 1\n"),
 		],
 		["npm", `#!/bin/sh\necho "${join(root, "npm-global")}"\n`],
 		// systemctl records its calls: no row reaches the real user session's systemd.

@@ -339,6 +339,13 @@ Each stage is one landing. Every claimed count is re-run at the landed tip.
   - No `chatd.service` is installed: the setup rows use `SYSTEMD_USER_DIR`.
   - Mutation, run under `timeout 120`, because bun spins on a dangling specifier (`bin/setup:11–14`): removing `node_modules/pi-config` turns the suite red.
 
+- **Landed 2026-12-01**, agent-chat `8786296`. 450 rows, 0 fail, 257 s. Process spawns were not measured. Census at the tip:
+  - The outward imports were 44, not 43. The extra one is `tests/owner-asks.test.ts` → `tests/helpers/git-shim.ts`.
+  - The test-row count is 435 by the § S2 regex: 410 at `T`, plus row 9, 13 setup rows (6 moved, 7 new), 7 sibling-imports rows and 4 test-with rows. The hermeticity rows register through `hermeticityRows` and the regex does not count them.
+  - `bin/sibling-imports . pi-config` prints 25 files and the 4 couplings. Beyond the closure listed in § Dependencies, it adds `extensions/lib/{owner-row,subagent-worktree}.ts`, `tests/helpers/{git-shim,setup-shims,hermeticity,checkpoint-harness}.ts` and `tests/helpers/tuwunel.ts`.
+  - `bin/sibling-couplings` belongs to the scanned root. Each repo lists its own, and a missing file fails the run.
+- **Carried to S3.** pi-config's `tests/helpers/setup-shims.ts` imports `tests/helpers/tuwunel.ts`, which S5 deletes. agent-chat's Tuwunel setup rows use the `gh` shim's `ghAsset` option, so S3 keeps the option. S3 makes the shim name the asset from its own `-p` argument and drops the import. S3 runs `bin/test-with-pi-config` on its worktree, because `setup-shims.ts` is in agent-chat's closure.
+
 **S3 — pi-config: the setup sections leave.**
 - Delete the Tuwunel and chatd sections of `bin/setup` and their 6 rows.
 - Strip the chat parts of the `setup-install` skeleton: the `apps/chatd/chatd.service` copy at `:160–161`, and the `tuwunelCached` and `ghAsset` options with their shims if nothing else uses them.

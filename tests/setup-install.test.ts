@@ -17,7 +17,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { childEnv } from "./helpers/subagent-env.ts";
-import { TUWUNEL_ASSET, TUWUNEL_PLATFORM_OK, TUWUNEL_SHA256, tuwunelBinary, tuwunelCacheDir } from "./helpers/tuwunel.ts";
 import { run, writeShims } from "./helpers/setup-shims.ts";
 
 const SETUP = join(import.meta.dir, "..", "bin", "setup");
@@ -67,12 +66,8 @@ async function skeleton(opts: {
 	baba?: "repo" | "dangling" | "dir" | "absent";
 	/** Platform `uname -s` answers. */
 	platform?: string;
-	/** Machine `uname -m` answers (default arm64, where no Tuwunel binary exists). */
-	machine?: string;
-	/** What the `gh` shim's release download writes: a copy of this file, or nothing. */
-	ghAsset?: string;
-	/** Seed the Tuwunel cache in the fake HOME. */
-	tuwunelCached?: boolean;
+	/** The `extensions` array of the repo's settings.json. */
+	settingsExtensions?: string[];
 	/** Put a real file where `~/.pi/agent/settings.json`'s link belongs. */
 	realSettingsFile?: boolean;
 	/** Omit typebox from the fake global pi, so the second link's target is missing. */
@@ -135,14 +130,9 @@ async function skeleton(opts: {
 	const bunCalls = join(root, "bun-calls");
 	writeFileSync(bunCalls, "");
 
-	writeShims({ root, bin, bunCalls, platform: opts.platform, machine: opts.machine, ghAsset: opts.ghAsset, noNpm: opts.noNpm });
-	await mkdir(join(repo, "apps", "chatd"), { recursive: true });
-	writeFileSync(join(repo, "apps", "chatd", "chatd.service"), readFileSync(join(import.meta.dir, "..", "apps", "chatd", "chatd.service")));
-	if (opts.tuwunelCached) {
-		const cache = tuwunelCacheDir(home);
-		await mkdir(cache, { recursive: true });
-		writeFileSync(join(cache, TUWUNEL_ASSET), "cached");
-		writeFileSync(join(cache, "tuwunel"), "#!/bin/sh\n", { mode: 0o755 });
+	writeShims({ root, bin, bunCalls, platform: opts.platform, noNpm: opts.noNpm });
+	if (opts.settingsExtensions) {
+		writeFileSync(join(repo, "settings.json"), JSON.stringify({ extensions: opts.settingsExtensions }));
 	}
 
 	const source = readFileSync(SETUP, "utf-8");
@@ -366,69 +356,22 @@ describe("bin/setup — baba", () => {
 	}, 20_000);
 });
 
-describe("bin/setup — the Tuwunel test binary", () => {
-	const ghCalls = (env: Skeleton) => readFileSync(join(env.root, "gh-calls"), "utf8");
-
-	it("leaves a cached binary alone, and fetches nothing", async () => {
-		const env = await skeleton({ baba: "dangling", platform: "Linux", machine: "x86_64", tuwunelCached: true });
-		const result = await run(env);
-		expect(result.code).toBe(0);
-		expect(result.out).toContain(`tuwunel: cached at ${tuwunelCacheDir(env.home)}`);
-		expect(ghCalls(env)).toBe("");
-	}, 20_000);
-
-	it("says the chat rows cannot run where no release binary exists", async () => {
-		const env = await skeleton({ baba: "dangling", platform: "Linux", machine: "aarch64" });
-		const result = await run(env);
-		expect(result.code).toBe(0);
-		expect(result.out).toContain("tuwunel: no release binary for Linux aarch64");
-		expect(ghCalls(env)).toBe("");
-	}, 20_000);
-
-	it("refuses an archive whose sha256 is not the pinned one, and removes it", async () => {
-		const bogus = join(await mkdtemp(join(tmpdir(), "bogus-")), "asset");
-		roots.push(join(bogus, ".."));
-		writeFileSync(bogus, "not the release");
-		const env = await skeleton({ baba: "dangling", platform: "Linux", machine: "x86_64", ghAsset: bogus });
+describe("bin/setup — settings.json extensions in sibling checkouts", () => {
+	it("stops, naming the entry, when an extension under ~/Developer/ does not exist", async () => {
+		// Revert: drop the settings.json check → the run succeeds.
+		const env = await skeleton({ baba: "dangling", platform: "Linux", settingsExtensions: ["extensions/checkpoint.ts", "~/Developer/agent-chat/extensions/chat/index.ts"] });
 		const result = await run(env);
 		expect(result.code).toBe(1);
-		expect(result.err).toContain(`expected ${TUWUNEL_SHA256}`);
-		expect(existsSync(join(tuwunelCacheDir(env.home), TUWUNEL_ASSET))).toBe(false);
-		expect(ghCalls(env)).toContain(`release download v2.1.0 -R matrix-construct/tuwunel -p ${TUWUNEL_ASSET}`);
+		expect(result.err).toContain("~/Developer/agent-chat/extensions/chat/index.ts");
+		expect(result.err).toContain(join(env.home, "Developer", "agent-chat", "extensions", "chat", "index.ts"));
 	}, 20_000);
 
-	it.skipIf(!TUWUNEL_PLATFORM_OK)("fetches the pinned release, checks it and unpacks an executable", async () => {
-		const real = join(tuwunelBinary(), "..", TUWUNEL_ASSET);
-		const env = await skeleton({ baba: "dangling", platform: "Linux", machine: "x86_64", ghAsset: real });
+	it("passes when every entry under ~/Developer/ exists", async () => {
+		const env = await skeleton({ baba: "dangling", platform: "Linux", settingsExtensions: ["~/Developer/agent-chat/extensions/chat/index.ts"] });
+		await mkdir(join(env.home, "Developer", "agent-chat", "extensions", "chat"), { recursive: true });
+		await writeFile(join(env.home, "Developer", "agent-chat", "extensions", "chat", "index.ts"), "");
 		const result = await run(env);
+		expect(result.err).toBe("");
 		expect(result.code).toBe(0);
-		expect(result.out).toContain("tuwunel: fetched v2.1.0");
-		expect(lstatSync(join(tuwunelCacheDir(env.home), "tuwunel")).mode & 0o111).not.toBe(0);
-	}, 60_000);
-});
-
-describe("bin/setup — chatd.service", () => {
-	const calls = (env: Skeleton) => readFileSync(join(env.root, "systemctl-calls"), "utf8");
-
-	it("writes the unit into the user unit directory, pointing at this checkout, and enables it", async () => {
-		const env = await skeleton({ baba: "repo" });
-		const result = await run(env);
-		expect(result.code).toBe(0);
-		const unit = readFileSync(join(env.home, ".config", "systemd", "user", "chatd.service"), "utf8");
-		expect(unit).toContain(`ExecStart=${join(env.bin, "bun")} ${env.repo}/apps/chatd/main.ts`);
-		expect(unit).toContain("Restart=on-failure");
-		expect(unit).not.toContain("@");
-		expect(calls(env)).toBe("--user daemon-reload\n--user enable chatd.service\n");
-	}, 20_000);
-
-	it("with SYSTEMD_USER_DIR, writes the unit there and touches no systemd", async () => {
-		const env = await skeleton({ baba: "repo" });
-		const dir = join(env.root, "units");
-		const result = await run(env, { SYSTEMD_USER_DIR: dir });
-		expect(result.code).toBe(0);
-		expect(existsSync(join(dir, "chatd.service"))).toBe(true);
-		expect(existsSync(join(env.home, ".config", "systemd", "user", "chatd.service"))).toBe(false);
-		expect(calls(env)).toBe("");
-		expect(result.out).toContain("not enabled");
 	}, 20_000);
 });
