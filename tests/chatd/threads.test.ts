@@ -129,6 +129,20 @@ chatRows("threaded send (§ Threaded sends)", () => {
 		b.close();
 	}, 30_000);
 
+	it("refuses a replyTo whose event is in another room, and sends nothing (owner 2026-11-30)", async () => {
+		const { a, b, room } = await pair();
+		const elsewhere = await a.req<Sent>("send", { to: "#peers", text: "posted in #peers" });
+		const here = await a.req<Sent>("send", { to: room, text: "posted here" });
+		await expect(b.req("send", { to: room, text: "x", replyTo: elsewhere.event_id })).rejects.toThrow(`event ${elsewhere.event_id} is not in ${room}`);
+		await expect(b.req("send", { to: a.name, text: "x", replyTo: here.event_id })).rejects.toThrow(`event ${here.event_id} is not in ${a.name}`);
+		await expect(b.req("send", { to: room, text: "x", replyTo: "" })).rejects.toThrow('send: replyTo is an event id, got ""');
+		expect(bodies((await b.req<ReadResult>("read", { room })).events)).toEqual(["posted here"]);
+		const answer = await b.req<Sent>("send", { to: room, text: "answer", replyTo: here.event_id });
+		expect((await eventOf(b, answer.room, answer.event_id)).content["m.relates_to"]).toEqual({ "m.in_reply_to": { event_id: here.event_id } });
+		a.close();
+		b.close();
+	}, 30_000);
+
 	it("refuses thread together with replyTo, and sends nothing", async () => {
 		const { a, b, room } = await pair();
 		const root = await a.req<Sent>("send", { to: room, text: "root" });

@@ -265,4 +265,8 @@ The owner holds power 100 in every room chatd creates, so he can notify the room
 
 **Superseded in part (owner, 2026-11-30, in the terminal; `work-orders/WO-chat-discussion-chain.md` § Ruling and § Answered).** Offered waking `@room` recipients one after another and waking a few first, he answered "yeah 1 and 2 sound good", then "3 replies", "2 minutes", "Next watch or send" and "Wake immediately". Holds now: a thread reply keeps the 5–30 s hold; an `@room` wakes its recipients one at a time in random order, the next as soon as the previous one's turn ends with it shown, passing over one with no turn end in 2 minutes, and stops once 3 sessions have posted in its thread (docs/design/chat.md § Group discussion).
 
+47. **An answer to a room message goes in that room.** A reply names a message of the room it is posted in; chatd refuses one that names another room's message. The pi extension's auto-reply posts in the room, or the thread, the request was asked in, not in a DM to the asker. Carried by `docs/design/chat.md` § Threads.
+
+**Ruling (owner, 2026-11-30, over Matrix).** theta answered his `#general` message by DM, marked as a reply to it, and the answer looked missing. Offered (1) answers stay in the asking room, with cross-room replies refused, (2) cross-room replies kept with a link line, (3) no change, with 1 recommended, Scott: "Yeah replies to room @s should go in the room, agree on 1".
+
 **Not ruled yet:** nothing in this decision.

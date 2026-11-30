@@ -34,11 +34,12 @@ export class Verbs {
 		return this.core.directRoom(reg.userId, target.userId);
 	}
 
-	/** The `thread` parameter of `send` and `read`: an event id, or absent. */
-	private threadParam(verb: string, p: Record<string, unknown>): string | undefined {
-		if (p.thread === undefined) return undefined;
-		if (typeof p.thread !== "string" || !p.thread) throw new ChatError(`${verb}: thread is an event id, got ${JSON.stringify(p.thread)}`);
-		return p.thread;
+	/** An event-id parameter (`thread` of `send` and `read`, `replyTo` of `send`): an event id, or absent. */
+	private eventParam(verb: string, name: "thread" | "replyTo", p: Record<string, unknown>): string | undefined {
+		const v = p[name];
+		if (v === undefined) return undefined;
+		if (typeof v !== "string" || !v) throw new ChatError(`${verb}: ${name} is an event id, got ${JSON.stringify(v)}`);
+		return v;
 	}
 
 	/** `id` as the room's event, else an error naming both: the homeserver answers 404 for an event of another room. */
@@ -93,8 +94,9 @@ export class Verbs {
 		const to = String(p.to ?? "");
 		const text = String(p.text ?? "");
 		if (!text) throw new ChatError("send: empty message");
-		const thread = this.threadParam("send", p);
-		if (thread !== undefined && p.replyTo) throw new ChatError("send: thread and replyTo are exclusive: a thread reply already quotes its parent");
+		const thread = this.eventParam("send", "thread", p);
+		const replyTo = this.eventParam("send", "replyTo", p);
+		if (thread !== undefined && replyTo !== undefined) throw new ChatError("send: thread and replyTo are exclusive: a thread reply already quotes its parent");
 		// An online check names the one peer a DM goes to: a room or the owner has no such peer.
 		if (p.requireOnline === true && (to === "owner" || to.startsWith("#"))) throw new ChatError(`send: requireOnline applies to a DM to a peer, not to ${to} — not sent`);
 		let room: string;
@@ -132,7 +134,9 @@ export class Verbs {
 		const inRoom = to.startsWith("#");
 		if (ledger && !inRoom) throw new ChatError("send: a ledger is a room thread post, not a DM", "refused");
 		const root = thread === undefined ? undefined : (await this.threadRoot(reg, room, to, thread)).event_id;
-		const sent = { to, room, label, online, thread, root, ledger };
+		// A reply answers in the room of the message it answers (owner 2026-11-30): clients render the quote only there.
+		if (replyTo !== undefined) await this.eventIn(reg, room, to, replyTo);
+		const sent = { to, room, label, online, thread, root, replyTo, ledger };
 		// The budget and the pause are for threads in rooms, never in a DM (owner 2026-11-29). Check and post run
 		// one at a time per session and thread, so parallel sends cannot all pass the check.
 		if (root === undefined || !inRoom) return this.post(reg, p, sent);
@@ -146,7 +150,7 @@ export class Verbs {
 	private async post(
 		reg: Registration,
 		p: Record<string, unknown>,
-		{ to, room, label, online, thread, root, ledger }: { to: string; room: string; label: string; online: boolean | undefined; thread: string | undefined; root: string | undefined; ledger: boolean },
+		{ to, room, label, online, thread, root, replyTo, ledger }: { to: string; room: string; label: string; online: boolean | undefined; thread: string | undefined; root: string | undefined; replyTo: string | undefined; ledger: boolean },
 	): Promise<SendResult> {
 		const { hs, config } = this.core;
 		const text = String(p.text);
@@ -176,7 +180,7 @@ export class Verbs {
 		};
 		if (ledger) content["dev.pi.ledger"] = true;
 		if (root !== undefined) content["m.relates_to"] = { rel_type: "m.thread", event_id: root, is_falling_back: true, "m.in_reply_to": { event_id: thread } };
-		else if (typeof p.replyTo === "string" && p.replyTo) content["m.relates_to"] = { "m.in_reply_to": { event_id: p.replyTo } };
+		else if (replyTo !== undefined) content["m.relates_to"] = { "m.in_reply_to": { event_id: replyTo } };
 		const event_id = await hs.send(reg.userId, room, content, randomUUID());
 		return { event_id, room, to: label, online, thread: root };
 	}
@@ -185,7 +189,7 @@ export class Verbs {
 		const { hs } = this.core;
 		const roomName = String(p.room ?? "");
 		const room = await this.roomOf(reg, roomName);
-		const thread = this.threadParam("read", p);
+		const thread = this.eventParam("read", "thread", p);
 		if (thread !== undefined) {
 			if (p.since !== undefined || p.limit !== undefined) throw new ChatError("read: thread takes no since or limit: it lists the whole thread");
 			return { room: await this.core.roomLabel(room, reg.userId), events: await this.threadEvents(reg, room, roomName, thread), threads: {} };

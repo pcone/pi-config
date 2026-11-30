@@ -282,6 +282,11 @@ export default function (pi: ExtensionAPI) {
 	 * (decision checkpoint/003): it answers the oldest open request from that
 	 * peer, so no auto-reply follows.
 	 */
+	/** Where an answer to `pushed` goes: the room it was posted in, a DM's being its sender (owner 2026-11-30). */
+	function answerPlace(pushed: Pushed): string {
+		return pushed.direct ? pushed.sender : pushed.room;
+	}
+
 	async function send(params: {
 		to: string;
 		text: string;
@@ -295,7 +300,7 @@ export default function (pi: ExtensionAPI) {
 		let replyTo = params.replyTo;
 		if (replyTo === undefined) {
 			for (const [id, p] of pendingReplies) {
-				if (p.pushed.sender !== params.to) continue;
+				if (answerPlace(p.pushed) !== params.to) continue;
 				pendingReplies.delete(id);
 				replied.add(id);
 				// A thread reply already quotes its parent: chatd refuses both.
@@ -391,9 +396,10 @@ export default function (pi: ExtensionAPI) {
 			if (!replyText) continue;
 			replied.add(pushed.event_id);
 			try {
-				await send({ to: pushed.sender, text: replyText, replyTo: pushed.event_id });
+				// A thread reply is answered in its thread; chatd resolves the root and quotes the message.
+				await send({ to: answerPlace(pushed), text: replyText, ...(pushed.thread === undefined ? { replyTo: pushed.event_id } : { thread: pushed.event_id }) });
 			} catch (err) {
-				ctx.ui.notify(`chat: auto-reply to "${pushed.sender}" not sent: ${(err as Error).message}`, "warning");
+				ctx.ui.notify(`chat: auto-reply to "${answerPlace(pushed)}" not sent: ${(err as Error).message}`, "warning");
 			}
 		}
 	});
@@ -453,7 +459,7 @@ export default function (pi: ExtensionAPI) {
 				Type.Boolean({ description: "Deliver when the peer is idle instead of at its next turn boundary (default false). Reply requests always wait for idle." }),
 			),
 			requireOnline: Type.Optional(Type.Boolean({ description: "Fail when the peer is offline instead of leaving it for its next connection. For a DM to a peer only: with a #room or owner it fails." })),
-			replyTo: Type.Optional(Type.String({ description: "The event id this message answers." })),
+			replyTo: Type.Optional(Type.String({ description: "The event id this message answers, which must be in `to`'s room: answer a room message in that room." })),
 			thread: Type.Optional(
 				Type.String({
 					description:
