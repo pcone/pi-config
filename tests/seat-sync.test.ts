@@ -480,7 +480,7 @@ describe("print/RPC mode (no UI)", () => {
 });
 
 describe("one fetch in flight per checkout", () => {
-	it("joins owner-asks' background fetch, spawns no second one, and says it has no stderr to quote", async () => {
+	it("joins a background checkout fetch, spawns no second one, and says it has no stderr to quote", async () => {
 		const { root, remote } = makeSeat();
 		// Something to fast-forward to, which this fetch's failure blocks.
 		pushRemote(remote, "new.txt");

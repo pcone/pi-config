@@ -69,7 +69,7 @@ describe("subagent-boundary hermeticity", () => {
 		// createAgentSession-only detector missed (2026-11-07).
 		billedFloor: 5,
 		requiredBilled: [join(import.meta.dir, "turn-cap.test.ts")],
-		// Row 4. 11 files / 16 sites when this row landed.
+		// Row 4. The floor is a vacuity guard, not a census.
 		spawnFloor: 8,
 	});
 });
