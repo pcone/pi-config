@@ -18,9 +18,11 @@ import { join } from "node:path";
 
 import { childEnv } from "./helpers/subagent-env.ts";
 import { TUWUNEL_ASSET, TUWUNEL_PLATFORM_OK, TUWUNEL_SHA256, tuwunelBinary, tuwunelCacheDir } from "./helpers/tuwunel.ts";
+import { run, writeShims } from "./helpers/setup-shims.ts";
 
 const SETUP = join(import.meta.dir, "..", "bin", "setup");
 const HOOK = join(import.meta.dir, "..", "bin", "pre-push");
+const INSTALL_SH = join(import.meta.dir, "..", "bin", "lib", "install.sh");
 /** name in `~/.pi/agent` -> the repo path it links to. */
 const AGENT_LINKS: Record<string, string> = {
 	agents: "agents",
@@ -133,31 +135,7 @@ async function skeleton(opts: {
 	const bunCalls = join(root, "bun-calls");
 	writeFileSync(bunCalls, "");
 
-	// PATH shims: `bun` records that it ran, `uname` answers the requested
-	// platform, `npm` reports the fake global root.
-	for (const [name, body] of [
-		["bun", `#!/bin/sh\necho "$@" >> "${bunCalls}"\nmkdir -p node_modules\n`],
-		[
-			"uname",
-			`#!/bin/sh\nif [ "$1" = -m ]; then echo "${opts.machine ?? "arm64"}"; else echo "${opts.platform ?? "Darwin"}"; fi\n`,
-		],
-		// `gh release download … -D <dir>`: records its args, writes the asset it was given.
-		[
-			"gh",
-			`#!/bin/sh\necho "$@" >> "${join(root, "gh-calls")}"\nwhile [ $# -gt 0 ]; do [ "$1" = -D ] && dir="$2"; shift; done\n` +
-				(opts.ghAsset ? `cp "${opts.ghAsset}" "$dir/${TUWUNEL_ASSET}"\n` : "exit 1\n"),
-		],
-		["npm", `#!/bin/sh\necho "${join(root, "npm-global")}"\n`],
-		// systemctl records its calls: no row reaches the real user session's systemd.
-		["systemctl", `#!/bin/sh\necho "$@" >> "${join(root, "systemctl-calls")}"\n`],
-	] as const) {
-		const path = join(bin, name);
-		writeFileSync(path, body);
-		chmodSync(path, 0o755);
-	}
-	if (opts.noNpm) await rm(join(bin, "npm"));
-	writeFileSync(join(root, "gh-calls"), "");
-	writeFileSync(join(root, "systemctl-calls"), "");
+	writeShims({ root, bin, bunCalls, platform: opts.platform, machine: opts.machine, ghAsset: opts.ghAsset, noNpm: opts.noNpm });
 	await mkdir(join(repo, "apps", "chatd"), { recursive: true });
 	writeFileSync(join(repo, "apps", "chatd", "chatd.service"), readFileSync(join(import.meta.dir, "..", "apps", "chatd", "chatd.service")));
 	if (opts.tuwunelCached) {
@@ -172,23 +150,12 @@ async function skeleton(opts: {
 	chmodSync(join(repo, "bin", "setup"), 0o755);
 	// setup installs bin/pre-push into the repo's git hooks, so the skeleton is a git repo holding it.
 	writeFileSync(join(repo, "bin", "pre-push"), readFileSync(HOOK), { mode: 0o755 });
+	// setup sources bin/lib/install.sh from beside itself.
+	await mkdir(join(repo, "bin", "lib"), { recursive: true });
+	writeFileSync(join(repo, "bin", "lib", "install.sh"), readFileSync(INSTALL_SH));
 	execFileSync("git", ["init", "-q"], { cwd: repo, env: childEnv() });
 
 	return { root, repo, home, bin, globalRoot, bunCalls };
-}
-
-async function run(env: Skeleton, extraEnv: Record<string, string> = {}) {
-	// The shims first, then the system dirs bash needs; a real `npm` or `uname`
-	// from a user's PATH (Homebrew) stays out of reach, so the shim answers.
-	const path = [env.bin, "/usr/bin", "/bin", "/usr/sbin", "/sbin"].join(":");
-	const proc = Bun.spawn(["bash", join(env.repo, "bin", "setup")], {
-		cwd: env.repo,
-		env: { ...process.env, HOME: env.home, PATH: path, GLOBAL_MODULES: "", ...extraEnv },
-		stdout: "pipe",
-		stderr: "pipe",
-	});
-	const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
-	return { out, err, code, all: out + err };
 }
 
 describe("bin/setup — node_modules links into the global pi", () => {

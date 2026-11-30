@@ -4,6 +4,8 @@ bin/*
 !bin/heavy_slot.py
 !bin/pre-push
 !bin/setup
+!bin/lib
+!bin/lib/*
 /sessions/
 checkpoints/
 .pi/mode.json
