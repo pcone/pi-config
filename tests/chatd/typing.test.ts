@@ -234,28 +234,34 @@ describe("Typing with the clock as a seam", () => {
 			},
 			log: () => {},
 		});
-		/** Move the clock to `to`, firing each timer due on the way, in order. */
-		const advance = (to: number) => {
+		/** Let the queued writes go out: each waits for the previous answer, which the stub delivers at once. */
+		const drain = async () => {
+			for (let i = 0; i < 20; i++) await Promise.resolve();
+		};
+		/** Move the clock to `to`, firing each timer due on the way, in order, with its writes answered between them. */
+		const advance = async (to: number) => {
 			for (;;) {
 				const due = timers.filter((x) => !x.cancelled && x.at <= to).sort((x, y) => x.at - y.at)[0];
 				if (!due) break;
 				due.cancelled = true;
 				now = due.at;
 				due.fn();
+				await drain();
 			}
 			now = to;
 		};
-		return { typing, puts, advance };
+		return { typing, puts, advance, drain };
 	}
 
-	it("asks 30 s at a time, and the notice is re-sent every 25 s, plain, never false then true; a second push restarts nothing", () => {
+	it("asks 30 s at a time, and the notice is re-sent every 25 s, plain, never false then true; a second push restarts nothing", async () => {
 		expect(TYPING_TIMEOUT_MS).toBe(30_000);
 		expect(TYPING_REFRESH_MS).toBe(25_000);
 		const h = harness();
 		h.typing.start("@b", "!r");
-		h.advance(10_000);
+		await h.advance(10_000);
 		h.typing.start("@b", "!r");
-		h.advance(80_000);
+		await h.advance(80_000);
+		await h.drain();
 		expect(h.puts.map((p) => [p.at, p.typing])).toEqual([
 			[0, true],
 			[25_000, true],
@@ -264,26 +270,60 @@ describe("Typing with the clock as a seam", () => {
 		]);
 	});
 
-	it("at 10 minutes the notice is cleared, and no refresh follows", () => {
+	it("at 10 minutes the notice is cleared, and no refresh follows", async () => {
 		expect(TYPING_CAP_MS).toBe(600_000);
 		const h = harness();
 		h.typing.start("@b", "!r");
-		h.advance(599_999);
+		await h.advance(599_999);
+		await h.drain();
 		expect(h.puts.at(-1)?.typing).toBe(true);
-		h.advance(700_000);
+		await h.advance(700_000);
+		await h.drain();
 		expect(h.puts.at(-1)).toEqual({ at: 600_000, user: "@b", room: "!r", typing: false });
 		expect(h.puts.filter((p) => p.at > 600_000)).toEqual([]);
 	});
 
-	it("a turn end clears every room of that session and no other session's; a post clears its room only", () => {
+	it("a turn end's false goes out after the true before it, so a slow true never lands last", async () => {
+		// The server applies a typing write when it answers, so two writes in flight at once land in
+		// whatever order the network gives: the row holds the first until the second is asked for.
+		const applied: boolean[] = [];
+		const gates: (() => void)[] = [];
+		const typing = new Typing({
+			put: (_user, _room, on) =>
+				new Promise<void>((release) => {
+					gates.push(() => {
+						applied.push(on);
+						release();
+					});
+				}),
+			after: () => () => {},
+			log: () => {},
+		});
+		typing.start("@b", "!r");
+		typing.turnEnded("@b");
+		expect(gates).toHaveLength(1);
+		gates[0]();
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(gates).toHaveLength(2);
+		gates[1]();
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(applied).toEqual([true, false]);
+	});
+
+	it("a turn end clears every room of that session and no other session's; a post clears its room only", async () => {
 		const h = harness();
 		h.typing.start("@b", "!r1");
 		h.typing.start("@b", "!r2");
 		h.typing.start("@c", "!r1");
 		h.typing.posted("@b", "!r2");
 		h.typing.turnEnded("@b");
-		expect(h.puts.filter((p) => !p.typing).map((p) => `${p.user} ${p.room}`)).toEqual(["@b !r2", "@b !r1"]);
-		h.advance(30_000);
+		await h.drain();
+		// One room's writes are ordered; two rooms' are not each other's business, so the set is what holds.
+		expect(h.puts.filter((p) => !p.typing).map((p) => `${p.user} ${p.room}`).sort()).toEqual(["@b !r1", "@b !r2"]);
+		await h.advance(30_000);
+		await h.drain();
 		expect(h.puts.filter((p) => p.at === 25_000).map((p) => `${p.user} ${p.room}`)).toEqual(["@c !r1"]);
 	});
 });
