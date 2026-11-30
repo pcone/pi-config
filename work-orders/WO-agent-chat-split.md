@@ -302,6 +302,10 @@ Each stage is one landing. Every claimed count is re-run at the landed tip.
 
 **S1 — history cut** (a session with the owner's go-ahead for repo creation).
 - Acceptance: the § History checks, and `T` recorded in this order.
+- **Landed 2026-12-01.** `T` is pi-config `b41c85f`. agent-chat `main` is `b9646bb`: 80 files, 195 commits, cloned at `~/Developer/agent-chat`. The commit map is kept in `~/Developer/notes/agent-chat-split/pi-config-commit-map`. Check results:
+  - The trees match blob for blob, and `--follow` on `docs/design/chat.md` matches.
+  - The subject check differs only by 12 two-parent landing merges, which agent-chat keeps and pi-config's path-limited log simplifies away. No commit is missing.
+  - The repo was first created as SHA-256, which refuses a SHA-1 push. The owner recreated it as SHA-1, so pi-config's commit ids carry over.
 
 **S2 — agent-chat, first landing.**
 - Rewrite the 43 outward imports to `pi-config/…`, with chat's depth import going to `subagent-depth.ts`. After the rewrite:
