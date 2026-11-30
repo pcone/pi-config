@@ -178,5 +178,5 @@ Order: the pi-config registry, then `#owner-asks`, then the topic rooms.
 
 Recorder's reading: `reviews_status.py --ref` reads rows at any git ref, so C may be met by reading unpushed branches, not by an early push. Settle at the build spike, from the record of which refs a session's rows live on.
 
-First rows for pi-config: bug-triage's two questions, asked by DM: a `max_tokens` cap on the flash route, and a retry policy for 429s.
+First rows for pi-config: bug-triage's two questions, asked by DM: a `max_tokens` cap on the flash route (its 402s are the account balance, not a rate limit), and a retry policy for 429s. bug-triage's measurement: every 429 in the session logs fell in one 4-minute burst (2026-11-29 05:51–05:56Z) across five sessions, during the `#general` reply storm. None since. The policy guards against a burst, not a live outage.
 
