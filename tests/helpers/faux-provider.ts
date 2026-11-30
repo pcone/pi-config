@@ -9,7 +9,9 @@
  * The script and its log come from the environment:
  *
  *   PI_FAUX_SCRIPT = JSON array of steps; { "text": "..." } or { "call": "tool", "args": {...} }
- *   PI_FAUX_LOG    = path appended one line per model request
+ *   PI_FAUX_LOG    = path appended one line per model request, naming the model id that served it
+ *   PI_FAUX_MODELS = comma-separated model ids to register (default "faux-1"); a row that must
+ *                    tell which model served a request registers two
  *
  * One registration serves every process: a spawned child inherits the env and
  * loads this extension from `<agentDir>/extensions`, so each process runs the
@@ -34,7 +36,7 @@ interface Step {
 }
 
 const PROVIDER = "faux";
-const MODEL = "faux-1";
+const DEFAULT_MODELS = "faux-1";
 
 export default function (pi: any) {
 	const depth = process.env.PI_SUBAGENT_DEPTH ?? "0";
@@ -42,13 +44,14 @@ export default function (pi: any) {
 	if (!raw) throw new Error("faux-provider: PI_FAUX_SCRIPT is unset");
 	const steps = JSON.parse(raw) as Step[];
 	const logPath = process.env.PI_FAUX_LOG;
+	const modelIds = (process.env.PI_FAUX_MODELS ?? DEFAULT_MODELS).split(",").map((id) => id.trim()).filter(Boolean);
 
 	let served = 0;
-	const handle = fauxProvider({ provider: PROVIDER, models: [{ id: MODEL, reasoning: false }] });
+	const handle = fauxProvider({ provider: PROVIDER, models: modelIds.map((id) => ({ id, reasoning: false })) });
 	const originalStreamSimple = (handle.provider as any).streamSimple;
 	const originalStream = (handle.provider as any).stream;
 
-	const arm = (typeofArg: "stream" | "streamSimple") => {
+	const arm = (typeofArg: "stream" | "streamSimple", model: { id: string }) => {
 		// Past the end the script repeats its last step, so the step text alone
 		// cannot tell a second delivery from the first: a wake-up delivered twice
 		// runs the same final step twice. `repeat` and `call` name it.
@@ -57,7 +60,7 @@ export default function (pi: any) {
 		served++;
 		if (logPath) {
 			try {
-				appendFileSync(logPath, `depth=${depth} call=${served} repeat=${exhausted} ${JSON.stringify(step)}\n`);
+				appendFileSync(logPath, `depth=${depth} call=${served} repeat=${exhausted} model=${model.id} ${JSON.stringify(step)}\n`);
 			} catch { /* best-effort */ }
 		}
 		const msg = step.call ? fauxAssistantMessage(fauxToolCall(step.call, step.args ?? {})) : fauxAssistantMessage(step.text ?? "");
@@ -66,11 +69,11 @@ export default function (pi: any) {
 	};
 
 	(handle.provider as any).streamSimple = (model: any, context: any, options: any) => {
-		arm("streamSimple");
+		arm("streamSimple", model);
 		return originalStreamSimple.call(handle.provider, model, context, options);
 	};
 	(handle.provider as any).stream = (model: any, context: any, options: any) => {
-		arm("stream");
+		arm("stream", model);
 		return originalStream.call(handle.provider, model, context, options);
 	};
 
