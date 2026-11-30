@@ -185,8 +185,8 @@ export class ChatError extends Error {
 	}
 }
 
-/** Waiting notification types a Notification hook forwards (015/34). */
-export const WAITING_TYPES = ["permission_prompt", "idle_prompt", "elicitation_dialog"] as const;
+/** Waiting notification types a Notification hook forwards (015/34). `idle_prompt` is not one (owner 2026-12-01): it fires after every turn. */
+export const WAITING_TYPES = ["permission_prompt", "elicitation_dialog"] as const;
 
 /** What `send` answers. `thread` is the root of the thread the message was posted in, when it was. */
 export interface SendResult {

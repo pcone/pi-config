@@ -205,12 +205,12 @@ chatRows("row 21: the notification hook", () => {
 		await c.hook("prompt");
 		await c.hook("notification", note);
 		expect(await ownerDm()).toHaveLength(2);
-		// Once per type, not per session: each waiting type sends its own.
+		// Once per type, not per session: each waiting type sends its own. idle_prompt is not one (owner 2026-12-01).
 		await c.hook("notification", { notification_type: "idle_prompt", message: "Claude is waiting for your input" });
 		await c.hook("notification", { notification_type: "elicitation_dialog", message: "an MCP server asks" });
 		const all = await ownerDm();
-		expect(all).toHaveLength(4);
-		expect(all.some((m) => m.endsWith("is waiting: Claude is waiting for your input"))).toBe(true);
+		expect(all).toHaveLength(3);
+		expect(all.some((m) => m.endsWith("is waiting: Claude is waiting for your input"))).toBe(false);
 		expect(all.some((m) => m.endsWith("is waiting: an MCP server asks"))).toBe(true);
 	}, 30_000);
 });

@@ -86,11 +86,13 @@ chatRows("system_mail and verb argument errors", () => {
 		c.close();
 	}, 30_000);
 
-	it("notify sends the owner one DM per waiting type until the next prompt; an unknown type sends none", async () => {
+	it("notify sends the owner one DM per waiting type until the next prompt; idle_prompt and an unknown type send none", async () => {
 		const a = await connectPeer(t, uniq("a"));
 		expect(await a.req("notify", { type: "permission_prompt", message: "approve edit" })).toEqual({ sent: true });
 		expect(await a.req("notify", { type: "permission_prompt", message: "again" })).toEqual({ sent: false });
-		expect(await a.req("notify", { type: "idle_prompt", message: "idle now" })).toEqual({ sent: true });
+		expect(await a.req("notify", { type: "elicitation_dialog", message: "an MCP server asks" })).toEqual({ sent: true });
+		// Revert: put idle_prompt back in WAITING_TYPES → sent.
+		expect(await a.req("notify", { type: "idle_prompt", message: "idle now" })).toEqual({ sent: false });
 		expect(await a.req("notify", { type: "bogus", message: "x" })).toEqual({ sent: false });
 		const owner = t.hs.owner.userId;
 		const direct = (await asCall(t, "GET", `/_matrix/client/v3/user/${q(a.userId)}/account_data/m.direct`, a.userId)).json;
@@ -98,7 +100,7 @@ chatRows("system_mail and verb argument errors", () => {
 		const seen = (await asCall(t, "GET", `/_matrix/client/v3/rooms/${q(room)}/messages?dir=b&limit=50`, a.userId)).json.chunk.map(
 			(e: { content: { body?: string } }) => e.content.body,
 		);
-		expect(seen).toEqual([`${a.name} is waiting: idle now`, `${a.name} is waiting: approve edit`]);
+		expect(seen).toEqual([`${a.name} is waiting: an MCP server asks`, `${a.name} is waiting: approve edit`]);
 		await a.req("pending", { prompt: true });
 		expect(await a.req("notify", { type: "permission_prompt", message: "after prompt" })).toEqual({ sent: true });
 		a.close();
