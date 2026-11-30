@@ -11,6 +11,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import { MAX_ORCHESTRATOR_NESTING_DEPTH, nextSubagentDepth } from "../lib/subagent-depth.ts";
 import { debugLog, findRunningByQuery, type RunningSubagent } from "./index.ts";
 
 // ── Attach helpers ─────────────────────────────────────────────────────────
@@ -188,27 +189,6 @@ export function resolveGlobalAppendPrompt(
 	const candidate = path.join(getAgentDir(), "APPEND_SYSTEM.md");
 	return exists(candidate) ? candidate : undefined;
 }
-
-/**
- * Decision 028: nesting depth of the *current* process. The root session
- * is 0; each subagent spawn adds one. Used to cap orchestrator nesting
- * at one level. Malformed stamps fail closed (deny, never grant).
- */
-export function subagentDepth(env: NodeJS.ProcessEnv = process.env): number {
-	const raw = env.PI_SUBAGENT_DEPTH;
-	if (raw === undefined || raw === "") return 0;
-	const n = Number(raw);
-	if (!Number.isFinite(n) || n < 0) return MAX_ORCHESTRATOR_NESTING_DEPTH;
-	return Math.floor(n);
-}
-
-/** Decision 028: the depth stamped on a child spawned by this process. */
-export function nextSubagentDepth(env: NodeJS.ProcessEnv = process.env): number {
-	return subagentDepth(env) + 1;
-}
-
-/** Decision 028: an orchestrator may nest once — depth 1 may spawn orchestrators, depth 2 may not. */
-export const MAX_ORCHESTRATOR_NESTING_DEPTH = 2;
 
 /**
  * Decision 028: refuse an `orchestrator` spawn from a process already at

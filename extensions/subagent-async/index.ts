@@ -20,6 +20,7 @@ import { type AgentConfig, type AgentScope, discoverAgents } from "./agents.ts";
 import { splitModelSpec } from "./model-spec.ts";
 import { FLEET_MODEL_SPEC } from "../lib/fleet-model.ts";
 import { registerWaitSource } from "../lib/waits.ts";
+import { nextSubagentDepth, subagentDepth } from "../lib/subagent-depth.ts";
 import { rethrowIfUnusableEnvPath } from "../lib/env-path.ts";
 import { validateOwnerAsks } from "../lib/owner-row.ts";
 import { cargoTargetDirFor, subagentWorktreePath } from "../lib/subagent-worktree.ts";
@@ -161,14 +162,12 @@ import {
 	buildSubagentEnv,
 	buildSubagentProcessEnv,
 	bumpActivity,
-	nextSubagentDepth,
 	parseWorkOrderPolicy,
 	resolveAttachTarget,
 	resolveGlobalAppendPrompt,
 	rpcSend,
 	steerBlockedReason,
 	steerChild,
-	subagentDepth,
 	subagentNestingBlock,
 	taskDeclaresPolicySkip,
 } from "./rpc.ts";
@@ -243,18 +242,22 @@ export {
 
 // WO-2026-095 split: rpc.ts owns the child's wire protocol and the attach guards.
 export {
-	MAX_ORCHESTRATOR_NESTING_DEPTH,
 	buildSubagentArgs,
 	buildSubagentEnv,
 	buildSubagentProcessEnv,
-	nextSubagentDepth,
 	parseWorkOrderPolicy,
 	resolveGlobalAppendPrompt,
 	rpcSend,
-	subagentDepth,
 	subagentNestingBlock,
 	taskDeclaresPolicySkip,
 } from "./rpc.ts";
+
+// Decision 028's depth names live in lib/ (chat reads them too); re-exported here for the entry point's surface.
+export {
+	MAX_ORCHESTRATOR_NESTING_DEPTH,
+	nextSubagentDepth,
+	subagentDepth,
+} from "../lib/subagent-depth.ts";
 
 // ── Constants ───────────────────────────────────────────────────────────────
 
