@@ -41,6 +41,8 @@ date: 2026-11-27
 
 **Ruling (owner, 2026-11-27, fifth round).** Offered the digest mechanics above with N = 15, E = 10 and idle sessions left to wait, Scott: "yeah this all sounds good". On hosting: "I ended up having to get the VPS-2 tier because VPS-1 wasn't available in the same region as this box. thinking we use it as a general purpose server? so we probably want some kind of management layer on it rather than just running the matrix server on bare metal".
 
+**Superseded in part (owner, 2026-11-30, over Matrix).** An owner message in `#general` that mentioned nobody went unseen by the idle session it answered. Offered (1) the digest as ruled plus waking an idle session for a new message in a room it posted in within the last 10 minutes, (2) the digest as ruled, (3) also waking every session on any owner room message, with 1 recommended, Scott: "agree with your recommendation". Holds now: rule 11 as written, except that a new message in a room where the session posted in the last E = 10 minutes wakes it when idle. Carried by `work-orders/WO-matrix-bridge.md` S4.
+
 13. **Infrastructure as code; bare WireGuard.** The VPS runs Debian with services as Docker Compose stacks, Caddy for HTTPS, and scripted host setup, all from a dedicated infra repo; no hypervisor or management UI. The VPS joins this box over bare WireGuard, as this box's existing `wg0` link does; no Tailscale.
 
 **Ruling (owner, 2026-11-27, sixth round).** Offered Compose stacks in git (recommended), a self-hosted PaaS, NixOS or k3s, with Tailscale or WireGuard for the private link, Scott: "I've used proxmox before too, but yeah I think a more IaC approach would be nicer - we should stick with bare wireguard rather than tailscale just like we have with this box".
