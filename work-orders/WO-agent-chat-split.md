@@ -31,7 +31,7 @@ Then four questions, each offered with a recommendation and each answered with i
 
 ## Plan
 
-Planning pass, 2026-11-30, at pi-config `3dd6dfa`, revised after the plan review at `48439aa`, against tfd-charlie `50a7f394c`. The owner's answers (Q1–Q4) are in § Owner questions. Every other choice here is the planner's, and is marked as such where it is not obvious.
+Planning pass, 2026-11-30, at pi-config `3dd6dfa`, revised after two plan reviews (`48439aa`, `1cd9fdd`), against tfd-charlie `50a7f394c`. The owner's answers (Q1–Q4) are in § Owner questions. Every other choice here is the planner's, and is marked as such where it is not obvious.
 
 **Citations.** A doc that moves to agent-chat and cites a file that stays in pi-config writes `pi-config:<path>`, for example `pi-config:extensions/lib/waits.ts`. pi-config cites moved files as `agent-chat:<path>`. A cross-repo work-order or decision cite names the repo: `agent-chat WO-2026-107`. Work-order ids are per repo.
 
@@ -44,7 +44,7 @@ Planning pass, 2026-11-30, at pi-config `3dd6dfa`, revised after the plan review
   - `extensions/lib/waits.ts`: 9.
   - `extensions/lib/subagent-state.ts`: 2, from `apps/chatd/{daemon,finish}.ts` (`defaultOwnerProbe`). The spike missed these.
   - One each for `subagent-async/rpc.ts`, `git-fetch.ts`, `git-run.ts`, `fleet-model.ts` (from `tests/chat-smoke.ts`) and `tests/helpers/session-teardown.ts` (from `live-session.ts`).
-  - `rpc.ts` imports `./index.ts`, so chat's closure today includes the whole subagent harness. S0 cuts that.
+  - `rpc.ts` imports `./index.ts`, so chat's closure today includes the whole subagent harness. S0b cuts that.
 - **Path reads of files that stay: 1.**
   - Scan: `rg -n "import\.meta\.(dir|url|path)|__dirname|process\.cwd\(\)" $M`, then each hit resolved, plus `rg` for string literals naming `extensions|apps|tests|docs|bin|agents|skills|rules|settings.json|APPEND_SYSTEM|.env.test|bunfig` outside imports.
   - Result: only `tests/chatd/discussion.test.ts:831–843` ("APPEND_SYSTEM § Peers carries the broadcast rules") reads pi-config's `APPEND_SYSTEM.md`. That row stays in pi-config (§ File map).
@@ -61,7 +61,7 @@ Planning pass, 2026-11-30, at pi-config `3dd6dfa`, revised after the plan review
   - `APPEND_SYSTEM.md:7` cites decision external-tools/015. `APPEND_SYSTEM.md:188` names `docs/design/chat.md` in pi-config. `README.md:40–43` describes chat.
   - `docs/design/{checkpoint-waits,seat-sync}.md`, `decisions/sessions/002` and `docs/TODO.md` § Chat deferrals mention it.
   - Re-run at `48439aa`: 56 files mention chat paths, by `rg -l "apps/chatd|extensions/chat|owner-asks|chatd|tuwunel|chat-behaviour|chat-smoke" --glob '!node_modules' --glob '!apps/chatd/**' --glob '!extensions/chat/**' --glob '!extensions/owner-asks/**' --glob '!tests/chatd/**' --glob '!tests/chat-behaviour/**' .`. Most are history records.
-- **`.gitignore:2` is `bin/*`**, with named exceptions. A new `bin/lib/` is ignored unless S0 adds `!bin/lib` and `!bin/lib/*`.
+- **`.gitignore:2` is `bin/*`**, with named exceptions. A new `bin/lib/` is ignored unless S0a adds `!bin/lib` and `!bin/lib/*`.
 - **How pi loads extensions.**
   - `owner-asks` is not in `settings.json`. pi auto-discovers it as `~/.pi/agent/extensions/owner-asks/index.ts` (pi `docs/extensions.md` § Extension Locations).
   - A configured path that does not exist is skipped silently (`dist/core/package-manager.js` `collectFilesFromPaths`). On this box, `~/.pi/local-extensions/session-icon.ts` is skipped that way today.
@@ -86,15 +86,18 @@ The owner's rulings:
 How each repo reaches the other:
 
 - **agent-chat → pi-config, by import.** agent-chat's TS reaches pi-config's helpers through `agent-chat/node_modules/pi-config -> ~/Developer/pi-config`, as `pi-config/extensions/lib/waits.ts`.
-  - After S0, the production closure is `extensions/lib/{waits,subagent-depth,subagent-state,env-path,git-fetch,git-run}.ts`.
-  - The tests add `fleet-model.ts`, `tests/helpers/{subagent-env,session-teardown,setup-shims,checkpoint-harness,hermeticity}.ts`, `tests/preload-subagent-roots.ts` and `extensions/checkpoint.ts`.
+  - **The production closure after S0b is 6 files:** `extensions/lib/{waits,subagent-depth,subagent-state,env-path,git-fetch,git-run}.ts`. Today it is 24 files, because `rpc.ts` pulls in `subagent-async/index.ts` and the harness behind it.
+  - **The test-side closure is larger.** It starts from the test roots: `tests/preload-subagent-roots.ts` (through `bunfig.toml`), `extensions/checkpoint.ts` (for row 9), `tests/helpers/{subagent-env,session-teardown}.ts` and `extensions/lib/fleet-model.ts`. These reach 14 files today beyond the production 5: `extensions/{checkpoint,go}.ts`, `extensions/lib/{checkpoint-archive,checkpoint-marker,checkpoint-meta,checkpoint-summary,fleet-model,owner-row,read-tracking,safe-notify,subagent-worktree}.ts` and `tests/{preload-subagent-roots,helpers/subagent-env,helpers/session-teardown}.ts`. S0c adds `tests/helpers/{setup-shims,checkpoint-harness,hermeticity}.ts` and whatever they import. The reviewer counted 19. The record is the output of `bin/sibling-imports . pi-config` at S2's tip, and S2's acceptance lists it.
+  - **Couplings that are not imports** are `bin/lib/install.sh` (sourced), `bin/pre-push` (linked), `.env.test` (linked) and the preload (`bunfig.toml`). They live in one data file, `bin/sibling-couplings`, one `<sibling path>  <how>` line each. `bin/sibling-imports` prints them with the closure, so the Q2 trigger is one command's output.
   - Probes, both green: `bun test` and pi's `loadExtensions` resolve these through a symlinked `node_modules/pi-config` that has no `package.json`. `bun test` does not walk into `node_modules/pi-config`.
 - **pi-config → agent-chat, by hook.** These are the pi-config hooks that call agent-chat:
   - Two `settings.json` entries, so pi loads agent-chat's `chat` and `owner-asks`.
-  - pi-config's `scripts/reviews_status.py`, built by the owner asks plan, calls agent-chat's `registry/` (Q4).
+  - pi-config's `scripts/reviews_status.py`, built by the owner asks plan, calls agent-chat's `registry/` (Q4). It reaches agent-chat through the repo-local link `node_modules/agent-chat`, which pi-config's `bin/setup` creates.
   - `extensions/lib/owner-row.ts` runs the repo's `scripts/reviews_status.py` as a subprocess.
   - `bin/setup`'s settings-entry check (S3).
-- **tfd → agent-chat, by hook.** `scripts/reviews_table.py` and `scripts/reviews_status.py` import `~/Developer/agent-chat/registry` (S7).
+- **tfd → agent-chat, by hook.** `scripts/reviews_table.py` and `scripts/reviews_status.py` import agent-chat's `registry/` (S7). They reach it through the repo-local link `.agent-chat -> ~/Developer/agent-chat`, gitignored, which `scripts/setup.sh` creates in each clone and worktree.
+
+**Python hosts reach agent-chat through a link, resolved in one place.** No env var is added. tfd resolves the link only in `scripts/agent_chat.py`: it computes `<toplevel>/.agent-chat/registry`, fails hard naming that path when the link is missing or dangling, and puts it on `sys.path`. pi-config's registry hook does the same with `node_modules/agent-chat` in one module, built by the owner asks plan. A scratch clone repoints its own link, never the live one.
 - **The Claude Code hooks** call agent-chat's `cli.ts` and `external.ts` by path.
 
 **Acyclic per module graph, not per repo.** The repos now depend on each other both ways: agent-chat's TS on pi-config's helpers, and pi-config's registry hook on agent-chat's `registry/`. No module graph closes the loop, because `registry/` imports nothing from pi-config. S6 pins that with a row: `bin/sibling-imports` run from `registry/` lists no `pi-config` file. Each side's breakage is caught by Q2's rule, run as § Cross-repo test runs.
@@ -116,7 +119,7 @@ Rejected (Q1): moving pi-config's general helpers into agent-chat, injecting the
 - README lines 40–41 and 43 go to agent-chat's README.
 
 **Stays in pi-config.**
-- The etiquette row (`discussion.test.ts:831–843`). It is a doc test of pi-config's `APPEND_SYSTEM.md`, so S0 moves it to `tests/append-system-peers.test.ts`. It needs no chatd.
+- The etiquette row (`discussion.test.ts:831–843`). It is a doc test of pi-config's `APPEND_SYSTEM.md`, so S0c moves it to `tests/append-system-peers.test.ts`. It needs no chatd.
 - The hooks: the `settings.json` entries, `PI_PEER_NAME` in `rpc.ts:287`, the `bug-triage.ts` guard, the `CHATD_SOCKET` line in the preload, and `owner-row.ts`.
 - The pointer lines in `APPEND_SYSTEM.md:7,188`, the README, `checkpoint-waits.md`, `seat-sync.md` and `owner-row.ts:5`.
 - `tests/subagent-owner-asks-gate.test.ts`. It belongs to the subagent R4 gate, not the extension.
@@ -134,25 +137,25 @@ Rejected (Q1): moving pi-config's general helpers into agent-chat, injecting the
 
 | Coupling | Owner | How the other side reaches it |
 |---|---|---|
-| `registerWaitSource`, `pendingWaits`, `_testClearWaitSources`, `Wait` (`extensions/lib/waits.ts`) | pi-config (checkpoint waits) | `pi-config/extensions/lib/waits.ts`. The registry lives on `globalThis` (`__pi_wait_sources_v1__`), which is what makes it work across pi's per-extension graphs. A pi-config stand-in row pins the contract once row 9 leaves (S0). |
-| `subagentDepth`, `nextSubagentDepth`, `MAX_ORCHESTRATOR_NESTING_DEPTH` | pi-config (decision 028) | S0 moves them from `subagent-async/rpc.ts` to `extensions/lib/subagent-depth.ts`. `rpc.ts` imports them from there. `index.ts:245–257` keeps re-exporting them, now from `../lib/subagent-depth.ts`, because the surface test pins those names on `index.ts`. Chat imports `pi-config/extensions/lib/subagent-depth.ts`. |
+| `registerWaitSource`, `pendingWaits`, `_testClearWaitSources`, `Wait` (`extensions/lib/waits.ts`) | pi-config (checkpoint waits) | `pi-config/extensions/lib/waits.ts`. The registry lives on `globalThis` (`__pi_wait_sources_v1__`), which is what makes it work across pi's per-extension graphs. After row 9 leaves, row 5 of `checkpoint-waits.test.ts` (the subagent source) still pins the contract. |
+| `subagentDepth`, `nextSubagentDepth`, `MAX_ORCHESTRATOR_NESTING_DEPTH` | pi-config (decision 028) | S0b moves them from `subagent-async/rpc.ts` to `extensions/lib/subagent-depth.ts`. `rpc.ts` imports them from there. `index.ts:245–257` keeps re-exporting them, now from `../lib/subagent-depth.ts`, because the surface test pins those names on `index.ts`. Chat imports `pi-config/extensions/lib/subagent-depth.ts`. |
 | `defaultOwnerProbe`, `OwnerProbe` (`lib/subagent-state.ts`, plus `env-path.ts`) | pi-config | `pi-config/extensions/lib/subagent-state.ts`. chatd loads it at start, from the pi-config main checkout. |
 | `fetchCheckout`, `runGit` | pi-config (seat-sync, checkpoint-meta and the reaper use them too) | `pi-config/extensions/lib/git-*.ts` |
 | `FLEET_MODEL`/`FLEET_PROVIDER` | pi-config | `pi-config/extensions/lib/fleet-model.ts` (smoke only) |
 | `subagent-env`, `session-teardown`, the preload | pi-config | `pi-config/tests/helpers/*.ts`. `bunfig.toml` holds `preload = ["./node_modules/pi-config/tests/preload-subagent-roots.ts"]`. |
-| The gate env (`.env.test`) and the hermeticity rows | pi-config | S0 generalises `tests/subagent-boundary-hermeticity.test.ts` into `tests/helpers/hermeticity.ts`, which takes the roots to scan. pi-config's test calls it on `tests/`. agent-chat's `tests/hermeticity.test.ts` calls it on its own `tests/`. agent-chat's setup links an untracked `.env.test -> $HOME/Developer/pi-config/.env.test`, gitignored, so `bun test` injects the same three vars without a copy. Row 1 ("this run carries the injected gate env") fails if the link is missing. agent-chat's billed rows (`live.test.ts` and the `connectLive` rows) scrub as today, and row 3 pins that. |
-| `link_at`/`fail` | pi-config | S0 extracts them to `bin/lib/install.sh`. agent-chat's `bin/setup` sources `$HOME/Developer/pi-config/bin/lib/install.sh`. |
-| Setup test shims (`gh`, `systemctl`, `uname`, `bun`, `run`) | pi-config | S0 extracts them to `tests/helpers/setup-shims.ts`. |
-| Row 9's checkpoint harness | pi-config | S0 extracts it to `tests/helpers/checkpoint-harness.ts`. The moved row also imports `pi-config/extensions/checkpoint.ts`. |
-| The seat-sync join row (`seat-sync.test.ts:513`) | pi-config | S0 replaces its producer `ownerAsks(root, cache)` with `fetchCheckout(root, { background: true })`, the call `owner-asks` makes. The assertions do not change. |
+| The gate env (`.env.test`) and the hermeticity rows | pi-config | S0c generalises `tests/subagent-boundary-hermeticity.test.ts` into `tests/helpers/hermeticity.ts`. The helper takes four parameters: the roots to scan, a floor per row, a list of required files, and a base dir for relative paths. pi-config passes today's values: rows 3 and 4 keep floors 5 and 8, and `turn-cap.test.ts` stays required. agent-chat's `tests/hermeticity.test.ts` passes its own: row 3's floor is at least 1, with `tests/chat-behaviour/live.test.ts` required, and row 4's floor is the spawn-site count at S2. agent-chat's setup links an untracked `.env.test -> $HOME/Developer/pi-config/.env.test`, gitignored, so `bun test` injects the same three vars without a copy. Row 1 ("this run carries the injected gate env") fails if the link is missing. agent-chat's billed rows (`live.test.ts` and the `connectLive` rows) scrub as today, and row 3 pins that. |
+| `link_at`/`fail` | pi-config | S0a extracts them to `bin/lib/install.sh`. agent-chat's `bin/setup` sources `$HOME/Developer/pi-config/bin/lib/install.sh`. |
+| Setup test shims (`gh`, `systemctl`, `uname`, `bun`, `run`) | pi-config | S0a extracts them to `tests/helpers/setup-shims.ts`. |
+| Row 9's checkpoint harness | pi-config | S0c extracts it to `tests/helpers/checkpoint-harness.ts`. The moved row also imports `pi-config/extensions/checkpoint.ts`. |
+| The seat-sync join row (`seat-sync.test.ts:513`) | pi-config | S0c replaces its producer `ownerAsks(root, cache)` with `fetchCheckout(root, { background: true })`, the call `owner-asks` makes. The assertions do not change. |
 | `bin/pre-push` | pi-config | agent-chat's setup links its hook to `$HOME/Developer/pi-config/bin/pre-push` and sets `pi.mainline=main`. |
-| The registry format and ask-list (`registry/`) | agent-chat (Q4) | tfd's `reviews_table.py`/`reviews_status.py` and pi-config's future `scripts/reviews_status.py` import it from `~/Developer/agent-chat/registry`. `owner-asks` and `owner-row.ts` keep finding the repo's `scripts/reviews_status.py` by that path. |
+| The registry format and ask-list (`registry/`) | agent-chat (Q4) | tfd's `reviews_table.py`/`reviews_status.py` import it through `.agent-chat` (`scripts/agent_chat.py`). pi-config's future `scripts/reviews_status.py` imports it through `node_modules/agent-chat`. `owner-asks` and `owner-row.ts` keep finding the repo's `scripts/reviews_status.py` by that path. |
 
-**The sibling-import command.** S2 ships `bin/sibling-imports <root> <sibling>` in agent-chat. It is the classifying resolver behind the counts above, made transitive. It follows relative and `<sibling>/…` specifiers in TS, and `sys.path` imports of `~/Developer/agent-chat/registry` in python. It prints the sibling files in the import closure, one per line. Both READMEs give the command for their direction:
+**The sibling-import command.** S2 ships `bin/sibling-imports <root> <sibling>` in agent-chat. It is the classifying resolver behind the counts above, made transitive. It follows relative and `<sibling>/…` specifiers in TS, and in python the `sys.path` imports that go through a host's repo-local link (`node_modules/agent-chat`, `.agent-chat`). It prints the sibling files in the import closure, one per line. Both READMEs give the command for their direction:
 - agent-chat's README: `bin/sibling-imports . pi-config`.
 - pi-config's README: `~/Developer/agent-chat/bin/sibling-imports ~/Developer/pi-config agent-chat`.
 
-It replaces the plain `rg`, which saw direct imports only.
+It replaces the plain `rg`, which saw direct imports only. Its pinning rows are in S2: four fixture rows, each red under its mutation.
 
 ### How each runtime loads it
 
@@ -161,7 +164,7 @@ It replaces the plain `rg`, which saw direct imports only.
   - pi resolves `~` and absolute paths (pi `docs/settings.md` § Resources).
   - A missing path is skipped silently, so S3 adds one check to `bin/setup`: every `settings.json` `extensions` entry under `~/Developer/` must resolve, else the run fails naming it.
 - **chatd.**
-  - agent-chat's `bin/setup` writes and enables `chatd.service` only from agent-chat's main checkout. The test is `[ "$(git rev-parse --path-format=absolute --git-common-dir)" = "$(git rev-parse --show-toplevel)/.git" ]`. A worktree run installs links only, and says so.
+  - agent-chat's `bin/setup` writes and enables `chatd.service` only when `git rev-parse --show-toplevel` equals `$HOME/Developer/agent-chat`. Any other checkout, a worktree or a scratch clone, installs links only and says so. A row runs setup from a fixture whose toplevel is not `$HOME/Developer/agent-chat`, and checks that it writes no unit and calls no `systemctl`.
   - The unit name and `SYSTEMD_USER_DIR` are unchanged.
   - pi-config's chatd and Tuwunel sections leave in S3, so no pi-config `bin/setup` run can point the unit back.
 - **Claude Code.** The owner edits `~/.claude/settings.json` (§ Owner actions). `cli.ts` prints its own `argv[1]` in the commands it suggests, so new sessions pick up the new path.
@@ -176,19 +179,22 @@ It replaces the plain `rg`, which saw direct imports only.
 Q2 says "on the landing tip". The shared links cannot serve that: `~/Developer/agent-chat/node_modules/pi-config` and `~/Developer/pi-config` are live, through the statusLine, the extensions and chatd. **Never repoint the shared link.** S2 ships two commands instead, and both READMEs document them.
 
 - **`bin/test-with-pi-config <pi-config dir>`** (agent-chat). For a pi-config landing whose diff touches a file `bin/sibling-imports . pi-config` lists:
-  1. Clone agent-chat's `origin/main` into `~/Developer/notes/cross-test/agent-chat-<sha>`.
-  2. Make the four links point into the given pi-config dir (the landing's worktree).
-  3. Run both runners.
-  4. Remove the clone on success.
-- **`bin/test-with-agent-chat <agent-chat dir>`** (pi-config, sourcing `bin/lib/install.sh`). The reverse, for an agent-chat landing whose diff touches a file pi-config's closure lists. It clones pi-config's `origin/main` into scratch, links `node_modules/agent-chat` (the registry hook's import) at the given dir, runs `bun test`, and removes the clone.
+  1. If the given dir has no `node_modules`, stop and name it. pi-config's `bin/setup` makes those links, and agent-chat's links go through them.
+  2. Clone agent-chat's `origin/main` into `~/Developer/notes/cross-test/agent-chat-<sha>`.
+  3. Make the four links point into the given pi-config dir (the landing's worktree).
+  4. Run both runners.
+  5. Remove the clone on success.
+- **`bin/test-with-agent-chat <agent-chat dir>`** (pi-config, sourcing `bin/lib/install.sh`). The reverse, for an agent-chat landing whose diff touches a file in pi-config's closure. It clones pi-config's `origin/main` into scratch, links `node_modules/agent-chat` at the given dir, runs `bun test`, and removes the clone. It lands with pi-config's first edge into agent-chat: the owner asks plan's registry hook. Before that edge exists, pi-config's closure in agent-chat is empty and there is nothing to run.
+- **`scripts/test_with_agent_chat.sh <agent-chat dir>`** (tfd, owned by S6/S7). For an agent-chat landing that touches `registry/`. It clones tfd's pushed mainline into scratch, points the clone's `.agent-chat` at the given dir, runs tfd's full suite and `docs_validate.py`, and removes the clone.
+- **The scratch-clone scripts get fixture-repo rows,** in the stage that adds each one. The links in the clone point at the given dir, the clone is removed on success, and the live link is unchanged. `test-with-pi-config` also gets a row that stops naming a target dir with no `node_modules`. Each row is red under its mutation: point the link at `$HOME/Developer/…`, skip the removal, or skip the check.
 - **Cost.** A clone, the links, then the other repo's suite. pi-config's full suite was 281 s (`WO-chat-test-runtime.md` step 1), and the chat files' share was at least 37 s of that. S2 records agent-chat's measured wall time and process spawns in its README.
 
-S2 also changes "the `rg`" to "the command" in `APPEND_SYSTEM.md:73` (Q5).
+`APPEND_SYSTEM.md:73` already names "the command that lists what it imports" (`1cd9fdd`).
 
 ### History
 
 1. Install the tool: `uv tool install git-filter-repo==2.47.0`. `filter-branch` was rejected: deprecated and slow, with no advantage here.
-2. `T` is pi-config's pushed `origin/main` after S0. Clone it fresh: `git clone --single-branch -b main https://github.com/pcone/pi-config.git ~/Developer/notes/agent-chat-split/filter`, then `git -C …/filter rev-parse HEAD` equals `T`. Generate `paths.txt` in that clone (§ File map).
+2. `T` is pi-config's pushed `origin/main` after S0a–S0c. Clone it fresh: `git clone --single-branch -b main https://github.com/pcone/pi-config.git ~/Developer/notes/agent-chat-split/filter`, then `git -C …/filter rev-parse HEAD` equals `T`. Generate `paths.txt` in that clone (§ File map).
 3. `git filter-repo --paths-from-file paths.txt --preserve-commit-hashes`. The flag keeps commit messages citing pi-config shas: those commits exist in pi-config, and rewriting only the moved ones would mix the two repos' shas.
 4. Keep `.git/filter-repo/commit-map`. S2 commits it at `docs/history/pi-config-commit-map` and keeps a copy in `~/Developer/notes/agent-chat-split/`.
 5. Check:
@@ -218,9 +224,9 @@ The file names differ from tfd's on purpose: on a shared `sys.path`, `reviews_ta
 - `carriers.py`.
 - The `--unscheduled` view.
 
-`reviews_table.py` imports the format names from `~/Developer/agent-chat/registry`, and fails naming that path if it is missing. Its 25 callers keep `reviews_table.X` unchanged. `scripts/reviews_status.py` becomes tfd's hook: tfd's reader, the `--unscheduled` view, and a call to `ask_list.main`.
+`reviews_table.py` imports the format names through `scripts/agent_chat.py`, which fails naming `.agent-chat/registry` when it is missing. Its 25 callers keep `reviews_table.X` unchanged. `scripts/reviews_status.py` becomes tfd's hook: tfd's reader, the `--unscheduled` view, and a call to `ask_list.main`.
 
-**tfd's validator verdict depends on the agent-chat checkout.** `docs_validate.py` and the pre-push path read the format from `~/Developer/agent-chat` as it stands. Q2's rule covers an agent-chat change to `registry/`: the landing runs tfd's suite through a scratch tfd clone, as in § Cross-repo test runs.
+**tfd's validator verdict depends on the agent-chat checkout.** `docs_validate.py` and the pre-push path read the format from `~/Developer/agent-chat` as it stands. Q2's rule covers an agent-chat change to `registry/`: the landing runs `scripts/test_with_agent_chat.sh` from a tfd clone, against the landing's agent-chat worktree.
 
 **pi-config's reader** belongs to `WO-chat-rooms.md` § Owner asks plan item 1. That order also decides where its git reads run, without adding a second runner with its own copy of the environment strip.
 
@@ -232,7 +238,7 @@ The file names differ from tfd's on purpose: on a shared `sys.path`, `reviews_ta
 
 **Propagation.** A pi-config push reaches the live config without a pull. seat-sync fast-forwards `~/Developer/pi-config` at the next session start there (`docs/design/seat-sync.md`), on every box. So everything S5 depends on must be in place on every box before S5 is pushed.
 
-1. S0 lands in pi-config. `T` is taken.
+1. S0a, S0b and S0c land in pi-config, in any order. `T` is taken after the last.
 2. S1: the repo is created and cloned.
 3. S2: agent-chat is green.
 4. S3: pi-config's setup sections leave.
@@ -253,31 +259,45 @@ The file names differ from tfd's on purpose: on a shared `sys.path`, `reviews_ta
    - It passes the pre-push gate in S5 first.
    - Each pi session picks up agent-chat's extension at its next start or `/reload`. Until then it runs the identical code already in memory: chat and owner-asks make no dynamic import (`rg 'import\(' $M` → 0).
 8. The freeze lifts. The first behaviour change deploys like any chat change today: restart chatd, then restart pi sessions.
-9. S6 can run any time after S1. S7 follows S6 and the gate's clone-and-setup step on every box with a tfd clone. The owner asks plan follows S5 and S7.
+9. S6 needs S2: the runners, `bin/sibling-imports` and the link layout. S7 needs S6, and needs agent-chat cloned with `scripts/setup.sh` run in every tfd clone and worktree, on this box and the macOS box. The owner asks plan follows S5 and S7.
 
 ### Preparatory refactor
 
-These are the S0 items, all in pi-config. Each is behaviour-preserving, and its pinning rows pass unchanged unless stated. S0 touches the installer (`bin/setup`, `bin/lib/install.sh`, `.gitignore`), one production module (`subagent-depth` extraction), and tests.
+These are the S0 items, all in pi-config, in three independent landings, all before `T`:
+- **S0a, the installer:** items 1 and 3.
+- **S0b, the `subagent-depth` extraction:** item 2, alone.
+- **S0c, tests only:** items 4–8.
+
+Each item is behaviour-preserving, and its pinning rows pass unchanged unless stated.
 
 1. **`.gitignore`** gains `!bin/lib` and `!bin/lib/*`. `bin/setup` sources `bin/lib/install.sh` (`fail`, `link_at`), and the `setup-install` skeleton copies `bin/lib/install.sh` beside `bin/setup`. Pinned by `tests/setup-install.test.ts`, all rows.
 2. **`extensions/lib/subagent-depth.ts`** takes `subagentDepth`, `nextSubagentDepth` and `MAX_ORCHESTRATOR_NESTING_DEPTH` from `rpc.ts`. `rpc.ts` and chat import it from there, and `index.ts` re-exports it for its pinned surface. Pinned by `tests/subagent-nesting.test.ts` and `tests/subagent-async-surface.test.ts`, both unchanged: they import the names from `index.ts`.
 3. **`tests/helpers/setup-shims.ts`**, extracted from `setup-install.test.ts`. Its rows are unchanged.
 4. **`tests/helpers/checkpoint-harness.ts`**, extracted from `checkpoint-waits.test.ts`. It holds what row 9 uses. Its rows are unchanged.
-5. **`tests/helpers/hermeticity.ts`**, extracted from `subagent-boundary-hermeticity.test.ts`, with the roots it scans as a parameter. pi-config's file calls it on `tests/`. Its 5 rows are unchanged.
+5. **`tests/helpers/hermeticity.ts`**, extracted from `subagent-boundary-hermeticity.test.ts`. It takes the roots, a floor per row, the required files and a base dir. pi-config's file passes today's values, and its 5 rows are unchanged. After row 9 leaves, row 5 of `checkpoint-waits.test.ts` (`:473`, the subagent source) still pins `registerWaitSource`.
 6. **The etiquette row** moves to `tests/append-system-peers.test.ts`, unchanged apart from its path to `APPEND_SYSTEM.md`.
 7. **New characterization row** in `tests/owner-asks.test.ts`: `ownerAsks` starts one background `git fetch --quiet`, and starts none again within `FETCH_INTERVAL_MS`. Red under each of two mutations: drop the `fetchIfStale` call, or set the interval to 0.
 8. **The seat-sync join row** changes producer (table above). Its assertions are unchanged. Red when `fetchCheckout` stops joining: register the promise after `spawnBackground` resolves.
-9. **New stand-in row** in `checkpoint-waits.test.ts`: a stand-in source registered through `registerWaitSource`, of kind `peer`, stops an unset `continue` and is named in the kickoff. This is the contract chat relies on. Red when `pendingWaits` skips `sources`.
 
 ### Stages
 
 Each stage is one landing. Every claimed count is re-run at the landed tip.
 
-**S0 — pi-config, preparatory refactor** (one landing, characterization first).
+**S0a — pi-config, the installer** (items 1 and 3).
 - Acceptance:
-  - The nine items above.
-  - Their mutations shown red, each row run alone.
+  - `tests/setup-install.test.ts` passes unchanged against the extracted shims.
   - In a fresh clone of the pushed tip, `git ls-files bin/lib/install.sh` prints the path, and `bash bin/setup` there succeeds with `GLOBAL_MODULES` pointed at a fixture.
+  - The full suite green.
+
+**S0b — pi-config, `subagent-depth`** (item 2).
+- Acceptance:
+  - `tests/subagent-nesting.test.ts` and `tests/subagent-async-surface.test.ts` pass unchanged.
+  - `rg -n 'function subagentDepth|MAX_ORCHESTRATOR_NESTING_DEPTH =' extensions` gives one hit each, in `extensions/lib/subagent-depth.ts`.
+  - The full suite green.
+
+**S0c — pi-config, tests only** (items 4–8, characterization rows first).
+- Acceptance:
+  - Each mutation shown red, each row run alone.
   - The full suite green.
 
 **S1 — history cut** (a session with the owner's go-ahead for repo creation).
@@ -287,24 +307,31 @@ Each stage is one landing. Every claimed count is re-run at the landed tip.
 - Rewrite the 43 outward imports to `pi-config/…`, with chat's depth import going to `subagent-depth.ts`. After the rewrite:
   - `rg -c '<the outward pattern>' .` → 0.
   - `bin/sibling-imports . pi-config` prints exactly the closure in § Dependencies between the repos.
-- Add `bunfig.toml`, `.gitignore` (`node_modules`, `.env.test`), `bin/setup`, `bin/sibling-imports`, `bin/test-with-pi-config`, `tests/setup-install.test.ts` and `tests/hermeticity.test.ts`. In the setup test:
+- Add `bunfig.toml`, `.gitignore` (`node_modules`, `.env.test`), `bin/setup`, `bin/sibling-imports`, `bin/sibling-couplings`, `bin/test-with-pi-config`, `tests/setup-install.test.ts`, `tests/hermeticity.test.ts`, `tests/sibling-imports.test.ts` and `tests/test-with-pi-config.test.ts`.
+- `bin/sibling-imports` gets fixture rows, each red under its mutation:
+  - **Transitive.** A sibling file imported only through another sibling file is listed. Mutation: stop recursing.
+  - **Dangling.** A specifier that resolves to nothing fails the run, naming the file and the specifier. Mutation: skip unresolved specifiers.
+  - **Python.** A `sys.path` import through the repo-local link is followed. Mutation: drop the python pass.
+  - **Preload.** A `bunfig.toml` preload is followed, and its imports are listed. Mutation: ignore `bunfig.toml`.
+  - **Couplings.** Each line of `bin/sibling-couplings` appears in the output. Mutation: skip the file. In the setup test:
   - The 6 moved rows are unchanged apart from imports.
   - New rows cover the four links and the pre-push link, each red when its `link_at` line is deleted.
-  - A new row checks that a worktree run writes no unit and enables nothing: red when the main-checkout test is removed.
+  - A new row checks that a run outside `$HOME/Developer/agent-chat` writes no unit and enables nothing: red when the toplevel test is removed.
 - Rehome row 9.
 - Docs:
   - README: the `T` note, both runners, the sibling-import and cross-test commands with their cost, and the run rules.
   - `docs/design/chat.md`: § The `chat` CLI and § Hook setup name agent-chat, and cites to staying files use `pi-config:`.
   - `docs/TODO.md`, `decisions/README.md` and `docs/history/pi-config-commit-map`.
   - A first `docs/investigations/structure-trend.md` entry. It records `apps/chatd/daemon.ts` at 1,504 lines, over the 1,000-line floor, and is not a strike: the move adds nothing.
-- pi-config gets a twin: `bin/test-with-agent-chat`, its README lines, and the `APPEND_SYSTEM.md:73` wording (Q5). This is its own small landing, before S3.
-- **Run rules for the README.** The reviewer's list was not in my brief. These are the planner's three:
-  1. Never repoint `node_modules/pi-config`, `.env.test` or the unit in the main checkout: they are live. A cross-repo run uses the scratch-clone commands.
-  2. Only the main checkout installs `chatd.service`. After a landing that changes `apps/chatd/`, restart chatd (`systemctl --user restart chatd`).
-  3. A landing that touches a file on the other repo's sibling-import list runs that repo's suite through the cross-test command before pushing (Q2).
+- **Run rules for agent-chat's README (or `AGENTS.md`):**
+  1. **The live checkouts.** `~/Developer/agent-chat` and `~/Developer/pi-config` are the main checkouts, and both are live. pi-config's main checkout is the source of `~/.pi/agent` (`settings.json`, the extensions), of every helper agent-chat imports, of chatd's `subagent-state.ts` at its next start, and of `.env.test`. Never repoint `node_modules/pi-config`, `.env.test` or the unit there. Never leave either main checkout on a branch.
+  2. **Worktrees.** In an agent-chat worktree, run `bash bin/setup`. It installs links only, writes no unit and enables nothing. Then run `bun test` and the registry runner.
+  3. **chatd.** Only the main checkout installs `chatd.service`. After a landing that changes `apps/chatd/`, restart chatd (`systemctl --user restart chatd`).
+  4. **Q2.** A pi-config landing that touches any file `bin/sibling-imports . pi-config` prints runs `bin/test-with-pi-config <its worktree>` before pushing. An agent-chat landing that touches `registry/` runs tfd's `scripts/test_with_agent_chat.sh` (after S7).
 - Acceptance:
   - `bun test` and the registry runner are green.
-  - The row count over the moved test files equals the count at `T` (405 by `rg -c '^\s*(it|test)(\.skipIf\([^)]*\))?\('`), minus the etiquette row, plus row 9, the 6 rehomed rows, and the new setup and hermeticity rows.
+  - The row count over the moved test files equals the count at `T` (405 by `rg -c '^\s*(it|test)(\.skipIf\([^)]*\))?\('`; S0c moves the etiquette row out before `T`), plus row 9, the 6 rehomed rows, and the new setup, hermeticity, sibling-imports and test-with rows.
+  - `bin/sibling-imports . pi-config` prints the closure in § Dependencies between the repos, with the S0c helpers resolved, and the four couplings.
   - No `chatd.service` is installed: the setup rows use `SYSTEMD_USER_DIR`.
   - Mutation, run under `timeout 120`, because bun spins on a dangling specifier (`bin/setup:11–14`): removing `node_modules/pi-config` turns the suite red.
 
@@ -331,7 +358,7 @@ Each stage is one landing. Every claimed count is re-run at the landed tip.
   1. Make a temp dir `D` whose `settings.json` holds only the two agent-chat entries.
   2. Run `printf '{"id":"1","type":"get_commands"}\n' | PI_CODING_AGENT_DIR=$D CHATD_SOCKET=/tmp/s5-no-chatd.sock timeout 30 pi --mode rpc --no-session`.
   3. The commands must include `chat-send`, `chat-autoreply` and `asks`. The only `extension_error` allowed is `chat init failed: chatd is not reachable`.
-  4. Run `echo '{"workspace":{"current_dir":"'$HOME'/Developer/tfd-charlie"}}' | bun ~/Developer/agent-chat/extensions/owner-asks/external.ts statusline`. It must print one line with the asks count.
+  4. Run `echo '{"workspace":{"current_dir":"'$HOME'/Developer/tfd-charlie"}}' | bun ~/Developer/agent-chat/extensions/owner-asks/external.ts statusline`. It must print one line matching `owner asks: [0-9]+ open`, the `countText` format.
 - **Revert**, if the pushed S5 breaks loading: `git revert --no-edit <S5 sha> && git push`. The revert restores pi-config's copies and the old `settings.json` entries. Then restart or `/reload` the affected sessions. chatd and the Claude hooks keep running from agent-chat, which is identical code.
 - Acceptance:
   - `rg -n 'apps/chatd|extensions/(chat|owner-asks)/|helpers/(chatd|tuwunel)|external-tools/015' --glob '!decisions/**' --glob '!work-orders/**' --glob '!docs/investigations/**' .` lists only the `agent-chat:` pointer lines and the two `settings.json` entries.
@@ -353,13 +380,17 @@ Each stage is one landing. Every claimed count is re-run at the landed tip.
   - **7 view rows**: `:1811`, `:1829`, `:1895`, `:1920`, `:1939`, `:1975`, `:1998`. Mutations: `--unanswered` drops `deferred`; `pretty_lines` drops band headers; `--plain` changes its separator.
   - The rows that stay in tfd: `:2026` (`--ref`, through tfd's git reader), the validator rows at `:1840–1881`, and every row on the git and pin layer.
 - Add the `registry/` closure row (§ Dependencies between the repos).
+- Add tfd's `scripts/agent_chat.py`, the `.agent-chat` step in `scripts/setup.sh`, and `scripts/test_with_agent_chat.sh`, with rows in tfd:
+  - A missing or dangling `.agent-chat` fails naming the path.
+  - The scratch script links at the given dir, leaves the live link alone, and removes the clone on success.
+  - These land in tfd as S7's first commit, or as their own tfd landing before S6's merge. The tfd session chooses.
 - Acceptance: the `--plain`, `--all --plain` and `--unanswered --plain` output of `ask_list`, through a reader over tfd's registry at one sha, is byte-identical to tfd's `scripts/reviews_status.py` (`diff`).
 
 **S7 — tfd: delegate to agent-chat** (a tfd session, after S6 lands and `~/Developer/agent-chat` exists on this box and the macOS box).
-- `reviews_table.py` imports the format. `scripts/reviews_status.py` becomes the hook, passing `--unscheduled` through `views`.
+- `reviews_table.py` imports the format through `scripts/agent_chat.py`. `scripts/reviews_status.py` becomes the hook, passing `--unscheduled` through `views`. `rg -n 'Developer/agent-chat|\.agent-chat' scripts` hits only `agent_chat.py`, `setup.sh` and `test_with_agent_chat.sh`.
 - Delete the 38 moved rows. `:989` gains `ask_list`.
 - Fix the forward-doc pointer `docs/index.md:61`. Registry rows such as `process-controls.md:3336` are history and stay.
-- `scripts/test_row_census.py`: the 38 removals exceed its 20-move stop. The tfd session teaches the census that a row found under `~/Developer/agent-chat/registry/tests` has moved repo and is covered, with a row pinning that. If tfd's rules make that a departure, the session stops with `PLAN MISMATCH`.
+- `scripts/test_row_census.py`: the 38 removals exceed its 20-move stop. The tfd session teaches the census that a row found under `.agent-chat/registry/tests` has moved repo and is covered, with a row pinning that. If tfd's rules make that a departure, the session stops with `PLAN MISMATCH`.
 - Acceptance:
   - One definition of the parser across both repos: `rg -n '^def (parse_items|split_row|find_table_header|_is_separator|priority_error)\b|^(TABLE_COLUMNS|QUESTION_STATES|IMPL_STATES) =' ~/Developer/agent-chat/registry ~/Developer/tfd-charlie/scripts` prints exactly one hit per name, all in `registry_format.py`.
   - Byte-identical output for the default, `--unanswered`, `--all` and `--unscheduled` views, each with `--plain` and with `--ref origin/hamster`, before and after.
@@ -380,15 +411,14 @@ Each stage is one landing. Every claimed count is re-run at the landed tip.
 
 **Answered (owner, 2026-11-30, in the terminal).** Each was offered with a recommendation, and each answer took it:
 - Q1: "Chat uses pi-config". agent-chat imports pi-config's general helpers, and pi-config imports nothing from agent-chat.
+  **Current (after Q4):** agent-chat imports pi-config's general helpers. pi-config may load agent-chat as an extension, and its project hooks may call agent-chat's shared code.
 - Q2: "Run the other repo's tests". A landing that touches a file another repo imports also runs that repo's full suite before pushing. Recorded in `APPEND_SYSTEM.md` § Testing.
 - Q3: "Only the live chat ones". Decisions 005, 011 and 015 move. The rest stay as history.
-- Q4, after the plan review (owner 2026-11-30, in the terminal). The question: pi-config's own registry hook needs the shared registry code, which lives in agent-chat, and Q1 had said pi-config imports nothing from agent-chat. Offered: pi-config's hook calls agent-chat (recommended), or keep the registry code in pi-config. He answered: "it's okay for pi-config to start importing agent-chat as an extension or similar". Q1 now holds for pi-config's general helpers. pi-config may load or call agent-chat as an extension, and its project hooks may call agent-chat's shared code.
+- Q4, after the plan review (owner 2026-11-30, in the terminal). The question: pi-config's own registry hook needs the shared registry code, which lives in agent-chat, and Q1 had said pi-config imports nothing from agent-chat. Offered: pi-config's hook calls agent-chat (recommended), or keep the registry code in pi-config. He answered: "it's okay for pi-config to start importing agent-chat as an extension or similar".
 
-**Open.**
-- **Q5. Wording of `APPEND_SYSTEM.md:73`.** The Q2 rule says "Each repo's README gives the `rg` that lists what it imports". A plain `rg` sees direct imports only, and misses the closure: chat → `rpc.ts` → the whole harness, before S0. The rule itself stays as ruled.
-  - (a) S2 changes "the `rg`" to "the command", which is `bin/sibling-imports`.
-  - (b) Keep "the `rg`", and have the READMEs give an `rg` that is a lower bound.
-  - Recommend (a).
+  Recorder's reading: Q1 now holds for pi-config's general helpers. pi-config may load or call agent-chat as an extension, and its project hooks may call agent-chat's shared code.
+
+**Closed, process-only.** The README wording in `APPEND_SYSTEM.md:73` was the recorder's, not the owner's. The owner's rule is the cross-repo run. The wording is applied: `:73` names "the command" (`1cd9fdd`). There are no open owner questions.
 
 ### Left open
 
@@ -399,4 +429,3 @@ Each stage is one landing. Every claimed count is re-run at the landed tip.
   - The repro is the loader probe in § What the spike missed.
   - The split neither fixes nor worsens it.
 - **Debt carried by `WO-chat-rooms.md` § Owner asks plan item 6.** `owner-asks/lib.ts` carries tfd-specific readers: the `fable-sweeps.md` marker and `wo_record.py`. It also reads `PI_SUBAGENT_DEPTH` by truthiness, not through `subagentDepth`.
-- **Run rules.** The reviewer's three run rules were not in this pass's brief. S2's list is the planner's, and the reviewer should check it against their own.
