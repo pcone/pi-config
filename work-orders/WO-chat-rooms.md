@@ -29,6 +29,7 @@ The standing rooms exist and have one writer each. Topic rooms follow one naming
   *Answered (2026-11-29):* the owner replied in a test thread in `#peers` from his phone ("Testing thread reply"), and the event carries `m.relates_to.rel_type: m.thread`. Threads work on his client.
 - **Q-b, the `#landings` producer.** Which step posts after a successful push. Settle at dispatch, from the landing scripts in each repo.
 - **Q-c, the registry source for `#owner-asks`.** tfd's `scripts/reviews_status.py` is the source the status bar uses, and pi-config has none. Each repo with a registry is mirrored; a repo without one posts nothing.
+  *Superseded (owner, 2026-11-30):* pi-config gets a registry. See § Owner asks plan.
 
 ## Preparatory refactor
 
@@ -158,3 +159,24 @@ The owner asked in `#general`: "we should add feature lane implementation/design
   - The archive rule needs a producer: today nothing records a topic room's order, and nothing archives one. Build 3 names the mechanism. The candidate is the topic line as the record, plus a pass that reads each order's state.
   - The `chat_send`/`rooms create` description in `extensions/chat/index.ts` still teaches the superseded `feat-<slug>` grammar (015/19). Fix it in build 3.
   - **The ledger's destination (WO-chat-discussion, 015/46).** `send` with `ledger` @mentions the owner in the thread (`apps/chatd/verbs.ts`, the `ledger` branch of `send`). Once `#owner-asks` exists, build 3 posts the ledger there as `@pi-system`, with a link to the thread, and drops the @mention. The pause (`pausedAt`, `apps/chatd/discussion.ts`) reads the ledger's `dev.pi.ledger` marker in the thread, so the ledger must stay in the thread too, or build 3 moves the marker to a short thread post.
+
+## Owner asks plan (owner 2026-11-30)
+
+Asked by the owner in `#general` (thread `$a-25OShSfIBJd_MSku039PGj__f0U0aMVfRuT_2bd-4`): "We should discuss how open questions from design sessions in tfd and pi-config should reach me." The sessions agreed the plan below in that thread. The scribe's summary offered points 1–6 for a yes or no, and A–C each with a recommendation. In the terminal the owner said "this sounds good", asked whether it rides on tfd's system (it does), then said "yeah yes to the whole plan".
+
+1. **One registry shape.** pi-config gains tfd's registry: `docs/reviews/`, the same row fields and priority bands. `scripts/reviews_status.py` moves to one shared home read by both repos, and is not copied.
+2. **A question counts only as a row.** Chat discusses it. A DM to the owner is for unblocking only, and its row is written in the same turn.
+3. **`#owner-asks` mirrors the registries** (Change 3), from `reviews_status.py --plain`, blocking first. chatd keeps no copy of its own.
+4. **Answers.** chatd tags the owner's reply in a question's thread and posts it to `#owner-asks-answered`. chatd writes nothing into a repo: it has no checkout (015). The asking session writes the answer into the row. `reviews_status.py` compares open rows with `#owner-asks-answered` and reports answers nobody recorded, at session start and on the push path, and fails visibly.
+5. **Subagents.** A completion report lists the owner questions the subagent raised, each naming its row. Completion is refused while one has none, on the shape of `requires_parent_reviewers`.
+6. **The status bar** counts every registry repo, not only the cwd's (`extensions/owner-asks/lib.ts`).
+- **A.** When the asking session has ended, the repo's integrator records the answer.
+- **B.** `#owner-asks` notifies the owner per question that blocks work, and batches the rest into a digest. Until the digest exists, every question notifies.
+- **C.** A row is pushed as soon as it is written.
+
+Order: the pi-config registry, then `#owner-asks`, then the topic rooms.
+
+Recorder's reading: `reviews_status.py --ref` reads rows at any git ref, so C may be met by reading unpushed branches, not by an early push. Settle at the build spike, from the record of which refs a session's rows live on.
+
+First rows for pi-config: bug-triage's two questions, asked by DM: a `max_tokens` cap on the flash route, and a retry policy for 429s.
+
