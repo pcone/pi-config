@@ -264,6 +264,7 @@ Each stage is one landing. Every claimed count is re-run at the landed tip.
 - Q1: "Chat uses pi-config". agent-chat imports pi-config's general helpers, and pi-config imports nothing from agent-chat.
 - Q2: "Run the other repo's tests". A landing that touches a file another repo imports also runs that repo's full suite before pushing. Recorded in `APPEND_SYSTEM.md` § Testing.
 - Q3: "Only the live chat ones". Decisions 005, 011 and 015 move. The rest stay as history.
+- Q4, after the plan review (owner 2026-11-30, in the terminal). The question: pi-config's own registry hook needs the shared registry code, which lives in agent-chat, and Q1 had said pi-config imports nothing from agent-chat. Offered: pi-config's hook calls agent-chat (recommended), or keep the registry code in pi-config. He answered: "it's okay for pi-config to start importing agent-chat as an extension or similar". Q1 now holds for pi-config's general helpers. pi-config may load or call agent-chat as an extension, and its project hooks may call agent-chat's shared code.
 
 
 - **Q1. Dependency direction.** It decides what "project-specific hooks" means in code, and S0–S2 change if the answer changes.
