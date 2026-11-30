@@ -1,9 +1,3 @@
-// LIVE-NETWORK: this file makes real billed LLM calls on every full `bun test` run.
-// Provider/model: openrouter/xiaomi/mimo-v2.6-flash — the real `pi` binary on an unpinned
-// orchestrator seat, fixed ~13.9k system prompt / ~12 output tokens per spawn.
-// Invisible to session-log attribution: `afterEach` deletes the child transcripts.
-// See docs/investigations/or-workspace-attribution-2026-10.md.
-
 /**
  * Decision 031: the orchestrator seat always runs on its caller's model —
  * caller's `provider/id` at the seat's own thinking level — while every other
@@ -13,10 +7,16 @@
  * Three layers, because the resolver matrix alone cannot catch an unwired call
  * site:
  *  - the matrix pins precedence;
- *  - spawns through the `subagent` tool pin the wiring twice over — the written
- *    `meta.json` and the child process's own `--model` argv;
+ *  - spawns through the `subagent` tool pin the wiring three times over — the
+ *    written `meta.json`, the child process's own `--model` argv, and the model
+ *    id the child's provider actually served requests as;
  *  - a real `subagent_resume` pins that a resumed child answers on the recorded
  *    model even when the resuming session runs another one.
+ *
+ * The tool-boundary rows run a real `pi` child against the scripted provider
+ * `tests/helpers/faux-provider.ts` (no network, no billing). It registers one
+ * model per caller role, so the served id in `PI_FAUX_LOG` says which model a
+ * request ran on.
  *
  * Why `ps` and not the child's session header: pi creates a session file
  * lazily when spawned with `--session-id` — observed 2026-10-08, no file exists
@@ -31,7 +31,7 @@
 import { waitUntilUntracked } from "./helpers/subagent-lifecycle.ts";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import subagentFactory, {
@@ -53,6 +53,12 @@ const SEAT_LEVEL = ORCHESTRATOR_SEAT.slice(ORCHESTRATOR_SEAT.lastIndexOf(":"));
 // A caller that is deliberately NOT on the seat's model — that is the whole
 // point of the rule; on today's single-slug fleet this is the no-op case.
 const OTHER_CALLER = "openrouter/xiaomi/mimo-v2.6-flash";
+
+// Tool-boundary rows: three faux models, so the log can tell which one served a request.
+const FAUX_CALLER = "faux-caller"; // the model the spawning session runs
+const FAUX_RESUMER = "faux-resumer"; // the model a resuming session runs
+const FAUX_FRONTMATTER = "faux-frontmatter"; // a non-orchestrator seat's pinned model
+const FRONTMATTER_SEAT = "frontmatter-seat"; // fixture agent: frontmatter `faux/faux-frontmatter:high`
 
 describe("resolveChildModel — the orchestrator seat tracks its caller", () => {
 	it("runs the child on the caller's model, at the seat's own level", () => {
@@ -317,12 +323,49 @@ let savedArgv1: string | undefined;
 // feature under test, so this file runs the gate on a controlled env of its own
 // rather than on whatever its runner inherited (pi-config#9).
 let restoreSubagentEnv: () => void = () => {};
+// The scripted provider's tree: an agentDir whose extensions hold only the
+// provider, and whose agents are the real orchestrator seat plus a fixture seat
+// pinned to a faux model. The spawn tool and every child read it through
+// PI_CODING_AGENT_DIR, so no row touches ~/.pi/agent.
+let fauxRoot = "";
+let fauxLog = "";
+const FAUX_ENV = ["PI_CODING_AGENT_DIR", "PI_FAUX_SCRIPT", "PI_FAUX_MODELS", "PI_FAUX_LOG", "PI_OFFLINE"] as const;
+let savedFauxEnv: Array<[string, string | undefined]> = [];
 beforeAll(() => {
 	restoreSubagentEnv = scrubSubagentEnv();
 	savedArgv1 = process.argv[1];
 	process.argv[1] = resolvePiEntry();
+
+	fauxRoot = realpathSync(mkdtempSync(join(tmpdir(), "pi-model-inheritance-")));
+	const agentDir = join(fauxRoot, "agent");
+	mkdirSync(join(agentDir, "extensions"), { recursive: true });
+	mkdirSync(join(agentDir, "agents"), { recursive: true });
+	copyFileSync(join(import.meta.dir, "helpers/faux-provider.ts"), join(agentDir, "extensions/faux-provider.ts"));
+	// The provider imports `@earendil-works/pi-ai`; resolve it from the checkout's modules.
+	symlinkSync(join(import.meta.dir, "../node_modules"), join(agentDir, "extensions/node_modules"));
+	copyFileSync(new URL("../agents/orchestrator.md", import.meta.url), join(agentDir, "agents/orchestrator.md"));
+	writeFileSync(
+		join(agentDir, "agents", `${FRONTMATTER_SEAT}.md`),
+		["---", `name: ${FRONTMATTER_SEAT}`, "description: model-inheritance fixture", `model: faux/${FAUX_FRONTMATTER}:high`, "---", "", "Reply with the single word: ok", ""].join("\n"),
+	);
+	fauxLog = join(fauxRoot, "faux.log");
+	writeFileSync(fauxLog, "");
+
+	savedFauxEnv = FAUX_ENV.map((k) => [k, process.env[k]]);
+	process.env.PI_CODING_AGENT_DIR = agentDir;
+	// The orchestrator seat's schema declares `owner_asks`, and the harness refuses
+	// a report without it and re-prompts, so a bare "ok" would loop the child.
+	process.env.PI_FAUX_SCRIPT = JSON.stringify([{ text: "ok\n\nowner_asks: none" }]);
+	process.env.PI_FAUX_MODELS = [FAUX_CALLER, FAUX_RESUMER, FAUX_FRONTMATTER].join(",");
+	process.env.PI_FAUX_LOG = fauxLog;
+	process.env.PI_OFFLINE = "1";
 });
 afterAll(() => {
+	for (const [k, v] of savedFauxEnv) {
+		if (v === undefined) delete process.env[k];
+		else process.env[k] = v;
+	}
+	if (fauxRoot) rmSync(fauxRoot, { recursive: true, force: true });
 	if (savedArgv1 !== undefined) process.argv[1] = savedArgv1;
 	restoreSubagentEnv();
 });
@@ -399,7 +442,7 @@ function cleanupArtifacts(sid: string): void {
 	const files = [metaPath(sid), `/tmp/pi-subagent-${sid}.log`, `/tmp/pi-subagent-${sid}.sock`];
 	// The transcript's name carries the id as its suffix; its directory is the
 	// cwd slug we cannot reconstruct, so scan the session root instead.
-	const sessionsRoot = join(homedir(), ".pi", "agent", "sessions");
+	const sessionsRoot = join(process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent"), "sessions");
 	try {
 		for (const dir of readdirSync(sessionsRoot)) {
 			for (const entry of readdirSync(join(sessionsRoot, dir))) {
@@ -459,6 +502,27 @@ function argvModelOf(sid: string): string | undefined {
 	return undefined;
 }
 
+/**
+ * The last assistant turn's stop reason and provider error, from a transcript.
+ * A provider failure lives only here: the turn ends `stopReason: "error"` with
+ * its message, and nothing reaches meta.json or the child log.
+ */
+function lastAssistantOutcome(transcript: string): string {
+	let last: any;
+	for (const line of transcript.split("\n")) {
+		if (!line.trim()) continue;
+		try {
+			const e = JSON.parse(line);
+			if (e.type === "message" && e.message?.role === "assistant") last = e.message;
+		} catch {
+			// a torn final line while the child is still writing
+		}
+	}
+	if (!last) return "(no assistant turn)";
+	const error = last.errorMessage ? ` errorMessage=${JSON.stringify(last.errorMessage)}` : "";
+	return `stopReason=${last.stopReason ?? "(none)"}${error}`;
+}
+
 /** Failure text: a red run must explain itself without a re-run. */
 function diagnose(child: Child, what: string): string {
 	const meta = (() => {
@@ -474,7 +538,28 @@ function diagnose(child: Child, what: string): string {
 	} catch {
 		// keep the placeholder
 	}
-	return `${what}\nmeta.json: ${meta}\nchild log tail:\n${logTail}`;
+	let outcome = "(no transcript yet)";
+	try {
+		const file = transcriptOf(child);
+		if (file) outcome = lastAssistantOutcome(readFileSync(file, "utf8"));
+	} catch {
+		// the transcript is created lazily; keep the placeholder
+	}
+	return `${what}\nmeta.json: ${meta}\nchild transcript, last assistant turn: ${outcome}\nfaux requests (model per request): ${servedModels().join(", ") || "(none)"}\nchild log tail:\n${logTail}`;
+}
+
+/** The model id each request was served as, in order (`PI_FAUX_LOG`, every child in this file). */
+function servedModels(): string[] {
+	let text = "";
+	try {
+		text = readFileSync(fauxLog, "utf8");
+	} catch {
+		return [];
+	}
+	return text
+		.split("\n")
+		.map((line) => /\bmodel=(\S+) /.exec(line)?.[1])
+		.filter((id): id is string => id !== undefined);
 }
 
 /** Model per assistant turn, in order — the only record of what produced a turn. */
@@ -516,18 +601,33 @@ function transcriptOf(child: Child): string | undefined {
 	return (readMetaJson(child.sid) as any)?.sessionFile;
 }
 
+/** Wait until the scripted provider has served `count` more requests than `baseline`; returns them. */
+async function waitForServed(child: Child, baseline: number, count: number): Promise<string[]> {
+	return waitFor(
+		() => {
+			const served = servedModels().slice(baseline);
+			return served.length >= count ? served : undefined;
+		},
+		60_000,
+		() => diagnose(child, `the scripted provider served fewer than ${count} request(s)`),
+	);
+}
+
 describe("subagent tool boundary — the resolved model really is what runs", () => {
 	it(
 		"spawns an orchestrator on the caller's model",
 		async () => {
-			const child = await spawnChild("orchestrator", { provider: "openrouter", id: "xiaomi/mimo-v2.6-flash" });
+			const baseline = servedModels().length;
+			const child = await spawnChild("orchestrator", { provider: "faux", id: FAUX_CALLER });
 
 			// Written by the same execute() that launched the child…
-			expect((readMetaJson(child.sid) as any)?.model).toBe(`${OTHER_CALLER}${SEAT_LEVEL}`);
-			// …and handed to the child process as its model.
-			expect(argvModelOf(child.sid), diagnose(child, `argv --model: expected ${OTHER_CALLER}${SEAT_LEVEL}`)).toBe(
-				`${OTHER_CALLER}${SEAT_LEVEL}`,
+			expect((readMetaJson(child.sid) as any)?.model).toBe(`faux/${FAUX_CALLER}${SEAT_LEVEL}`);
+			// …handed to the child process as its model…
+			expect(argvModelOf(child.sid), diagnose(child, `argv --model: expected faux/${FAUX_CALLER}${SEAT_LEVEL}`)).toBe(
+				`faux/${FAUX_CALLER}${SEAT_LEVEL}`,
 			);
+			// …and the model its provider served the request as.
+			expect(await waitForServed(child, baseline, 1)).toEqual([FAUX_CALLER]);
 		},
 		// Subprocess-spawning test: explicit budget, never bun's implicit 5s (#3).
 		120_000,
@@ -536,12 +636,14 @@ describe("subagent tool boundary — the resolved model really is what runs", ()
 	it(
 		"spawns a non-orchestrator on its frontmatter model, not the caller's",
 		async () => {
-			const child = await spawnChild("implement", { provider: "openrouter", id: "xiaomi/mimo-v2.6-flash" });
+			const baseline = servedModels().length;
+			const child = await spawnChild(FRONTMATTER_SEAT, { provider: "faux", id: FAUX_CALLER });
 
-			expect((readMetaJson(child.sid) as any)?.model).toBe("opencode-go/deepseek-v4.1-flash:high");
-			expect(argvModelOf(child.sid), diagnose(child, "argv --model: expected opencode-go/deepseek-v4.1-flash:high")).toBe(
-				"opencode-go/deepseek-v4.1-flash:high",
+			expect((readMetaJson(child.sid) as any)?.model).toBe(`faux/${FAUX_FRONTMATTER}:high`);
+			expect(argvModelOf(child.sid), diagnose(child, `argv --model: expected faux/${FAUX_FRONTMATTER}:high`)).toBe(
+				`faux/${FAUX_FRONTMATTER}:high`,
 			);
+			expect(await waitForServed(child, baseline, 1)).toEqual([FAUX_FRONTMATTER]);
 		},
 		120_000,
 	);
@@ -549,36 +651,41 @@ describe("subagent tool boundary — the resolved model really is what runs", ()
 	it(
 		"keeps the recorded model on resume, even when the resuming caller runs another model",
 		async () => {
-			const child = await spawnChild("orchestrator", { provider: "openrouter", id: "xiaomi/mimo-v2.6-flash" });
-			expect((readMetaJson(child.sid) as any)?.model).toBe(`${OTHER_CALLER}${SEAT_LEVEL}`);
+			const baseline = servedModels().length;
+			const child = await spawnChild("orchestrator", { provider: "faux", id: FAUX_CALLER });
+			expect((readMetaJson(child.sid) as any)?.model).toBe(`faux/${FAUX_CALLER}${SEAT_LEVEL}`);
 
 			// Let it answer its one-turn task and exit; the transcript exists now.
 			await waitUntilDetached(child);
 			const sessionFile = transcriptOf(child);
 			expect(sessionFile).toBeTruthy();
 			const modelsBefore = readAssistantModels(readFileSync(sessionFile!, "utf8"));
-			expect(modelsBefore).toContain("xiaomi/mimo-v2.6-flash");
+			expect(modelsBefore).toContain(FAUX_CALLER);
+			expect(await waitForServed(child, baseline, 1)).toEqual([FAUX_CALLER]);
 
 			// Resume from a session whose active model is a different one entirely.
-			const resumedCtx = createCtxStub(process.cwd(), { provider: "openrouter", id: "deepseek/deepseek-v4.1-flash-1017" });
+			const resumedCtx = createCtxStub(process.cwd(), { provider: "faux", id: FAUX_RESUMER });
 			const res = await child.tools
 				.get("subagent_resume")
 				.execute("tr", { session_id: child.sid, task: "Reply with the single word: ok" }, undefined, undefined, resumedCtx);
 			expect(res.content[0].text).toContain("Subagent resumed");
 
-			// The resumed turn lands in the same transcript; read the model that
-			// produced it. `--model` is honored on resume (observed), so a resume
-			// that re-derived the model from its caller would answer on deepseek.
+			// `--model` is honored on resume (observed), so a resume that re-derived
+			// the model from its caller would be served as FAUX_RESUMER. The provider's
+			// own log is what says which model answered; the transcript must agree.
+			const served = await waitForServed(child, baseline, 2);
+			expect(served.slice(1), diagnose(child, "resumed request served on the wrong model")).toEqual([FAUX_CALLER]);
+			expect(served).not.toContain(FAUX_RESUMER);
 			const resumedModels = await waitFor(
 				() => {
 					const models = readAssistantModels(readFileSync(sessionFile!, "utf8"));
 					return models.length > modelsBefore.length ? models.slice(modelsBefore.length) : undefined;
 				},
-				90_000,
+				60_000,
 				() => diagnose(child, "the resumed child wrote no assistant turn to the transcript"),
 			);
 			// Decision 022 site 2: resume reproduces the recorded model.
-			expect(resumedModels.every((m) => m === "xiaomi/mimo-v2.6-flash")).toBe(true);
+			expect(resumedModels.every((m) => m === FAUX_CALLER)).toBe(true);
 		},
 		240_000,
 	);

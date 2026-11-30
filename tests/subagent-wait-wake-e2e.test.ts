@@ -128,7 +128,7 @@ function readFauxLog(path: string): FauxCall[] {
 	try { text = readFileSync(path, "utf8"); } catch { return []; }
 	const calls: FauxCall[] = [];
 	for (const line of text.split("\n")) {
-		const match = /^depth=(\S+) call=(\d+) repeat=\S+ (\{.*\})$/.exec(line.trim());
+		const match = /^depth=(\S+) call=(\d+) repeat=\S+ model=\S+ (\{.*\})$/.exec(line.trim());
 		if (!match) continue;
 		calls.push({ depth: match[1], call: Number(match[2]), text: match[3] });
 	}
