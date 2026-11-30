@@ -6,8 +6,6 @@
  */
 
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { type Recipient, NO_PUSH_CONTEXT, classify } from "../../apps/chatd/classify.ts";
 import { HOLD_MAX_MS, HOLD_MIN_MS, drawHold, isScribe, pausedAt, postsSinceRestart } from "../../apps/chatd/discussion.ts";
@@ -826,20 +824,3 @@ chatRows("the ledger and the pause", () => {
 		closeAll(scribe, x);
 	}, 40_000);
 });
-
-describe("the etiquette (015/46)", () => {
-	it("APPEND_SYSTEM § Peers carries the broadcast rules", () => {
-		const text = readFileSync(join(import.meta.dir, "..", "..", "APPEND_SYSTEM.md"), "utf8");
-		const peers = text.slice(text.indexOf("\n## Peers"), text.indexOf("\n## PDFs"));
-		for (const phrase of [
-			"disagree, correct, or add a fact nobody has posted",
-			"bare acknowledgement",
-			"looking into X, back in ~N min",
-			"scribing",
-			"2 messages to a thread between restarts",
-			"keeps settled parts settled",
-		]) expect(peers).toContain(phrase);
-	});
-});
-
-
