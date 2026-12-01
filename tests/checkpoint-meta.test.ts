@@ -12,7 +12,7 @@
  * Fixture: a `git` shim first on PATH that logs its argv and then `exec sleep`s.
  * Async `execFile` — what `runGit` uses — sees live `process.env` mutations;
  * only *sync* spawns (`execFileSync`/`spawnSync`) get Bun's startup env
- * snapshot (the note at tests/owner-asks.test.ts's spawnSync row). Probe on
+ * snapshot (the note at agent-chat:tests/owner-asks.test.ts's spawnSync row). Probe on
  * bun 1.3.11: the PATH prepend reaches the child. `exec` matters — a shell that
  * forks `sleep` leaves a grandchild holding the stdio pipes.
  *

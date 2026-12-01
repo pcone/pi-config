@@ -1466,3 +1466,17 @@ serves subagents and unnamed scripted sessions (`processAlive`). One name guard 
 `roomLabel`, `online`, `regByName`, `regByUser`, `statusOf`, `directRoom`, `serial`,
 `peerNames`, `resolvePeer`, `stamp`, `now`, `log`, `systemUser` and `deps` publicly,
 none used outside `apps/chatd`.
+
+## Snapshot 2026-12-01 — WO-agent-chat-split S5 (delete and switch)
+
+**growth.** The landing removes 80 tracked files and 18,013 lines (`git diff --shortstat` over
+`paths.txt`: 80 files changed, 18013 deletions); 93 files and 33 insertions in all. The tracked
+file count goes 537 → 457. `tests/checkpoint-waits.test.ts` 596 → 499 (row 9 and its chat
+harness imports left, 21 rows → 20). `extensions/checkpoint.ts` and `extensions/lib/waits.ts`
+are unchanged (1,233 and 425 lines). `apps/chatd/daemon.ts` and every other moved file now
+live in agent-chat, where S2 recorded their sizes. No candidate extraction.
+
+**unification.** pi-config defines neither chat nor owner-asks. The acceptance
+`rg -n 'apps/chatd|extensions/(chat|owner-asks)/|helpers/(chatd|tuwunel)|external-tools/015'`
+over everything but `decisions/`, `work-orders/` and `docs/investigations/` → 10 lines, each an
+`agent-chat:` pointer or one of the two `settings.json` entries. No area is flagged, so no strike.

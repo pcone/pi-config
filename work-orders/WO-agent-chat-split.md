@@ -248,7 +248,7 @@ The file names differ from tfd's on purpose: on a shared `sys.path`, `reviews_ta
    3. Run `systemctl --user restart chatd`.
    4. Check: `systemctl --user show -p ExecStart chatd` names agent-chat, `journalctl --user -u chatd -n 20` shows a clean start, and `#ops` has the start line. In a live pi session, `chat_who` answers within the reconnect window (at most 30 s).
    5. Rollback, valid until S5: `sed -i 's#/Developer/agent-chat/#/Developer/pi-config/#' ~/.config/systemd/user/chatd.service && systemctl --user daemon-reload && systemctl --user restart chatd`.
-6. **Gate before S5,** on every box that runs sessions, the macOS box included:
+6. **Gate before S5,** on this box, the one box that runs sessions (owner 2026-12-01, below):
    - `~/Developer/agent-chat` is cloned.
    - Both setups have run: pi-config's, then agent-chat's.
    - The owner has edited the Claude settings (§ Owner actions) and restarted every Claude Code session. Claude Code reads hooks at session start.
@@ -259,7 +259,7 @@ The file names differ from tfd's on purpose: on a shared `sys.path`, `reviews_ta
    - It passes the pre-push gate in S5 first.
    - Each pi session picks up agent-chat's extension at its next start or `/reload`. Until then it runs the identical code already in memory: chat and owner-asks make no dynamic import (`rg 'import\(' $M` → 0).
 8. The freeze lifts. The first behaviour change deploys like any chat change today: restart chatd, then restart pi sessions.
-9. S6 needs S2: the runners, `bin/sibling-imports` and the link layout. S7 needs S6, and needs agent-chat cloned with `scripts/setup.sh` run in every tfd clone and worktree, on this box and the macOS box. The owner asks plan follows S5 and S7.
+9. S6 needs S2: the runners, `bin/sibling-imports` and the link layout. S7 needs S6, and needs agent-chat cloned with `scripts/setup.sh` run in every tfd clone and worktree on this box. The owner asks plan follows S5 and S7.
 
 ### Preparatory refactor
 
@@ -356,6 +356,11 @@ Each stage is one landing. Every claimed count is re-run at the landed tip.
 **S4 — chatd switch** (operations, run by the session that has the owner's go-ahead; no repo change).
 - Acceptance: the step 5 checks of § Cut-over order.
 
+- **Done 2026-12-01.** pi-config's S3 is `2404dc8`. Two chat commits after `T` were ported to agent-chat before the switch:
+  - the `idle_prompt` change (pi-config `f10ac1a`, agent-chat `682f811`);
+  - the typing-order fix (pi-config `2048a6d`, agent-chat `c4870eb`).
+  The freeze check found only those two, and the files differ only in import specifiers. `ExecStart` names agent-chat, the start was clean, and all 8 sessions were back in `who` within 30 s. The unit from before the switch is kept at `~/Developer/notes/agent-chat-split/chatd.service.pi-config.bak`.
+
 **S5 — pi-config: delete and switch** (after the step 6 gate).
 - Run the freeze check.
 - Delete the 80 paths, and remove row 9 and the `checkpoint-waits.test.ts` chat imports.
@@ -377,6 +382,14 @@ Each stage is one landing. Every claimed count is re-run at the landed tip.
   - After the push and the fast-forward, a new `pi` session lists the `chat_*` tools, and `chat_who` answers.
   - A Claude session's `bun ~/Developer/agent-chat/apps/chatd/cli.ts who --from <name>` answers.
 
+- **Landed 2026-12-01** (not pushed: the push waits on the step 6 gate). pi-config branch `s5`, two commits, shas in the session report.
+  - The freeze check against `b41c85f` found only `f10ac1a` and `2048a6d`, both ported (agent-chat `682f811`, `c4870eb`).
+  - 80 paths deleted; `settings.json` loads `~/Developer/agent-chat/extensions/{chat,owner-asks}/index.ts`. Nothing else in pi-config loaded `extensions/owner-asks`: pi auto-discovered it through the linked `extensions/` dir, so the explicit entry is what loads it now.
+  - Row 9 and the chat imports left `tests/checkpoint-waits.test.ts`. The hermeticity `billedFloor` went 5 → 4: the chat live rows file was one of the 5, and 11 files match the detector at the tip.
+  - Pointers use the `agent-chat:` form (`APPEND_SYSTEM.md:7,188`, README, `checkpoint-waits.md`, `seat-sync.md`, `owner-row.ts`, `decisions/external-tools/README.md`). `APPEND_SYSTEM.md.sec` is not touched: its sizes are stale against `APPEND_SYSTEM.md` and no tool reads it.
+  - Also changed: `docs/TODO.md` loses § Chat deferrals (agent-chat's TODO has it); README gains the `bin/sibling-imports` command line; `tests/setup-install.test.ts`'s two sibling-entry rows use a generic `~/Developer/sibling/extensions/ext/index.ts` so the acceptance `rg` holds.
+  - Gate: see the session report. `~/Developer/agent-chat/bin/sibling-imports ~/Developer/pi-config agent-chat` stops naming `node_modules/agent-chat` until the owner asks plan links it, because pi-config imports nothing from agent-chat yet.
+
 **S6 — agent-chat: the registry import** (a tfd session).
 - Run the tfd history import, then trim the imported files to `registry_format.py` and `ask_list.py`.
 - Move 38 rows of tfd's `tests/test_review_tooling.py` to `registry/tests/`, each still red when run alone under its mutation:
@@ -397,7 +410,7 @@ Each stage is one landing. Every claimed count is re-run at the landed tip.
   - These land in tfd as S7's first commit, or as their own tfd landing before S6's merge. The tfd session chooses.
 - Acceptance: the `--plain`, `--all --plain` and `--unanswered --plain` output of `ask_list`, through a reader over tfd's registry at one sha, is byte-identical to tfd's `scripts/reviews_status.py` (`diff`).
 
-**S7 — tfd: delegate to agent-chat** (a tfd session, after S6 lands and `~/Developer/agent-chat` exists on this box and the macOS box).
+**S7 — tfd: delegate to agent-chat** (a tfd session, after S6 lands and `~/Developer/agent-chat` exists on this box).
 - `reviews_table.py` imports the format through `scripts/agent_chat.py`. `scripts/reviews_status.py` becomes the hook, passing `--unscheduled` through `views`. `rg -n 'Developer/agent-chat|\.agent-chat' scripts` hits only `agent_chat.py`, `setup.sh` and `test_with_agent_chat.sh`.
 - Delete the 38 moved rows. `:989` gains `ask_list`.
 - Fix the forward-doc pointer `docs/index.md:61`. Registry rows such as `process-controls.md:3336` are history and stay.
@@ -416,7 +429,7 @@ Each stage is one landing. Every claimed count is re-run at the landed tip.
   - Set `"statusLine": { "type": "command", "command": "bun ~/Developer/agent-chat/extensions/owner-asks/external.ts statusline" }`.
   - One command does both: `sed -i.bak 's#~/Developer/pi-config/apps/chatd/#~/Developer/agent-chat/apps/chatd/#g; s#~/Developer/pi-config/extensions/owner-asks/#~/Developer/agent-chat/extensions/owner-asks/#g' ~/.claude/settings.json`.
   - Make the same change in `~/.claude/commands/asks.md` where it exists (not on this box).
-- **The macOS box.** Clone `~/Developer/agent-chat` and run both setups before S5 is pushed. Seat-sync fast-forwards pi-config there without a pull.
+- **The macOS box: dropped (owner, 2026-12-01, in the terminal).** Asked whether the MacBook needs the clone, he answered: "I've fully migrated our dev to the remote box - macbook isn't configured to be able to call chatd I don't think anyway". No gate step and no setup run there.
 
 ### Owner questions
 

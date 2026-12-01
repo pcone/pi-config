@@ -65,9 +65,10 @@ describe("subagent-boundary hermeticity", () => {
 		base: join(import.meta.dir, ".."),
 		self: join(import.meta.dir, "subagent-boundary-hermeticity.test.ts"),
 		// Row 3. 5 files when this row landed: turn-cap's four E rows, the two e2e files, the chat
-		// live rows and model-inheritance. turn-cap is required because it is the file the
-		// createAgentSession-only detector missed (2026-11-07).
-		billedFloor: 5,
+		// live rows and model-inheritance. The chat live rows moved to agent-chat, so the floor is
+		// 4. turn-cap is required because it is the file the createAgentSession-only detector
+		// missed (2026-11-07).
+		billedFloor: 4,
 		requiredBilled: [join(import.meta.dir, "turn-cap.test.ts")],
 		// Row 4. The floor is a vacuity guard, not a census.
 		spawnFloor: 8,

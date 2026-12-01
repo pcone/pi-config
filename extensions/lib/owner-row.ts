@@ -2,7 +2,7 @@
  * The registry row-id shape every owner-state check shares.
  *
  * tfd process-controls R4/R6 (owner, 2026-10-19) ruled that owner state travels
- * only as a registry row id, in the one form `extensions/owner-asks/lib.ts`
+ * only as a registry row id, in the one form `agent-chat:extensions/owner-asks/lib.ts`
  * already keys on: `<file>#<id>` (e.g. `emitir-transport.md#E2`). One shape,
  * one validator — the completion-report `owner_asks` gate (R4, subagent-async)
  * and the `checkpoint` `nextSteps` bar (R6) both call in here.

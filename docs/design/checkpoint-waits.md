@@ -10,7 +10,7 @@ feature: checkpoint
 
 A session can be waiting on someone: the owner's ruling, a restart, a peer's reply, a subagent it must gate. That wait is session state. A checkpoint continues only when none is pending, so a seat that is holding does not start new work after its context is cleared.
 
-Code: `extensions/lib/waits.ts` (store, sources, continuation rule, kickoff), `extensions/checkpoint.ts` (the `wait_for` tool, the surfaces). Decision: `decisions/checkpoint/003-wait-state-survives-checkpoint.md`. Tests: `tests/checkpoint-waits.test.ts`; the peer wait's rows: `tests/chat-behaviour/waits.test.ts`.
+Code: `extensions/lib/waits.ts` (store, sources, continuation rule, kickoff), `extensions/checkpoint.ts` (the `wait_for` tool, the surfaces). Decision: `decisions/checkpoint/003-wait-state-survives-checkpoint.md`. Tests: `tests/checkpoint-waits.test.ts`; the peer wait's rows: `agent-chat:tests/chat-behaviour/waits.test.ts`.
 
 ## The rule
 
@@ -28,7 +28,7 @@ Wording alone was the defect this replaces. A seat replied RESTARTABLE, checkpoi
 A wait is `{ id, kind, reason, since, source }`. `kind` is one of `owner`, `peer`, `restart`, `subagent`, `other`.
 
 - A **running child** is a `subagent` wait. Derived from the subagent meta registry, so a restart still sees a child that outlived its parent process. A child that ends stops being a wait without anyone clearing it. An orphaned child is not a wait: its owner is gone, nothing will deliver its result, and resuming it is work rather than waiting.
-- An **unanswered `expectReply` send** is a `peer` wait. Recorded when the message is sent, and held at chatd. It ends on a reply to the asking message from anyone, a relayed reply included, or on a DM from the target to this session sent after it (015/33). A target's post in a group room does not end it.
+- An **unanswered `expectReply` send** is a `peer` wait. Recorded when the message is sent, and held at chatd. It ends on a reply to the asking message from anyone, a relayed reply included, or on a DM from the target to this session sent after it (`agent-chat:decisions/external-tools/015-matrix-chat-for-peers.md` rule 33). A target's post in a group room does not end it.
 
 ## Where a manual wait is stored
 
@@ -45,7 +45,7 @@ Full snapshots rather than deltas: replay takes the last one, so an overwritten 
 
 A **manual** wait clears only through `wait_for({ clear: true })` (one by `id`, or all). No inbound message clears it — a waiting seat answers mail and goes back to waiting. That is the owner's ruling: holding mail would leave the very message that ends the wait unread.
 
-A **derived** wait clears when its source ends: the child finishes; chatd reports the reply that ends a peer wait (docs/design/chat.md § Reply-waits).
+A **derived** wait clears when its source ends: the child finishes; chatd reports the reply that ends a peer wait (`agent-chat:docs/design/chat.md` § Reply-waits).
 
 ## What the model sees
 

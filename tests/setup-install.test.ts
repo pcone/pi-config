@@ -359,17 +359,17 @@ describe("bin/setup — baba", () => {
 describe("bin/setup — settings.json extensions in sibling checkouts", () => {
 	it("stops, naming the entry, when an extension under ~/Developer/ does not exist", async () => {
 		// Revert: drop the settings.json check → the run succeeds.
-		const env = await skeleton({ baba: "dangling", platform: "Linux", settingsExtensions: ["extensions/checkpoint.ts", "~/Developer/agent-chat/extensions/chat/index.ts"] });
+		const env = await skeleton({ baba: "dangling", platform: "Linux", settingsExtensions: ["extensions/checkpoint.ts", "~/Developer/sibling/extensions/ext/index.ts"] });
 		const result = await run(env);
 		expect(result.code).toBe(1);
-		expect(result.err).toContain("~/Developer/agent-chat/extensions/chat/index.ts");
-		expect(result.err).toContain(join(env.home, "Developer", "agent-chat", "extensions", "chat", "index.ts"));
+		expect(result.err).toContain("~/Developer/sibling/extensions/ext/index.ts");
+		expect(result.err).toContain(join(env.home, "Developer", "sibling", "extensions", "ext", "index.ts"));
 	}, 20_000);
 
 	it("passes when every entry under ~/Developer/ exists", async () => {
-		const env = await skeleton({ baba: "dangling", platform: "Linux", settingsExtensions: ["~/Developer/agent-chat/extensions/chat/index.ts"] });
-		await mkdir(join(env.home, "Developer", "agent-chat", "extensions", "chat"), { recursive: true });
-		await writeFile(join(env.home, "Developer", "agent-chat", "extensions", "chat", "index.ts"), "");
+		const env = await skeleton({ baba: "dangling", platform: "Linux", settingsExtensions: ["~/Developer/sibling/extensions/ext/index.ts"] });
+		await mkdir(join(env.home, "Developer", "sibling", "extensions", "ext"), { recursive: true });
+		await writeFile(join(env.home, "Developer", "sibling", "extensions", "ext", "index.ts"), "");
 		const result = await run(env);
 		expect(result.err).toBe("");
 		expect(result.code).toBe(0);
