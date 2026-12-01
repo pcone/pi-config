@@ -12,7 +12,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import bugTriageExt from "../extensions/bug-triage";
-import { TRIAGE_SEATS, triageRoomFor, triageSeatOf } from "../extensions/lib/triage-seats";
+import { handoffRooms, TRIAGE_SEATS, triageRoomFor, triageSeatOf } from "../extensions/lib/triage-seats";
 import { scrubSubagentEnv } from "./helpers/subagent-env.ts";
 
 const TFD = "bug-triage-tfd";
@@ -121,6 +121,18 @@ describe("TRIAGE_SEATS", () => {
 		expect(triageRoomFor("agent-chat")).toEqual({ kind: "room", seat: TOOLS, room: `#${TOOLS}` });
 		expect(triageRoomFor("pi-config")).toEqual({ kind: "room", seat: TOOLS, room: `#${TOOLS}` });
 		expect(triageRoomFor("infra")).toEqual({ kind: "owner-dm", repo: "infra" });
+	});
+
+	it("renders the hand-off mapping from the table, every seat and repo in order", () => {
+		expect(handoffRooms()).toBe("#bug-triage-tfd for tfd, #bug-triage-tools for agent-chat and pi-config");
+		const three = {
+			...TRIAGE_SEATS,
+			"bug-triage-infra": { repos: { infra: {}, "smart-suggestion": {}, dotfiles: {} } },
+		};
+		expect(handoffRooms(three)).toBe(
+			"#bug-triage-tfd for tfd, #bug-triage-tools for agent-chat and pi-config, #bug-triage-infra for infra, smart-suggestion and dotfiles",
+		);
+		expect(() => handoffRooms({})).toThrow("handoffRooms: the seat table is empty");
 	});
 });
 

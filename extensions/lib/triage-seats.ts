@@ -58,3 +58,21 @@ export function triageRoomFor(repo: string): TriageTarget {
 	}
 	return { kind: "owner-dm", repo };
 }
+
+type SeatTable = Readonly<Record<string, { readonly repos: Readonly<Record<string, unknown>> }>>;
+
+/** "a", "a and b", "a, b and c". */
+function andList(items: readonly string[]): string {
+	return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
+/**
+ * The hand-off mapping as one phrase: `#bug-triage-tfd for tfd, #bug-triage-tools for
+ * agent-chat and pi-config`. The one writer of that text: APPEND_SYSTEM's sentence and
+ * chatd's retired-`#bug-triage` notice both use it (WO-triage-split § 1).
+ */
+export function handoffRooms(table: SeatTable = TRIAGE_SEATS): string {
+	const seats = Object.entries(table);
+	if (seats.length === 0) throw new Error("handoffRooms: the seat table is empty");
+	return seats.map(([seat, s]) => `#${seat} for ${andList(Object.keys(s.repos))}`).join(", ");
+}
