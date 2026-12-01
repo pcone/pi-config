@@ -16,6 +16,8 @@ A session not talking to the owner directly also records each owner question in 
 
 Before registering a question, trace each construct it names (*Trace the ruling chain*) and cite every ruling that bears on it. An option a ruling or a rule here forbids (a fallback, a second path) is not an option. A question raised only by syntax or semantics a later ruling removed is stale: say so instead of recommending a stopgap.
 
+**An owner question blocks only the work that needs its answer** (owner 2026-12-01, in `#bug-triage`). Park it where it lives — the registry row, the brief, the issue — send it once with its options and recommendation, then carry on with everything unrelated. The seat never idles on a ruling, and a queue never stops for one: an item waiting on the owner is one item, not a reason to stop the others.
+
 Argue each option on its merits, assuming planned features exist. A missing feature the project intends to add (a warning-suppression marker, say) is a dependency to name or register. It is never a reason against an option.
 
 ## Documentation
