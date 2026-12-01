@@ -28,6 +28,7 @@
 
 import { readFileSync, statSync } from "node:fs";
 import { getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { triageSeatOf, type TriageSeat } from "./lib/triage-seats.ts";
 
 const ROLE_NAME = "bug-triage";
 const ROLE_FILE = "agents/bug-triage.md";
@@ -39,8 +40,7 @@ const ROLE_FILE = "agents/bug-triage.md";
  * are excluded. Exported for unit tests.
  */
 export function isBugTriagePeer(env: NodeJS.ProcessEnv = process.env, sessionName?: string): boolean {
-	if (env.PI_IS_SUBAGENT === "1") return false;
-	return (sessionName ?? "").trim() === ROLE_NAME;
+	return triageSeatOf(env, sessionName) !== undefined;
 }
 
 let cache: { mtimeMs: number; content: string } | undefined;
@@ -67,22 +67,25 @@ function readRole(): string | undefined {
 	return content || undefined;
 }
 
-const KICKOFF = `## Role: bug-triage peer
+function kickoffFor(seat: TriageSeat): string {
+	const room = `#${seat.name}`;
+	return `## Role: ${seat.name} peer
 
-You are the standing bug-triage peer. Await handoffs in #bug-triage (each report is a top-level [peer:<caller> in #bug-triage, $event] message; the room pushes you every message). For each: reproduce, pin with a failing .cases, root-cause, file a gh issue. Ping the caller back ONLY if the bug affects their in-flight work, and reply in the report's thread: chat_send to "#bug-triage" with thread set to the handoff's event id. Full role in your system prompt.`;
+You are the standing ${seat.name} peer. Await handoffs in ${room} (each report is a top-level [peer:<caller> in ${room}, $event] message; the room pushes you every message). For each: reproduce, pin with a failing .cases, root-cause, file a gh issue. Ping the caller back ONLY if the bug affects their in-flight work, and reply in the report's thread: chat_send to "${room}" with thread set to the handoff's event id. Full role in your system prompt.`;
+}
 
 export default function bugTriageExt(pi: ExtensionAPI): void {
 	let pendingKickoff = false;
 
 	pi.on("session_start", async (_event, ctx) => {
-		const active = isBugTriagePeer(process.env, pi.getSessionName());
-		pendingKickoff = active;
-		if (active) {
-			ctx.ui.setStatus("role", ctx.ui.theme.fg("warning", `[${ROLE_NAME}]`));
+		const seat = triageSeatOf(process.env, pi.getSessionName());
+		pendingKickoff = seat !== undefined;
+		if (seat) {
+			ctx.ui.setStatus("role", ctx.ui.theme.fg("warning", `[${seat.name}]`));
 			pi.events.emit("pi-config:startup-summary-item", {
 				key: "bug-triage",
 				order: 31,
-				text: `[bug-triage] Standing peer. Awaiting handoffs in #${ROLE_NAME}.`,
+				text: `[${seat.name}] Standing peer. Awaiting handoffs in #${seat.name}.`,
 			});
 		} else if ((process.env.PI_PEER_NAME ?? "").trim() === ROLE_NAME) {
 			// Stale PI_PEER_NAME in the shell: chat would give this unrelated
@@ -96,12 +99,13 @@ export default function bugTriageExt(pi: ExtensionAPI): void {
 	});
 
 	pi.on("before_agent_start", async (event) => {
-		if (!isBugTriagePeer(process.env, pi.getSessionName())) return;
+		const seat = triageSeatOf(process.env, pi.getSessionName());
+		if (!seat) return;
 		const role = readRole();
 		const out: { systemPrompt?: string; message?: unknown } = {};
 		if (role) out.systemPrompt = `${event.systemPrompt}\n\n${role}`;
 		if (pendingKickoff) {
-			out.message = { customType: "bug-triage-kickoff", content: KICKOFF, display: false };
+			out.message = { customType: "bug-triage-kickoff", content: kickoffFor(seat), display: false };
 			pendingKickoff = false;
 		}
 		return Object.keys(out).length ? out : undefined;
