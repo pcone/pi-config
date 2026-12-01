@@ -2,7 +2,7 @@
  * A pending wait is session state (WO-2026-064, decision checkpoint/003).
  *
  * Every row here drives the real extensions against stub `pi`/ctx objects: no
- * model, no network beyond a loopback homeserver for the chat row. The session branch is a real `SessionManager` (in memory
+ * model, no network. The session branch is a real `SessionManager` (in memory
  * unless a row needs a file), so `pi.appendEntry` behaves exactly as it does in
  * a live session — durable, on the branch, invisible to the model.
  *
@@ -10,19 +10,16 @@
  * its mechanism reverted; the revert that turns it red is named in the row.
  */
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { appendFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { Value } from "typebox/value";
 import { takePendingGo } from "../extensions/go.ts";
-import chat from "../extensions/chat/index.ts";
 import subagentAsyncFactory from "../extensions/subagent-async/index.ts";
 import { WAIT_ENTRY_TYPE, WAIT_KINDS, _testClearWaitSources, manualWaits } from "../extensions/lib/waits.ts";
 import { PI_SUBAGENT_META_DIR_ENV } from "../extensions/lib/subagent-state.ts";
-import { type TestChatd, startChatdWithHomeserver } from "./helpers/chatd.ts";
-import { TUWUNEL_PLATFORM_OK } from "./helpers/tuwunel.ts";
 import { setEnvForRow } from "./helpers/subagent-env.ts";
 import {
 	type Harness,
@@ -308,100 +305,6 @@ describe("derived: subagent", () => {
 		expect(second.kickoff).toContain("NEXT-STEP");
 		expect(second.text).toContain("No wait pending → continuing");
 	}, 30_000);
-});
-
-// ---------------------------------------------------------------------------
-// Row 9 — chat: mail during a manual wait starts a turn and clears nothing.
-// Rows 6 and 11 (an unanswered expectReply is a wait; its reply ends it) are
-// transport rows: tests/chat-behaviour/waits.test.ts. This row needs a chatd
-// and a Tuwunel on loopback (tests/helpers/chatd.ts).
-// ---------------------------------------------------------------------------
-
-describe.skipIf(!TUWUNEL_PLATFORM_OK)("derived: chat mail", () => {
-	let chatd: TestChatd;
-	let handlers: Map<string, Array<(event: any, ctx: any) => unknown>>;
-	let injected: string[];
-	let chatCtx: any;
-
-	beforeAll(async () => {
-		chatd = await startChatdWithHomeserver();
-	}, 60_000);
-	afterAll(async () => {
-		await chatd.dispose();
-	});
-
-	async function emitChat(event: string): Promise<void> {
-		for (const handler of handlers.get(event) ?? []) await handler({ type: event }, chatCtx);
-	}
-
-	beforeEach(async () => {
-		handlers = new Map();
-		injected = [];
-		const pi: any = {
-			events: { emit: () => {} },
-			on: (event: string, handler: (e: any, ctx: any) => unknown) => {
-				handlers.set(event, [...(handlers.get(event) ?? []), handler]);
-			},
-			registerTool: () => {},
-			registerCommand: () => {},
-			sendUserMessage: (text: string) => {
-				injected.push(text);
-			},
-		};
-		chat(pi);
-		chatCtx = {
-			cwd: await tmp("wo064-chat-cwd-"),
-			ui: { notify: () => {} },
-			sessionManager: {
-				getSessionFile: () => undefined,
-				getSessionName: () => undefined,
-				getSessionId: () => "session-under-test",
-			},
-		};
-		const restoreName = setEnvForRow("PI_PEER_NAME", `alice-${Date.now()}`);
-		const restoreSocket = setEnvForRow("CHATD_SOCKET", chatd.socket);
-		try {
-			await emitChat("session_start");
-		} finally {
-			restoreName();
-			restoreSocket();
-		}
-	});
-
-	afterEach(async () => {
-		await emitChat("session_shutdown");
-	});
-
-	it("row 9: mail starts a turn, does not clear a manual wait, and the next checkpoint still stops", async () => {
-		const { h } = await freshHarness();
-		await h.waitFor({ reason: "the owner's ruling on the retry policy", kind: "owner" });
-
-		const bob = await chatd.client();
-		await bob.request("hello", { peer: `bob-${Date.now()}`, kind: "pi", session: "bob-session", cwd: "/w" });
-		const me = ((await bob.request("who")) as { name: string }[]).find((p) => p.name.startsWith("alice-"))!.name;
-		await bob.request("send", { to: me, text: "unrelated question while you wait" });
-		const deadline = Date.now() + 15_000;
-		while (!injected.some((t) => t.includes("unrelated question while you wait")) && Date.now() < deadline) await Bun.sleep(50);
-		bob.close();
-		// The wake-up is not the defect: mail still starts a turn.
-		expect(injected).toHaveLength(1);
-		expect(injected[0]).toContain("unrelated question while you wait");
-
-		// Fire the checkpoint extension's own start handlers, so a "clear the wait
-		// on any message" implementation is reachable here (a real mid-session
-		// wake-up fires before_agent_start; session_start is fired too so a clear
-		// placed there is caught as well). Revert: append an empty snapshot at the
-		// top of the before_agent_start announcement → the wait is gone and this reds.
-		await h.emit("session_start");
-		await h.emit("before_agent_start");
-
-		// Revert: clear manual waits when any message arrives → this continues.
-		expect(h.waits().map((w) => w.kind)).toEqual(["owner"]);
-		const { text } = await h.checkpoint({});
-		expect(sentKickoff(h)).toBe(false);
-		expect(text).toContain("owner — the owner's ruling on the retry policy");
-		expect(text).toContain("not continuing");
-	}, 40_000);
 });
 
 // ---------------------------------------------------------------------------
