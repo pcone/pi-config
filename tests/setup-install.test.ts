@@ -283,9 +283,17 @@ describe("bin/setup — which checkout may link ~/.pi/agent", () => {
 		const env = await skeleton({ baba: "repo", outside: true });
 		const result = await run(env);
 		expect(result.code).toBe(0);
-		expect(result.out).toContain(`~/.pi/agent: not linked; ${env.repo} is not $HOME/Developer/pi-config`);
+		expect(result.out).toContain(`~/.pi/agent: not linked; ${realpathSync(env.repo)} is not $HOME/Developer/pi-config`);
 		for (const name of AGENT_ENTRIES) expect(linked(join(env.home, ".pi", "agent", name))).toBe(false);
 		expect(lstatSync(join(env.repo, "node_modules", "@earendil-works", "pi-coding-agent")).isSymbolicLink()).toBe(true);
+	}, 20_000);
+
+	it("still stops on a bad sibling entry in settings.json from a clone outside home", async () => {
+		const env = await skeleton({ baba: "dangling", platform: "Linux", outside: true, settingsExtensions: ["~/Developer/sibling/extensions/ext/index.ts"] });
+		const result = await run(env);
+		expect(result.code).toBe(1);
+		expect(result.err).toContain("~/Developer/sibling/extensions/ext/index.ts");
+		expect(result.out).toContain("~/.pi/agent: not linked");
 	}, 20_000);
 
 	for (const outside of [false, true]) {

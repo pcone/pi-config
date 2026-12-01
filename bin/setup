@@ -126,13 +126,16 @@ if [ "$(realpath -m "$CHECKOUT")" = "$(realpath -m "$HOME/Developer/pi-config")"
     link_at "$AGENT_DIR/$name" "$REPO/$source" "$name"
   done
   echo "Linked $AGENT_DIR -> $REPO (${#AGENT_LINKS[@]} entries)"
+else
+  echo "~/.pi/agent: not linked; $CHECKOUT is not \$HOME/Developer/pi-config"
+fi
 
-  # ── settings.json: extensions in sibling checkouts ─────────────────────────
-  # Checked with the links, because pi reads this file through them. pi skips a
-  # configured extension path that does not exist, silently. An entry under
-  # ~/Developer/ names a sibling checkout (agent-chat), so a missing clone stops
-  # the run here, naming the entry.
-  missing=$(python3 - "$REPO/settings.json" "$HOME" <<'PY'
+# ── settings.json: extensions in sibling checkouts ───────────────────────────
+# Checked in every checkout: pi skips a configured extension path that does not
+# exist, silently, and this check reads $REPO/settings.json and $HOME. An entry
+# under ~/Developer/ names a sibling checkout (agent-chat), so a missing clone
+# stops the run here, naming the entry.
+missing=$(python3 - "$REPO/settings.json" "$HOME" <<'PY'
 import json, os, sys
 settings, home = sys.argv[1], sys.argv[2]
 for entry in json.load(open(settings)).get("extensions", []):
@@ -141,11 +144,8 @@ for entry in json.load(open(settings)).get("extensions", []):
         if not os.path.exists(path):
             print(f"{entry} ({path})")
 PY
-  ) || fail "could not read the extensions in $REPO/settings.json"
-  [ -z "$missing" ] || fail "settings.json names extensions that do not exist: $missing; clone the sibling repo and run its bin/setup"
-else
-  echo "~/.pi/agent: not linked; $CHECKOUT is not \$HOME/Developer/pi-config"
-fi
+) || fail "could not read the extensions in $REPO/settings.json"
+[ -z "$missing" ] || fail "settings.json names extensions that do not exist: $missing; clone the sibling repo and run its bin/setup"
 
 # ── the pre-push hook ───────────────────────────────────────────────────────
 # bin/pre-push refuses every push while pi.mainline is unset, so an unset value
