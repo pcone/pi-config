@@ -1,0 +1,4 @@
+# Couplings between pi-config and agent-chat that are not imports, one per line:
+# <agent-chat path>  <how>. bin/sibling-imports prints these after the import closure.
+extensions/chat/index.ts  loaded by settings.json as a pi extension
+extensions/owner-asks/index.ts  loaded by settings.json as a pi extension

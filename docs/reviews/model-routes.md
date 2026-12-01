@@ -8,8 +8,8 @@ Owner questions on the model routes. The item table is the list; each open item 
 
 | id | priority | item | question-state | impl-state | ruled | revisit |
 |----|----------|------|----------------|------------|-------|---------|
-| MR1 | later | Cap the flash route's `max_tokens` and name the balance in its 402 error, or leave the route uncapped? (cap with the balance message) | open | not-started | — | — |
-| MR2 | later | On a `429`, retry only when `Retry-After` is present and at most 60 s, or never retry? (retry only with `Retry-After` at most 60 s) | open | not-started | — | — |
+| MR1 | later | Flash route `max_tokens`: cap at 8k (A), no cap (B), or cap with a 402 naming the balance (C)? (C) | open | not-started | — | — |
+| MR2 | later | On a `429`: a bounded jittered retry (A), no retry (B), or a retry only when `Retry-After` is at most 60 s (C)? (C) | open | not-started | — | — |
 
 ## MR1
 
@@ -45,8 +45,10 @@ Plan-route `429`s are a reset window (`decisions/model-tiers/005-shared-allowanc
 
 - A. Bounded jittered retry: three attempts, honour `Retry-After`, at most 60 s in total, then today's behaviour.
 - B. No retry. Today's behaviour.
-- C. Retry only when `Retry-After` is present and at most 60 s, never on a plan-window `429`. **Recommended.** It separates a burst from quota without guessing at a window; A retries a plan `429` three times and fails anyway.
+- C. Retry only when `Retry-After` is present and at most 60 s, never on a plan-window `429`. **Recommended, with two refinements from bug-triage (2026-12-01):** the backoff is shared across seats, so parallel sessions do not retry in step; and a provider error does not count toward a turn cap. It separates a burst from quota without guessing at a window; A retries a plan `429` three times and fails anyway.
 
 **Unblocks.** A turn that today dies on a burst, losing its tool work, costs a delay instead.
 
-Source: bug-triage's record, `~/Developer/notes/bt-model-routes/MR1-MR2.md` § MR2, and its 2026-12-01 429 note, `~/Developer/notes/registry-p1/mr1-mr2-from-bug-triage.txt`.
+**Evidence.** In the hour to 2026-12-01 20:22, `pi-config-qa` counted 53 `429`s and 3 `503`s across about 10 sessions. Retries usually succeed within seconds, and each retried turn counts against its subagent's cap (one reviewer was at 66 of 150).
+
+Source: bug-triage's record, `~/Developer/notes/bt-model-routes/MR1-MR2.md` § MR2, its 2026-12-01 429 notes, and its refinement at 20:24, all in `~/Developer/notes/registry-p1/mr1-mr2-from-bug-triage.txt`.

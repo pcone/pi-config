@@ -59,6 +59,17 @@ describe("registry_check.py", () => {
 		expect({ status: r.status, out: r.stdout + r.stderr }).toEqual({ status: 0, out: "" });
 	});
 
+	it("fails naming docs/reviews when it is absent or holds no review files", () => {
+		const absent = fixture({ link: "live" });
+		rmSync(join(absent, "docs"), { recursive: true });
+		const empty = fixture({ link: "live" });
+		for (const root of [absent, empty]) {
+			const r = script(root, "registry_check.py");
+			expect(r.status).toBe(1);
+			expect(r.stderr).toContain(join(root, "docs", "reviews"));
+		}
+	});
+
 	it("reports a question-state outside the vocabulary", () => {
 		const root = fixture({ link: "live", reviews: { "x.md": review(["| A1 | later | Ask? | maybe | not-started | — | — |"]) } });
 		const r = script(root, "registry_check.py");

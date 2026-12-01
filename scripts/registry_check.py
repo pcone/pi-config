@@ -25,8 +25,14 @@ def file_errors(reader, path):
 
 def main(root):
     reader = git_read.GitReader(root)
+    paths = reader.files()
+    if not paths:
+        # An absent or empty directory would pass every check, so it is an error.
+        print(f"registry_check: no review files in {os.path.join(root, registry_format.REVIEWS_DIR)}",
+              file=sys.stderr)
+        return 1
     failed = False
-    for path in reader.files():
+    for path in paths:
         for message in file_errors(reader, path):
             print(f"{path}: {message}")
             failed = True
