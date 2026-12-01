@@ -70,6 +70,11 @@ echo "Linked @earendil-works/{pi-coding-agent,pi-agent-core,pi-ai,pi-tui}"
 link_at "$REPO/node_modules/typebox" "$PI_GLOBAL/pi-coding-agent/node_modules/typebox" "typebox"
 echo "Linked typebox"
 
+# ── node_modules/agent-chat: the registry core the scripts import ───────────
+# scripts/agent_chat.py reaches agent-chat's registry/ through this link.
+link_at "$REPO/node_modules/agent-chat" "$HOME/Developer/agent-chat" "agent-chat"
+echo "Linked node_modules/agent-chat -> ~/Developer/agent-chat"
+
 # ── extensions/ dependencies ────────────────────────────────────────────────
 # extensions/ has its own package.json + committed bun.lock (picomatch,
 # turndown, linkedom, @mozilla/readability, puppeteer-core, ...). A fresh

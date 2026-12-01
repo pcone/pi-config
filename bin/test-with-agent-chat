@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Run pi-config's suite against an agent-chat checkout (an agent-chat landing's worktree).
+#
+# Usage: bin/test-with-agent-chat <agent-chat dir>
+#
+# The dir must hold registry/. The clone of this repo's origin/main gets links into the
+# clone: node_modules/agent-chat (the given dir), node_modules/@earendil-works, and
+# node_modules/typebox from this checkout; extensions/ is installed from its lockfile. This
+# repo's own links are not touched. The clone is removed on success and kept on failure,
+# and its path is printed.
+#
+# The clone is at the sha that `git fetch origin main` returned. It is cloned from this
+# repo's object store, so a remote that moves after the fetch cannot change what is tested.
+#
+# Env:
+#   CROSS_TEST_DIR  clone root (default: $HOME/Developer/notes/cross-test)
+#   TEST_WITH_CMD   replaces the `bun test` step; the fixture rows use it to skip a suite
+#
+# Exit: 2 on bad usage, 1 when the dir lacks registry/, this checkout lacks node_modules
+# or a setup step fails, else the test status.
+
+if [ $# -ne 1 ] || [ -z "$1" ]; then
+  echo "usage: bin/test-with-agent-chat <agent-chat dir>" >&2
+  exit 2
+fi
+
+agent_dir=$1
+if [ ! -d "$agent_dir/registry" ]; then
+  echo "test-with-agent-chat: $agent_dir/registry is missing; pass an agent-chat checkout" >&2
+  exit 1
+fi
+agent_dir=$(cd "$agent_dir" && pwd) || exit 1
+
+root=$(cd "$(dirname "$0")/.." && pwd) || exit 1
+if [ ! -d "$root/node_modules/@earendil-works" ]; then
+  echo "test-with-agent-chat: $root/node_modules is missing; run bin/setup in $root first" >&2
+  exit 1
+fi
+cross_dir=${CROSS_TEST_DIR:-$HOME/Developer/notes/cross-test}
+
+if ! git -C "$root" fetch --quiet origin main; then
+  echo "test-with-agent-chat: fetch of origin main failed in $root" >&2
+  exit 1
+fi
+sha=$(git -C "$root" rev-parse FETCH_HEAD) || exit 1
+
+# The name is keyed by sha and only this script writes it, so a leftover clone at
+# this sha is from a failed run and is replaced.
+clone="$cross_dir/pi-config-$sha"
+mkdir -p "$cross_dir" || exit 1
+rm -rf -- "$clone"
+if ! { git clone --quiet --no-checkout "$root" "$clone" &&
+       git -C "$clone" checkout --quiet --detach "$sha"; }; then
+  echo "test-with-agent-chat: clone of $sha into $clone failed" >&2
+  exit 1
+fi
+
+mkdir -p "$clone/node_modules" || exit 1
+ln -sfn "$agent_dir" "$clone/node_modules/agent-chat" || exit 1
+ln -sfn "$root/node_modules/@earendil-works" "$clone/node_modules/@earendil-works" || exit 1
+ln -sfn "$root/node_modules/typebox" "$clone/node_modules/typebox" || exit 1
+
+# The repo's own dependencies (marked), from its lockfile: a clone has none.
+if [ -f "$clone/extensions/package.json" ]; then
+  if ! (cd "$clone/extensions" && bun install --frozen-lockfile --silent); then
+    echo "test-with-agent-chat: bun install --frozen-lockfile failed in $clone/extensions" >&2
+    exit 1
+  fi
+fi
+
+run_suites() {
+  local status=0
+  if [ -n "${TEST_WITH_CMD:-}" ]; then
+    bash -c "$TEST_WITH_CMD" || status=$?
+  else
+    bun test || status=$?
+  fi
+  return "$status"
+}
+
+(cd "$clone" && run_suites)
+status=$?
+
+if [ "$status" -eq 0 ]; then
+  rm -rf -- "$clone"
+else
+  echo "test-with-agent-chat: tests failed (status $status); clone kept at $clone" >&2
+fi
+exit "$status"

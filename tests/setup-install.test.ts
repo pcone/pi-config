@@ -78,6 +78,8 @@ async function skeleton(opts: {
 	extensionsInstalled?: boolean;
 	/** Put the checkout in a clone outside `$HOME/Developer/pi-config`. Default: at that path. */
 	outside?: boolean;
+	/** Leave `~/Developer/agent-chat` uncloned (the default clones it into the fake home). */
+	noAgentChat?: boolean;
 }): Promise<Skeleton> {
 	const root = await mkdtemp(join(tmpdir(), "pi-setup-"));
 	roots.push(root);
@@ -89,6 +91,7 @@ async function skeleton(opts: {
 	await mkdir(join(repo, "extensions"), { recursive: true });
 	if (opts.extensionsInstalled !== false) await mkdir(join(repo, "extensions", "node_modules"), { recursive: true });
 	await mkdir(home, { recursive: true });
+	if (!opts.noAgentChat) await mkdir(join(home, "Developer", "agent-chat"), { recursive: true });
 	await mkdir(bin, { recursive: true });
 	for (const source of Object.values(AGENT_LINKS)) {
 		if (source === "extensions") continue;
@@ -206,6 +209,23 @@ describe("bin/setup — node_modules links into the global pi", () => {
 		// The second run sees the tree the first one installed and stays off the network.
 		expect((await run(env)).code).toBe(0);
 		expect(readFileSync(env.bunCalls, "utf-8").trim()).toBe("install --frozen-lockfile");
+	}, 20_000);
+});
+
+describe("bin/setup — node_modules/agent-chat link", () => {
+	it("links node_modules/agent-chat to ~/Developer/agent-chat", async () => {
+		const env = await skeleton({ baba: "repo" });
+		const result = await run(env);
+		expect({ code: result.code, err: result.err }).toEqual({ code: 0, err: "" });
+		expect(readlinkSync(join(env.repo, "node_modules", "agent-chat"))).toBe(join(env.home, "Developer", "agent-chat"));
+	}, 20_000);
+
+	it("fails naming ~/Developer/agent-chat, and leaves no link, when it is not cloned", async () => {
+		const env = await skeleton({ baba: "repo", noAgentChat: true });
+		const result = await run(env);
+		expect(result.code).toBe(1);
+		expect(result.err).toContain(join(env.home, "Developer", "agent-chat"));
+		expect(existsSync(join(env.repo, "node_modules", "agent-chat"))).toBe(false);
 	}, 20_000);
 });
 
