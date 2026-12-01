@@ -95,6 +95,9 @@ How each repo reaches the other:
   - pi-config's `scripts/reviews_status.py`, built by the owner asks plan, calls agent-chat's `registry/` (Q4). It reaches agent-chat through the repo-local link `node_modules/agent-chat`, which pi-config's `bin/setup` creates.
   - `extensions/lib/owner-row.ts` runs the repo's `scripts/reviews_status.py` as a subprocess.
   - `bin/setup`'s settings-entry check (S3).
+
+> **Superseded for the registry (2026-12-01).** The registry move here (S6, S7, the `.agent-chat` link, tfd's side) is replaced by `agent-chat:work-orders/WO-owner-asks-registry.md`, which carries the owner's 2026-12-01 ruling that the registry's shared home is agent-chat (`agent-chat:work-orders/WO-chat-rooms.md` § Owner asks plan). tfd links agent-chat at `node_modules/agent-chat`, not `.agent-chat`. Read that order, not this section, for the registry.
+
 - **tfd → agent-chat, by hook.** `scripts/reviews_table.py` and `scripts/reviews_status.py` import agent-chat's `registry/` (S7). They reach it through the repo-local link `.agent-chat -> ~/Developer/agent-chat`, gitignored, which `scripts/setup.sh` creates in each clone and worktree.
 
 **Python hosts reach agent-chat through a link, resolved in one place.** No env var is added. tfd resolves the link only in `scripts/agent_chat.py`: it computes `<toplevel>/.agent-chat/registry`, fails hard naming that path when the link is missing or dangling, and puts it on `sys.path`. pi-config's registry hook does the same with `node_modules/agent-chat` in one module, built by the owner asks plan. A scratch clone repoints its own link, never the live one.
@@ -135,6 +138,8 @@ Rejected (Q1): moving pi-config's general helpers into agent-chat, injecting the
 
 ### Cutting the coupling
 
+> **Superseded for the registry (2026-12-01).** The registry move here (S6, S7, the `.agent-chat` link, tfd's side) is replaced by `agent-chat:work-orders/WO-owner-asks-registry.md`, which carries the owner's 2026-12-01 ruling that the registry's shared home is agent-chat (`agent-chat:work-orders/WO-chat-rooms.md` § Owner asks plan). tfd links agent-chat at `node_modules/agent-chat`, not `.agent-chat`. Read that order, not this section, for the registry.
+
 | Coupling | Owner | How the other side reaches it |
 |---|---|---|
 | `registerWaitSource`, `pendingWaits`, `_testClearWaitSources`, `Wait` (`extensions/lib/waits.ts`) | pi-config (checkpoint waits) | `pi-config/extensions/lib/waits.ts`. The registry lives on `globalThis` (`__pi_wait_sources_v1__`), which is what makes it work across pi's per-extension graphs. After row 9 leaves, row 5 of `checkpoint-waits.test.ts` (the subagent source) still pins the contract. |
@@ -159,6 +164,8 @@ It replaces the plain `rg`, which saw direct imports only. Its pinning rows are 
 
 ### How each runtime loads it
 
+> **Superseded for the registry (2026-12-01).** The registry move here (S6, S7, the `.agent-chat` link, tfd's side) is replaced by `agent-chat:work-orders/WO-owner-asks-registry.md`, which carries the owner's 2026-12-01 ruling that the registry's shared home is agent-chat (`agent-chat:work-orders/WO-chat-rooms.md` § Owner asks plan). tfd links agent-chat at `node_modules/agent-chat`, not `.agent-chat`. Read that order, not this section, for the registry.
+
 - **pi.**
   - S5 changes `settings.json` in one commit. The entry `extensions/chat/index.ts` becomes `~/Developer/agent-chat/extensions/chat/index.ts`, and `~/Developer/agent-chat/extensions/owner-asks/index.ts` is added. Both pi-config directories are deleted in the same commit, so nothing loads twice.
   - pi resolves `~` and absolute paths (pi `docs/settings.md` § Resources).
@@ -175,6 +182,8 @@ It replaces the plain `rg`, which saw direct imports only. Its pinning rows are 
   - The registry rows run as `python3 -m unittest discover -s registry/tests`. agent-chat's README names both runners as the full suite.
 
 ### Cross-repo test runs (Q2)
+
+> **Superseded for the registry (2026-12-01).** The registry move here (S6, S7, the `.agent-chat` link, tfd's side) is replaced by `agent-chat:work-orders/WO-owner-asks-registry.md`, which carries the owner's 2026-12-01 ruling that the registry's shared home is agent-chat (`agent-chat:work-orders/WO-chat-rooms.md` § Owner asks plan). tfd links agent-chat at `node_modules/agent-chat`, not `.agent-chat`. Read that order, not this section, for the registry.
 
 Q2 says "on the landing tip". The shared links cannot serve that: `~/Developer/agent-chat/node_modules/pi-config` and `~/Developer/pi-config` are live, through the statusLine, the extensions and chatd. **Never repoint the shared link.** S2 ships two commands instead, and both READMEs document them.
 
@@ -206,6 +215,8 @@ Q2 says "on the landing tip". The shared links cannot serve that: `~/Developer/a
 **tfd's history** arrives the same way in S6, from a fresh clone of tfd's pushed mainline: `--path scripts/reviews_status.py --path scripts/reviews_table.py --path-rename scripts/:registry/ --preserve-commit-hashes`, keeping that commit map too. It joins as a `--no-ff` merge with `--allow-unrelated-histories`, and that merge is the landing on the first-parent line.
 
 ### tfd side
+
+> **Superseded for the registry (2026-12-01).** The registry move here (S6, S7, the `.agent-chat` link, tfd's side) is replaced by `agent-chat:work-orders/WO-owner-asks-registry.md`, which carries the owner's 2026-12-01 ruling that the registry's shared home is agent-chat (`agent-chat:work-orders/WO-chat-rooms.md` § Owner asks plan). tfd links agent-chat at `node_modules/agent-chat`, not `.agent-chat`. Read that order, not this section, for the registry.
 
 **Generic, moving to agent-chat `registry/`.**
 - `registry_format.py`:
@@ -391,6 +402,8 @@ Each stage is one landing. Every claimed count is re-run at the landed tip.
   - Gate: see the session report. `~/Developer/agent-chat/bin/sibling-imports ~/Developer/pi-config agent-chat` stops naming `node_modules/agent-chat` until the owner asks plan links it, because pi-config imports nothing from agent-chat yet.
 
 **S6 — agent-chat: the registry import** (a tfd session).
+
+> **Superseded for the registry (2026-12-01).** The registry move here (S6, S7, the `.agent-chat` link, tfd's side) is replaced by `agent-chat:work-orders/WO-owner-asks-registry.md`, which carries the owner's 2026-12-01 ruling that the registry's shared home is agent-chat (`agent-chat:work-orders/WO-chat-rooms.md` § Owner asks plan). tfd links agent-chat at `node_modules/agent-chat`, not `.agent-chat`. Read that order, not this section, for the registry.
 - Run the tfd history import, then trim the imported files to `registry_format.py` and `ask_list.py`.
 - Move 38 rows of tfd's `tests/test_review_tooling.py` to `registry/tests/`, each still red when run alone under its mutation:
   - **29 parser rows**, `:119–333`, from `test_blank_line_ends_the_table` to `test_unknown_question_state_leaves_priority_unforced`. Mutations, by subject:
@@ -411,6 +424,8 @@ Each stage is one landing. Every claimed count is re-run at the landed tip.
 - Acceptance: the `--plain`, `--all --plain` and `--unanswered --plain` output of `ask_list`, through a reader over tfd's registry at one sha, is byte-identical to tfd's `scripts/reviews_status.py` (`diff`).
 
 **S7 — tfd: delegate to agent-chat** (a tfd session, after S6 lands and `~/Developer/agent-chat` exists on this box).
+
+> **Superseded for the registry (2026-12-01).** The registry move here (S6, S7, the `.agent-chat` link, tfd's side) is replaced by `agent-chat:work-orders/WO-owner-asks-registry.md`, which carries the owner's 2026-12-01 ruling that the registry's shared home is agent-chat (`agent-chat:work-orders/WO-chat-rooms.md` § Owner asks plan). tfd links agent-chat at `node_modules/agent-chat`, not `.agent-chat`. Read that order, not this section, for the registry.
 - `reviews_table.py` imports the format through `scripts/agent_chat.py`. `scripts/reviews_status.py` becomes the hook, passing `--unscheduled` through `views`. `rg -n 'Developer/agent-chat|\.agent-chat' scripts` hits only `agent_chat.py`, `setup.sh` and `test_with_agent_chat.sh`.
 - Delete the 38 moved rows. `:989` gains `ask_list`.
 - Fix the forward-doc pointer `docs/index.md:61`. Registry rows such as `process-controls.md:3336` are history and stay.
