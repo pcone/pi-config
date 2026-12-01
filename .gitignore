@@ -4,6 +4,8 @@ bin/*
 !bin/heavy_slot.py
 !bin/pre-push
 !bin/setup
+!bin/test-with-agent-chat
+!bin/sibling-couplings
 !bin/lib
 !bin/lib/*
 /sessions/
