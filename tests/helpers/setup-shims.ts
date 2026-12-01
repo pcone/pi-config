@@ -61,7 +61,7 @@ export async function run(env: { repo: string; home: string; bin: string }, extr
 	const path = [env.bin, "/usr/bin", "/bin", "/usr/sbin", "/sbin"].join(":");
 	const proc = Bun.spawn(["bash", join(env.repo, "bin", "setup")], {
 		cwd: env.repo,
-		env: { ...process.env, HOME: env.home, PATH: path, GLOBAL_MODULES: "", ...extraEnv },
+		env: { ...process.env, HOME: env.home, PATH: path, GLOBAL_MODULES: "", PI_CODING_AGENT_DIR: "", ...extraEnv },
 		stdout: "pipe",
 		stderr: "pipe",
 	});

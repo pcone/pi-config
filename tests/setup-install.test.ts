@@ -76,11 +76,13 @@ async function skeleton(opts: {
 	noNpm?: boolean;
 	/** Leave `extensions/node_modules` out, so the install has to run `bun install`. */
 	extensionsInstalled?: boolean;
+	/** Put the checkout in a clone outside `$HOME/Developer/pi-config`. Default: at that path. */
+	outside?: boolean;
 }): Promise<Skeleton> {
 	const root = await mkdtemp(join(tmpdir(), "pi-setup-"));
 	roots.push(root);
-	const repo = join(root, "repo");
 	const home = join(root, "home");
+	const repo = opts.outside ? join(root, "clone", "pi-config") : join(home, "Developer", "pi-config");
 	const bin = join(root, "bin");
 	const globalRoot = join(root, "npm-global", "@earendil-works");
 	await mkdir(join(repo, "bin"), { recursive: true });
@@ -265,6 +267,50 @@ describe("bin/setup — ~/.pi/agent links", () => {
 		expect(overridden.code).toBe(0);
 		expect(overridden.out).toContain(`Global pi: ${env.globalRoot}`);
 	}, 20_000);
+});
+
+describe("bin/setup — which checkout may link ~/.pi/agent", () => {
+	const linked = (path: string) => {
+		try {
+			lstatSync(path);
+			return true;
+		} catch {
+			return false;
+		}
+	};
+
+	it("makes no ~/.pi/agent link from a clone outside $HOME/Developer/pi-config, and still makes the repo-local links", async () => {
+		const env = await skeleton({ baba: "repo", outside: true });
+		const result = await run(env);
+		expect(result.code).toBe(0);
+		expect(result.out).toContain(`~/.pi/agent: not linked; ${env.repo} is not $HOME/Developer/pi-config`);
+		for (const name of AGENT_ENTRIES) expect(linked(join(env.home, ".pi", "agent", name))).toBe(false);
+		expect(lstatSync(join(env.repo, "node_modules", "@earendil-works", "pi-coding-agent")).isSymbolicLink()).toBe(true);
+	}, 20_000);
+
+	for (const outside of [false, true]) {
+		const where = outside ? "a clone outside $HOME/Developer/pi-config" : "$HOME/Developer/pi-config";
+		it(`links PI_CODING_AGENT_DIR when it names another target, from ${where}`, async () => {
+			const env = await skeleton({ baba: "repo", outside });
+			const agentDir = join(env.root, "agent-dir");
+			const result = await run(env, { PI_CODING_AGENT_DIR: agentDir });
+			expect(result.code).toBe(0);
+			for (const [name, source] of Object.entries(AGENT_LINKS)) {
+				expect(readlinkSync(join(agentDir, name))).toBe(join(env.repo, source));
+			}
+			expect(linked(join(env.home, ".pi", "agent", "settings.json"))).toBe(false);
+		}, 20_000);
+	}
+
+	for (const suffix of ["", "/../agent"]) {
+		it(`makes no link from a clone outside the home checkout when PI_CODING_AGENT_DIR is ~/.pi/agent${suffix}`, async () => {
+			const env = await skeleton({ baba: "repo", outside: true });
+			const result = await run(env, { PI_CODING_AGENT_DIR: `${env.home}/.pi/agent${suffix}` });
+			expect(result.code).toBe(0);
+			expect(result.out).toContain("~/.pi/agent: not linked");
+			for (const name of AGENT_ENTRIES) expect(linked(join(env.home, ".pi", "agent", name))).toBe(false);
+		}, 20_000);
+	}
 });
 
 describe("bin/setup — pre-push hook and pi.mainline", () => {
