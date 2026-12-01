@@ -1,7 +1,7 @@
 ---
 name: math-algo-oracle
 description: Stateless reasoning specialist for self-contained type system, algorithm, and discrete math questions in compiler development. Use when you have a fully specified question that can be answered WITHOUT repo exploration — type soundness arguments, algorithm correctness proofs, invariant analysis, edge case enumeration, complexity analysis, data structure selection. Read-only tools only. The caller names the files worth reading; the seat does not explore the repo to find context. Do NOT use for implementation or multi-step debugging.
-model: openrouter/deepseek/deepseek-v4-pro:xhigh
+model: opencode-go/deepseek-v4-pro:xhigh
 tools: read, grep, find, ls
 ---
 
