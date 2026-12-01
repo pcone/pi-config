@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { validateNextStepsOwnerState } from "../extensions/lib/owner-row.ts";
+import { childEnv } from "./helpers/subagent-env.ts";
 
 const REPO = join(import.meta.dir, "..");
 const SCRIPTS = join(REPO, "scripts");
@@ -49,12 +50,12 @@ function review(rows: string[]): string {
 }
 
 function script(root: string, name: string, args: string[] = []) {
-	return spawnSync("python3", [join(root, "scripts", name), ...args], { cwd: root, encoding: "utf8", timeout: 60_000 });
+	return spawnSync("python3", [join(root, "scripts", name), ...args], { cwd: root, encoding: "utf8", timeout: 60_000, env: childEnv() });
 }
 
 describe("registry_check.py", () => {
 	it("passes on this checkout's docs/reviews", () => {
-		const r = spawnSync("python3", [join(SCRIPTS, "registry_check.py")], { cwd: REPO, encoding: "utf8", timeout: 60_000 });
+		const r = spawnSync("python3", [join(SCRIPTS, "registry_check.py")], { cwd: REPO, encoding: "utf8", timeout: 60_000, env: childEnv() });
 		expect({ status: r.status, out: r.stdout + r.stderr }).toEqual({ status: 0, out: "" });
 	});
 
@@ -89,7 +90,7 @@ describe("registry_check.py", () => {
 
 describe("reviews_status.py", () => {
 	it("prints the model-route rows, MR1 and MR2, from this checkout", () => {
-		const r = spawnSync("python3", [join(SCRIPTS, "reviews_status.py"), "--plain"], { cwd: REPO, encoding: "utf8", timeout: 60_000 });
+		const r = spawnSync("python3", [join(SCRIPTS, "reviews_status.py"), "--plain"], { cwd: REPO, encoding: "utf8", timeout: 60_000, env: childEnv() });
 		expect(r.status).toBe(0);
 		expect(r.stdout).toMatch(/^docs\/reviews\/model-routes\.md  MR1  later  /m);
 		expect(r.stdout).toMatch(/^docs\/reviews\/model-routes\.md  MR2  later  /m);
