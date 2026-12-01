@@ -10,7 +10,7 @@
  *
  * The fetch-failure and never-returning-fetch rows put a `git` shim first on
  * PATH: async `execFile`/`execFileSync` see live `process.env` mutations (only
- * sync spawns get Bun's startup env snapshot — see tests/owner-asks.test.ts).
+ * sync spawns get Bun's startup env snapshot — see agent-chat:tests/owner-asks.test.ts).
  *
  * The rows after R9 are about the report and the shared fetch: the debug line,
  * print mode, a join into `owner-asks`' background fetch, a ctx that went stale
