@@ -7,6 +7,8 @@ date: 2026-08-13
 
 # Bug-triage peer
 
+**Superseded in part (015/54, owner 2026-12-01):** The one seat `bug-triage` is two seats, `bug-triage-tfd` and `bug-triage-tools`, each launched as `pi --name <seat>`. Each seat's room is `#<seat>`. The repo-to-seat table is `extensions/lib/triage-seats.ts`. The name trigger and the peer design below stand.
+
 **What:** A long-running session, launched `pi --name bug-triage`, that
 owns an intake queue for bugs in `main` — not regressions a session
 introduces in its own WIP (those each session fixes itself).

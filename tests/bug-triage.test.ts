@@ -150,7 +150,7 @@ describe("bug-triage role extension", () => {
 			for (const repo of Object.keys(TRIAGE_SEATS[seat].repos)) expect(content).toContain(repo);
 		}
 		const role = readFileSync(join(import.meta.dir, "..", "agents", "bug-triage.md"), "utf8");
-		expect(role).toContain("`chat_send` to `#bug-triage` with `thread` set to that id");
+		expect(role).toContain("`chat_send` to your room with `thread` set to that id");
 	});
 
 	it("appends a seat section carrying each repo's mainline, pin and clone", async () => {
