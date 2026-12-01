@@ -382,6 +382,14 @@ Each stage is one landing. Every claimed count is re-run at the landed tip.
   - After the push and the fast-forward, a new `pi` session lists the `chat_*` tools, and `chat_who` answers.
   - A Claude session's `bun ~/Developer/agent-chat/apps/chatd/cli.ts who --from <name>` answers.
 
+- **Landed 2026-12-01** (not pushed: the push waits on the step 6 gate). pi-config branch `s5`, two commits, shas in the session report.
+  - The freeze check against `b41c85f` found only `f10ac1a` and `2048a6d`, both ported (agent-chat `682f811`, `c4870eb`).
+  - 80 paths deleted; `settings.json` loads `~/Developer/agent-chat/extensions/{chat,owner-asks}/index.ts`. Nothing else in pi-config loaded `extensions/owner-asks`: pi auto-discovered it through the linked `extensions/` dir, so the explicit entry is what loads it now.
+  - Row 9 and the chat imports left `tests/checkpoint-waits.test.ts`. The hermeticity `billedFloor` went 5 → 4: the chat live rows file was one of the 5, and 11 files match the detector at the tip.
+  - Pointers use the `agent-chat:` form (`APPEND_SYSTEM.md:7,188`, README, `checkpoint-waits.md`, `seat-sync.md`, `owner-row.ts`, `decisions/external-tools/README.md`). `APPEND_SYSTEM.md.sec` is not touched: its sizes are stale against `APPEND_SYSTEM.md` and no tool reads it.
+  - Also changed: `docs/TODO.md` loses § Chat deferrals (agent-chat's TODO has it); README gains the `bin/sibling-imports` command line; `tests/setup-install.test.ts`'s two sibling-entry rows use a generic `~/Developer/sibling/extensions/ext/index.ts` so the acceptance `rg` holds.
+  - Gate: see the session report. `~/Developer/agent-chat/bin/sibling-imports ~/Developer/pi-config agent-chat` stops naming `node_modules/agent-chat` until the owner asks plan links it, because pi-config imports nothing from agent-chat yet.
+
 **S6 — agent-chat: the registry import** (a tfd session).
 - Run the tfd history import, then trim the imported files to `registry_format.py` and `ask_list.py`.
 - Move 38 rows of tfd's `tests/test_review_tooling.py` to `registry/tests/`, each still red when run alone under its mutation:
