@@ -356,6 +356,11 @@ Each stage is one landing. Every claimed count is re-run at the landed tip.
 **S4 — chatd switch** (operations, run by the session that has the owner's go-ahead; no repo change).
 - Acceptance: the step 5 checks of § Cut-over order.
 
+- **Done 2026-12-01.** pi-config's S3 is `2404dc8`. Two chat commits after `T` were ported to agent-chat before the switch:
+  - the `idle_prompt` change (pi-config `f10ac1a`, agent-chat `682f811`);
+  - the typing-order fix (pi-config `2048a6d`, agent-chat `c4870eb`).
+  The freeze check found only those two, and the files differ only in import specifiers. `ExecStart` names agent-chat, the start was clean, and all 8 sessions were back in `who` within 30 s. The unit from before the switch is kept at `~/Developer/notes/agent-chat-split/chatd.service.pi-config.bak`.
+
 **S5 — pi-config: delete and switch** (after the step 6 gate).
 - Run the freeze check.
 - Delete the 80 paths, and remove row 9 and the `checkpoint-waits.test.ts` chat imports.
