@@ -14,9 +14,16 @@ export interface TriageRepo {
 }
 
 export const TRIAGE_SEATS = {
-	"bug-triage": {
-		seatFile: "tfd:docs/seats/bug-triage.md",
+	"bug-triage-tfd": {
+		seatFile: "tfd:docs/seats/bug-triage-tfd.md",
 		repos: { tfd: { mainline: "origin/hamster", pin: "a failing `.cases` fixture", clone: "~/Developer/tfd-triage" } },
+	},
+	"bug-triage-tools": {
+		seatFile: "pi-config:docs/seats/bug-triage-tools.md",
+		repos: {
+			"agent-chat": { mainline: "origin/main", pin: "a failing bun test row", clone: "~/Developer/tools-triage/agent-chat" },
+			"pi-config": { mainline: "origin/main", pin: "a failing bun test row", clone: "~/Developer/tools-triage/pi-config" },
+		},
 	},
 } as const;
 
@@ -37,4 +44,17 @@ export function triageSeatOf(env: NodeJS.ProcessEnv = process.env, sessionName?:
 	if (!Object.hasOwn(TRIAGE_SEATS, name)) return undefined;
 	const key = name as TriageSeatName;
 	return { name: key, ...TRIAGE_SEATS[key] } as TriageSeat;
+}
+
+/**
+ * Where a bug in `repo` goes. A repo no seat covers goes to the owner by DM
+ * (015/54, owner 2026-12-01: Q1 (a)), so the caller must handle that value.
+ */
+export type TriageTarget = { kind: "room"; seat: TriageSeatName; room: string } | { kind: "owner-dm"; repo: string };
+
+export function triageRoomFor(repo: string): TriageTarget {
+	for (const seat of Object.keys(TRIAGE_SEATS) as TriageSeatName[]) {
+		if (Object.hasOwn(TRIAGE_SEATS[seat].repos, repo)) return { kind: "room", seat, room: `#${seat}` };
+	}
+	return { kind: "owner-dm", repo };
 }
