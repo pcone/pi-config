@@ -8,7 +8,8 @@
  * matching name must NOT activate the role.
  */
 import { describe, it, expect } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import bugTriageExt from "../extensions/bug-triage";
 import { TRIAGE_SEATS, triageRoomFor, triageSeatOf } from "../extensions/lib/triage-seats";
@@ -156,6 +157,24 @@ describe("bug-triage role extension", () => {
 			return s.beforeAgentStart();
 		});
 		expect(tfdOut?.systemPrompt).toContain("- tfd: mainline `origin/hamster`; pin: a failing `.cases` fixture; clone `~/Developer/tfd-triage`.");
+	});
+
+	it("a seat whose role file is missing fails loudly, naming the file", async () => {
+		const agentDir = mkdtempSync(join(tmpdir(), "bug-triage-noRole-"));
+		await withEnv({ PI_CODING_AGENT_DIR: agentDir }, async () => {
+			const s = session(TFD);
+			await s.start();
+			await expect(s.beforeAgentStart()).rejects.toThrow(`bug-triage: cannot read the role file ${agentDir}/agents/bug-triage.md`);
+		});
+	});
+
+	it("a session without a seat sets no status tag", async () => {
+		await withEnv({}, async () => {
+			const s = session("refactor-auth");
+			await s.start();
+			// toEqual([]) also passes for [undefined], so pin the call count.
+			expect(s.statuses).toHaveLength(0);
+		});
 	});
 
 	it("a /name rename to a seat name arms the kickoff and sets the tag", async () => {

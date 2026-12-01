@@ -38,26 +38,21 @@ const ROLE_FILE = "agents/bug-triage.md";
 
 let cache: { mtimeMs: number; content: string } | undefined;
 
-/** Read the role file, cached by mtime so edits apply live. undefined when missing/empty. */
-function readRole(): string | undefined {
+/** Read the role file, cached by mtime so edits apply live. Throws when it is missing or empty: a seat without its role is an error. */
+function readRole(): string {
 	const filePath = `${getAgentDir()}/${ROLE_FILE}`;
 	let mtimeMs: number;
-	try {
-		mtimeMs = statSync(filePath).mtimeMs;
-	} catch {
-		cache = undefined;
-		return undefined;
-	}
-	if (cache && cache.mtimeMs === mtimeMs) return cache.content || undefined;
 	let content: string;
 	try {
+		mtimeMs = statSync(filePath).mtimeMs;
+		if (cache && cache.mtimeMs === mtimeMs) return cache.content;
 		content = readFileSync(filePath, "utf-8").trim();
-	} catch {
-		cache = undefined;
-		return undefined;
+	} catch (cause) {
+		throw new Error(`bug-triage: cannot read the role file ${filePath}`, { cause });
 	}
-	cache = content ? { mtimeMs, content } : undefined;
-	return content || undefined;
+	if (!content) throw new Error(`bug-triage: the role file ${filePath} is empty`);
+	cache = { mtimeMs, content };
+	return content;
 }
 
 function seatSection(seat: TriageSeat): string {
@@ -83,13 +78,18 @@ const SEAT_NAMES = Object.keys(TRIAGE_SEATS) as TriageSeatName[];
 
 export default function bugTriageExt(pi: ExtensionAPI): void {
 	let pendingKickoff = false;
+	// Whether this session shows a seat tag. Clearing the tag only when we set it
+	// leaves the "role" status key alone on every other session.
+	let tagged = false;
 
 	const activate = (ctx: { ui: { setStatus(key: string, text: string | undefined): void; theme: { fg(c: string, s: string): string } } }, seat: TriageSeat | undefined) => {
 		if (seat) {
 			ctx.ui.setStatus("role", ctx.ui.theme.fg("warning", `[${seat.name}]`));
+			tagged = true;
 			pendingKickoff = true;
-		} else {
+		} else if (tagged) {
 			ctx.ui.setStatus("role", undefined);
+			tagged = false;
 			pendingKickoff = false;
 		}
 	};
@@ -124,13 +124,13 @@ export default function bugTriageExt(pi: ExtensionAPI): void {
 	pi.on("before_agent_start", async (event) => {
 		const seat = triageSeatOf(process.env, pi.getSessionName());
 		if (!seat) return;
-		const role = readRole();
-		const out: { systemPrompt?: string; message?: unknown } = {};
-		if (role) out.systemPrompt = `${event.systemPrompt}\n\n${role}\n\n${seatSection(seat)}`;
+		const out: { systemPrompt: string; message?: unknown } = {
+			systemPrompt: `${event.systemPrompt}\n\n${readRole()}\n\n${seatSection(seat)}`,
+		};
 		if (pendingKickoff) {
 			out.message = { customType: "bug-triage-kickoff", content: kickoffFor(seat), display: false };
 			pendingKickoff = false;
 		}
-		return Object.keys(out).length ? out : undefined;
+		return out;
 	});
 }
