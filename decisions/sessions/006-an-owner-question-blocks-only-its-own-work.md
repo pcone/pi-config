@@ -20,10 +20,11 @@ question, and a seat never reports itself blocked because one item waits.
 reviewed, a live bug unfixed, and unrelated queue items untouched, all for a question one message had
 asked.
 
-**What it does not settle.** Whether a session may answer a question the owner has left open in a way
-that changes user-facing surface — the surface ask (`# Global instructions`, "New public surface needs
-an ask") still stops at the owner. A stop-report marked `PLAN MISMATCH` still lands nothing
-(`## Landing work`, *Stop-reports*): the work order's own answer is what that item needs.
+**What it does not settle.** A decision the surface ask owns (`# Global instructions`, "New public
+surface needs an ask") — a new API, CLI flag, config key, tool or language syntax — still needs the
+owner's answer before that item proceeds: the rule suspends the item, never the gate, and the seat
+carries on with the rest. A `PLAN MISMATCH` stop-report works the same way (`## Landing work`,
+*Stop-reports*): its order lands nothing until the answer arrives.
 
 **Reading of the recorder's:** "in parallel" covers the session's own other items as well as other
 seats. A question that gates *every* item in a repo (a spec authority ruling for a landed mechanism)
