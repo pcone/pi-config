@@ -14,6 +14,16 @@ DEFAULT_SESSIONS = os.path.join(os.path.expanduser("~"), ".pi", "agent", "sessio
 Entry = namedtuple("Entry", "path sid entry")
 
 
+def entry_day(timestamp):
+    """UTC day, `YYYY-MM-DD`, of an entry timestamp; "" when the entry has none."""
+    return (timestamp or "")[:10]
+
+
+def in_window(day, since, until):
+    """Whether `day` lies in [since, until]. A None bound is open."""
+    return (since is None or day >= since) and (until is None or day <= until)
+
+
 def session_id_from_filename(filename):
     """`<iso-timestamp>_<session-id>.jsonl` -> session id."""
     base = filename[: -len(".jsonl")]

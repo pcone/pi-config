@@ -192,11 +192,6 @@ def read_turns(sessions_dir):
     return [_finish(t) for t in turns]
 
 
-def _in_window(start, since, until):
-    day = start[:10]
-    return (since is None or day >= since) and (until is None or day <= until)
-
-
 def build(sessions_dir, since=None, until=None):
     """The document `--json` prints, for the turns whose start day is in [since, until]."""
     by_kind = {k: {"turns": 0, "requests": 0, "input": 0, "cache_read": 0, "output": 0,
@@ -206,7 +201,7 @@ def build(sessions_dir, since=None, until=None):
     owner_messages = []
     turns = []
     for t in read_turns(sessions_dir):
-        if not _in_window(t["start"], since, until):
+        if not session_log.in_window(session_log.entry_day(t["start"]), since, until):
             continue
         b = by_kind[t["kind"]]
         tokens = t["input"] + t["cache_read"] + t["output"]

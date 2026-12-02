@@ -469,11 +469,11 @@ def scan_sessions(sessions_dir, since, until, q):
         spellings[canon].add(raw_model or canon)
         routes[canon].add(provider)
         ts = entry.get("timestamp") or ""
-        day = ts[:10]
+        day = session_log.entry_day(ts)
         if len(day) != 10:
             q["bad_timestamps"] += 1
             continue
-        if day < since or day > until:
+        if not session_log.in_window(day, since, until):
             continue
         inp = usage.get("input") or 0
         out = usage.get("output") or 0
