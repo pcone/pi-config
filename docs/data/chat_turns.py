@@ -88,8 +88,13 @@ def _user_text(ent, msg):
     if isinstance(content, str):
         return content
     if isinstance(content, list):
-        return "\n".join(b.get("text", "") for b in content
-                         if isinstance(b, dict) and b.get("type") == "text")
+        texts = []
+        for block in content:
+            if isinstance(block, dict) and block.get("type") == "text":
+                if not isinstance(block.get("text"), str):
+                    raise DataError(f"{ent.path}: user text block has no string text")
+                texts.append(block["text"])
+        return "\n".join(texts)
     raise DataError(f"{ent.path}: user message content is neither a string nor a list")
 
 
