@@ -18,7 +18,8 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import checkpointFactory from "../extensions/checkpoint.ts";
+import checkpointFactory, { type CheckpointOptions } from "../extensions/checkpoint.ts";
+import { REGISTRY_TIMEOUT_MS } from "../extensions/lib/owner-row.ts";
 import { PI_SUBAGENT_META_DIR_ENV } from "../extensions/lib/subagent-state.ts";
 import { childEnv, setEnvForRow } from "./helpers/subagent-env.ts";
 
@@ -141,6 +142,7 @@ function writeRunning(sid: string, branch = `pi-subagent-${sid.slice(-12)}`) {
 async function runCheckpoint(
 	params: Record<string, unknown>,
 	cwd = dir,
+	options: CheckpointOptions = {},
 ): Promise<{
 	text: string;
 	isError?: boolean;
@@ -149,7 +151,7 @@ async function runCheckpoint(
 	notifications: Array<{ message: string; level: string }>;
 }> {
 	const { pi, tools, handlers } = createPiStub();
-	checkpointFactory(pi);
+	checkpointFactory(pi, options);
 	const { ctx, compactions, notifications } = createCtxStub(cwd);
 	const res = await tools
 		.get("checkpoint")
@@ -396,16 +398,21 @@ describe("R6 registry existence (repo with scripts/reviews_status.py)", () => {
 		expect(out.notifications.some((n) => n.level === "warning" && n.message.includes("exited 3"))).toBe(true);
 	});
 
-	// Costs the script's own budget (20s) — the only way to observe a real
-	// spawnSync timeout; the row budgets 60s for it.
+	// A short budget makes the script's sleep outlive spawnSync's timeout.
 	it("degrades loudly — non-blocking — when the registry script times out", async () => {
 		const repo = makeRegistryRepo("import time\ntime.sleep(120)\n");
-		const out = await runCheckpoint({ nextSteps: "The owner approved the row (known.md#K1)." }, repo);
+		const out = await runCheckpoint({ nextSteps: "The owner approved the row (known.md#K1)." }, repo, {
+			registryTimeoutMs: 200,
+		});
 
 		expect(out.isError).toBeFalsy();
 		expect(out.text).toContain("R6 warning");
 		expect(out.text).toContain("scripts/reviews_status.py");
-		expect(out.text).toContain("timed out after 20s");
+		expect(out.text).toContain("timed out after 0.2s");
 		expect(out.notifications.some((n) => n.level === "warning" && n.message.includes("timed out"))).toBe(true);
-	}, 60_000);
+	});
+
+	it("keeps the production registry budget at 20s", () => {
+		expect(REGISTRY_TIMEOUT_MS).toBe(20_000);
+	});
 });

@@ -267,7 +267,7 @@ function repoRoot(cwd: string): string | null {
 }
 
 /** The registry script's own budget, well past any sane run of it. */
-const REGISTRY_TIMEOUT_MS = 20_000;
+export const REGISTRY_TIMEOUT_MS = 20_000;
 
 /**
  * R6, existence half: `nextSteps` owner-state paragraphs must cite a row the
@@ -280,11 +280,14 @@ const REGISTRY_TIMEOUT_MS = 20_000;
  * degrades with a `warning` naming the script and the failure, never silently
  * (f4f7d50 — no fallback on an observed failure).
  *
+ * `timeoutMs` is the script's budget; it defaults to REGISTRY_TIMEOUT_MS.
+ *
  * @for-testing-only — pure over an injected script path when `opts.root` is set
  */
 export function validateNextStepsOwnerState(
 	nextSteps: string,
 	cwd: string,
+	timeoutMs: number = REGISTRY_TIMEOUT_MS,
 ): { ok: true; warning?: string } | { ok: false; error: string } {
 	const form = validateOwnerStateProse(nextSteps);
 	if (!form.ok) return form;
@@ -309,13 +312,13 @@ export function validateNextStepsOwnerState(
 		const out = spawnSync("python3", [script, "--all", "--plain"], {
 			cwd: root,
 			encoding: "utf8",
-			timeout: REGISTRY_TIMEOUT_MS,
+			timeout: timeoutMs,
 		});
 		if (out.error) {
 			const timedOut = (out.error as NodeJS.ErrnoException).code === "ETIMEDOUT";
 			return degraded(
 				timedOut
-					? `timed out after ${REGISTRY_TIMEOUT_MS / 1000}s`
+					? `timed out after ${timeoutMs / 1000}s`
 					: `could not be run (${out.error.message})`,
 			);
 		}

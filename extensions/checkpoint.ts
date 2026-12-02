@@ -322,8 +322,9 @@ function composeSummary(sections: ReadonlyArray<string>): string {
 function checkOwnerState(
 	nextSteps: string,
 	cwd: string,
+	registryTimeoutMs: number | undefined,
 ): { error?: ToolError; warning?: string } {
-	const verdict = validateNextStepsOwnerState(nextSteps, cwd);
+	const verdict = validateNextStepsOwnerState(nextSteps, cwd, registryTimeoutMs);
 	if (verdict.ok) return { warning: verdict.warning };
 	return { error: toolError(verdict.error) };
 }
@@ -395,6 +396,7 @@ async function prepareCheckpoint(
 	params: CheckpointParams,
 	ctx: ExtensionContext,
 	options: PreambleOptions,
+	registryTimeoutMs: number | undefined,
 ): Promise<PreambleResult> {
 	const fieldProblems = validateSummaryFields(params.summary);
 	if (fieldProblems.length > 0) {
@@ -416,7 +418,7 @@ async function prepareCheckpoint(
 
 	// Argument shape first: the R6 verdict (refusal or warning) goes on the tool
 	// result, so it must not sit behind an early `return`.
-	const ownerState = checkOwnerState(params.nextSteps ?? "", ctx.cwd);
+	const ownerState = checkOwnerState(params.nextSteps ?? "", ctx.cwd, registryTimeoutMs);
 	if (ownerState.error) return { ok: false, error: ownerState.error };
 	if (ownerState.warning) safeNotify(ctx, ownerState.warning, "warning");
 
@@ -682,7 +684,12 @@ async function archiveSession(
 // Extension
 // ---------------------------------------------------------------------------
 
-export default function (pi: ExtensionAPI) {
+/** Test seam: the R6 registry script's budget. Unset, the production default applies. */
+export interface CheckpointOptions {
+	registryTimeoutMs?: number;
+}
+
+export default function (pi: ExtensionAPI, options: CheckpointOptions = {}) {
 	// The wait surface (`wait_for`, the restart announcement) lives with the
 	// store it writes; this file owns only what a checkpoint does with a wait.
 	registerWaitSurface(pi);
@@ -919,7 +926,7 @@ export default function (pi: ExtensionAPI) {
 				tool: "checkpoint",
 				refusalVerb: "compacted",
 				gitCwd: ctx.cwd,
-			});
+			}, options.registryTimeoutMs);
 			if (!prepared.ok) return prepared.error;
 			const { summary, next, continuation, waits, tokens, git, relevantPaths, contextWindow, summaryFields, inFlight, warning } =
 				prepared;
@@ -1054,7 +1061,7 @@ export default function (pi: ExtensionAPI) {
 					if (!targetStat.isDirectory()) return toolError(`not a directory: ${params.newCwd}`);
 					return undefined;
 				},
-			});
+			}, options.registryTimeoutMs);
 			if (!prepared.ok) return prepared.error;
 			const { summary, next, continuation, waits, tokens, git, relevantPaths, contextWindow, summaryFields, inFlight, warning } =
 				prepared;
