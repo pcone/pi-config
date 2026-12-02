@@ -6,10 +6,10 @@ status: active
 
 Owner questions on the model routes. The item table is the list; each open item has a block under its id.
 
-| id | priority | item | question-state | impl-state | ruled | revisit |
-|----|----------|------|----------------|------------|-------|---------|
-| MR1 | later | Flash route `max_tokens`: cap at 8k (A), no cap (B), or cap with a 402 naming the balance (C)? (C) | open | not-started | — | — |
-| MR2 | later | On a `429`: a bounded jittered retry (A), no retry (B), or a retry only when `Retry-After` is at most 60 s (C)? (C) | open | not-started | — | — |
+| id | priority | item | question-state | impl-state | ruled | revisit | asked-by |
+|----|----------|------|----------------|------------|-------|---------|--------|
+| MR1 | later | Flash route `max_tokens`: cap at 8k (A), no cap (B), or cap with a 402 naming the balance (C)? (C) | open | not-started | — | — | pi-01a18bfd-6d15-71e2-8aca-ce95f67d87ae |
+| MR2 | later | On a `429`: a bounded jittered retry (A), no retry (B), or a retry only when `Retry-After` is at most 60 s (C)? (C) | open | not-started | — | — | pi-01a18bfd-6d15-71e2-8aca-ce95f67d87ae |
 
 ## MR1
 
