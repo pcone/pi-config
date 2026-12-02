@@ -74,6 +74,8 @@ import subprocess
 import sys
 from collections import Counter, defaultdict, namedtuple
 
+import session_log
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(os.path.dirname(HERE))
 AGENTS_DIR = os.path.join(REPO_ROOT, "agents")
@@ -81,7 +83,6 @@ SETTINGS_PATH = os.path.join(REPO_ROOT, "settings.json")
 FLEET_MODEL_TS = os.path.join(REPO_ROOT, "extensions", "lib", "fleet-model.ts")
 TESTDATA = os.path.join(HERE, "testdata", "seat_burn")
 
-DEFAULT_SESSIONS = os.path.join(os.path.expanduser("~"), ".pi", "agent", "sessions")
 DEFAULT_META_DIR = "/tmp"
 DEFAULT_WINDOW_DAYS = 45
 
@@ -379,12 +380,6 @@ def load_meta(meta_dir, q):
     return meta
 
 
-def session_id_from_filename(filename):
-    """`<iso-timestamp>_<session-id>.jsonl` -> session id."""
-    base = filename[: -len(".jsonl")]
-    return base.split("_", 1)[1] if "_" in base else base
-
-
 # --------------------------------------------------------------------------
 # Session-log scan
 # --------------------------------------------------------------------------
@@ -413,119 +408,85 @@ def latest_day(sessions_dir):
 def scan_sessions(sessions_dir, since, until, q):
     """All assistant messages with usage inside [since, until] (UTC days).
 
-    Tolerates the whole real corpus shape: entry types session/model_change/
-    thinking_level_change/message/custom/custom_message/compaction/session_info,
-    `*.pre-*` backups, and unknown/unparseable lines (counted, never fatal).
+    Entries come from `session_log.iter_entries`, which tolerates the whole real
+    corpus shape (`*.pre-*` backups, unknown entry types, bad lines, replayed ids).
     """
     recs = []
     spellings = defaultdict(set)   # canonical -> recorded spellings (whole scan)
     routes = defaultdict(set)      # canonical -> providers (whole scan)
-    for dirpath, dirnames, filenames in os.walk(sessions_dir):
-        dirnames.sort()
-        for name in sorted(filenames):
-            if ".pre-" in name:
-                q["files_skipped_pre"] += 1
-                continue
-            if not name.endswith(".jsonl"):
-                continue
-            q["files_scanned"] += 1
-            sid = session_id_from_filename(name)
+    cur_path = None
+    for path, sid, entry in session_log.iter_entries(sessions_dir, q):
+        if path != cur_path:
+            # Per-file state: a new session file starts with no model, level or seat.
+            cur_path = path
             is_sub = sid.startswith("subagent-")
-            seen_ids = set()
             level = None
             cur_model = None
             cur_provider = None
-            try:
-                fh = open(os.path.join(dirpath, name), encoding="utf-8", errors="replace")
-            except OSError:
-                q["files_unreadable"] += 1
-                continue
-            with fh:
-                for line in fh:
-                    line = line.strip()
-                    if not line:
-                        continue
-                    try:
-                        entry = json.loads(line)
-                    except ValueError:
-                        q["bad_lines"] += 1
-                        continue
-                    if not isinstance(entry, dict):
-                        q["bad_lines"] += 1
-                        continue
-                    etype = entry.get("type")
-                    q["entries_by_type"][str(etype)] += 1
-                    if etype == "thinking_level_change":
-                        level = entry.get("thinkingLevel")
-                        continue
-                    if etype == "model_change":
-                        cur_model = entry.get("modelId")
-                        cur_provider = entry.get("provider")
-                        continue
-                    if etype != "message":
-                        continue
-                    msg = entry.get("message")
-                    if not isinstance(msg, dict) or msg.get("role") != "assistant":
-                        continue
-                    entry_id = entry.get("id")
-                    if entry_id:
-                        # Replay/branching duplicates one entry id 2-4x; the
-                        # first copy wins and the rest are data-quality noise.
-                        if entry_id in seen_ids:
-                            q["dup_ids_dropped"] += 1
-                            continue
-                        seen_ids.add(entry_id)
-                    usage = msg.get("usage")
-                    if not isinstance(usage, dict) or not any(
-                        k in usage for k in ("input", "output", "cacheRead",
-                                             "cacheWrite", "totalTokens")
-                    ):
-                        q["no_usage"] += 1
-                        continue
-                    total = usage.get("totalTokens")
-                    if total is None:
-                        q["no_total_tokens"] += 1
-                        continue
-                    raw_model = msg.get("model") or cur_model
-                    canon = canonical_model(raw_model)
-                    # Provider order: the message envelope (always present in the
-                    # real corpus), then the last model_change, then a routing
-                    # prefix on the model id.
-                    provider = msg.get("provider")
-                    if not provider:
-                        q["messages_without_provider"] += 1
-                        if cur_provider:
-                            provider = cur_provider
-                            q["provider_from_model_change"] += 1
-                        elif raw_model and "/" in raw_model:
-                            provider = raw_model.split("/", 1)[0]
-                            q["provider_from_prefix"] += 1
-                        else:
-                            provider = "unknown"
-                            q["provider_unknown"] += 1
-                    # The spelling inventory describes the whole corpus, so it is
-                    # recorded before the window filter drops the record.
-                    spellings[canon].add(raw_model or canon)
-                    routes[canon].add(provider)
-                    ts = entry.get("timestamp") or ""
-                    day = ts[:10]
-                    if len(day) != 10:
-                        q["bad_timestamps"] += 1
-                        continue
-                    if day < since or day > until:
-                        continue
-                    inp = usage.get("input") or 0
-                    out = usage.get("output") or 0
-                    cr = usage.get("cacheRead") or 0
-                    cw = usage.get("cacheWrite") or 0
-                    if total != inp + out + cr + cw:
-                        q["total_mismatch"] += 1
-                    cost = usage.get("cost")
-                    recorded = None
-                    if isinstance(cost, dict) and isinstance(cost.get("total"), (int, float)):
-                        recorded = float(cost["total"])
-                    recs.append(Rec(sid, is_sub, day, ts, canon, raw_model, provider,
-                                    inp, out, cr, cw, int(total), recorded, level))
+        etype = entry.get("type")
+        if etype == "thinking_level_change":
+            level = entry.get("thinkingLevel")
+            continue
+        if etype == "model_change":
+            cur_model = entry.get("modelId")
+            cur_provider = entry.get("provider")
+            continue
+        if etype != "message":
+            continue
+        msg = entry.get("message")
+        if not isinstance(msg, dict) or msg.get("role") != "assistant":
+            continue
+        usage = msg.get("usage")
+        if not isinstance(usage, dict) or not any(
+            k in usage for k in ("input", "output", "cacheRead",
+                                 "cacheWrite", "totalTokens")
+        ):
+            q["no_usage"] += 1
+            continue
+        total = usage.get("totalTokens")
+        if total is None:
+            q["no_total_tokens"] += 1
+            continue
+        raw_model = msg.get("model") or cur_model
+        canon = canonical_model(raw_model)
+        # Provider order: the message envelope (always present in the
+        # real corpus), then the last model_change, then a routing
+        # prefix on the model id.
+        provider = msg.get("provider")
+        if not provider:
+            q["messages_without_provider"] += 1
+            if cur_provider:
+                provider = cur_provider
+                q["provider_from_model_change"] += 1
+            elif raw_model and "/" in raw_model:
+                provider = raw_model.split("/", 1)[0]
+                q["provider_from_prefix"] += 1
+            else:
+                provider = "unknown"
+                q["provider_unknown"] += 1
+        # The spelling inventory describes the whole corpus, so it is
+        # recorded before the window filter drops the record.
+        spellings[canon].add(raw_model or canon)
+        routes[canon].add(provider)
+        ts = entry.get("timestamp") or ""
+        day = session_log.entry_day(ts)
+        if len(day) != 10:
+            q["bad_timestamps"] += 1
+            continue
+        if not session_log.in_window(day, since, until):
+            continue
+        inp = usage.get("input") or 0
+        out = usage.get("output") or 0
+        cr = usage.get("cacheRead") or 0
+        cw = usage.get("cacheWrite") or 0
+        if total != inp + out + cr + cw:
+            q["total_mismatch"] += 1
+        cost = usage.get("cost")
+        recorded = None
+        if isinstance(cost, dict) and isinstance(cost.get("total"), (int, float)):
+            recorded = float(cost["total"])
+        recs.append(Rec(sid, is_sub, day, ts, canon, raw_model, provider,
+                        inp, out, cr, cw, int(total), recorded, level))
     return recs, spellings, routes
 
 
@@ -1119,8 +1080,8 @@ def main(argv=None, signature_table=None):
                          f"{DEFAULT_WINDOW_DAYS} days before the latest entry")
     ap.add_argument("--until", metavar="YYYY-MM-DD",
                     help="last day (UTC) of the window; default: today")
-    ap.add_argument("--sessions-dir", default=DEFAULT_SESSIONS,
-                    help=f"pi session log root (default: {DEFAULT_SESSIONS})")
+    ap.add_argument("--sessions-dir", default=session_log.DEFAULT_SESSIONS,
+                    help=f"pi session log root (default: {session_log.DEFAULT_SESSIONS})")
     ap.add_argument("--meta-dir", default=DEFAULT_META_DIR,
                     help="subagent spawn-record dir (default: /tmp — where "
                          "extensions/subagent-async writes its meta.json files); "
@@ -1388,7 +1349,7 @@ def selftest():
     def case12():
         # Row 12 (real-log smoke run): the default window always covers the
         # newest entry, so it has data whenever the corpus exists at all.
-        if not os.path.isdir(DEFAULT_SESSIONS):
+        if not os.path.isdir(session_log.DEFAULT_SESSIONS):
             print("SKIP 12 real-log smoke run — NOT a pass: no session logs "
                   "on this host (matrix row 12 needs the live corpus)")
             return

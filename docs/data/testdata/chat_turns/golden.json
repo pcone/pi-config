@@ -1,0 +1,168 @@
+{
+ "by_kind": {
+  "direct": {
+   "acted": 0,
+   "cache_read": 3300,
+   "input": 180,
+   "no_action": 0,
+   "output": 35,
+   "posted": 1,
+   "requests": 3,
+   "tokens_per_posted_turn": 3515.0,
+   "tokens_per_turn": 3515.0,
+   "turns": 1
+  },
+  "none": {
+   "acted": 0,
+   "cache_read": 1100,
+   "input": 50,
+   "no_action": 1,
+   "output": 6,
+   "posted": 0,
+   "requests": 2,
+   "tokens_per_posted_turn": null,
+   "tokens_per_turn": 1156.0,
+   "turns": 1
+  },
+  "room": {
+   "acted": 1,
+   "cache_read": 630,
+   "input": 105,
+   "no_action": 0,
+   "output": 16,
+   "posted": 1,
+   "requests": 4,
+   "tokens_per_posted_turn": 683.0,
+   "tokens_per_turn": 375.5,
+   "turns": 2
+  },
+  "thread": {
+   "acted": 0,
+   "cache_read": 0,
+   "input": 20,
+   "no_action": 2,
+   "output": 2,
+   "posted": 0,
+   "requests": 4,
+   "tokens_per_posted_turn": null,
+   "tokens_per_turn": 11.0,
+   "turns": 2
+  }
+ },
+ "errors": {
+  "after_error": {
+   "direct": 0,
+   "none": 0,
+   "room": 0,
+   "thread": 3
+  },
+  "by_status": {
+   "429": {
+    "direct": 0,
+    "none": 0,
+    "room": 0,
+    "thread": 1
+   },
+   "502": {
+    "direct": 0,
+    "none": 0,
+    "room": 0,
+    "thread": 1
+   },
+   "other": {
+    "direct": 0,
+    "none": 0,
+    "room": 1,
+    "thread": 0
+   }
+  }
+ },
+ "owner_messages": [
+  {
+   "session": "c0a00001-0000-0000-0000-000000000001",
+   "text": "hi from owner",
+   "time": "2026-05-01T10:01:00.000Z"
+  }
+ ],
+ "schema": 1,
+ "turns": [
+  {
+   "after_error": 0,
+   "cache_read": 3300,
+   "error_statuses": [],
+   "input": 180,
+   "kind": "direct",
+   "outcome": "posted",
+   "output": 35,
+   "requests": 3,
+   "session": "c0a00001-0000-0000-0000-000000000001",
+   "start": "2026-05-01T10:01:00.000Z"
+  },
+  {
+   "after_error": 0,
+   "cache_read": 1100,
+   "error_statuses": [],
+   "input": 50,
+   "kind": "none",
+   "outcome": "no_action",
+   "output": 6,
+   "requests": 2,
+   "session": "c0a00001-0000-0000-0000-000000000001",
+   "start": "2026-05-01T10:30:00.000Z"
+  },
+  {
+   "after_error": 1,
+   "cache_read": 0,
+   "error_statuses": [
+    "429"
+   ],
+   "input": 10,
+   "kind": "thread",
+   "outcome": "no_action",
+   "output": 1,
+   "requests": 2,
+   "session": "c0a00001-0000-0000-0000-000000000001",
+   "start": "2026-05-01T11:00:00.000Z"
+  },
+  {
+   "after_error": 0,
+   "cache_read": 0,
+   "error_statuses": [
+    "other"
+   ],
+   "input": 60,
+   "kind": "room",
+   "outcome": "acted",
+   "output": 8,
+   "requests": 2,
+   "session": "c0a00001-0000-0000-0000-000000000001",
+   "start": "2026-05-01T11:30:00.000Z"
+  },
+  {
+   "after_error": 2,
+   "cache_read": 0,
+   "error_statuses": [
+    "502"
+   ],
+   "input": 10,
+   "kind": "thread",
+   "outcome": "no_action",
+   "output": 1,
+   "requests": 2,
+   "session": "c0a00001-0000-0000-0000-000000000001",
+   "start": "2026-05-01T12:00:00.000Z"
+  },
+  {
+   "after_error": 0,
+   "cache_read": 630,
+   "error_statuses": [],
+   "input": 45,
+   "kind": "room",
+   "outcome": "posted",
+   "output": 8,
+   "requests": 2,
+   "session": "c0a00002-0000-0000-0000-000000000002",
+   "start": "2026-05-02T23:50:00.000Z"
+  }
+ ]
+}
