@@ -80,6 +80,22 @@ fetch-url and kagi-search save large pages / search responses under `~/.pi/tmp/<
 - **`checkpoint_fork(newCwd, summary{…same schema…}, nextSteps?, continue?, relevantPaths?)`** — Stage a fork into `newCwd` (must exist; the switch happens on the next `/go`): archive the source session (meta binds the *source* cwd's git ref and records `newCwd`), create a session file in the target cwd with the rendered summary as its initial context, and inject `relevantPaths` (read from the source cwd) into the new session. A pending manual wait travels with it, written as a `checkpoint-wait` entry on the new session's branch (decision `checkpoint/003`, ruling 4); derived waits do not, since each belongs to a process and a source. Nothing is written to the old session.
 - **`bin/heavy -- <cmd> [args…]`** — Run a command holding one of `HEAVY_SLOTS` (default 1) machine-wide slots under `~/.cache/heavy-slots/`, waiting while all are held (decision `external-tools/010`). `bin/heavy_slot.py` is the same `slot()` as an importable module.
 
+## Compaction
+
+Three handlers, one per kind of compaction:
+
+- Threshold, overflow and `/compact` (`extensions/compaction-model.ts`): the fleet model at `:low` writes the summary. A checkpoint marker yields to `checkpoint.ts`.
+- Checkpoint (`extensions/checkpoint.ts`): the summary is the authored fields verbatim, then the machine block. No model writes it (`decisions/checkpoint/005`).
+- Subagent: the first user message is appended verbatim under `## Brief (first user message, verbatim)`, after the summary or after the machine block. A subagent is a session with `PI_IS_SUBAGENT=1`.
+
+Settings (`settings.json`, `compaction`): `keepRecentTokens` is 50,000 for every session. Each fleet route sets `reserveTokens` so that compaction starts at 220,000 tokens (`window − reserveTokens`).
+
+A subagent compaction that cannot run (no fleet model, auth failure, a fleet call that errors) or has no user message is cancelled, with a notice naming the cause. Pi's default summariser never runs for a subagent. A cancelled threshold compaction is retried on each request above 220,000 tokens, so a fleet outage grows the context until overflow ends the run. A seat's failure paths fall back to pi's default summariser.
+
+`bun test` loads `.env.test`, which sets `PI_IS_SUBAGENT=1`. A test that drives these handlers as a seat scrubs it (`scrubSubagentEnv`, `tests/helpers/subagent-env.ts`).
+
+Decision: `decisions/subagents/056-subagent-compaction-brief-and-cancel.md`.
+
 ## Not tracked
 
 - `auth.json` — API keys (stored in macOS Keychain via `~/.pi/agent/auth.json`)

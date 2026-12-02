@@ -12,14 +12,15 @@
  * Run: bash bin/setup && bun test tests/summary-ownership.test.ts
  */
 
-import { afterAll, beforeEach, describe, expect, it, mock } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, mock } from "bun:test";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as piCodingAgent from "@earendil-works/pi-coding-agent";
 import { CHECKPOINT_MARKER } from "../extensions/lib/checkpoint-marker.ts";
+import { BRIEF_HEADING } from "../extensions/lib/subagent-brief.ts";
 import { PI_SUBAGENT_META_DIR_ENV } from "../extensions/lib/subagent-state.ts";
-import { setEnvForRow } from "./helpers/subagent-env.ts";
+import { scrubSubagentEnv, setEnvForRow } from "./helpers/subagent-env.ts";
 import { FLEET_MODEL, FLEET_MODEL_SPEC, FLEET_PROVIDER } from "../extensions/lib/fleet-model.ts";
 
 // ---------------------------------------------------------------------------
@@ -100,7 +101,17 @@ const { default: compactionModelExtension } = await import("../extensions/compac
 const emptyRegistry = await mkdtemp(join(tmpdir(), "summary-ownership-inflight-"));
 const restoreInflightRegistry = setEnvForRow(PI_SUBAGENT_META_DIR_ENV, emptyRegistry);
 
+// The seat rows are not about env control: `bun test` injects PI_IS_SUBAGENT=1
+// from `.env.test`, and the brief is appended only under that marker, so the
+// file runs with the gate env scrubbed (tests/helpers/subagent-env.ts).
+let restoreSubagentEnv: () => void = () => {};
+
+beforeAll(() => {
+	restoreSubagentEnv = scrubSubagentEnv();
+});
+
 afterAll(async () => {
+	restoreSubagentEnv();
 	restoreInflightRegistry();
 	await rm(emptyRegistry, { recursive: true, force: true });
 	mock.restore();
@@ -1113,5 +1124,87 @@ describe("WO-2026-077: the fleet call forwards the resolved baseUrl", () => {
 			expect(fleetCalls).toHaveLength(0);
 		});
 		await resetCheckpointState();
+	});
+});
+
+// ---------------------------------------------------------------------------
+// WO-subagent-context-cap: a subagent's checkpoint carries its brief verbatim
+// after the machine block (owner 2026-12-03); a seat's is unchanged.
+// ---------------------------------------------------------------------------
+
+describe("WO-subagent-context-cap: a subagent checkpoint carries the brief", () => {
+	const BRIEF = "Implement WO-123.\n\nRead the order first. Do not push.";
+	// The cut boundary must be on the branch (`checkpoint.ts` asserts it), so the
+	// brief's user message comes first and the boundary entry follows it.
+	const branchWithBrief = [
+		{ id: "u1", parentId: null, type: "message", message: { role: "user", content: BRIEF } },
+		boundaryEntry(),
+	];
+
+	it("S1: a subagent checkpoint ends with the brief after the machine block, verbatim, once", async () => {
+		await withCwd(async (cwd) => {
+			const h = makeCtx({ cwd });
+			const request = await queueCheckpoint(h, { nextSteps: "RESUME-HERE" });
+			const restore = setEnvForRow("PI_IS_SUBAGENT", "1");
+			try {
+				const dispatched = await dispatchBeforeCompact(
+					h.ctx,
+					beforeCompactEvent(request.customInstructions, { branchEntries: branchWithBrief }),
+				);
+
+				expect(dispatched.errors).toEqual([]);
+				const stored: string = dispatched.result?.compaction.summary;
+				expect(stored.startsWith(AUTHORED_TEXT)).toBe(true);
+				const section = `\n\n${BRIEF_HEADING}\n\n${BRIEF}`;
+				expect(stored.endsWith(section)).toBe(true);
+				expect(stored.slice(0, -section.length)).toContain("\n\n### Machine facts\n");
+				expect(stored.split(BRIEF).length - 1).toBe(1);
+			} finally {
+				restore();
+			}
+		});
+	});
+
+	it("S2: a seat checkpoint has no brief section, even when its branch holds a user message", async () => {
+		await withCwd(async (cwd) => {
+			const h = makeCtx({ cwd });
+			const request = await queueCheckpoint(h, { nextSteps: "RESUME-HERE" });
+			const dispatched = await dispatchBeforeCompact(
+				h.ctx,
+				beforeCompactEvent(request.customInstructions, { branchEntries: branchWithBrief }),
+			);
+
+			const stored: string = dispatched.result?.compaction.summary;
+			expect(stored.startsWith(AUTHORED_TEXT)).toBe(true);
+			expect(stored.slice(AUTHORED_TEXT.length)).toStartWith("\n\n### Machine facts\n");
+			expect(stored.includes(BRIEF_HEADING)).toBe(false);
+		});
+	});
+
+	it("S3: a subagent checkpoint whose branch has no user message cancels, naming the session", async () => {
+		await withCwd(async (cwd) => {
+			const h = makeCtx({ cwd });
+			const request = await queueCheckpoint(h, { nextSteps: "RESUME-HERE" });
+			const restore = setEnvForRow("PI_IS_SUBAGENT", "1");
+			try {
+				const dispatched = await dispatchBeforeCompact(
+					h.ctx,
+					beforeCompactEvent(request.customInstructions, {
+						branchEntries: [
+							{ id: BOUNDARY.firstKeptEntryId, parentId: null, type: "message", message: { role: "assistant", content: [] } },
+						],
+					}),
+				);
+
+				expect(dispatched.errors).toEqual([]);
+				expect(dispatched.result).toEqual({ cancel: true });
+				expect(h.notifications.at(-1)).toEqual({
+					message: "no user message to carry through compaction — compaction failed for subagent test-session",
+					level: "error",
+				});
+			} finally {
+				restore();
+			}
+		});
 	});
 });

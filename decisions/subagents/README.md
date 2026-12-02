@@ -61,3 +61,4 @@ date: 2026-07-14
 | 053 | The recovery scan's metas dir and cargo home are process-wide env overrides, not per-file test hooks | done |
 | 054 | Per-spawn `model` override, gated by a per-agent `allowedModels` allowlist (owner 2026-11-25) | active |
 | 055 | Review seats stay on `deepseek-v4.1-flash` until OpenCode Go adds a model of equal cost and quality; 044's rollback withdrawn (owner 2026-11-27) | active |
+| 056 | A subagent's first user message survives compaction (threshold and checkpoint); a subagent compaction the fleet cannot run is cancelled, not summarised by pi; `keepRecentTokens` 50k for every session (owner 2026-12-03) | active |

@@ -50,6 +50,7 @@ import {
 	normalizePath,
 	selectFreshRegions,
 } from "./lib/read-tracking.ts";
+import { briefSection, failSubagentCompaction, firstUserText, isSubagent } from "./lib/subagent-brief.ts";
 import { listInFlightSubagents, type InFlightSubagent } from "./lib/subagent-state.ts";
 import {
 	WAIT_ENTRY_TYPE,
@@ -804,6 +805,11 @@ export default function (pi: ExtensionAPI, options: CheckpointOptions = {}) {
 			// holds off-branch reads, which are not in the model's context and
 			// would wrongly suppress injection.
 			const entries = event.branchEntries ?? ctx.sessionManager.getEntries();
+			const subagent = isSubagent();
+			const brief = subagent ? firstUserText(entries) : undefined;
+			if (subagent && brief === undefined) {
+				return failSubagentCompaction(ctx, "no user message to carry through compaction");
+			}
 			const preserved = collectPreservedReadPaths(
 				entries,
 				preparation.firstKeptEntryId,
@@ -824,6 +830,9 @@ export default function (pi: ExtensionAPI, options: CheckpointOptions = {}) {
 				entries,
 				preparation.firstKeptEntryId,
 			);
+			// A subagent's brief follows the machine block, verbatim, as the same
+			// section the threshold path appends (owner 2026-12-03; decision 005's
+			// verbatim sections). A seat gets no section.
 			const summary = composeSummary([
 				pending.summary,
 				renderMachineBlock({
@@ -833,6 +842,7 @@ export default function (pi: ExtensionAPI, options: CheckpointOptions = {}) {
 					tokensBefore: preparation.tokensBefore,
 					injection,
 				}),
+				brief === undefined ? "" : briefSection(brief),
 			]);
 
 			return {
