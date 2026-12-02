@@ -1,4 +1,4 @@
-// LIVE-NETWORK: this file makes real billed LLM calls on every full `bun test` run.
+// MANUAL-ONLY (owner ruling 2026-12-02): the live rows make billed calls and run only with `LIVE_MODEL_TESTS=1 bun test tests/e2e-idle-compaction.test.ts`.
 // Provider/model: opencode-go/deepseek-v4.1-flash, authorized from the live
 // ~/.pi/agent/auth.json. Two prompts plus one compaction summary, ~30k prompt
 // tokens billed (the summary read is ~0.3k because the cut lands on the payload);
@@ -61,6 +61,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { scrubSubagentEnv } from "./helpers/subagent-env.ts";
 import { disposeSessionLikeTheRuntime } from "./helpers/session-teardown.ts";
+import { LIVE } from "./helpers/live.ts";
 
 // This file makes billed model calls, and `.env.test` injects the gate env into every run
 // (pi-config#22): without the scrub a row's verdict would be about the ambient env rather than the
@@ -227,7 +228,7 @@ function fillerLines(count: number): string {
 	).join("\n");
 }
 
-describe("idle compaction (live session)", () => {
+describe.skipIf(!LIVE)("idle compaction (live session)", () => {
 	it("compacts itself after the idle delay and leaves a marker", async () => {
 		const harness = await startSession();
 		try {

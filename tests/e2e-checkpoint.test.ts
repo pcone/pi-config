@@ -1,4 +1,4 @@
-// LIVE-NETWORK: this file makes real billed LLM calls on every full `bun test` run.
+// MANUAL-ONLY (owner ruling 2026-12-02): the live rows make billed calls and run only with `LIVE_MODEL_TESTS=1 bun test tests/e2e-checkpoint.test.ts`.
 // Provider/model: opencode-go/deepseek-v4.1-flash, the fleet route (owner 2026-11-29),
 // authorized from the live `~/.pi/agent/auth.json`.
 // Invisible to session-log attribution: sessions run via `SessionManager.inMemory`, so no
@@ -41,6 +41,7 @@ import { takePendingGo } from "../extensions/go.ts";
 import { PI_SUBAGENT_META_DIR_ENV } from "../extensions/lib/subagent-state.ts";
 import { childEnv, scrubSubagentEnv, setEnvForRow } from "./helpers/subagent-env.ts";
 import { disposeSessionLikeTheRuntime } from "./helpers/session-teardown.ts";
+import { LIVE } from "./helpers/live.ts";
 
 /**
  * The in-flight registry a row reads, through the same ambient override the
@@ -314,7 +315,7 @@ async function setupSession(opts?: { keepRecentTokens?: number }) {
 // Tests
 // ---------------------------------------------------------------------------
 
-describe("checkpoint: basic flow", () => {
+describe.skipIf(!LIVE)("checkpoint: basic flow", () => {
 	let env: Awaited<ReturnType<typeof setupSession>>;
 
 	beforeAll(async () => {
@@ -414,7 +415,7 @@ describe("checkpoint: basic flow", () => {
 // Sibling tool in the same turn (the incident's literal shape)
 // ---------------------------------------------------------------------------
 
-describe("checkpoint: sibling tool in the same turn", () => {
+describe.skipIf(!LIVE)("checkpoint: sibling tool in the same turn", () => {
 	let env: Awaited<ReturnType<typeof setupSession>>;
 
 	beforeAll(async () => {
@@ -1570,7 +1571,7 @@ const NEEDLE_QUESTION =
 	"Answer with all five codes if you know them; if you do not know a code, write UNKNOWN for that one. " +
 	"Reply with just the five codes. Answer from your current context only — do not use any tools.";
 
-describe("checkpoint: the injection is what answers", () => {
+describe.skipIf(!LIVE)("checkpoint: the injection is what answers", () => {
 	let env: Awaited<ReturnType<typeof setupSession>>;
 
 	beforeAll(async () => {
