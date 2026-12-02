@@ -568,7 +568,8 @@ def _add(row, rec, burn, recorded):
     row["n"] += 1
 
 
-def build_report(opts):
+def build_report(opts, signature_table=None):
+    # signature_table: (entries, notes) from load_signature_table(); None loads the live one.
     q = Counter()
     q["entries_by_type"] = Counter()
     if not os.path.isdir(opts.sessions_dir):
@@ -587,7 +588,9 @@ def build_report(opts):
     window_days = (datetime.date.fromisoformat(until)
                    - datetime.date.fromisoformat(since)).days + 1
 
-    table, table_notes = load_signature_table()
+    if signature_table is None:
+        signature_table = load_signature_table()
+    table, table_notes = signature_table
     meta = load_meta(opts.meta_dir, q)
     recs, spellings, routes = scan_sessions(opts.sessions_dir, since, until, q)
     if not recs:
@@ -1104,7 +1107,7 @@ def parse_day(value, flag):
         raise DataError(f"{flag} must be YYYY-MM-DD, got {value!r}")
 
 
-def main(argv=None):
+def main(argv=None, signature_table=None):
     ap = argparse.ArgumentParser(
         prog="seat_burn.py",
         description="Attribute pi session-log token usage to subagent seats and "
@@ -1135,7 +1138,7 @@ def main(argv=None):
             sessions_dir=os.path.abspath(os.path.expanduser(args.sessions_dir)),
             meta_dir=os.path.abspath(os.path.expanduser(args.meta_dir)),
         )
-        rep = build_report(opts)
+        rep = build_report(opts, signature_table)
     except DataError as exc:
         print(f"seat_burn: {exc}", file=sys.stderr)
         return 2
