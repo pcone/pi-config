@@ -314,3 +314,46 @@ describe("seat and checkpoint compactions are not touched", () => {
 		expect(compactCalls.length).toBe(0);
 	});
 });
+
+describe("both fleet routes trigger at the same token count (invariant 5)", () => {
+	const SETTINGS = JSON.parse(readFileSync(join(import.meta.dir, "..", "settings.json"), "utf8"));
+	const KEEP_RECENT = SETTINGS.compaction.keepRecentTokens;
+
+	/** A route's `contextWindow` from pi-ai's bundled model data, the registry's source. */
+	function contextWindow(provider: string, modelId: string): number {
+		const data = readFileSync(
+			join(import.meta.dir, "..", "node_modules", "@earendil-works", "pi-ai", "dist", "providers", "data", `${provider}.json`),
+			"utf8",
+		);
+		const found: number[] = [];
+		const walk = (node: unknown) => {
+			if (Array.isArray(node)) return node.forEach(walk);
+			if (node && typeof node === "object") {
+				const o = node as Record<string, unknown>;
+				if (o.id === modelId && o.provider === provider && typeof o.contextWindow === "number") {
+					found.push(o.contextWindow);
+				}
+				Object.values(o).forEach(walk);
+			}
+		};
+		walk(JSON.parse(data));
+		if (found.length !== 1) throw new Error(`${provider}/${modelId}: ${found.length} registry entries`);
+		return found[0]!;
+	}
+
+	it("window minus reserveTokens is equal across the overrides", () => {
+		const overrides: Record<string, { reserveTokens: number }> = SETTINGS.compaction.modelOverrides;
+		const routes = Object.keys(overrides).map((key) => {
+			const slash = key.indexOf("/");
+			const provider = key.slice(0, slash);
+			const modelId = key.slice(slash + 1);
+			const window = contextWindow(provider, modelId);
+			return { key, trigger: window - overrides[key]!.reserveTokens };
+		});
+
+		expect(routes.length).toBe(2);
+		expect(new Set(routes.map((r) => r.trigger)).size).toBe(1);
+		expect(routes[0]!.trigger).toBe(220_000);
+		expect(KEEP_RECENT).toBe(50_000);
+	});
+});
