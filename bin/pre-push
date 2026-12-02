@@ -18,6 +18,8 @@
 #     local work as a fast-forward, so only this rule refuses it. The same rule covers the other
 #     direction: a pushed tip that is an ancestor of the previous one drops landings from the line,
 #     and git takes that with --force, so only this rule refuses it (APPEND_SYSTEM § Landing work).
+# Owner answers not yet recorded are printed on an allowed push and never refused (agent-chat
+# WO-owner-asks-room Q2 (b), owner 2026-12-02): report_unrecorded below.
 #
 # The mainline is the calling repo's, never a literal: `git config pi.mainline` (pi-config:
 # main, tfd: hamster). Unset is a hard error, not a default — a gate that quietly picks the
@@ -44,6 +46,28 @@ mainline_branch=$(git config --get pi.mainline) || die "pi.mainline is not set f
   (pi-config: main, tfd: hamster — scripts/change_scope.py owns tfd's value.)"
 [ -n "$mainline_branch" ] || die "pi.mainline is empty; set it to this repo's mainline branch."
 mainline_ref="refs/heads/$mainline_branch"
+
+# ── owner answers not yet recorded: printed, never a refusal ─────────────────
+# Runs on every successful exit, including the early ones below. The trap keeps the status it
+# was given, so a refusal stays refused and skips this check.
+report_unrecorded() {
+    [ "$1" -eq 0 ] || return 0
+    [ -f scripts/reviews_status.py ] || return 0
+    local ref out st
+    ref=$(printf '%s\n' "${pushed-}" | awk -v ref="$mainline_ref" '$3 == ref {print $2; exit}')
+    if [ -z "$ref" ]; then
+        ref=$(git rev-parse --verify --quiet HEAD) || { echo "pre-push: owner-answer check could not run: cannot read HEAD." >&2; return 0; }
+    fi
+    out=$(python3 scripts/reviews_status.py --unrecorded --ref "$ref" 2>&1)
+    st=$?
+    case $st in
+        0) return 0 ;;
+        1) { echo "pre-push: owner answers not yet recorded (not blocking):"; printf '%s\n' "$out"; } >&2 ;;
+        *) { echo "pre-push: owner-answer check could not run (exit $st, not blocking):"; printf '%s\n' "$out"; } >&2 ;;
+    esac
+    return 0
+}
+trap 'rc=$?; report_unrecorded "$rc"; exit "$rc"' EXIT
 
 pushed=$(cat)
 
