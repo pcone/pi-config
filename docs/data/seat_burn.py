@@ -64,7 +64,9 @@ Run:
   python3 docs/data/seat_burn.py --selftest
 """
 import argparse
+import contextlib
 import datetime
+import io
 import json
 import os
 import re
@@ -568,7 +570,8 @@ def _add(row, rec, burn, recorded):
     row["n"] += 1
 
 
-def build_report(opts):
+def build_report(opts, signature_table=None):
+    # signature_table: (entries, notes) from load_signature_table(); None loads the live one.
     q = Counter()
     q["entries_by_type"] = Counter()
     if not os.path.isdir(opts.sessions_dir):
@@ -587,7 +590,9 @@ def build_report(opts):
     window_days = (datetime.date.fromisoformat(until)
                    - datetime.date.fromisoformat(since)).days + 1
 
-    table, table_notes = load_signature_table()
+    if signature_table is None:
+        signature_table = load_signature_table()
+    table, table_notes = signature_table
     meta = load_meta(opts.meta_dir, q)
     recs, spellings, routes = scan_sessions(opts.sessions_dir, since, until, q)
     if not recs:
@@ -1062,7 +1067,7 @@ def render_text(rep):
         add(f"  {row['model']} ← {', '.join(row['spellings'])}  [{', '.join(row['routes'])}]")
 
     add("")
-    add("== seat signature table (derived from agents/*.md + settings.json) ==")
+    add("== seat signature table (each row names its source) ==")
     for entry in rep["signature_table"]["entries"]:
         model = entry["model"] if entry["model"] else "<caller's model>"
         add(f"  {entry['agent']:<18} {model:<22} :{entry['level']:<7} "
@@ -1104,7 +1109,7 @@ def parse_day(value, flag):
         raise DataError(f"{flag} must be YYYY-MM-DD, got {value!r}")
 
 
-def main(argv=None):
+def main(argv=None, signature_table=None):
     ap = argparse.ArgumentParser(
         prog="seat_burn.py",
         description="Attribute pi session-log token usage to subagent seats and "
@@ -1135,7 +1140,7 @@ def main(argv=None):
             sessions_dir=os.path.abspath(os.path.expanduser(args.sessions_dir)),
             meta_dir=os.path.abspath(os.path.expanduser(args.meta_dir)),
         )
-        rep = build_report(opts)
+        rep = build_report(opts, signature_table)
     except DataError as exc:
         print(f"seat_burn: {exc}", file=sys.stderr)
         return 2
@@ -1149,23 +1154,40 @@ def main(argv=None):
 
 
 # --------------------------------------------------------------------------
-# Selftest: fixtures through the CLI, one case per row of the WO-2026-053
+# Selftest: fixtures run in-process against signature.json, one case per row of the WO-2026-053
 # behavior matrix, plus an end-to-end golden of a small fixture window.
 # --------------------------------------------------------------------------
+def fixture_signature_table():
+    """The signature table the fixture cases run against (testdata/seat_burn/signature.json)."""
+    with open(os.path.join(TESTDATA, "signature.json"), encoding="utf-8") as fh:
+        return json.load(fh), []
+
+
 def selftest():
+    """Run the fixture cases in-process against signature.json, then the live-table case.
+
+    Exit 0 when every case passes. `bun test tests/seat-burn.test.ts` runs this too.
+    """
     script = os.path.abspath(__file__)
     sessions = os.path.join(TESTDATA, "logs")
     meta = os.path.join(TESTDATA, "meta")
     golden_path = os.path.join(TESTDATA, "golden", "report.txt")
     since, until = "2026-05-01", "2026-05-03"
+    fixture_table = fixture_signature_table()
     failures = []
 
     def fail(name, msg):
         failures.append(f"{name}: {msg}")
 
     def run(extra):
-        return subprocess.run([sys.executable, script] + extra,
-                              capture_output=True, text=True)
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                code = main(extra, signature_table=fixture_table)
+            except SystemExit as exc:
+                code = exc.code
+        return argparse.Namespace(returncode=code, stdout=out.getvalue(),
+                                  stderr=err.getvalue())
 
     def report(extra):
         proc = run(extra + ["--since", since, "--until", until, "--json"])
@@ -1423,6 +1445,26 @@ def selftest():
                    data["go_plan"]["solo_capacity"]) - meter < 1e-6
 
     case("JSON mirrors the text numbers", golden_json)
+
+    def live_table():
+        # The only case that reads the live agents/ and settings.json, and it
+        # asserts no seat's model: every named agent has a row.
+        entries, notes = load_signature_table()
+        broken = [n for n in notes if n.startswith(("settings.json unreadable",
+                                                    "agents/ not found"))]
+        assert not broken, broken
+        named = set()
+        for name in os.listdir(AGENTS_DIR):
+            if not name.endswith(".md"):
+                continue
+            fm = read_frontmatter(os.path.join(AGENTS_DIR, name))
+            if fm and fm.get("name"):
+                named.add(fm["name"])
+        assert named, f"no agents/*.md with a frontmatter name under {AGENTS_DIR}"
+        rows = {e["agent"] for e in entries}
+        assert named == rows, (sorted(named - rows), sorted(rows - named))
+
+    case("live table parses; every named agents/*.md has a row", live_table)
 
     print()
     if failures:

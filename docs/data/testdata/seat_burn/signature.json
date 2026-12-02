@@ -1,0 +1,51 @@
+[
+  {
+    "agent": "implement",
+    "model": "deepseek-v4.1-flash",
+    "level": "high",
+    "kind": "exact",
+    "source": "fixture signature.json"
+  },
+  {
+    "agent": "math-algo-oracle",
+    "model": "deepseek-v4-pro",
+    "level": "max",
+    "kind": "exact",
+    "source": "fixture signature.json"
+  },
+  {
+    "agent": "orchestrator",
+    "model": null,
+    "level": "max",
+    "kind": "inherit",
+    "source": "fixture signature.json"
+  },
+  {
+    "agent": "review-code",
+    "model": "glm-5.3-flash",
+    "level": "high",
+    "kind": "exact",
+    "source": "fixture signature.json"
+  },
+  {
+    "agent": "review-plan",
+    "model": "glm-5.3-flash",
+    "level": "high",
+    "kind": "exact",
+    "source": "fixture signature.json"
+  },
+  {
+    "agent": "review-tests",
+    "model": "glm-5.3-flash",
+    "level": "high",
+    "kind": "exact",
+    "source": "fixture signature.json"
+  },
+  {
+    "agent": "scout-code",
+    "model": "deepseek-v4.1-flash",
+    "level": "low",
+    "kind": "exact",
+    "source": "fixture signature.json"
+  }
+]

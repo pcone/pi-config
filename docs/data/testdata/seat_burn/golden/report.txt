@@ -93,16 +93,14 @@ pi-recorded cost (all providers, as charged): $0.000862 vs list-price burn $0.00
   deepseek-v4.1-flash-1017 ← deepseek/deepseek-v4.1-flash-1017  [openrouter]
   glm-5.3-flash ← glm-5.3-flash  [opencode-go, zai]
 
-== seat signature table (derived from agents/*.md + settings.json) ==
-  implement          deepseek-v4.1-flash    :high    exact   agents/implement.md frontmatter model
-  math-algo-oracle   deepseek-v4-pro        :max     exact   agents/math-algo-oracle.md frontmatter model
-  orchestrator       <caller's model>       :max     inherit agents/orchestrator.md frontmatter model + decisions/subagents/031 (caller's model, seat's level)
-  review-code        glm-5.3-flash          :high    exact   agents/review-code.md frontmatter model
-  review-plan        glm-5.3-flash          :high    exact   agents/review-plan.md frontmatter model
-  review-tests       glm-5.3-flash          :high    exact   agents/review-tests.md frontmatter model
-  scout-code         deepseek-v4.1-flash    :low     exact   agents/scout-code.md frontmatter model
-  scout-web          deepseek-v4.1-flash    :low     exact   agents/scout-web.md frontmatter model
-  note: agents/bug-triage.md: no frontmatter name — not a spawnable agent (main-session/peer seat only), excluded from signature inference
+== seat signature table (each row names its source) ==
+  implement          deepseek-v4.1-flash    :high    exact   fixture signature.json
+  math-algo-oracle   deepseek-v4-pro        :max     exact   fixture signature.json
+  orchestrator       <caller's model>       :max     inherit fixture signature.json
+  review-code        glm-5.3-flash          :high    exact   fixture signature.json
+  review-plan        glm-5.3-flash          :high    exact   fixture signature.json
+  review-tests       glm-5.3-flash          :high    exact   fixture signature.json
+  scout-code         deepseek-v4.1-flash    :low     exact   fixture signature.json
 
 == price table ($/M, list price per class) + Go Plus solo capacity ($/month) ==
 model                            in    out cache rd cache wr    peak  solo cap $
