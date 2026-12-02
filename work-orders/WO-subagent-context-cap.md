@@ -37,6 +37,9 @@ Probe: `rg -c '"type":"compaction"' ~/.pi/agent/sessions/*/*subagent-*.jsonl` re
 
 - Owner 2026-12-03 (`$8BDOqCvpVLwxQ_ddGvzr6PCU4dM9pk3-fP4Oe4PiGks`), on the implementer's PLAN MISMATCH that `keepRecentTokens` is global, so seat checkpoint compactions would also keep 50k instead of pi's default 20k. Offered (a) 50k for everyone (recommended), (b) 20k for everyone, (c) a subagent-only window as new mechanism: "Agree on 50k for everyone". Invariant 3 and the `keepRecentTokens` risk below are amended to this.
 
+- Owner 2026-12-03 (`$p2FlFPFLGyy4UkcuYiTSlHvEJtOxybRqhunYqk1Nkeg`), on the implementer's second PLAN MISMATCH. Q1, the fleet compaction fails (no model, auth, a throw): (a) fail the compaction for subagents (recommended), (b) accept the gap. Q2, a subagent checkpoint after a compaction drops the brief: (a) checkpoints carry the brief through the same shared code, touching `checkpoint.ts` (recommended), (b) accept the gap. "Agree on both. Worth making sure you fully understand the checkpoint code though, there has been previous design around how much of it is mechanical vs how much is summary etc, and there were bugs in the past where sometimes it got llm-mangled, and sometimes it was verbatim what sessions wrote".
+  - Recorder's reading: under `decisions/checkpoint/005-summary-ownership.md`, a checkpoint's stored summary is the authored fields verbatim, then a machine block of facts only tooling knows; no model writes any of it. The brief joins as one more verbatim section after the machine block, for subagent sessions only, built by the same helper the threshold path uses. Nothing is summarised or rewritten, and seat checkpoints are unchanged.
+
 Author's choices, not rulings:
 
 - **220k, not 200k, for the built-in trigger.** Seats share the fleet model and checkpoint at 200k. A built-in trigger at 200k would compact a seat before its checkpoint summary is composed (`decisions/checkpoint/005`). 20k is about 14 turns of growth at the measured 1.4k tokens per turn.
@@ -46,14 +49,15 @@ Author's choices, not rulings:
 
 **In scope**
 
-- `extensions/compaction-model.ts`: brief preservation.
+- `extensions/compaction-model.ts`: brief preservation and the subagent failure rule.
+- `extensions/checkpoint.ts`: the brief section on a subagent checkpoint (owner 2026-12-03).
 - `settings.json`: the `compaction` block.
 - `tests/`: rows for both.
 - `decisions/subagents/` record and `README.md` section on compaction.
 
 **Out of scope**
 
-- `extensions/checkpoint.ts`, `extensions/auto-checkpoint.ts`, `.pi/auto-checkpoint.json`.
+- `extensions/auto-checkpoint.ts`, `.pi/auto-checkpoint.json`.
 - Agent specs (`agents/*.md`); the batching change is `WO-implementer-call-batching.md`.
 
 ### Prohibitions
@@ -93,7 +97,8 @@ The windows are 1,000,000 and 1,048,576 (`~/.pi/agent/models-store.json`), so bo
 1. A subagent's first user message is present, byte for byte, in the context of every request after a compaction.
 2. It is present once.
 3. A seat session's compaction output is what it was before this order, except that its kept recent span is `keepRecentTokens` 50000 instead of pi's default 20000 (owner 2026-12-03).
-4. A checkpoint compaction's summary is the text `checkpoint.ts` composed.
+4. A checkpoint compaction's summary is the text `checkpoint.ts` composed. For a subagent session that text ends with the brief section, appended verbatim by the shared helper (owner 2026-12-03, Q2 (a)); a seat's is unchanged.
+6. In a subagent session, a threshold compaction whose fleet call cannot run or throws fails the compaction with an error naming the cause; pi's default summariser never runs for a subagent (owner 2026-12-03, Q1 (a)). A seat keeps today's behaviour.
 5. Both fleet routes trigger at the same token count.
 
 ### Verification Criteria
