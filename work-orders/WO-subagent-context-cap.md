@@ -116,6 +116,8 @@ The windows are 1,000,000 and 1,048,576 (`~/.pi/agent/models-store.json`), so bo
 
 ### Context
 
+Found while implementing (2026-12-03): `bun test` loads `.env.test`, which sets `PI_IS_SUBAGENT=1` in every run, so the predicate reads true in any test that does not scrub. `tests/summary-ownership.test.ts` scrubs the gate env (`scrubSubagentEnv`, `tests/helpers/subagent-env.ts`) for its seat rows. A throw from a `session_before_compact` handler does not stop a compaction: pi's runner records it (`dist/core/extensions/runner.js`, `emit`) and pi's default summariser runs. `{ cancel: true }` aborts it (`dist/core/agent-session.js`, `result?.cancel`).
+
 Measured over pi sessions 2026-11-16 to 2026-11-27 (4.2B tokens, 71% in subagents):
 
 - An implement run starts at 23k tokens and reaches a median of 211k, maximum 428k. 105 runs used 2,012M tokens.

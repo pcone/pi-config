@@ -23,10 +23,11 @@
  */
 
 import { compact } from "@earendil-works/pi-coding-agent";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { CompactionPreparation, ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { CHECKPOINT_MARKER } from "./lib/checkpoint-marker.ts";
 import { FLEET_MODEL, FLEET_MODEL_SPEC, FLEET_PROVIDER } from "./lib/fleet-model.ts";
 import { safeNotify } from "./lib/safe-notify.ts";
+import { subagentBrief, withBrief, withoutBriefSection } from "./lib/subagent-brief.ts";
 
 /**
  * pi 1.4.0's `ProviderHeaders` carries deletion markers (`null`) that pi strips
@@ -40,6 +41,17 @@ function withoutDeletedHeaders(
 		: undefined;
 }
 
+/**
+ * The preparation with the brief section a previous compaction appended removed
+ * from `previousSummary`, so the summariser never sees it and the new summary
+ * carries it once.
+ */
+function withoutPriorBrief(preparation: CompactionPreparation): CompactionPreparation {
+	const previous = preparation.previousSummary;
+	if (previous === undefined) return preparation;
+	return { ...preparation, previousSummary: withoutBriefSection(previous) };
+}
+
 export default function (pi: ExtensionAPI) {
 	pi.on("session_before_compact", async (event, ctx) => {
 		const { preparation, customInstructions, signal } = event;
@@ -49,21 +61,39 @@ export default function (pi: ExtensionAPI) {
 		// model, so ownership is this predicate and not a fleet call's outcome.
 		if (customInstructions?.includes(CHECKPOINT_MARKER)) return;
 
-		const model = ctx.modelRegistry.find(FLEET_PROVIDER, FLEET_MODEL);
-		if (!model) {
+		// A subagent's brief is its only task statement, so it is carried through
+		// every compaction; a seat keeps pi's summary as the model wrote it.
+		const brief = subagentBrief(event.branchEntries, ctx.sessionManager.getSessionId());
+		const subagent = brief !== undefined;
+
+		// A subagent's compaction fails rather than fall back. A handler that returns
+		// nothing hands the compaction to pi's default summariser, which drops the
+		// brief. A throw does not stop it either: pi's runner records the throw and
+		// goes on (runner.js `emit`). `cancel` is the one result that aborts it
+		// (agent-session.js, the `result?.cancel` branch). Pi reports a cancel as
+		// aborted with no message, so the cause goes to the user through the notice.
+		const unrunnable = (cause: string, level: "warning" | "error", seatTail = "") => {
+			if (!subagent) {
+				safeNotify(ctx, `${cause}${seatTail}`, level);
+				return undefined;
+			}
 			safeNotify(
 				ctx,
-				`Compaction model ${FLEET_MODEL_SPEC} not found — using default compaction`,
-				"warning",
+				`${cause} — compaction failed for subagent ${ctx.sessionManager.getSessionId()}`,
+				"error",
 			);
-			return;
+			return { cancel: true };
+		};
+
+		const model = ctx.modelRegistry.find(FLEET_PROVIDER, FLEET_MODEL);
+		if (!model) {
+			return unrunnable(`Compaction model ${FLEET_MODEL_SPEC} not found`, "warning", " — using default compaction");
 		}
 
 		// Resolve auth for the compaction model
 		const auth = await ctx.modelRegistry.getApiKeyAndHeaders(model);
 		if (!auth.ok) {
-			safeNotify(ctx, `Compaction auth failed: ${auth.error}`, "warning");
-			return;
+			return unrunnable(`Compaction auth failed: ${auth.error}`, "warning");
 		}
 
 		try {
@@ -76,7 +106,7 @@ export default function (pi: ExtensionAPI) {
 			const requestModel = auth.baseUrl ? { ...model, baseUrl: auth.baseUrl } : model;
 
 			const result = await compact(
-				preparation,
+				brief === undefined ? preparation : withoutPriorBrief(preparation),
 				requestModel,
 				auth.apiKey,
 				withoutDeletedHeaders(auth.headers),
@@ -87,15 +117,19 @@ export default function (pi: ExtensionAPI) {
 				auth.env,
 			);
 
-			return { compaction: result };
+			return {
+				compaction:
+					brief === undefined
+						? result
+						: { ...result, summary: withBrief(result.summary, brief) },
+			};
 		} catch (error) {
 			if (signal?.aborted) {
 				// Silently swallow — user cancelled compaction
 				return;
 			}
 			const message = error instanceof Error ? error.message : String(error);
-			safeNotify(ctx, `Compaction with ${FLEET_MODEL_SPEC} failed: ${message}`, "error");
-			return;
+			return unrunnable(`Compaction with ${FLEET_MODEL_SPEC} failed: ${message}`, "error");
 		}
 	});
 }

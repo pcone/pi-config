@@ -50,6 +50,7 @@ import {
 	normalizePath,
 	selectFreshRegions,
 } from "./lib/read-tracking.ts";
+import { briefSection, subagentBrief } from "./lib/subagent-brief.ts";
 import { listInFlightSubagents, type InFlightSubagent } from "./lib/subagent-state.ts";
 import {
 	WAIT_ENTRY_TYPE,
@@ -824,6 +825,10 @@ export default function (pi: ExtensionAPI, options: CheckpointOptions = {}) {
 				entries,
 				preparation.firstKeptEntryId,
 			);
+			// A subagent's brief follows the machine block, verbatim, as the same
+			// section the threshold path appends (owner 2026-12-03; decision 005's
+			// verbatim sections). A seat gets no section.
+			const brief = subagentBrief(entries, ctx.sessionManager.getSessionId());
 			const summary = composeSummary([
 				pending.summary,
 				renderMachineBlock({
@@ -833,6 +838,7 @@ export default function (pi: ExtensionAPI, options: CheckpointOptions = {}) {
 					tokensBefore: preparation.tokensBefore,
 					injection,
 				}),
+				brief === undefined ? "" : briefSection(brief),
 			]);
 
 			return {
