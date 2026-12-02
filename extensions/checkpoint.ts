@@ -466,11 +466,12 @@ function estimateTokens(content: string): number {
 }
 
 /**
- * One line saying what the injected block is: content re-read from disk at
- * checkpoint time, line ranges picked from an earlier read.
+ * One line saying what the injected block is: the files' current contents, read
+ * from disk at checkpoint time, so the model need not re-read them (gh #27); line
+ * ranges picked from an earlier read.
  */
 const SNAPSHOT_LABEL =
-	"[Disk snapshot taken at checkpoint time — line ranges were selected from an earlier read, so line numbers may have shifted.]";
+	"[Disk snapshot taken at checkpoint time. These are the files' current contents — no need to re-read them. Line ranges were selected from an earlier read, so line numbers may have shifted.]";
 
 /**
  * Read file contents for each entry in `relevantPaths`, skipping files that
