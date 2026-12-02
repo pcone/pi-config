@@ -1,0 +1,4 @@
+{"type":"session","id":"h-m1","timestamp":"2026-05-01T10:00:00.000Z"}
+{"type":"custom","customType":"chat-injection","id":"ci-ev-m1","timestamp":"2026-05-01T10:00:00.000Z","data":{"events":[{"id":"ev-a1","from":"owner","room":"owner","kind":"direct","dm":true}],"delivery":"direct"},"parentId":"h-m1"}
+{"type":"custom","customType":"chat-injection","id":"ci-ev-m2","timestamp":"2026-05-01T10:00:01.000Z","data":{"events":[{"id":"ev-a2","from":"scout","room":"c-ops","kind":"thread"}],"delivery":"direct"},"parentId":"ci-ev-m1"}
+{"type":"message","id":"u-m1","timestamp":"2026-05-01T10:00:02.000Z","message":{"role":"user","content":[{"type":"text","text":"[owner, ev-a1] hi from owner\n\n[peer:scout in #c-ops, ev-a2, thread ev-r1] peer thread ping"}]},"parentId":"ci-ev-m2"}

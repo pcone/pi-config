@@ -1,7 +1,7 @@
 # chat_turns selftest fixtures
 
 `python3 docs/data/chat_turns.py --selftest` runs `build()` over these directories and
-checks rows R6 to R11 and R11b (a corrupt line; not in the order). `bun test tests/session-log.test.ts` runs the selftest. No network.
+checks rows R6 to R15 (R11b is a corrupt line; R12 to R15 use their own fixture dirs). `bun test tests/session-log.test.ts` runs the selftest. No network.
 
 | dir | row | pins |
 |---|---|---|
@@ -9,6 +9,10 @@ checks rows R6 to R11 and R11b (a corrupt line; not in the order). `bun test tes
 | `bad-usage/` | R11 | An assistant usage object without `cacheRead` is an error naming the key. |
 | `corrupt/` | R11b | One unparseable line is an error naming the count. |
 | `golden.json` | R11 | `build()` over `sessions/` in the window. |
+| `queued/` | R12 | Two queued entries, an assistant message, then their user messages: each claims its own message by event id, and the message between stays in the running turn. |
+| `interleaved/` | R13 | A human prompt between an entry and its user message is kind `none`; the entry's turn starts at its own message. |
+| `ambiguous/` | R14 | A user message holding the event ids of two entries is a DataError naming the file and the ids. |
+| `unclaimed/` | R15 | One entry no user message claims is counted under `errors.unclaimed.direct`, and the run exits 0. |
 
 `sessions/`:
 

@@ -1,0 +1,2 @@
+{"type":"session","id":"h-u1","timestamp":"2026-05-01T10:00:00.000Z"}
+{"type":"custom","customType":"chat-injection","id":"ci-ev-u1","timestamp":"2026-05-01T10:00:01.000Z","data":{"events":[{"id":"ev-u1","from":"owner","room":"owner","kind":"direct","dm":true}],"delivery":"direct"},"parentId":"h-u1"}
