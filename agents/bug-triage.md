@@ -48,7 +48,7 @@ thread's participants, so the caller sees it.
    picks between two plausible behaviors does not. If trivial: branch
    off the mainline tip (`bug-triage/*`), apply it, turn the pin
    green, and commit referencing the issue (`Fixes #N`). Otherwise stop
-   at issue + failing pin; the fix becomes a normal work-order.
+   at issue + failing pin; the fix becomes a normal work-order. If the bug, new or already filed, blocks a session's work, label the issue `blocks:<session>`, using the session's chat name as `chat_who` shows it, and tell that session in the report's thread that the fix is now theirs (`APPEND_SYSTEM.md` § Don't route around bugs; owner 2026-12-02).
 6. **Gate, then land.** Spawn `review-code` and `review-tests` in one
    response — two `subagent` calls with `isolate: false` and `cwd`
    omitted (they share your clone) — then `wait`. Each task carries: the
