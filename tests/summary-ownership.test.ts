@@ -868,6 +868,33 @@ describe("WO-2026-073: ownership is decided before the call, not after it", () =
 		});
 	});
 
+	it("I5: a marker with no pending checkpoint cancels the compaction, so no summary is stored", async () => {
+		await withoutTransport(async (requests) => {
+			await withCwd(async (cwd) => {
+				await resetCheckpointState();
+				const h = makeCtx({ cwd });
+				const dispatched = await dispatchBeforeCompact(
+					h.ctx,
+					beforeCompactEvent(`${CHECKPOINT_MARKER}\nGoal: no pending state`),
+				);
+
+				// A throw is not an arm the runner acts on: it reports the extension error
+				// (`runner.js:840-849`) and `emit` returns no result, so the run takes pi's
+				// default model summary (`agent-session.js:2389-2391`). Only `cancel`
+				// short-circuits, so the state has to arrive as that plus a notice naming it.
+				expect(dispatched.errors).toEqual([]);
+				expect(dispatched.result).toEqual({ cancel: true });
+				const errors = h.notifications.filter((n) => n.level === "error");
+				expect(errors).toHaveLength(1);
+				expect(errors[0].message).toContain("no pending checkpoint");
+				expect(errors[0].message).toContain("machine block");
+				expect(fleetCalls).toHaveLength(0);
+				expect(requests).toEqual([]);
+				expect(dispatched.result?.compaction?.summary ?? "").not.toContain("Goal: no pending state");
+			});
+		});
+	});
+
 	it("I3: a fleet failure on any non-checkpoint path is loud, and the message names the failure", { timeout: 30_000 }, async () => {
 		await resetCheckpointState();
 		for (const reason of ["manual", "threshold", "overflow"] as const) {
