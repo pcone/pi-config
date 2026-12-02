@@ -148,3 +148,16 @@ describe("iter_entries (R5)", () => {
 		}
 	});
 });
+
+describe("chat_turns.py --selftest (R6 to R11)", () => {
+	it("passes every fixture row", () => {
+		const r = spawnSync("python3", [join(REPO, "docs", "data", "chat_turns.py"), "--selftest"], {
+			cwd: REPO,
+			encoding: "utf8",
+			timeout: 60_000,
+			env: childEnv(),
+		});
+		const failed = (r.stdout + r.stderr).split("\n").filter((line) => line.startsWith("FAIL"));
+		expect({ status: r.status, failed }).toEqual({ status: 0, failed: [] });
+	});
+});
