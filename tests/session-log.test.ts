@@ -17,6 +17,7 @@ import { childEnv } from "./helpers/subagent-env.ts";
 const REPO = join(import.meta.dir, "..");
 const SESSION_LOG = join(REPO, "docs", "data", "testdata", "session_log");
 const DRIVER = join(SESSION_LOG, "scan_driver.py");
+const ITER_DRIVER = join(SESSION_LOG, "iter_driver.py");
 const LOGS = join(REPO, "docs", "data", "testdata", "seat_burn", "logs");
 const GOLDEN = JSON.parse(readFileSync(join(SESSION_LOG, "scan_sessions.golden.json"), "utf8"));
 const SINCE = "2026-05-01";
@@ -83,6 +84,65 @@ describe("scan_sessions counters (R5)", () => {
 			const s = scan(dir);
 			expect(s.counters).toEqual({ ...GOLDEN.case08.counters, bad_lines: 2 });
 			expect(s.recs).toEqual(GOLDEN.case08.recs);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+});
+
+type Iter = { entries: [string, string, string, string | null][]; counters: Record<string, unknown> };
+
+function iterate(dir: string): Iter {
+	const r = spawnSync("python3", [ITER_DRIVER, dir], {
+		cwd: REPO,
+		encoding: "utf8",
+		timeout: 60_000,
+		env: childEnv(),
+	});
+	expect({ status: r.status, stderr: r.stderr }).toEqual({ status: 0, stderr: "" });
+	return JSON.parse(r.stdout);
+}
+
+/** The counters `iter_entries` owns, as scan_sessions recorded them. */
+const ITER_COUNTERS = ["bad_lines", "dup_ids_dropped", "entries_by_type", "files_scanned", "files_skipped_pre", "files_unreadable"];
+
+function iterCounters(scanCounters: Record<string, unknown>): Record<string, unknown> {
+	return Object.fromEntries(ITER_COUNTERS.filter((k) => k in scanCounters).map((k) => [k, scanCounters[k]]));
+}
+
+describe("iter_entries (R5)", () => {
+	it("case05: each replayed assistant id is yielded once, the later copies counted as dropped", () => {
+		const it5 = iterate(join(LOGS, "case05"));
+		const ids = it5.entries.filter((e) => e[2] === "message").map((e) => e[3]);
+		expect(ids).toEqual(["dup-a", "dup-b"]);
+		expect(it5.counters.dup_ids_dropped).toBe(3);
+		expect(it5.counters).toEqual(iterCounters(GOLDEN.case05.counters));
+	});
+
+	it("case08: unknown entry types are yielded and counted as scan_sessions counted them", () => {
+		const it8 = iterate(join(LOGS, "case08"));
+		const types = it8.entries.map((e) => e[2]);
+		expect(types).toContain("custom");
+		expect(types).toContain("custom_message");
+		expect(types).toContain("session_info");
+		expect(it8.counters).toEqual(iterCounters(GOLDEN.case08.counters));
+	});
+
+	it("case01: a .pre- backup yields nothing and is counted as skipped", () => {
+		const it1 = iterate(join(LOGS, "case01"));
+		expect(it1.counters.files_skipped_pre).toBe(1);
+		expect(it1.entries.some((e) => e[1].includes(".pre-"))).toBe(false);
+	});
+
+	it("a bad line is counted as bad and yields no entry", () => {
+		const dir = mkdtempSync(join(tmpdir(), "session-log-"));
+		try {
+			cpSync(join(LOGS, "case08"), dir, { recursive: true });
+			appendFileSync(join(dir, "2026-05-01T14-00-00-000Z_aaaa0008-0000-0000-0000-000000000008.jsonl"), "{not json\n[1,2]\n");
+			const withBad = iterate(dir);
+			const clean = iterate(join(LOGS, "case08"));
+			expect(withBad.counters).toEqual({ ...clean.counters, bad_lines: 2 });
+			expect(withBad.entries).toEqual(clean.entries);
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}
