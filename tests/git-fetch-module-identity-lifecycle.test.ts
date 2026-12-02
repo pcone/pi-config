@@ -4,8 +4,10 @@
  * arrives afterwards starts its own fetch.
  *
  * Companion to `git-fetch-module-identity.test.ts`, which pins the join. This
- * file pins the delete, on a completed fetch and on a failed one: two module
- * instances of the module's bytes in one process, called in sequence.
+ * file pins the delete, on a completed fetch and on a failed one. The two
+ * module instances mirror the production graph; the rule itself does not need
+ * them (the rows pass with a module-scope map too), so nothing here should be
+ * read as evidence about the join.
  *
  * Run: bun test tests/git-fetch-module-identity-lifecycle.test.ts
  */
@@ -41,7 +43,7 @@ function fetches(calls: string[]): number {
 	return calls.filter((call) => call === "fetch --quiet").length;
 }
 
-it("a caller after the first fetch finished spawns its own, across two module instances", async () => {
+it("a caller after the first fetch finished spawns its own", async () => {
 	const first = await import(join(import.meta.dir, "..", "extensions", "lib", "git-fetch.ts"));
 	const second = await import(copyOfModule("graph"));
 	expect(first.fetchCheckout).not.toBe(second.fetchCheckout);
@@ -62,7 +64,7 @@ it("a caller after the first fetch finished spawns its own, across two module in
 	expect(fetches(calls)).toBe(2);
 });
 
-it("a failed fetch leaves no entry behind, across two module instances", async () => {
+it("a failed fetch leaves no entry behind", async () => {
 	const first = await import(join(import.meta.dir, "..", "extensions", "lib", "git-fetch.ts"));
 	const second = await import(copyOfModule("failed-graph"));
 	expect(first.fetchCheckout).not.toBe(second.fetchCheckout);
