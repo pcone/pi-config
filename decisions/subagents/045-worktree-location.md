@@ -60,6 +60,15 @@ the repo name from the path.
 - Workspace-crate artifacts still rebuild per worktree: cargo fingerprints them
   by source path, and each worktree's copy is a different path. Only registry
   dependencies are reused.
+  *Premise falsified (pcone/pi-config#18): cargo keys a workspace artifact by
+  package, version, features, profile and target, not by checkout path, so
+  worktrees of one clone share one binary per crate and a test run can execute
+  another worktree's build. Superseded in part (owner, 2026-12-02, over Matrix,
+  to vps-setup): test and gate runs get their own target dir; builds keep the
+  shared one. Asked with options (a) a separate dir for test and gate runs
+  (recommended), (b) a per-worktree dir for everything, (c) one dir per commit.
+  Scott: "Agree on recommended for 18 and 27". Carried by
+  `work-orders/WO-cargo-test-target.md`.*
 - The first build in a clone after this change is still cold; the shared dir
   warms on the first build and then serves every worktree of that clone.
 - `~/.cache/cargo-target/` grows to the size of a full build per clone, and is
