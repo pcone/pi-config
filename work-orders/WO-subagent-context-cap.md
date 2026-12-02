@@ -35,6 +35,8 @@ Probe: `rg -c '"type":"compaction"' ~/.pi/agent/sessions/*/*subagent-*.jsonl` re
 
 - Owner 2026-12-03, over Matrix to vps-setup (`$RI0rivgH45d2pG0FX0vaXc43Phc-Ouf9eM4g1_WB0yA`), offered a 100k cap after a new usage review (`~/Developer/notes/token-usage/report.md`): "the token cap should be higher - believe that exact approach has actually been discussed before?". This order, written 2026-11-27 and left uncommitted until 2026-12-03, is that earlier approach; it is built as written.
 
+- Owner 2026-12-03 (`$8BDOqCvpVLwxQ_ddGvzr6PCU4dM9pk3-fP4Oe4PiGks`), on the implementer's PLAN MISMATCH that `keepRecentTokens` is global, so seat checkpoint compactions would also keep 50k instead of pi's default 20k. Offered (a) 50k for everyone (recommended), (b) 20k for everyone, (c) a subagent-only window as new mechanism: "Agree on 50k for everyone". Invariant 3 and the `keepRecentTokens` risk below are amended to this.
+
 Author's choices, not rulings:
 
 - **220k, not 200k, for the built-in trigger.** Seats share the fleet model and checkpoint at 200k. A built-in trigger at 200k would compact a seat before its checkpoint summary is composed (`decisions/checkpoint/005`). 20k is about 14 turns of growth at the measured 1.4k tokens per turn.
@@ -59,7 +61,7 @@ Author's choices, not rulings:
 - No second compaction path. `rg -n 'compact\(' extensions --glob '!*test*'` shows the one call it shows today.
 - Checkpoint compactions are untouched: the handler still returns before any work when `customInstructions` holds `CHECKPOINT_MARKER`. A row asserts the brief is not appended there.
 - No summary text is dropped or rewritten. The brief is appended; the model's summary is passed through unchanged.
-- No new subagent predicate. Use the one the extension set already has (`rg -n 'PI_SUBAGENT_' extensions --glob '!*test*'`), and name it in the report.
+- No new subagent predicate. Use `process.env.PI_IS_SUBAGENT === "1"`, set on every spawn at `extensions/subagent-async/rpc.ts:233` and read by `extensions/modes.ts:236` (moved citation: the `PI_SUBAGENT_` variables are worktree and depth guards).
 
 ### Implementation Specification
 
@@ -90,7 +92,7 @@ The windows are 1,000,000 and 1,048,576 (`~/.pi/agent/models-store.json`), so bo
 
 1. A subagent's first user message is present, byte for byte, in the context of every request after a compaction.
 2. It is present once.
-3. A seat session's compaction output is what it was before this order.
+3. A seat session's compaction output is what it was before this order, except that its kept recent span is `keepRecentTokens` 50000 instead of pi's default 20000 (owner 2026-12-03).
 4. A checkpoint compaction's summary is the text `checkpoint.ts` composed.
 5. Both fleet routes trigger at the same token count.
 
@@ -103,7 +105,7 @@ The windows are 1,000,000 and 1,048,576 (`~/.pi/agent/models-store.json`), so bo
 
 ### Structural Risks
 
-- **`keepRecentTokens` is global.** It also applies to seat compactions. Check what a checkpoint compaction keeps and report whether 50000 changes it. If it does, stop with `PLAN MISMATCH`.
+- **`keepRecentTokens` is global.** It also applies to seat compactions. It changes what every checkpoint compaction keeps, from about 20k to 50k: accepted (owner 2026-12-03, above).
 - **Running subagents.** A run above 220k when the setting lands compacts on its next turn. Land the settings commit when no subagent is running, or say in the report which runs were live.
 - **Summary size.** A long brief is carried in every later request. Report the largest brief in `~/.pi/agent/sessions` since 2026-11-16.
 
