@@ -14,6 +14,12 @@ has the entry's kind (`direct`, `thread` or `room`). A user message that claims
 no entry is kind `none`. Assistant messages before the claiming message belong
 to the turn already running.
 
+A turn's `from` and `room` are the sorted senders and rooms of its entry's events.
+`by_room` and `by_sender` count a turn once under each of its senders and rooms, so
+their turn counts can sum to more than `by_kind`. A turn of kind `none` has no entry;
+its `from` and `room` are `["none"]`, and `by_room` and `by_sender` key it under `"none"`.
+A room or sender named `none` stops the run (DataError), since it would share that key.
+
 Outcome: `posted` if the turn calls `chat_send`; `no_action` if it calls no tool,
 or only READ_TOOLS; `acted` otherwise. Tokens are uncached input, cache read and
 output. `cacheWrite` is not summed.
@@ -26,7 +32,7 @@ message with no leading HTTP status (`terminated`, `Connection error.`).
 injection entry's timestamp, or the user message's for kind `none`. A reply after
 midnight stays with its turn. Omitted, the window is open.
 
-`--json` prints `{schema, turns, by_kind, errors, owner_messages}`. Without it,
+`--json` prints `{schema, turns, by_kind, by_room, by_sender, errors, owner_messages}`. Without it,
 a table per kind. Assistant messages before a file's first user message (four real
 files open so) form a kind `none` turn starting at the first of them. A usage
 object without a key, an injection whose events mix kinds, an unknown kind, and a user
@@ -42,8 +48,8 @@ Fixtures under `testdata/chat_turns/`: `sessions/` (the selftest window is
 `corrupt/` (one unparseable line), `queued/` (two queued entries), `interleaved/`
 (a human prompt between an entry and its user message), `ambiguous/` (one user
 message holding two entries' ids), `unclaimed/` (one entry no
-message claims), and `golden.json` (`build` over `sessions/` in
-that window).
+message claims), `multi/` (one entry with three events from two senders and
+two rooms), and `golden.json` (`build` over `sessions/` in that window).
 """
 import argparse
 import contextlib
@@ -62,6 +68,7 @@ CHAT_INJECTION = "chat-injection"
 OWNER = "owner"
 CHAT_KINDS = ("direct", "thread", "room")
 KINDS = CHAT_KINDS + ("none",)
+NONE_KEY = "none"
 OUTCOMES = ("posted", "no_action", "acted")
 READ_TOOLS = frozenset({"read", "grep", "find", "ls", "chat_read", "chat_who"})
 POST_TOOL = "chat_send"
@@ -86,18 +93,26 @@ def _injection(ent):
     kinds = set()
     owner = False
     ids = []
+    senders = set()
+    rooms = set()
     for ev in events:
-        if not isinstance(ev, dict) or not all(isinstance(ev.get(k), str) for k in ("id", "from", "kind")):
-            raise DataError(f"{ent.path}: chat-injection event has no string id, from or kind")
+        if not isinstance(ev, dict) or not all(isinstance(ev.get(k), str) for k in ("id", "from", "room", "kind")):
+            raise DataError(f"{ent.path}: chat-injection event has no string id, from, room or kind")
+        if NONE_KEY in (ev["from"], ev["room"]):
+            raise DataError(f"{ent.path}: chat-injection event names {NONE_KEY!r} as its sender or room, "
+                            f"the key of turns with no entry")
         kinds.add(ev["kind"])
         owner = owner or ev["from"] == OWNER
         ids.append(ev["id"])
+        senders.add(ev["from"])
+        rooms.add(ev["room"])
     if len(kinds) != 1:
         raise DataError(f"{ent.path}: chat-injection events mix kinds {sorted(kinds)}")
     if not kinds <= set(CHAT_KINDS):
         raise DataError(f"{ent.path}: chat-injection kind {sorted(kinds)[0]!r} is not one of {CHAT_KINDS}")
     return {"kind": kinds.pop(), "owner": owner,
-            "start": _timestamp(ent, ent.entry, "chat-injection entry"), "ids": ids}
+            "start": _timestamp(ent, ent.entry, "chat-injection entry"), "ids": ids,
+            "from": sorted(senders), "room": sorted(rooms)}
 
 
 def _claim(path, pending, text):
@@ -144,8 +159,12 @@ def _user_text(ent, msg):
     raise DataError(f"{ent.path}: user message content is neither a string nor a list")
 
 
-def _new_turn(session, kind, start, owner, text):
-    return {"session": session, "kind": kind, "start": start, "owner": owner, "text": text,
+def _new_turn(session, start, text, claimed):
+    """A turn for the entry `claimed` starts, or a kind-none turn when `claimed` is None."""
+    return {"session": session, "kind": claimed["kind"] if claimed else "none",
+            "start": start, "owner": claimed["owner"] if claimed else False, "text": text,
+            "from": claimed["from"] if claimed else [NONE_KEY],
+            "room": claimed["room"] if claimed else [NONE_KEY],
             "requests": 0, "input": 0, "cache_read": 0, "output": 0,
             "calls": [], "error_statuses": [], "after_error": 0}
 
@@ -193,17 +212,14 @@ def read_turns(sessions_dir):
             start = _timestamp(ent, e, "user message")
             text = _user_text(ent, msg)
             claimed = _claim(ent.path, pending, text)
-            if claimed is None:
-                cur = _new_turn(ent.sid, "none", start, False, text)
-            else:
-                cur = _new_turn(ent.sid, claimed["kind"], claimed["start"], claimed["owner"], text)
+            cur = _new_turn(ent.sid, start if claimed is None else claimed["start"], text, claimed)
             continue
         if role != "assistant":
             continue
         if cur is None:
             # Four real files open with assistant messages and no user message in the log.
             # Their turn has no prompt, so it is kind none and starts at its first reply.
-            cur = _new_turn(ent.sid, "none", _timestamp(ent, e, "assistant message"), False, "")
+            cur = _new_turn(ent.sid, _timestamp(ent, e, "assistant message"), "", None)
         usage = msg.get("usage")
         if not isinstance(usage, dict):
             raise DataError(f"{ent.path}: assistant message has no usage object")
@@ -244,10 +260,36 @@ def read_turns(sessions_dir):
     return [_finish(t) for t in turns], unclaimed
 
 
+def _bucket():
+    return {"turns": 0, "requests": 0, "input": 0, "cache_read": 0, "output": 0,
+            "posted": 0, "no_action": 0, "acted": 0, "posted_tokens": 0}
+
+
+def _add(b, t):
+    tokens = t["input"] + t["cache_read"] + t["output"]
+    b["turns"] += 1
+    b["requests"] += t["requests"]
+    b["input"] += t["input"]
+    b["cache_read"] += t["cache_read"]
+    b["output"] += t["output"]
+    b[t["outcome"]] += 1
+    if t["outcome"] == "posted":
+        b["posted_tokens"] += tokens
+
+
+def _close(b):
+    tokens = b["input"] + b["cache_read"] + b["output"]
+    b["tokens_per_turn"] = tokens / b["turns"] if b["turns"] else None
+    posted_tokens = b.pop("posted_tokens")
+    b["tokens_per_posted_turn"] = posted_tokens / b["posted"] if b["posted"] else None
+    return b
+
+
 def build(sessions_dir, since=None, until=None):
     """The document `--json` prints, for the turns whose start day is in [since, until]."""
-    by_kind = {k: {"turns": 0, "requests": 0, "input": 0, "cache_read": 0, "output": 0,
-                   "posted": 0, "no_action": 0, "acted": 0, "posted_tokens": 0} for k in KINDS}
+    by_kind = {k: _bucket() for k in KINDS}
+    by_room = {}
+    by_sender = {}
     by_status = {}
     after_error = {k: 0 for k in KINDS}
     owner_messages = []
@@ -257,16 +299,11 @@ def build(sessions_dir, since=None, until=None):
     for t in found:
         if not session_log.in_window(session_log.entry_day(t["start"]), since, until):
             continue
-        b = by_kind[t["kind"]]
-        tokens = t["input"] + t["cache_read"] + t["output"]
-        b["turns"] += 1
-        b["requests"] += t["requests"]
-        b["input"] += t["input"]
-        b["cache_read"] += t["cache_read"]
-        b["output"] += t["output"]
-        b[t["outcome"]] += 1
-        if t["outcome"] == "posted":
-            b["posted_tokens"] += tokens
+        _add(by_kind[t["kind"]], t)
+        for room in t["room"]:
+            _add(by_room.setdefault(room, _bucket()), t)
+        for sender in t["from"]:
+            _add(by_sender.setdefault(sender, _bucket()), t)
         for status in t["error_statuses"]:
             by_status.setdefault(status, {k: 0 for k in KINDS})[t["kind"]] += 1
         after_error[t["kind"]] += t["after_error"]
@@ -274,19 +311,16 @@ def build(sessions_dir, since=None, until=None):
             owner_messages.append({"session": t["session"], "time": t["start"], "text": t["text"]})
         turns.append({k: t[k] for k in ("session", "kind", "start", "outcome", "requests",
                                         "input", "cache_read", "output",
-                                        "error_statuses", "after_error")})
+                                        "error_statuses", "after_error", "from", "room")})
     for entry in left:
         if session_log.in_window(session_log.entry_day(entry["start"]), since, until):
             unclaimed[entry["kind"]] += 1
-    for b in by_kind.values():
-        tokens = b["input"] + b["cache_read"] + b["output"]
-        b["tokens_per_turn"] = tokens / b["turns"] if b["turns"] else None
-        posted_tokens = b.pop("posted_tokens")
-        b["tokens_per_posted_turn"] = posted_tokens / b["posted"] if b["posted"] else None
     return {
         "schema": SCHEMA,
         "turns": turns,
-        "by_kind": by_kind,
+        "by_kind": {k: _close(b) for k, b in by_kind.items()},
+        "by_room": {k: _close(b) for k, b in sorted(by_room.items())},
+        "by_sender": {k: _close(b) for k, b in sorted(by_sender.items())},
         "errors": {"by_status": dict(sorted(by_status.items())), "after_error": after_error, "unclaimed": unclaimed},
         "owner_messages": owner_messages,
     }
@@ -326,8 +360,10 @@ def _day(value, flag, ap):
 def selftest():
     """Run each row's check over the fixtures. Exit 0 when every check passes."""
     failures = []
+    rows = []
 
     def case(name, fn):
+        rows.append(name)
         try:
             fn()
             print(f"PASS {name}")
@@ -459,8 +495,56 @@ def selftest():
     case("R13 a human prompt between an entry and its user message is kind none; the entry claims its own message", r_interleaved)
     case("R14 a user message holding event ids of two entries is a DataError naming the file and the ids", r_ambiguous)
     case("R15 an entry no user message claims is counted under unclaimed.direct; the run exits 0", r_unclaimed)
+
+    def bucket(d, key):
+        return {k: d[key][k] for k in ("turns", "requests", "input", "cache_read", "output",
+                                       "posted", "no_action", "acted")}
+
+    def r16():
+        by_room = out["by_room"]
+        assert sorted(by_room) == ["c-ops", "general", "none", "owner"], sorted(by_room)
+        want = {
+            "owner": (1, 3, 180, 3300, 35, 1, 0, 0),
+            "none": (1, 2, 50, 1100, 6, 0, 1, 0),
+            "c-ops": (2, 4, 20, 0, 2, 0, 2, 0),
+            "general": (2, 4, 105, 630, 16, 1, 0, 1),
+        }
+        for room, cols in want.items():
+            got = tuple(bucket(by_room, room).values())
+            assert got == cols, f"by_room[{room!r}] {got}, want {cols}"
+        assert by_room["general"]["tokens_per_posted_turn"] == 683, by_room["general"]
+
+    def r17():
+        by_sender = out["by_sender"]
+        assert sorted(by_sender) == ["none", "owner", "scout"], sorted(by_sender)
+        want = {
+            "owner": (1, 3, 180, 3300, 35, 1, 0, 0),
+            "none": (1, 2, 50, 1100, 6, 0, 1, 0),
+            "scout": (4, 8, 125, 630, 18, 1, 2, 1),
+        }
+        for sender, cols in want.items():
+            got = tuple(bucket(by_sender, sender).values())
+            assert got == cols, f"by_sender[{sender!r}] {got}, want {cols}"
+
+    def r18():
+        multi = build(os.path.join(FIXTURES, "multi"))
+        assert len(multi["turns"]) == 1, multi["turns"]
+        t = multi["turns"][0]
+        assert (t["from"], t["room"]) == (["lark", "scout"], ["c-ops", "general"]), (t["from"], t["room"])
+        # Three events, two senders, two rooms: each key counts the turn once, not once per event.
+        for name, keys in (("by_sender", ["lark", "scout"]), ("by_room", ["c-ops", "general"])):
+            assert sorted(multi[name]) == keys, f"{name} keys {sorted(multi[name])}, want {keys}"
+            for key in keys:
+                assert multi[name][key]["turns"] == 1, f"{name}[{key!r}] {multi[name][key]}"
+                assert multi[name][key]["posted"] == 1, f"{name}[{key!r}] {multi[name][key]}"
+                assert multi[name][key]["tokens_per_posted_turn"] == 18, f"{name}[{key!r}] {multi[name][key]}"
+        assert multi["by_kind"]["room"]["turns"] == 1, multi["by_kind"]["room"]
+
+    case("R16 by_room sums each room's turns, requests, tokens and outcomes; a kind-none turn is keyed none", r16)
+    case("R17 by_sender sums each sender's turns, requests, tokens and outcomes; a kind-none turn is keyed none", r17)
+    case("R18 a turn with events from two senders and two rooms counts once under each; a repeated sender counts once", r18)
     if failures:
-        print(f"SELFTEST FAILED: {len(failures)} of 11 rows")
+        print(f"SELFTEST FAILED: {len(failures)} of {len(rows)} rows")
         return 1
     print("SELFTEST OK — all cases passed")
     return 0
