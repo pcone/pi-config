@@ -376,7 +376,7 @@ def selftest():
     case("R9 the window takes each turn's start day", r9)
     case("R10 owner_messages lists owner-sent injections only", r10)
     case("R11 golden JSON matches; a missing usage key is an error naming it", r11)
-    case("R12 a corrupt session line stops the run, naming the count", r12)
+    case("R11b a corrupt session line stops the run, naming the count", r12)
     if failures:
         print(f"SELFTEST FAILED: {len(failures)} of 7 rows")
         return 1

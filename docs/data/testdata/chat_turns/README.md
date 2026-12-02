@@ -1,13 +1,13 @@
 # chat_turns selftest fixtures
 
 `python3 docs/data/chat_turns.py --selftest` runs `build()` over these directories and
-checks rows R6 to R12. `bun test tests/session-log.test.ts` runs the selftest. No network.
+checks rows R6 to R11 and R11b (a corrupt line; not in the order). `bun test tests/session-log.test.ts` runs the selftest. No network.
 
 | dir | row | pins |
 |---|---|---|
 | `sessions/` | R6 to R10 | Read with the window 2026-05-01 to 2026-05-02. Three files, eight turns, six of them in the window (below). |
 | `bad-usage/` | R11 | An assistant usage object without `cacheRead` is an error naming the key. |
-| `corrupt/` | R12 | One unparseable line is an error naming the count. |
+| `corrupt/` | R11b | One unparseable line is an error naming the count. |
 | `golden.json` | R11 | `build()` over `sessions/` in the window. |
 
 `sessions/`:
