@@ -98,3 +98,5 @@ the arm was a fallback for a state no doc gives a meaning to. It now throws, nam
 the rule it would break. Row I4 of `tests/summary-ownership.test.ts` constructed the state directly
 and pinned the half-summary; it now pins the panic, and row I2 arms a checkpoint before dispatching
 a marker shape (WO-2026-085).
+
+**Amended (2026-12-03, owner): a subagent's checkpoint ends with the brief section.** Owner, 2026-12-03, on the subagent checkpoint losing its brief: "Agree on both", meaning checkpoints carry the brief. For a subagent session the stored summary is the authored text, the machine block, then the first user message verbatim under `## Brief (first user message, verbatim)`. Nothing is summarised or rewritten, and a seat's summary is unchanged. See `decisions/subagents/056`.
