@@ -18,6 +18,8 @@ const REPO = join(import.meta.dir, "..");
 const SESSION_LOG = join(REPO, "docs", "data", "testdata", "session_log");
 const DRIVER = join(SESSION_LOG, "scan_driver.py");
 const ITER_DRIVER = join(SESSION_LOG, "iter_driver.py");
+const SEAT_BURN = join(REPO, "docs", "data", "seat_burn.py");
+const META = join(REPO, "docs", "data", "testdata", "seat_burn", "meta");
 const LOGS = join(REPO, "docs", "data", "testdata", "seat_burn", "logs");
 const GOLDEN = JSON.parse(readFileSync(join(SESSION_LOG, "scan_sessions.golden.json"), "utf8"));
 const SINCE = "2026-05-01";
@@ -159,5 +161,55 @@ describe("chat_turns.py --selftest (R6 to R11)", () => {
 		});
 		const failed = (r.stdout + r.stderr).split("\n").filter((line) => line.startsWith("FAIL"));
 		expect({ status: r.status, failed }).toEqual({ status: 0, failed: [] });
+	});
+});
+
+type Report = { data_quality: { bad_lines: number; messages_without_usage: number; entries_by_type: Record<string, number> } } & Record<string, unknown>;
+
+function seatBurn(sessions: string): Report {
+	const r = spawnSync("python3", [SEAT_BURN, "--sessions-dir", sessions, "--meta-dir", META, "--since", SINCE, "--until", UNTIL, "--json"], {
+		cwd: REPO,
+		encoding: "utf8",
+		timeout: 120_000,
+		env: childEnv(),
+	});
+	expect({ status: r.status, stderr: r.stderr }).toEqual({ status: 0, stderr: "" });
+	return JSON.parse(r.stdout);
+}
+
+/** The report with the one counter a chat entry may move taken out. */
+function withoutCustom(rep: Report): Report {
+	const copy = structuredClone(rep);
+	delete copy.data_quality.entries_by_type.custom;
+	return copy;
+}
+
+describe("seat_burn over chat entries (R27)", () => {
+	it("chat-injection and chat-broadcast entries move only entries_by_type.custom, by their count", () => {
+		const dir = mkdtempSync(join(tmpdir(), "session-log-r27-"));
+		try {
+			cpSync(LOGS, join(dir, "logs"), { recursive: true });
+			const base = seatBurn(join(dir, "logs"));
+			const added = [
+				{ type: "custom", customType: "chat-injection", id: "ci-r27-1", timestamp: "2026-05-01T02:30:00.000Z",
+					data: { events: [{ id: "ev-r27-1", from: "owner", room: "owner", kind: "direct", dm: true }], delivery: "direct" } },
+				{ type: "custom", customType: "chat-injection", id: "ci-r27-2", timestamp: "2026-05-01T02:31:00.000Z",
+					data: { events: [{ id: "ev-r27-2", from: "scout", room: "general", kind: "room", dm: false }], delivery: "group" } },
+				{ type: "custom", customType: "chat-broadcast", id: "cb-r27-1", timestamp: "2026-05-01T02:31:00.000Z",
+					data: { room_id: "!r27:example.invalid", thread: null, events: ["ev-r27-2"], replied: false } },
+			];
+			appendFileSync(join(dir, "logs", "case01", "2026-05-01T02-00-00-000Z_aaaa0001-0000-0000-0000-000000000001.jsonl"),
+				added.map((e) => `${JSON.stringify(e)}\n`).join(""));
+			const after = seatBurn(join(dir, "logs"));
+			expect(after.seats).toEqual(base.seats);
+			expect(after.models).toEqual(base.models);
+			expect(after.totals).toEqual(base.totals);
+			expect(after.data_quality.messages_without_usage).toBe(base.data_quality.messages_without_usage);
+			expect(after.data_quality.bad_lines).toBe(base.data_quality.bad_lines);
+			expect(after.data_quality.entries_by_type.custom - base.data_quality.entries_by_type.custom).toBe(added.length);
+			expect(withoutCustom(after)).toEqual(withoutCustom(base));
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
 	});
 });
