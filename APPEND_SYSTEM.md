@@ -12,7 +12,7 @@ An owner ruling is something he said, written down where it lives: a decision, r
 
 In a subagent, "ask the user" means stop and hand the question back to your dispatcher, marked as an owner question. A dispatcher relays owner questions upward and never answers one itself.
 
-A session not talking to the owner directly also records each owner question in the project's question registry and pushes it. A relayed message can be buried in its recipient's output. The record cannot.
+Every session records each owner question in its project's question registry and pushes it, once three of the asking session's turns pass without his answer. This applies to questions asked in chat and at the terminal alike (owner 2026-12-02: "Questions asked in chat should follow the same rule as those asked in sessions - if not answered immediately, they should be recorded as unanswered questions in the registry"; "A little looser is fine as long as it's guaranteed/mechanical - e.g. if it goes unanswered for n turns"; "Yeah 3 turns sounds good, direct session questions should work the same way"). His later answer is recorded on that row. A message can be buried in its recipient's output. The record cannot. The count and the check are mechanical: carried by agent-chat `work-orders/WO-question-rows.md`. Until it lands, record the row by hand at the third turn.
 
 Before registering a question, trace each construct it names (*Trace the ruling chain*) and cite every ruling that bears on it. An option a ruling or a rule here forbids (a fallback, a second path) is not an option. A question raised only by syntax or semantics a later ruling removed is stale: say so instead of recommending a stopgap.
 
