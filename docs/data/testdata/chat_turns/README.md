@@ -1,0 +1,27 @@
+# chat_turns selftest fixtures
+
+`python3 docs/data/chat_turns.py --selftest` runs `build()` over these directories and
+checks rows R6 to R12. `bun test tests/session-log.test.ts` runs the selftest. No network.
+
+| dir | row | pins |
+|---|---|---|
+| `sessions/` | R6 to R10 | Read with the window 2026-05-01 to 2026-05-02. Three files, eight turns, six of them in the window (below). |
+| `bad-usage/` | R11 | An assistant usage object without `cacheRead` is an error naming the key. |
+| `corrupt/` | R12 | One unparseable line is an error naming the count. |
+| `golden.json` | R11 | `build()` over `sessions/` in the window. |
+
+`sessions/`:
+
+- `c0a00001…` (2026-05-01): a `direct` turn from the owner, `chat_read` then `chat_send`
+  (posted). A human prompt, kind `none`, reads only (no action). A `thread` turn: a 429,
+  then a reply (no action). A `room` turn that runs `bash`, then a `terminated` error
+  (acted). A `thread` turn: `502 Bad Gateway`, then a reply. The `direct` entry carries
+  the `dm` field of the chat extension.
+- `c0a00002…` (2026-05-02 23:00): a `room` turn that starts 23:50 and replies 00:10 on
+  2026-05-03. It stays in the window (its start day). A `direct` owner turn that starts
+  on 2026-05-03 is outside it.
+- `c0a00003…` (2026-04-30): before the window.
+
+`golden.json` is `build()`'s output as JSON. After a change to a fixture or to the
+output, regenerate it with `build(<sessions>, "2026-05-01", "2026-05-02")` and check
+the diff by hand.
