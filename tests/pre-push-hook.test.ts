@@ -429,3 +429,59 @@ describe("rule (B): a work-orders id no live ref holds", () => {
 		expect(calls).not.toContain("ls-tree");
 	});
 });
+
+describe("owner answers not yet recorded: printed on an allowed push, never refused (Q2 (b))", () => {
+	const STUB_ANSWERS = `import sys\nprint("ANSWER " + " ".join(sys.argv[1:]))\nsys.exit(1)\n`;
+	const STUB_UNAVAILABLE = `import sys\nprint("answers unavailable: registry offline", file=sys.stderr)\nsys.exit(1)\n`;
+	const STUB_NONE = `import sys\nsys.exit(0)\n`;
+
+	/** Writes `scripts/reviews_status.py` for one run, then removes it: untracked, so `commitFile`'s `add -A` never sees it. */
+	function withStub<T>(body: string | null, fn: () => T): T {
+		const dir = path.join(repo, "scripts");
+		if (body !== null) {
+			fs.mkdirSync(dir, { recursive: true });
+			fs.writeFileSync(path.join(dir, "reviews_status.py"), body);
+		}
+		try {
+			return fn();
+		} finally {
+			fs.rmSync(dir, { recursive: true, force: true });
+		}
+	}
+
+	it("prints the unrecorded answers, with the pushed ref, and allows the push", () => {
+		const head = git("rev-parse", "HEAD");
+		const r = withStub(STUB_ANSWERS, () => runHook([line("refs/heads/main", head, "refs/heads/main", head)]));
+		expect(r.code).toBe(0);
+		expect(r.stderr).toContain("pre-push: owner answers not yet recorded (not blocking):");
+		expect(r.stderr).toContain(`ANSWER --unrecorded --ref ${head}`);
+	});
+
+	it("prints an unavailable check's reason, and allows the push", () => {
+		const head = git("rev-parse", "HEAD");
+		const r = withStub(STUB_UNAVAILABLE, () => runHook([line("refs/heads/main", head, "refs/heads/main", head)]));
+		expect(r.code).toBe(0);
+		expect(r.stderr).toContain("pre-push: owner answers not yet recorded (not blocking):");
+		expect(r.stderr).toContain("answers unavailable: registry offline");
+	});
+
+	it("is silent when the check finds no unrecorded answer", () => {
+		const head = git("rev-parse", "HEAD");
+		const r = withStub(STUB_NONE, () => runHook([line("refs/heads/main", head, "refs/heads/main", head)]));
+		expect(r).toMatchObject({ code: 0, stderr: "" });
+	});
+
+	it("keeps a refused push refused, with its status unchanged", () => {
+		const head = git("rev-parse", "HEAD");
+		const other = git("commit-tree", "HEAD^{tree}", "-p", head, "-m", "elsewhere");
+		const r = withStub(STUB_ANSWERS, () => runHook([line("refs/heads/main", other, "refs/heads/main", head)]));
+		expect(r.code).toBe(1);
+		expect(r.stderr).toContain("NOT LANDED");
+	});
+
+	it("is silent in a repo with no reviews_status script", () => {
+		const head = git("rev-parse", "HEAD");
+		const r = withStub(null, () => runHook([line("refs/heads/main", head, "refs/heads/main", head)]));
+		expect(r).toMatchObject({ code: 0, stderr: "" });
+	});
+});
