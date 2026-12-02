@@ -6,6 +6,8 @@ description: Reserve-then-dispatch for sequential work-order ids in multi-sessio
 
 # Work-order numbering: reserve-then-dispatch
 
+A claim marker on the git remote replaces this protocol once built (owner 2026-12-03; `work-orders/WO-wo-number-claim.md`). Until then, this page holds.
+
 Sequential work-order ids (`WO-<year>-<NNN>`) in a repo driven by multiple
 concurrent sessions collide when a session allocates from a stale clone: it
 reads the highest local number, another session lands the same number on the
