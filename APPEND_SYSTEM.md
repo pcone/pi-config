@@ -70,6 +70,8 @@ The search applies to a reviewer's expected outputs and a brief's stated rules t
 
 **Green before push** (owner 2026-11-29). The one hard rule: the full test suite passes on the exact tip before it is pushed to the remote mainline. Never push red. The mainline is green, so a failing build or test is yours to investigate and fix.
 
+**No real model calls in a regular suite** (owner 2026-12-02: "none should have real model calls, all should be simulated. Real model calls are only for one off/manual tests"). A test that reaches a model provider runs only when `LIVE_MODEL_TESTS=1` is set; the default `bun test`, a gate and a cross-repo run never bill. Simulate with pi's faux provider (`tests/helpers/faux-provider.ts`).
+
 **Before that push, run tests only when they help the work:** to check a change, reproduce a bug or show a mutation red. Run the rows the change can affect, not the full suite. Implementers and reviewers leave the full suite to whoever pushes.
 
 **A landing that touches a file another repo imports also runs that repo's full suite** (owner 2026-11-30), on the landing tip, before pushing. Each repo's README names the command that lists what it imports from its siblings, directly or through other files. A sibling's own push cannot catch a break that comes from outside it.
