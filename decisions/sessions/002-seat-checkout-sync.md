@@ -28,9 +28,13 @@ path synced a seat checkout; `owner-asks` fetched only to count registry asks.
 checkout once per five minutes. Its fetch is detached and unobserved, so it could
 not gate a fast-forward, and a second one would download the same pack twice.
 One function is the only shape where at most one fetch is in flight per checkout:
-the first caller spawns, the second joins the same promise. Two callers that do
-not overlap still fetch twice — "fetched recently enough" stays `owner-asks`'
-five-minute stamp, not this module's.
+the first caller spawns, the second joins the same promise. That holds in any
+extension's graph, because the in-flight map is one per process under a
+`Symbol.for` key rather than module state: pi loads each extension through its own
+jiti instance with `moduleCache` off (`dist/core/extensions/loader.js`,
+`loadExtensionModule`), so `extensions/lib/git-fetch.ts` is evaluated once per
+extension's graph. Two callers that do not overlap still fetch twice — "fetched
+recently enough" stays `owner-asks`' five-minute stamp, not this module's.
 
 The shape a caller asks for fixes what the outcome can say. `seat-sync` waits, so
 it gets git's stderr and can quote a `fatal:` line. `owner-asks` does not wait —

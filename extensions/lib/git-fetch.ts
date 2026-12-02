@@ -65,7 +65,12 @@ function keyOf(root: string): string {
 	}
 }
 
-const inFlight = new Map<string, Promise<FetchOutcome>>();
+// One map per process, not per module instance: pi evaluates each extension in its
+// own jiti instance with `moduleCache` off, so this file's top level runs once per
+// extension graph. See decisions/sessions/002-seat-checkout-sync.md.
+const INFLIGHT_KEY = Symbol.for("pi-config.git-fetch.inflight");
+type InFlight = Map<string, Promise<FetchOutcome>>;
+const inFlight: InFlight = ((globalThis as Record<symbol, InFlight | undefined>)[INFLIGHT_KEY] ??= new Map());
 
 /**
  * Fetch `root`'s remotes, or join the fetch already running for it. Never

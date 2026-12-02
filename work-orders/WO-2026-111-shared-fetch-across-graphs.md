@@ -42,6 +42,7 @@ The pin is red at `ddbc98f` because `extensions/lib/git-fetch.ts:68` keeps `cons
 
 - `extensions/lib/git-fetch.ts` — the map declaration becomes a process-global lookup by symbol; no other behaviour.
 - `tests/git-fetch-module-identity.test.ts` — the pin, committed first (copy from `bug-triage/29-git-fetch-module-pin` at `f043c1a`).
+- `tests/git-fetch-module-identity-lifecycle.test.ts` — the delete-on-completion rows the matrix's row 2 needs; no committed row made a second call for one root before this landing.
 - `decisions/sessions/002-seat-checkout-sync.md` — restate the sharing sentence and name the module-graph fact.
 
 **Files to read (reference only)**:
@@ -84,7 +85,7 @@ The pin is red at `ddbc98f` because `extensions/lib/git-fetch.ts:68` keeps `cons
 | Case | Expect |
 |---|---|
 | Two module instances, both call in one tick | one `git fetch --quiet`; second outcome `joined: true` (pin) |
-| Two module instances, second call after the first finished | second starts its own fetch; `joined: false` (pin's delete-on-completion; the existing single-instance row covers the shape) |
+| Two module instances, second call after the first finished | second starts its own fetch; `joined: false` (`tests/git-fetch-module-identity-lifecycle.test.ts`; the single-instance row covers one join, not a second call) |
 | Same instance, one call | unchanged |
 | Fetch fails or times out | outcome with `ok: false`, entry deleted, no rejection |
 | A background joiner | `joined: true`, `stderr: ""` |
@@ -109,5 +110,5 @@ The pin is red at `ddbc98f` because `extensions/lib/git-fetch.ts:68` keeps `cons
 
 - [ ] **Test surface**: the pin drives `fetchCheckout`, not a test-only reset.
 - [ ] **No parallel path**: one map, one declaration; no lock file; no second join.
-- [ ] **No unrequested changes**: three files.
+- [ ] **No unrequested changes**: four files.
 - [ ] **Recovery logic**: the `finally` delete is the only cleanup and stays.
