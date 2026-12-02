@@ -1181,7 +1181,7 @@ describe("WO-subagent-context-cap: a subagent checkpoint carries the brief", () 
 		});
 	});
 
-	it("S3: a subagent checkpoint whose branch has no user message throws, naming the session", async () => {
+	it("S3: a subagent checkpoint whose branch has no user message cancels, naming the session", async () => {
 		await withCwd(async (cwd) => {
 			const h = makeCtx({ cwd });
 			const request = await queueCheckpoint(h, { nextSteps: "RESUME-HERE" });
@@ -1196,9 +1196,12 @@ describe("WO-subagent-context-cap: a subagent checkpoint carries the brief", () 
 					}),
 				);
 
-				expect(dispatched.errors.map((e) => e.message)).toEqual([
-					"subagent session test-session has no user message to carry through compaction",
-				]);
+				expect(dispatched.errors).toEqual([]);
+				expect(dispatched.result).toEqual({ cancel: true });
+				expect(h.notifications.at(-1)).toEqual({
+					message: "no user message to carry through compaction — compaction failed for subagent test-session",
+					level: "error",
+				});
 			} finally {
 				restore();
 			}

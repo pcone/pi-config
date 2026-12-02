@@ -27,7 +27,13 @@ import type { CompactionPreparation, ExtensionAPI } from "@earendil-works/pi-cod
 import { CHECKPOINT_MARKER } from "./lib/checkpoint-marker.ts";
 import { FLEET_MODEL, FLEET_MODEL_SPEC, FLEET_PROVIDER } from "./lib/fleet-model.ts";
 import { safeNotify } from "./lib/safe-notify.ts";
-import { subagentBrief, withBrief, withoutBriefSection } from "./lib/subagent-brief.ts";
+import {
+	failSubagentCompaction,
+	firstUserText,
+	isSubagent,
+	withBrief,
+	withoutBriefSection,
+} from "./lib/subagent-brief.ts";
 
 /**
  * pi 1.4.0's `ProviderHeaders` carries deletion markers (`null`) that pi strips
@@ -63,8 +69,11 @@ export default function (pi: ExtensionAPI) {
 
 		// A subagent's brief is its only task statement, so it is carried through
 		// every compaction; a seat keeps pi's summary as the model wrote it.
-		const brief = subagentBrief(event.branchEntries, ctx.sessionManager.getSessionId());
-		const subagent = brief !== undefined;
+		const subagent = isSubagent();
+		const brief = subagent ? firstUserText(event.branchEntries) : undefined;
+		if (subagent && brief === undefined) {
+			return failSubagentCompaction(ctx, "no user message to carry through compaction");
+		}
 
 		// A subagent's compaction fails rather than fall back. A handler that returns
 		// nothing hands the compaction to pi's default summariser, which drops the
@@ -77,12 +86,7 @@ export default function (pi: ExtensionAPI) {
 				safeNotify(ctx, `${cause}${seatTail}`, level);
 				return undefined;
 			}
-			safeNotify(
-				ctx,
-				`${cause} — compaction failed for subagent ${ctx.sessionManager.getSessionId()}`,
-				"error",
-			);
-			return { cancel: true };
+			return failSubagentCompaction(ctx, cause);
 		};
 
 		const model = ctx.modelRegistry.find(FLEET_PROVIDER, FLEET_MODEL);

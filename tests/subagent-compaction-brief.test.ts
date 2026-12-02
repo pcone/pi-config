@@ -235,11 +235,16 @@ describe("subagent brief survives compaction (invariants 1 and 2)", () => {
 		expect(result.compaction.summary.endsWith(`${BRIEF_HEADING}\n\nPart one.\nPart two.`)).toBe(true);
 	});
 
-	it("throws, naming the session, when a subagent has no user message", async () => {
-		await expect(
-			beforeCompact!(event([assistantEntry("a1")], preparation()), ctx("sub-9")),
-		).rejects.toThrow(/subagent session sub-9 has no user message/);
+	it("cancels, with a notice naming the session, when a subagent has no user message", async () => {
+		const c = ctx("sub-9");
+		const result = await beforeCompact!(event([assistantEntry("a1")], preparation()), c);
+
+		expect(result).toEqual({ cancel: true });
 		expect(compactCalls.length).toBe(0);
+		expect(c.notifications.at(-1)).toEqual({
+			message: "no user message to carry through compaction — compaction failed for subagent sub-9",
+			level: "error",
+		});
 	});
 });
 

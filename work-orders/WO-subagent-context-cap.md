@@ -76,7 +76,7 @@ Two commits, in this order. The settings commit must not land without the first.
 - Take the first user message from `event.branchEntries`.
 - After `compact()` returns, append it to `result.summary` under a fixed heading, verbatim.
 - If a previous compaction's summary is in the summarised span, the appended section appears once in the new summary, not twice. Strip the earlier appended section from the summariser's input, or from its output; say which in the report.
-- A subagent session with no user message is a broken state: throw with a message naming the session.
+- A subagent session with no user message is a broken state: the compaction fails with `{ cancel: true }` and a notice naming the session (owner 2026-12-03, Q1 ruling "fail the compaction for subagents", applied to this case; moved mechanism). A throw does not fail it: pi's runner records the throw and goes on, so the default summariser runs (`dist/core/extensions/runner.js:827`, `emit`). This applies on the threshold path and on the subagent checkpoint path. The original "throw" wording is superseded.
 
 **2. Settings.** In `settings.json`:
 

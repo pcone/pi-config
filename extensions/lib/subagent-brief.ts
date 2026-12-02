@@ -9,6 +9,7 @@
  */
 
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import { type NotifyLevel, safeNotify } from "./safe-notify.ts";
 
 export const BRIEF_HEADING = "## Brief (first user message, verbatim)";
 
@@ -29,18 +30,22 @@ export function firstUserText(entries: readonly SessionEntry[]): string | undefi
 	return undefined;
 }
 
+/** True in a subagent session: the harness sets `PI_IS_SUBAGENT=1` on every spawn (rpc.ts). */
+export function isSubagent(): boolean {
+	return process.env.PI_IS_SUBAGENT === "1";
+}
+
 /**
- * The brief for a compaction in this session, or undefined for a seat. Keyed on
- * the subagent harness's `PI_IS_SUBAGENT=1` (set on every spawn, rpc.ts). A
- * subagent with no user message is a broken state: throws, naming the session.
+ * Fail a subagent's compaction: `cancel` aborts it, where a throw would let pi's
+ * default summariser run (runner.js `emit`). The notice carries the cause, since
+ * pi reports a cancel as aborted with no message.
  */
-export function subagentBrief(entries: readonly SessionEntry[], sessionId: string): string | undefined {
-	if (process.env.PI_IS_SUBAGENT !== "1") return undefined;
-	const brief = firstUserText(entries);
-	if (brief === undefined) {
-		throw new Error(`subagent session ${sessionId} has no user message to carry through compaction`);
-	}
-	return brief;
+export function failSubagentCompaction(
+	ctx: { ui: { notify?(message: string, level?: NotifyLevel): void }; sessionManager: { getSessionId(): string } },
+	cause: string,
+): { cancel: true } {
+	safeNotify(ctx, `${cause} — compaction failed for subagent ${ctx.sessionManager.getSessionId()}`, "error");
+	return { cancel: true };
 }
 
 /** The section the brief is appended as. */
