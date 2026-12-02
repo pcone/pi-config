@@ -49,6 +49,94 @@
    "turns": 2
   }
  },
+ "by_room": {
+  "c-ops": {
+   "acted": 0,
+   "cache_read": 0,
+   "input": 20,
+   "no_action": 2,
+   "output": 2,
+   "posted": 0,
+   "requests": 4,
+   "tokens_per_posted_turn": null,
+   "tokens_per_turn": 11.0,
+   "turns": 2
+  },
+  "general": {
+   "acted": 1,
+   "cache_read": 630,
+   "input": 105,
+   "no_action": 0,
+   "output": 16,
+   "posted": 1,
+   "requests": 4,
+   "tokens_per_posted_turn": 683.0,
+   "tokens_per_turn": 375.5,
+   "turns": 2
+  },
+  "none": {
+   "acted": 0,
+   "cache_read": 1100,
+   "input": 50,
+   "no_action": 1,
+   "output": 6,
+   "posted": 0,
+   "requests": 2,
+   "tokens_per_posted_turn": null,
+   "tokens_per_turn": 1156.0,
+   "turns": 1
+  },
+  "owner": {
+   "acted": 0,
+   "cache_read": 3300,
+   "input": 180,
+   "no_action": 0,
+   "output": 35,
+   "posted": 1,
+   "requests": 3,
+   "tokens_per_posted_turn": 3515.0,
+   "tokens_per_turn": 3515.0,
+   "turns": 1
+  }
+ },
+ "by_sender": {
+  "none": {
+   "acted": 0,
+   "cache_read": 1100,
+   "input": 50,
+   "no_action": 1,
+   "output": 6,
+   "posted": 0,
+   "requests": 2,
+   "tokens_per_posted_turn": null,
+   "tokens_per_turn": 1156.0,
+   "turns": 1
+  },
+  "owner": {
+   "acted": 0,
+   "cache_read": 3300,
+   "input": 180,
+   "no_action": 0,
+   "output": 35,
+   "posted": 1,
+   "requests": 3,
+   "tokens_per_posted_turn": 3515.0,
+   "tokens_per_turn": 3515.0,
+   "turns": 1
+  },
+  "scout": {
+   "acted": 1,
+   "cache_read": 630,
+   "input": 125,
+   "no_action": 2,
+   "output": 18,
+   "posted": 1,
+   "requests": 8,
+   "tokens_per_posted_turn": 683.0,
+   "tokens_per_turn": 193.25,
+   "turns": 4
+  }
+ },
  "errors": {
   "after_error": {
    "direct": 0,
@@ -95,11 +183,17 @@
    "after_error": 0,
    "cache_read": 3300,
    "error_statuses": [],
+   "from": [
+    "owner"
+   ],
    "input": 180,
    "kind": "direct",
    "outcome": "posted",
    "output": 35,
    "requests": 3,
+   "room": [
+    "owner"
+   ],
    "session": "c0a00001-0000-0000-0000-000000000001",
    "start": "2026-05-01T10:01:00.000Z"
   },
@@ -107,11 +201,17 @@
    "after_error": 0,
    "cache_read": 1100,
    "error_statuses": [],
+   "from": [
+    "none"
+   ],
    "input": 50,
    "kind": "none",
    "outcome": "no_action",
    "output": 6,
    "requests": 2,
+   "room": [
+    "none"
+   ],
    "session": "c0a00001-0000-0000-0000-000000000001",
    "start": "2026-05-01T10:30:00.000Z"
   },
@@ -121,11 +221,17 @@
    "error_statuses": [
     "429"
    ],
+   "from": [
+    "scout"
+   ],
    "input": 10,
    "kind": "thread",
    "outcome": "no_action",
    "output": 1,
    "requests": 2,
+   "room": [
+    "c-ops"
+   ],
    "session": "c0a00001-0000-0000-0000-000000000001",
    "start": "2026-05-01T11:00:00.000Z"
   },
@@ -135,11 +241,17 @@
    "error_statuses": [
     "other"
    ],
+   "from": [
+    "scout"
+   ],
    "input": 60,
    "kind": "room",
    "outcome": "acted",
    "output": 8,
    "requests": 2,
+   "room": [
+    "general"
+   ],
    "session": "c0a00001-0000-0000-0000-000000000001",
    "start": "2026-05-01T11:30:00.000Z"
   },
@@ -149,11 +261,17 @@
    "error_statuses": [
     "502"
    ],
+   "from": [
+    "scout"
+   ],
    "input": 10,
    "kind": "thread",
    "outcome": "no_action",
    "output": 1,
    "requests": 2,
+   "room": [
+    "c-ops"
+   ],
    "session": "c0a00001-0000-0000-0000-000000000001",
    "start": "2026-05-01T12:00:00.000Z"
   },
@@ -161,11 +279,17 @@
    "after_error": 0,
    "cache_read": 630,
    "error_statuses": [],
+   "from": [
+    "scout"
+   ],
    "input": 45,
    "kind": "room",
    "outcome": "posted",
    "output": 8,
    "requests": 2,
+   "room": [
+    "general"
+   ],
    "session": "c0a00002-0000-0000-0000-000000000002",
    "start": "2026-05-02T23:50:00.000Z"
   }

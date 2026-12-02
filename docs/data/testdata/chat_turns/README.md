@@ -1,11 +1,11 @@
 # chat_turns selftest fixtures
 
 `python3 docs/data/chat_turns.py --selftest` runs `build()` over these directories and
-checks rows R6 to R15 (R11b is a corrupt line; R12 to R15 use their own fixture dirs). `bun test tests/session-log.test.ts` runs the selftest. No network.
+checks rows R6 to R18 (R11b is a corrupt line; R12 to R15 and R18 use their own fixture dirs; R16 and R17 read `sessions/`). `bun test tests/session-log.test.ts` runs the selftest. No network.
 
 | dir | row | pins |
 |---|---|---|
-| `sessions/` | R6 to R10 | Read with the window 2026-05-01 to 2026-05-02. Three files, eight turns, six of them in the window (below). |
+| `sessions/` | R6 to R10, R16, R17 | Read with the window 2026-05-01 to 2026-05-02. Three files, eight turns, six of them in the window (below). |
 | `bad-usage/` | R11 | An assistant usage object without `cacheRead` is an error naming the key. |
 | `corrupt/` | R11b | One unparseable line is an error naming the count. |
 | `golden.json` | R11 | `build()` over `sessions/` in the window. |
@@ -13,6 +13,7 @@ checks rows R6 to R15 (R11b is a corrupt line; R12 to R15 use their own fixture 
 | `interleaved/` | R13 | A human prompt between an entry and its user message is kind `none`; the entry's turn starts at its own message. |
 | `ambiguous/` | R14 | A user message holding the event ids of two entries is a DataError naming the file and the ids. |
 | `unclaimed/` | R15 | One entry no user message claims is counted under `errors.unclaimed.direct`, and the run exits 0. |
+| `multi/` | R18 | One `room` entry with three events (scout in general, lark in c-ops, scout in c-ops) and one reply. The turn's `from` is `[lark, scout]` and its `room` is `[c-ops, general]`. Each key counts the turn once, so scout counts once although two events name it. |
 
 `sessions/`:
 
@@ -26,6 +27,6 @@ checks rows R6 to R15 (R11b is a corrupt line; R12 to R15 use their own fixture 
   on 2026-05-03 is outside it.
 - `c0a00003…` (2026-04-30): before the window.
 
-`golden.json` is `build()`'s output as JSON. After a change to a fixture or to the
+`golden.json` is `build()`'s output as JSON, including `by_room`, `by_sender` and each turn's `from` and `room`. After a change to a fixture or to the
 output, regenerate it with `build(<sessions>, "2026-05-01", "2026-05-02")` and check
 the diff by hand.
