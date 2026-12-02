@@ -14,6 +14,10 @@ Outcome: `posted` if the turn calls `chat_send`; `no_action` if it calls no tool
 or only READ_TOOLS; `acted` otherwise. Tokens are uncached input, cache read and
 output. `cacheWrite` is not summed.
 
+An assistant message with `stopReason` `error` counts under the HTTP status that
+leads its `errorMessage` (`429: …`, `502 Bad Gateway`). `other` means an error
+message with no leading HTTP status (`terminated`, `Connection error.`).
+
 `--since` and `--until` (UTC days, inclusive) bound each turn's start day: the
 injection entry's timestamp, or the user message's for kind `none`. A reply after
 midnight stays with its turn. Omitted, the window is open.
@@ -48,7 +52,7 @@ OUTCOMES = ("posted", "no_action", "acted")
 READ_TOOLS = frozenset({"read", "grep", "find", "ls", "chat_read", "chat_who"})
 POST_TOOL = "chat_send"
 TOKEN_KEYS = ("input", "cacheRead", "output")
-STATUS_RE = re.compile(r"^(\d{3}):")
+STATUS_RE = re.compile(r"^(\d{3})\b")
 DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T")
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIXTURES = os.path.join(HERE, "testdata", "chat_turns")
@@ -312,7 +316,7 @@ def selftest():
     def r7():
         assert one("direct", A)["outcome"] == "posted"
         assert one("none", A)["outcome"] == "no_action", "a read-only turn is not no_action"
-        assert one("thread", A)["outcome"] == "no_action"
+        assert one("thread", A, "2026-05-01T11:00:00.000Z")["outcome"] == "no_action"
         assert one("room", A)["outcome"] == "acted", "a bash-only turn is not acted"
         assert one("room", B)["outcome"] == "posted"
         room = out["by_kind"]["room"]
@@ -324,9 +328,11 @@ def selftest():
     def r8():
         by = out["errors"]["by_status"]
         assert by.get("429", {}).get("thread") == 1, by
+        assert by.get("502", {}).get("thread") == 1, f"'502 Bad Gateway' not under 502: {by}"
         assert by.get("other", {}).get("room") == 1, by
         assert "error" not in by, f"keyed on stopReason: {by}"
-        assert out["errors"]["after_error"]["thread"] == 1, out["errors"]
+        # a8 follows a7's 429; a13 follows a11's "terminated" across the turn boundary; a14 follows a13.
+        assert out["errors"]["after_error"]["thread"] == 3, out["errors"]
 
     def r9():
         sessions = {t["session"] for t in out["turns"]}

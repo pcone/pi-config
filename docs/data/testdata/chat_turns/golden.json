@@ -39,14 +39,14 @@
   "thread": {
    "acted": 0,
    "cache_read": 0,
-   "input": 10,
-   "no_action": 1,
-   "output": 1,
+   "input": 20,
+   "no_action": 2,
+   "output": 2,
    "posted": 0,
-   "requests": 2,
+   "requests": 4,
    "tokens_per_posted_turn": null,
    "tokens_per_turn": 11.0,
-   "turns": 1
+   "turns": 2
   }
  },
  "errors": {
@@ -54,10 +54,16 @@
    "direct": 0,
    "none": 0,
    "room": 0,
-   "thread": 1
+   "thread": 3
   },
   "by_status": {
    "429": {
+    "direct": 0,
+    "none": 0,
+    "room": 0,
+    "thread": 1
+   },
+   "502": {
     "direct": 0,
     "none": 0,
     "room": 0,
@@ -131,6 +137,20 @@
    "requests": 2,
    "session": "c0a00001-0000-0000-0000-000000000001",
    "start": "2026-05-01T11:30:00.000Z"
+  },
+  {
+   "after_error": 2,
+   "cache_read": 0,
+   "error_statuses": [
+    "502"
+   ],
+   "input": 10,
+   "kind": "thread",
+   "outcome": "no_action",
+   "output": 1,
+   "requests": 2,
+   "session": "c0a00001-0000-0000-0000-000000000001",
+   "start": "2026-05-01T12:00:00.000Z"
   },
   {
    "after_error": 0,
