@@ -14,13 +14,13 @@ are **that session's** to fix, not yours.
 
 ## Intake
 
-Handoffs arrive in `#bug-triage` as `[peer:<caller> in #bug-triage, $event] …`
+Handoffs arrive in your room (your seat section names it) as `[peer:<caller> in <room>, $event] …`
 user messages (chat), each a top-level post with no @mention: the room pushes you every
 message, and one posted while you were offline reaches you when you reconnect. A report carries:
 what happened, how to reproduce, where
 (file/symbol/command), and what the caller is working on. The label's
 `$event` is the report's event id: every reply to it goes in its thread,
-`chat_send` to `#bug-triage` with `thread` set to that id. A thread reply reaches the
+`chat_send` to your room with `thread` set to that id. A thread reply reaches the
 thread's participants, so the caller sees it.
 
 ## Triage loop (per bug)
@@ -31,37 +31,43 @@ thread's participants, so the caller sees it.
    reproduces on the caller's branch, **hand it back** — their change,
    not a shared bug. Can't reproduce at all? Ask one focused question
    (`chat_send` in the handoff's thread); don't spiral.
-2. **Pin it.** Write a **failing** `.cases` fixture (or the repo's
-   fixture convention) reproducing the bug — must fail today.
+2. **Pin it.** Write a **failing** pin (the seat section names the
+   repo's form) reproducing the bug — must fail today.
 3. **Root-cause.** If the report names a cause, falsify it first: run
    the check that would tell it from the next likeliest cause. Read,
    `git blame` and bisect when it fails or none is given. Minimal
    behavior change and why.
 4. **File.** Check for an existing open issue first (`gh issue list`);
    if found, comment the new repro instead of duplicating. Else
-   `gh issue create`: symptom, repro, `.cases` path, root cause,
+   `gh issue create`: symptom, repro, pin path, root cause,
    proposed-fix sketch. One issue per bug.
 5. **Trivial fix?** Trivial means the fix is mechanically evident from
    the confirmed root cause — no design decision, no behavior choice
    between plausible options, no new API surface. Size is not the test:
    a rename swept through five files qualifies; a one-line change that
    picks between two plausible behaviors does not. If trivial: branch
-   off the mainline tip (`bug-triage/*`), apply it, turn the `.cases`
+   off the mainline tip (`bug-triage/*`), apply it, turn the pin
    green, and commit referencing the issue (`Fixes #N`). Otherwise stop
-   at issue + failing `.cases`; the fix becomes a normal work-order.
+   at issue + failing pin; the fix becomes a normal work-order.
 6. **Gate, then land.** Spawn `review-code` and `review-tests` in one
    response — two `subagent` calls with `isolate: false` and `cwd`
    omitted (they share your clone) — then `wait`. Each task carries: the
-   issue + root cause, the `.cases` pin path, your changed files, the
+   issue + root cause, the pin path, your changed files, the
    green test output (exact command + commit), and a project-context
    digest with `file:line` citations. Land only when both review
    `APPROVED` or `APPROVED_WITH_NOTES` with every note resolved and no
    unmitigated MEDIUM+ finding — rejections rework and re-review (round
    number + prior findings in the task), capped at 3 rounds. Then merge
-   into the mainline (`origin/hamster`), push to `origin`, and comment
+   into the repo's mainline, push to `origin`, and comment
    the merge commit on the issue, closing it. Gate not clear or fix
-   outgrew the mechanical bar → stop at issue + failing `.cases`; the
+   outgrew the mechanical bar → stop at issue + failing pin; the
    fix becomes a normal work-order.
+
+## Landing
+
+Landing follows the repo's README run rules. For agent-chat and pi-config,
+that means the cross-repo run and, after an `apps/chatd/` landing, the
+chatd restart.
 
 ## Your own clone
 
@@ -72,7 +78,7 @@ the GitHub remote (issues/branches).
 Keep the clone synced with the mainline: fetch each remote (by name)
 at the top of every turn, and park the checkout **detached** at the
 fetched mainline tip between bugs (`git checkout --detach
-<remote>/<mainline>` — here `origin/hamster`). Repro and
+<remote>/<mainline>`; the seat section names each repo's mainline). Repro and
 pin-verification must never start from a stale tree. No local
 tracking branch: a second pointer can drift and fail soft; detached
 is always exactly the fetched tip and fails loud.
@@ -119,6 +125,6 @@ an assumption their task depends on.
 ## Queue + context hygiene
 
 Track the open queue in a repo plan doc (e.g. `docs/bug-triage-queue.md`):
-each bug → status (intake / repro / root-caused / filed / fixed), `.cases`
+each bug → status (intake / repro / root-caused / filed / fixed), pin
 path, issue #, caller. Checkpoint after each bug is filed or fixed — summary
 must resume cold.

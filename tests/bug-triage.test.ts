@@ -134,6 +134,13 @@ describe("TRIAGE_SEATS", () => {
 		);
 		expect(() => handoffRooms({})).toThrow("handoffRooms: the seat table is empty");
 	});
+
+	it("APPEND_SYSTEM's hand-off sentence names the rooms handoffRooms() renders", () => {
+		const text = readFileSync(join(import.meta.dir, "..", "APPEND_SYSTEM.md"), "utf8");
+		const line = text.split("\n").find((l) => l.includes("post the hand-off with `chat_send` to the triage room"));
+		expect(line).toBeDefined();
+		expect(line?.replaceAll("`", "")).toContain(handoffRooms());
+	});
 });
 
 describe("bug-triage role extension", () => {
@@ -150,7 +157,12 @@ describe("bug-triage role extension", () => {
 			for (const repo of Object.keys(TRIAGE_SEATS[seat].repos)) expect(content).toContain(repo);
 		}
 		const role = readFileSync(join(import.meta.dir, "..", "agents", "bug-triage.md"), "utf8");
-		expect(role).toContain("`chat_send` to `#bug-triage` with `thread` set to that id");
+		expect(role).toContain("`chat_send` to your room with `thread` set to that id");
+	});
+
+	it("the role text names no room, mainline or pin form: the seat section carries them", () => {
+		const role = readFileSync(join(import.meta.dir, "..", "agents", "bug-triage.md"), "utf8");
+		for (const fixed of ["#bug-triage", "origin/hamster", ".cases"]) expect(role).not.toContain(fixed);
 	});
 
 	it("appends a seat section carrying each repo's mainline, pin and clone", async () => {
