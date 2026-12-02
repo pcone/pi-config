@@ -1,0 +1,296 @@
+{
+ "case01": {
+  "counters": {
+   "entries_by_type": {
+    "compaction": 1,
+    "message": 4,
+    "model_change": 3,
+    "session": 1,
+    "thinking_level_change": 1
+   },
+   "files_scanned": 1,
+   "files_skipped_pre": 1
+  },
+  "recs": [
+   {
+    "cost": 0.00048,
+    "cr": 10000,
+    "cw": 0,
+    "day": "2026-05-01",
+    "inp": 1000,
+    "is_sub": false,
+    "level": "high",
+    "model": "deepseek-v4.1-flash",
+    "out": 100,
+    "provider": "opencode-go",
+    "raw_model": "deepseek-v4.1-flash",
+    "sid": "aaaa0001-0000-0000-0000-000000000001",
+    "total": 11100,
+    "ts": "2026-05-01T02:01:00.000Z"
+   },
+   {
+    "cost": 0.0001,
+    "cr": 2000,
+    "cw": 0,
+    "day": "2026-05-01",
+    "inp": 500,
+    "is_sub": false,
+    "level": "high",
+    "model": "glm-5.3-flash",
+    "out": 50,
+    "provider": "opencode-go",
+    "raw_model": "glm-5.3-flash",
+    "sid": "aaaa0001-0000-0000-0000-000000000001",
+    "total": 2550,
+    "ts": "2026-05-01T02:31:00.000Z"
+   },
+   {
+    "cost": 0.00024,
+    "cr": 10000,
+    "cw": 0,
+    "day": "2026-05-01",
+    "inp": 1000,
+    "is_sub": false,
+    "level": "high",
+    "model": "deepseek-v4.1-flash",
+    "out": 100,
+    "provider": "opencode-go",
+    "raw_model": "deepseek-v4.1-flash",
+    "sid": "aaaa0001-0000-0000-0000-000000000001",
+    "total": 11100,
+    "ts": "2026-05-01T12:00:00.000Z"
+   }
+  ],
+  "routes": {
+   "deepseek-v4.1-flash": [
+    "opencode-go"
+   ],
+   "glm-5.3-flash": [
+    "opencode-go"
+   ]
+  },
+  "spellings": {
+   "deepseek-v4.1-flash": [
+    "deepseek-v4.1-flash"
+   ],
+   "glm-5.3-flash": [
+    "glm-5.3-flash"
+   ]
+  }
+ },
+ "case05": {
+  "counters": {
+   "dup_ids_dropped": 3,
+   "entries_by_type": {
+    "message": 5,
+    "model_change": 1,
+    "session": 1
+   },
+   "files_scanned": 1
+  },
+  "recs": [
+   {
+    "cost": null,
+    "cr": 0,
+    "cw": 0,
+    "day": "2026-05-01",
+    "inp": 100,
+    "is_sub": false,
+    "level": null,
+    "model": "deepseek-v4.1-flash",
+    "out": 10,
+    "provider": "opencode-go",
+    "raw_model": "deepseek-v4.1-flash",
+    "sid": "aaaa0005-0000-0000-0000-000000000005",
+    "total": 110,
+    "ts": "2026-05-01T12:30:02.000Z"
+   },
+   {
+    "cost": null,
+    "cr": 0,
+    "cw": 0,
+    "day": "2026-05-01",
+    "inp": 100,
+    "is_sub": false,
+    "level": null,
+    "model": "deepseek-v4.1-flash",
+    "out": 10,
+    "provider": "opencode-go",
+    "raw_model": "deepseek-v4.1-flash",
+    "sid": "aaaa0005-0000-0000-0000-000000000005",
+    "total": 110,
+    "ts": "2026-05-01T12:31:00.000Z"
+   }
+  ],
+  "routes": {
+   "deepseek-v4.1-flash": [
+    "opencode-go"
+   ]
+  },
+  "spellings": {
+   "deepseek-v4.1-flash": [
+    "deepseek-v4.1-flash"
+   ]
+  }
+ },
+ "case06": {
+  "counters": {
+   "entries_by_type": {
+    "message": 3,
+    "model_change": 3,
+    "session": 1
+   },
+   "files_scanned": 1,
+   "messages_without_provider": 1,
+   "provider_from_model_change": 1
+  },
+  "recs": [
+   {
+    "cost": null,
+    "cr": 60,
+    "cw": 0,
+    "day": "2026-05-01",
+    "inp": 1000,
+    "is_sub": false,
+    "level": null,
+    "model": "deepseek-v4.1-flash",
+    "out": 50,
+    "provider": "openrouter",
+    "raw_model": "deepseek/deepseek-v4.1-flash",
+    "sid": "aaaa0006-0000-0000-0000-000000000006",
+    "total": 1110,
+    "ts": "2026-05-01T13:00:02.000Z"
+   },
+   {
+    "cost": null,
+    "cr": 0,
+    "cw": 0,
+    "day": "2026-05-01",
+    "inp": 100,
+    "is_sub": false,
+    "level": null,
+    "model": "deepseek-v4.1-flash",
+    "out": 11,
+    "provider": "opencode-go",
+    "raw_model": "deepseek-v4.1-flash",
+    "sid": "aaaa0006-0000-0000-0000-000000000006",
+    "total": 111,
+    "ts": "2026-05-01T13:05:02.000Z"
+   },
+   {
+    "cost": null,
+    "cr": 0,
+    "cw": 0,
+    "day": "2026-05-01",
+    "inp": 200,
+    "is_sub": false,
+    "level": null,
+    "model": "glm-5.3-flash",
+    "out": 20,
+    "provider": "zai",
+    "raw_model": "glm-5.3-flash",
+    "sid": "aaaa0006-0000-0000-0000-000000000006",
+    "total": 220,
+    "ts": "2026-05-01T13:10:01.000Z"
+   }
+  ],
+  "routes": {
+   "deepseek-v4.1-flash": [
+    "opencode-go",
+    "openrouter"
+   ],
+   "glm-5.3-flash": [
+    "zai"
+   ]
+  },
+  "spellings": {
+   "deepseek-v4.1-flash": [
+    "deepseek-v4.1-flash",
+    "deepseek/deepseek-v4.1-flash"
+   ],
+   "glm-5.3-flash": [
+    "glm-5.3-flash"
+   ]
+  }
+ },
+ "case08": {
+  "counters": {
+   "entries_by_type": {
+    "custom": 1,
+    "custom_message": 1,
+    "message": 6,
+    "session": 1,
+    "session_info": 1
+   },
+   "files_scanned": 1,
+   "no_total_tokens": 1,
+   "no_usage": 2
+  },
+  "recs": [
+   {
+    "cost": null,
+    "cr": 0,
+    "cw": 0,
+    "day": "2026-05-01",
+    "inp": 100,
+    "is_sub": false,
+    "level": null,
+    "model": "deepseek-v4.1-flash",
+    "out": 10,
+    "provider": "opencode-go",
+    "raw_model": "deepseek-v4.1-flash",
+    "sid": "aaaa0008-0000-0000-0000-000000000008",
+    "total": 110,
+    "ts": "2026-05-01T14:00:04.000Z"
+   },
+   {
+    "cost": 0.0,
+    "cr": 0,
+    "cw": 0,
+    "day": "2026-05-01",
+    "inp": 1000,
+    "is_sub": false,
+    "level": null,
+    "model": "claude-x-unknown",
+    "out": 100,
+    "provider": "anthropic",
+    "raw_model": "anthropic/claude-x-unknown",
+    "sid": "aaaa0008-0000-0000-0000-000000000008",
+    "total": 1100,
+    "ts": "2026-05-01T14:00:05.000Z"
+   },
+   {
+    "cost": null,
+    "cr": 0,
+    "cw": 0,
+    "day": "2026-05-01",
+    "inp": 100,
+    "is_sub": false,
+    "level": null,
+    "model": "deepseek-v4.1-flash",
+    "out": 10,
+    "provider": "opencode-go",
+    "raw_model": "deepseek-v4.1-flash",
+    "sid": "aaaa0008-0000-0000-0000-000000000008",
+    "total": 110,
+    "ts": "2026-05-01T"
+   }
+  ],
+  "routes": {
+   "claude-x-unknown": [
+    "anthropic"
+   ],
+   "deepseek-v4.1-flash": [
+    "opencode-go"
+   ]
+  },
+  "spellings": {
+   "claude-x-unknown": [
+    "anthropic/claude-x-unknown"
+   ],
+   "deepseek-v4.1-flash": [
+    "deepseek-v4.1-flash"
+   ]
+  }
+ }
+}
