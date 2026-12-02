@@ -1154,7 +1154,7 @@ def main(argv=None, signature_table=None):
 
 
 # --------------------------------------------------------------------------
-# Selftest: fixtures through the CLI, one case per row of the WO-2026-053
+# Selftest: fixtures run in-process against signature.json, one case per row of the WO-2026-053
 # behavior matrix, plus an end-to-end golden of a small fixture window.
 # --------------------------------------------------------------------------
 def fixture_signature_table():
