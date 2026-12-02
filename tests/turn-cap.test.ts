@@ -19,12 +19,11 @@
  *    lag between a stall of N and the steer.
  *  - E rows are real child dispatches and the git mechanism they depend on.
  *
- * LIVE-NETWORK: the four E rows spawn real `pi` children and make billed LLM calls;
- * the deterministic U/W/E3a rows make none. A full-file run is non-deterministic by
- * default because of the E rows only.
+ * MANUAL-ONLY (owner ruling 2026-12-02): E1 and E4 spawn real `pi` children and make billed
+ * LLM calls, so they run only with `LIVE_MODEL_TESTS=1`. Every other row makes no model call.
  *
- * Run: bun test tests/turn-cap.test.ts            (everything, minutes)
- *      bun test tests/turn-cap.test.ts -t "U"     (deterministic rows only)
+ * Run: bun test tests/turn-cap.test.ts                      (no billed rows, seconds)
+ *      LIVE_MODEL_TESTS=1 bun test tests/turn-cap.test.ts   (adds E1 and E4, minutes, billed)
  */
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, spyOn } from "bun:test";
@@ -62,6 +61,7 @@ import subagentFactory, {
 import { childEnv, scrubSubagentEnv } from "./helpers/subagent-env.ts";
 import { removeSpawnArtifacts, waitUntilUntracked } from "./helpers/subagent-lifecycle.ts";
 import { isolateSubagentWorktrees } from "./helpers/subagent-wt-root.ts";
+import { LIVE } from "./helpers/live.ts";
 
 // The harness injects PI_SUBAGENT_* into every subagent; a row that spawns a
 // real child must not inherit a parent's allowlist or depth.
@@ -1081,7 +1081,7 @@ describe("E3a: the commit observation", () => {
 });
 
 describe("real dispatch: the cap arm", () => {
-	it("E1: a capped child crosses the cap — one wind-down, and the result carries turn_cap_reached and turns_used", async () => {
+	it.skipIf(!LIVE)("E1: a capped child crosses the cap — one wind-down, and the result carries turn_cap_reached and turns_used", async () => {
 		const root = process.cwd();
 		const { tools, sent, ctx } = harness(root);
 
@@ -1172,7 +1172,7 @@ describe("real dispatch: the cap arm", () => {
 		// alone. The row's own work is a handful of git spawns.
 	}, 60_000);
 
-	it("E4: a resume continues the recorded turn count, carries the cap over, and re-trips it", async () => {
+	it.skipIf(!LIVE)("E4: a resume continues the recorded turn count, carries the cap over, and re-trips it", async () => {
 		const root = process.cwd();
 		const { tools, sent, ctx } = harness(root);
 
