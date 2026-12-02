@@ -1,8 +1,10 @@
 # seat_burn selftest fixtures
 
-`python3 docs/data/seat_burn.py --selftest` drives the CLI as a subprocess over
-these directories — one case per row of WO-2026-053's behavior matrix, plus an
-end-to-end golden. No real logs, no network.
+`python3 docs/data/seat_burn.py --selftest` runs `main()` in-process over these
+directories, with `signature.json` as the signature table — one case per row of
+WO-2026-053's behavior matrix, plus an end-to-end golden. Row 12 spawns the CLI
+against the real session root, and one live-table case reads `agents/`. No
+network. `bun test tests/seat-burn.test.ts` runs the selftest.
 
 | dir | matrix row | pins |
 |---|---|---|
@@ -16,15 +18,16 @@ end-to-end golden. No real logs, no network.
 | `logs/case08` | 8 | assistant messages with no `usage`, empty `usage`, and no `totalTokens` → skipped and counted; plus entry types the matrix does not enumerate (`custom`, `custom_message`, `session_info`), a model id with no price row (tokens reported, `$` 0, unpriced classes flagged), and a timestamp unparseable past the day part (peak multiplication left off and counted) |
 | `logs/case09` | 9 | identical usage on Fri 02:30 (in peak, ×2), Sat 07:00 (peak hours, weekend, ×1), Sun 12:00 (out, ×1) → `$` 0.00048 / 0.00024 / 0.00024, plus an unparseable-timestamp message at ×1 and a hand-computed plan-meter value (0.00120 ÷ 160 = 7.5e-06) |
 | `logs/case10` | 10 | nonzero `cacheWrite` priced as its own class: reported, flagged unpriced, not folded into input |
+| `signature.json` | — | the signature table every fixture case and the golden run against: `implement`, `scout-code`, `math-algo-oracle`, the three reviewers and `orchestrator` (inherit) |
 | `golden/report.txt` | — | end-to-end text report over the whole fixture tree (primary evidence; sessions/meta paths normalized to `<SESSIONS>` / `<META>`) |
 
-Rows 11 (absent dir / empty window / bad date) and 12 (real-log smoke run) are
-CLI invocations in the selftest, not fixtures.
+Row 11 (absent dir / empty window / bad date) is an in-process `main()` call, not
+a fixture. Row 12 (real-log smoke run) spawns the CLI and asserts totals only.
 
-The signature table is derived from the live `agents/*.md` + `settings.json`, so
-a seat repick (e.g. decision 036/037-style model moves) changes case 3/4
-attribution and the golden — regenerate with the command in
-`gen-golden.sh` and re-check that each case still pins what the table above says.
+`signature.json` does not follow `agents/*.md`, so a seat repick changes nothing
+here. Edit it only when a fixture session's model or thinking level changes, then
+regenerate the golden with `gen-golden.sh` and re-check that each case still pins
+what the table above says.
 
 The fixture tree is `logs/`, not `sessions/`: `.gitignore` carries a bare
 `sessions/` pattern (for the real log root), which silently swallows fixtures
