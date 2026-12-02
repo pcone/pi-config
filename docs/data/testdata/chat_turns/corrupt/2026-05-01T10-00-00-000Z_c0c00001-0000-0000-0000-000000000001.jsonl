@@ -1,0 +1,4 @@
+{"type":"session","id":"h-c001","timestamp":"2026-05-01T10:00:00.000Z"}
+{"type":"custom","customType":"chat-injection","id":"ci-c1","timestamp":"2026-05-01T10:01:00.000Z","parentId":"h-c001","data":{"events":[{"id":"ev-c1","from":"owner","room":"owner","kind":"direct","dm":true}],"delivery":"direct"}}
+{"type":"message","id":"u-c1","parentId":"ci-c1","timestamp":"2026-05-01T10:01:00.000Z","message":{"role":"user","content":[{"type":"text","text":"hi"}]}}
+{not json

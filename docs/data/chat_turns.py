@@ -201,6 +201,11 @@ def read_turns(sessions_dir):
         raise DataError(f"{cur_path}: chat-injection entry has no user message after it")
     if cur is not None:
         turns.append(cur)
+    # A dropped line or file would leave a turn short of its tokens; the turns are not reported.
+    if counters["bad_lines"]:
+        raise DataError(f"{sessions_dir}: {counters['bad_lines']} unparseable session-log line(s)")
+    if counters["files_unreadable"]:
+        raise DataError(f"{sessions_dir}: {counters['files_unreadable']} unreadable session file(s)")
     return [_finish(t) for t in turns]
 
 
@@ -346,6 +351,14 @@ def selftest():
         assert out["owner_messages"] == [{"session": A, "time": "2026-05-01T10:01:00.000Z",
                                           "text": "hi from owner"}], out["owner_messages"]
 
+    def r12():
+        try:
+            build(os.path.join(FIXTURES, "corrupt"))
+        except DataError as exc:
+            assert "1 unparseable session-log line" in str(exc), str(exc)
+            return
+        raise AssertionError("a corrupt session line was read without error")
+
     def r11():
         with open(os.path.join(FIXTURES, "golden.json"), encoding="utf-8") as fh:
             golden = json.load(fh)
@@ -363,8 +376,9 @@ def selftest():
     case("R9 the window takes each turn's start day", r9)
     case("R10 owner_messages lists owner-sent injections only", r10)
     case("R11 golden JSON matches; a missing usage key is an error naming it", r11)
+    case("R12 a corrupt session line stops the run, naming the count", r12)
     if failures:
-        print(f"SELFTEST FAILED: {len(failures)} of 6 rows")
+        print(f"SELFTEST FAILED: {len(failures)} of 7 rows")
         return 1
     print("SELFTEST OK — all cases passed")
     return 0
