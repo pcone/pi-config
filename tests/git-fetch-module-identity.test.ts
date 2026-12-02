@@ -22,6 +22,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
+import { childEnv } from "./helpers/subagent-env.ts";
 
 const roots: string[] = [];
 function tmp(name: string): string {
@@ -34,7 +35,7 @@ afterAll(() => {
 	for (const dir of roots) rmSync(dir, { recursive: true, force: true });
 });
 
-const REAL_GIT = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+const REAL_GIT = execFileSync("sh", ["-c", "command -v git"], { env: childEnv(), encoding: "utf8" }).trim();
 
 /** A `git` that logs its argv and dwells on `fetch`, so a second caller arrives mid-fetch. */
 function gitShim(): { dir: string; calls: () => string[] } {
