@@ -50,6 +50,9 @@ for (const [name, dir] of Object.entries(roots)) process.env[name] = dir;
 // puppets on the production homeserver. A path nothing listens on gives a test
 // the "chatd not running" state; a test that needs chatd passes its own socket.
 process.env.CHATD_SOCKET = join(roots[PI_SUBAGENT_META_DIR_ENV], "no-chatd.sock");
+// socketPath() falls back to $XDG_RUNTIME_DIR/chatd.sock when CHATD_SOCKET is deleted; point that
+// at the same root so a row that unsets CHATD_SOCKET still reaches no live chatd (gh #32).
+process.env.XDG_RUNTIME_DIR = roots[PI_SUBAGENT_META_DIR_ENV];
 
 // `afterAll` at preload scope runs once, after the process's last test file,
 // on a failed run too. Not `process.on("exit")`: bun test never emits it
