@@ -11,6 +11,8 @@ One row per bug; status is intake / repro / root-caused / filed / fixed.
 
 | Issue | Status | Pin | Order | Caller | Notes |
 |---|---|---|---|---|---|
+| agent-chat #6 — a live event during the wait's registration scan wins | filed; pin red | `bug-triage/6-wait-scan-live-race` (`45c1c16`) | — | vps-setup (flake report) | `Waits.wait` adds the wait to the set before its `relations`/`history` awaits, so a pushed event ends it first and the scan's earlier find is discarded (`dm95` for `dm0`, the 120-DM row). The scan's find is always the earliest after the ask, so a scanning wait must not be ended live; buffer and pick the earliest. Fix layout on the issue. |
+| agent-chat #7 — two rows' wall-clock bounds under the 4-way runner | filed; pin red for `schedules` | `bug-triage/7-wall-clock-bounds` (`d637825`) | — | vps-setup | `schedules.test.ts` gives every CLI a 1.5 s reconnect window, so a restart slower than it exits the waiter (pinned with a `TEST_START_DELAY_MS` seam: 2.5 s start is red, green at an 8 s window). `context-status.test.ts`'s 5 s bound covers two spawns plus a git call; not reproduced here, the issue says so. |
 | pi-config #26 — e2e-checkpoint live rows | filed, no fix scheduled | — (live model-compliance flake; the failing shape is annotated on the issue) | — | vps-setup | Test design: assert the injection in the row that causes it, and name the model-side preconditions. Cheap reproducer under the gate: `LIVE_MODEL_TESTS=1 bun test tests/e2e-checkpoint.test.ts -t M10`, 1 in 7, ~20 s. Not a product defect. The rows are manual-only since the owner ruling of 2026-12-02, so the flake is off the default suite; the design fix stands for the rows' manual runs. |
 
 ## Closed
