@@ -75,12 +75,17 @@
     "room": 1,
     "thread": 0
    }
+  },
+  "unclaimed": {
+   "direct": 0,
+   "room": 0,
+   "thread": 0
   }
  },
  "owner_messages": [
   {
    "session": "c0a00001-0000-0000-0000-000000000001",
-   "text": "hi from owner",
+   "text": "[owner, ev-a1] hi from owner",
    "time": "2026-05-01T10:01:00.000Z"
   }
  ],

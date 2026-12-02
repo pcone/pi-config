@@ -1,4 +1,4 @@
 {"type":"session","id":"h-0001","timestamp":"2026-05-01T10:00:00.000Z"}
 {"type":"custom","customType":"chat-injection","id":"ci-ev-x1","timestamp":"2026-05-01T10:01:00.000Z","data":{"events":[{"id":"ev-x1","from":"owner","room":"owner","kind":"direct"}],"delivery":"direct"},"parentId":"h-0001"}
-{"type":"message","id":"u-x1","timestamp":"2026-05-01T10:01:00.000Z","message":{"role":"user","content":[{"type":"text","text":"hi"}]},"parentId":"ci-ev-x1"}
+{"type":"message","id":"u-x1","timestamp":"2026-05-01T10:01:00.000Z","message":{"role":"user","content":[{"type":"text","text":"[owner, ev-x1] hi"}]},"parentId":"ci-ev-x1"}
 {"type":"message","id":"x2","timestamp":"2026-05-01T10:01:05.000Z","message":{"role":"assistant","content":[{"type":"text","text":"ok"}],"provider":"opencode-go","model":"deepseek-v4.1-flash","usage":{"input":1,"output":1,"cacheWrite":0},"stopReason":"stop"},"parentId":"u-x1"}

@@ -6,9 +6,13 @@ Reads the pi session logs (`~/.pi/agent/sessions/**/*.jsonl`) through
 
 A turn runs from a user message to the next user message in the same session
 file, and its tokens sum every assistant message in it. The chat extension
-appends a `chat-injection` custom entry just before each `pi.sendUserMessage`,
-so the user message after it starts a chat turn of that entry's kind (`direct`,
-`thread` or `room`). A user message with no entry before it is kind `none`.
+appends a `chat-injection` custom entry after each `pi.sendUserMessage`, and pi
+persists the injected user message later, so entries and their user messages
+can interleave. A user message starts the turn of the pending entry whose event
+ids (the `$id` in each `[… , $id …]` label) all appear in its text; that turn
+has the entry's kind (`direct`, `thread` or `room`). A user message that claims
+no entry is kind `none`. Assistant messages before the claiming message belong
+to the turn already running.
 
 Outcome: `posted` if the turn calls `chat_send`; `no_action` if it calls no tool,
 or only READ_TOOLS; `acted` otherwise. Tokens are uncached input, cache read and
@@ -25,16 +29,26 @@ midnight stays with its turn. Omitted, the window is open.
 `--json` prints `{schema, turns, by_kind, errors, owner_messages}`. Without it,
 a table per kind. Assistant messages before a file's first user message (four real
 files open so) form a kind `none` turn starting at the first of them. A usage
-object without a key, an injection entry with no user message after it, an
-injection whose events mix kinds, an unknown kind, and an assistant message between
-an injection and its user message stop the run (DataError), naming the file.
+object without a key, an injection whose events mix kinds, an unknown kind, and a user
+message holding the ids of two pending entries or part of one stop the run (DataError),
+naming the file. An entry no user message claims by the end of its file is not an error:
+`--json` counts it under `errors.unclaimed` by kind, for the entries whose start day is in
+the window. Two causes: the session never received the injection (the process exited
+before its `message_start`), or an invite, whose label has no event id before agent-chat's
+label fix.
 
 Fixtures under `testdata/chat_turns/`: `sessions/` (the selftest window is
 2026-05-01 to 2026-05-02), `bad-usage/` (one usage object without `cacheRead`),
-and `golden.json` (`build` over `sessions/` in that window).
+`corrupt/` (one unparseable line), `queued/` (two queued entries), `interleaved/`
+(a human prompt between an entry and its user message), `ambiguous/` (one user
+message holding two entries' ids), `unclaimed/` (one entry no
+message claims), and `golden.json` (`build` over `sessions/` in
+that window).
 """
 import argparse
+import contextlib
 import datetime
+import io
 import json
 import os
 import re
@@ -64,23 +78,48 @@ class DataError(Exception):
 
 
 def _injection(ent):
-    """(kind, owner_sent, start) of a chat-injection entry."""
+    """A pending entry: its kind, whether the owner sent it, its start, and its event ids."""
     data = ent.entry.get("data")
     events = data.get("events") if isinstance(data, dict) else None
     if not isinstance(events, list) or not events:
         raise DataError(f"{ent.path}: chat-injection entry has no events")
     kinds = set()
     owner = False
+    ids = []
     for ev in events:
-        if not isinstance(ev, dict) or not isinstance(ev.get("kind"), str) or not isinstance(ev.get("from"), str):
-            raise DataError(f"{ent.path}: chat-injection event has no string from or kind")
+        if not isinstance(ev, dict) or not all(isinstance(ev.get(k), str) for k in ("id", "from", "kind")):
+            raise DataError(f"{ent.path}: chat-injection event has no string id, from or kind")
         kinds.add(ev["kind"])
         owner = owner or ev["from"] == OWNER
+        ids.append(ev["id"])
     if len(kinds) != 1:
         raise DataError(f"{ent.path}: chat-injection events mix kinds {sorted(kinds)}")
     if not kinds <= set(CHAT_KINDS):
         raise DataError(f"{ent.path}: chat-injection kind {sorted(kinds)[0]!r} is not one of {CHAT_KINDS}")
-    return kinds.pop(), owner, _timestamp(ent, ent.entry, "chat-injection entry")
+    return {"kind": kinds.pop(), "owner": owner,
+            "start": _timestamp(ent, ent.entry, "chat-injection entry"), "ids": ids}
+
+
+def _claim(path, pending, text):
+    """The pending entry whose event ids all appear in a user message's text, removed; else None.
+
+    The ids come from the `[… , $id …]` labels that `mailLabel` puts in the injected text. An id
+    of one entry in a message that does not hold all of that entry's ids, or ids of two entries
+    in one message, is a DataError: the match cannot say which turn the message starts.
+    """
+    hits = [p for p in pending if any(i in text for i in p["ids"])]
+    if len(hits) > 1:
+        ids = [i for p in hits for i in p["ids"]]
+        raise DataError(f"{path}: one user message holds event ids of two chat-injection entries: {ids}")
+    if not hits:
+        return None
+    entry = hits[0]
+    missing = [i for i in entry["ids"] if i not in text]
+    if missing:
+        raise DataError(f"{path}: a chat-injection entry's event ids are split across user messages; "
+                        f"missing from this one: {missing}")
+    pending.remove(entry)
+    return entry
 
 
 def _timestamp(ent, entry, what):
@@ -123,27 +162,26 @@ def _finish(turn):
 
 
 def read_turns(sessions_dir):
-    """Every turn under `sessions_dir`, in file order, before the window filter."""
+    """Every turn under `sessions_dir`, in file order, before the window filter, and the entries no user message claimed."""
     turns = []
     cur = None
-    pending = None        # (kind, owner, start) of a chat-injection entry, awaiting its user message
+    pending = []          # chat-injection entries of the current file, not yet claimed by a user message
+    unclaimed = []        # entries that ended their file unclaimed
     prev_error = False    # the last assistant message stopped with an error
     cur_path = None
     counters = Counter()
     counters["entries_by_type"] = Counter()
     for ent in session_log.iter_entries(sessions_dir, counters):
         if ent.path != cur_path:
-            if pending is not None:
-                raise DataError(f"{cur_path}: chat-injection entry has no user message after it")
+            unclaimed.extend(pending)
+            pending.clear()
             if cur is not None:
                 turns.append(cur)
                 cur = None
             cur_path, prev_error = ent.path, False
         e = ent.entry
         if e.get("type") == "custom" and e.get("customType") == CHAT_INJECTION:
-            if pending is not None:
-                raise DataError(f"{ent.path}: two chat-injection entries with no user message between")
-            pending = _injection(ent)
+            pending.append(_injection(ent))
             continue
         msg = e.get("message")
         if e.get("type") != "message" or not isinstance(msg, dict):
@@ -153,17 +191,15 @@ def read_turns(sessions_dir):
             if cur is not None:
                 turns.append(cur)
             start = _timestamp(ent, e, "user message")
-            if pending is None:
-                cur = _new_turn(ent.sid, "none", start, False, _user_text(ent, msg))
+            text = _user_text(ent, msg)
+            claimed = _claim(ent.path, pending, text)
+            if claimed is None:
+                cur = _new_turn(ent.sid, "none", start, False, text)
             else:
-                kind, owner, inj_start = pending
-                cur = _new_turn(ent.sid, kind, inj_start, owner, _user_text(ent, msg))
-                pending = None
+                cur = _new_turn(ent.sid, claimed["kind"], claimed["start"], claimed["owner"], text)
             continue
         if role != "assistant":
             continue
-        if pending is not None:
-            raise DataError(f"{ent.path}: assistant message between a chat-injection entry and its user message")
         if cur is None:
             # Four real files open with assistant messages and no user message in the log.
             # Their turn has no prompt, so it is kind none and starts at its first reply.
@@ -197,8 +233,7 @@ def read_turns(sessions_dir):
                 if not isinstance(name, str):
                     raise DataError(f"{ent.path}: toolCall has no string name")
                 cur["calls"].append(name)
-    if pending is not None:
-        raise DataError(f"{cur_path}: chat-injection entry has no user message after it")
+    unclaimed.extend(pending)
     if cur is not None:
         turns.append(cur)
     # A dropped line or file would leave a turn short of its tokens; the turns are not reported.
@@ -206,7 +241,7 @@ def read_turns(sessions_dir):
         raise DataError(f"{sessions_dir}: {counters['bad_lines']} unparseable session-log line(s)")
     if counters["files_unreadable"]:
         raise DataError(f"{sessions_dir}: {counters['files_unreadable']} unreadable session file(s)")
-    return [_finish(t) for t in turns]
+    return [_finish(t) for t in turns], unclaimed
 
 
 def build(sessions_dir, since=None, until=None):
@@ -216,8 +251,10 @@ def build(sessions_dir, since=None, until=None):
     by_status = {}
     after_error = {k: 0 for k in KINDS}
     owner_messages = []
+    unclaimed = {k: 0 for k in CHAT_KINDS}
     turns = []
-    for t in read_turns(sessions_dir):
+    found, left = read_turns(sessions_dir)
+    for t in found:
         if not session_log.in_window(session_log.entry_day(t["start"]), since, until):
             continue
         b = by_kind[t["kind"]]
@@ -238,6 +275,9 @@ def build(sessions_dir, since=None, until=None):
         turns.append({k: t[k] for k in ("session", "kind", "start", "outcome", "requests",
                                         "input", "cache_read", "output",
                                         "error_statuses", "after_error")})
+    for entry in left:
+        if session_log.in_window(session_log.entry_day(entry["start"]), since, until):
+            unclaimed[entry["kind"]] += 1
     for b in by_kind.values():
         tokens = b["input"] + b["cache_read"] + b["output"]
         b["tokens_per_turn"] = tokens / b["turns"] if b["turns"] else None
@@ -247,7 +287,7 @@ def build(sessions_dir, since=None, until=None):
         "schema": SCHEMA,
         "turns": turns,
         "by_kind": by_kind,
-        "errors": {"by_status": dict(sorted(by_status.items())), "after_error": after_error},
+        "errors": {"by_status": dict(sorted(by_status.items())), "after_error": after_error, "unclaimed": unclaimed},
         "owner_messages": owner_messages,
     }
 
@@ -266,6 +306,7 @@ def render(out):
     status = ", ".join(f"{s}={sum(v.values())}" for s, v in out["errors"]["by_status"].items()) or "none"
     lines.append(f"errors by status: {status}")
     lines.append(f"owner messages: {len(out['owner_messages'])}")
+    lines.append(f"unclaimed entries: {sum(out['errors']['unclaimed'].values())}")
     return "\n".join(lines)
 
 
@@ -290,7 +331,7 @@ def selftest():
         try:
             fn()
             print(f"PASS {name}")
-        except AssertionError as exc:
+        except (AssertionError, DataError) as exc:
             print(f"FAIL {name}: {exc}")
             failures.append(name)
 
@@ -349,7 +390,7 @@ def selftest():
 
     def r10():
         assert out["owner_messages"] == [{"session": A, "time": "2026-05-01T10:01:00.000Z",
-                                          "text": "hi from owner"}], out["owner_messages"]
+                                          "text": "[owner, ev-a1] hi from owner"}], out["owner_messages"]
 
     def r12():
         try:
@@ -370,6 +411,31 @@ def selftest():
             return
         raise AssertionError("a usage object without cacheRead was read without error")
 
+    def r_queued():
+        turns, _ = read_turns(os.path.join(FIXTURES, "queued"))
+        assert [t["kind"] for t in turns] == ["none", "direct", "thread"], \
+            f"kinds {[t['kind'] for t in turns]}, want none, direct, thread"
+        assert turns[0]["requests"] == 2, \
+            f"the assistant messages between the entries are the running turn's: {turns[0]['requests']} requests"
+        assert turns[1]["outcome"] == "posted" and turns[2]["outcome"] == "no_action", \
+            [t["outcome"] for t in turns]
+
+    def r_interleaved():
+        turns, _ = read_turns(os.path.join(FIXTURES, "interleaved"))
+        assert [t["kind"] for t in turns] == ["none", "direct"], f"kinds {[t['kind'] for t in turns]}"
+        assert turns[0]["text"] == "fix the typo" and turns[0]["outcome"] == "no_action", turns[0]
+        assert turns[1]["text"].startswith("[owner, ev-h1]") and turns[1]["outcome"] == "posted", turns[1]
+
+    def r_ambiguous():
+        try:
+            build(os.path.join(FIXTURES, "ambiguous"))
+        except DataError as exc:
+            msg = str(exc)
+            assert "2026-05-01T10-00-00-000Z_c0m00001" in msg, msg
+            assert "ev-a1" in msg and "ev-a2" in msg, msg
+            return
+        raise AssertionError("a user message holding two entries' event ids was read without error")
+
     case("R6 a turn runs to the next user message and sums its assistant messages", r6)
     case("R7 posted, no_action and acted are split by calls; tokens divide by posted turns", r7)
     case("R8 a 429 counts under its status and kind, the next request as after_error", r8)
@@ -377,8 +443,24 @@ def selftest():
     case("R10 owner_messages lists owner-sent injections only", r10)
     case("R11 golden JSON matches; a missing usage key is an error naming it", r11)
     case("R11b a corrupt session line stops the run, naming the count", r12)
+    def r_unclaimed():
+        saved = session_log.DEFAULT_SESSIONS
+        session_log.DEFAULT_SESSIONS = os.path.join(FIXTURES, "unclaimed")
+        try:
+            with contextlib.redirect_stdout(io.StringIO()) as buf:
+                code = main(["--json"])
+        finally:
+            session_log.DEFAULT_SESSIONS = saved
+        assert code == 0, f"exit {code}, want 0"
+        doc = json.loads(buf.getvalue())
+        assert doc["errors"]["unclaimed"]["direct"] == 1, doc["errors"]["unclaimed"]
+
+    case("R12 two queued entries claim their user messages by event id; the messages between stay in the running turn", r_queued)
+    case("R13 a human prompt between an entry and its user message is kind none; the entry claims its own message", r_interleaved)
+    case("R14 a user message holding event ids of two entries is a DataError naming the file and the ids", r_ambiguous)
+    case("R15 an entry no user message claims is counted under unclaimed.direct; the run exits 0", r_unclaimed)
     if failures:
-        print(f"SELFTEST FAILED: {len(failures)} of 7 rows")
+        print(f"SELFTEST FAILED: {len(failures)} of 11 rows")
         return 1
     print("SELFTEST OK — all cases passed")
     return 0
