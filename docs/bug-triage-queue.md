@@ -3,17 +3,23 @@
 Seat `bug-triage-tools` (`docs/seats/bug-triage-tools.md`), room `#bug-triage-tools`.
 One row per bug; status is intake / repro / root-caused / filed / fixed.
 
+## Rulings
+
+- **A blocking bug is the blocked session's to fix** (owner 2026-12-02). A non-trivial bug that blocks a session's work is that session's or its orchestrator's to fix: label the issue `blocks:<session>` and tell the session in the report's thread. Applies to existing open issues too, not only new ones. Recorded in `APPEND_SYSTEM.md` and `agents/bug-triage.md` at `3589283`.
+
 ## Open
 
 | Issue | Status | Pin | Order | Caller | Notes |
 |---|---|---|---|---|---|
-| agent-chat #4 — the DM scan's first reply | root-caused, ordered | `tests/chatd/waits-scan-selection.test.ts` (to be written, red at the base) | WO-2026-109 | vps-setup | `after` is newest-first; the stable timestamp sort keeps a millisecond tie newest-first and `ends`'s `>` floor drops a same-ms `dm0`, so `[0]` is `dm1`. Fix: positional selection, pure function, unit rows on ties. |
-| pi-config #29 — the shared checkout fetch | repro, ordered | `tests/git-fetch-module-identity.test.ts`, red at `c8f43f8` (branch `bug-triage/29-git-fetch-module-pin`, `f043c1a`) | WO-2026-111 | vps-setup | `inFlight` is module scope; pi evaluates each extension in its own jiti graph, so the map exists twice. Fix: process-global map by `Symbol.for`, plus the decision 002 restatement. |
-| pi-config #26 — e2e-checkpoint live rows | filed, no fix scheduled | — (live model-compliance flake; the failing shape is annotated on the issue) | — | vps-setup | Test design: assert the injection in the row that causes it, and name the model-side preconditions. Cheap reproducer: `bun test tests/e2e-checkpoint.test.ts -t M10`, 1 in 7, ~20 s. Not a product defect. |
+| pi-config #26 — e2e-checkpoint live rows | filed, no fix scheduled | — (live model-compliance flake; the failing shape is annotated on the issue) | — | vps-setup | Test design: assert the injection in the row that causes it, and name the model-side preconditions. Cheap reproducer under the gate: `LIVE_MODEL_TESTS=1 bun test tests/e2e-checkpoint.test.ts -t M10`, 1 in 7, ~20 s. Not a product defect. The rows are manual-only since the owner ruling of 2026-12-02, so the flake is off the default suite; the design fix stands for the rows' manual runs. |
 
 ## Closed
 
 | Issue | Landing | Notes |
 |---|---|---|
+| agent-chat #4 — a reply-wait's first DM after the ask | `1523580` (agent-chat main) | WO-2026-112. The scan took a stable timestamp sort over a newest-first walk, so a millisecond tie kept the later DM; `ends`'s floor dropped a same-millisecond `dm0`. Now `firstAfterAsk`/`endsNow` pick the earliest ending event after the ask positionally, the floor stays on the live arm only. Pin `tests/chatd/waits-scan-selection.test.ts` (15 rows, red at base, each named guard reddens on its own removal). Gate: review-code APPROVED_WITH_NOTES (notes resolved), review-tests' page-bound HIGH closed by the added row. |
+| agent-chat #2 — directRoom's skip-past row | `cf16233` (agent-chat main) | WO-2026-113. Row, design sentence and the carrier comment; two gate LOWs resolved. |
+| pi-config #29 — the shared checkout fetch | `8063560`, follow-up `fc4d1e3` (pi-config main) | WO-2026-111. `inFlight` was module scope; pi evaluates each extension in its own jiti graph, so the map existed twice. One map per process under `Symbol.for("pi-config.git-fetch.inflight")`; decision 002 restated; pin plus lifecycle rows. The follow-up passes an explicit `env` on the pin's REAL_GIT spawn (boundary-hermeticity row). Debt kept: the pin's git-shim copy stays as the frozen reproduction artifact; five process-global stores now use distinct `Symbol.for` keys — a convention candidate, not a fix. |
 | pi-config #32 — a child env that unsets `CHATD_SOCKET` resolves the live socket | `1bd0aeb` (pi-config main) | The preload redirects `XDG_RUNTIME_DIR` into the meta root; pin `tests/chatd-socket-hermeticity.test.ts`. Residual named on the issue: a nested `bun test` run from a checkout that does not preload the file stays unguarded. |
+| pi-config #1, #4, #10, #11, #14, #17, #20, #22, #25 | already fixed at main | Verified each at the then-current tip and closed via the REST API with the evidence (owner instruction: close through the API, not GitHub's UI). |
 | agent-chat #1 — encrypted-DM plaintext | stays with `bug-triage-tfd` (owner Q2(b), 2026-12-01) | Fix `5c66f3d`; landing and chatd restart are vps-setup's. |
