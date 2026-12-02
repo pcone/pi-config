@@ -1,6 +1,6 @@
 {"type":"session","id":"h-0001","timestamp":"2026-05-01T10:00:00.000Z"}
 {"type":"model_change","id":"mc-a","timestamp":"2026-05-01T10:00:01.000Z","modelId":"deepseek-v4.1-flash","provider":"opencode-go","parentId":"h-0001"}
-{"type":"custom","customType":"chat-injection","id":"ci-ev-a1","timestamp":"2026-05-01T10:01:00.000Z","data":{"events":[{"id":"ev-a1","from":"owner","room":"owner","kind":"direct"}],"delivery":"direct"},"parentId":"mc-a"}
+{"type":"custom","customType":"chat-injection","id":"ci-ev-a1","timestamp":"2026-05-01T10:01:00.000Z","data":{"events":[{"id":"ev-a1","from":"owner","room":"owner","kind":"direct","dm":true}],"delivery":"direct"},"parentId":"mc-a"}
 {"type":"message","id":"u-a1","timestamp":"2026-05-01T10:01:00.000Z","message":{"role":"user","content":[{"type":"text","text":"hi from owner"}]},"parentId":"ci-ev-a1"}
 {"type":"message","id":"a1","timestamp":"2026-05-01T10:01:05.000Z","message":{"role":"assistant","content":[{"type":"toolCall","id":"c1","name":"chat_read","arguments":{}}],"provider":"opencode-go","model":"deepseek-v4.1-flash","usage":{"input":100,"output":10,"cacheRead":1000,"cacheWrite":0,"totalTokens":1110,"cost":{"total":0}},"stopReason":"toolUse"},"parentId":"u-a1"}
 {"type":"message","id":"r1","timestamp":"2026-05-01T10:01:06.000Z","message":{"role":"toolResult","toolCallId":"c1","toolName":"chat_read","content":[{"type":"text","text":"ok"}],"isError":false},"parentId":"a1"}
