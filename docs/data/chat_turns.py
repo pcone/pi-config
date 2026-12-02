@@ -21,8 +21,9 @@ midnight stays with its turn. Omitted, the window is open.
 `--json` prints `{schema, turns, by_kind, errors, owner_messages}`. Without it,
 a table per kind. Assistant messages before a file's first user message (four real
 files open so) form a kind `none` turn starting at the first of them. A usage
-object without a key, and an injection entry with no user message after it, stop
-the run (DataError), naming the file.
+object without a key, an injection entry with no user message after it, an
+injection whose events mix kinds, an unknown kind, and an assistant message between
+an injection and its user message stop the run (DataError), naming the file.
 
 Fixtures under `testdata/chat_turns/`: `sessions/` (the selftest window is
 2026-05-01 to 2026-05-02), `bad-usage/` (one usage object without `cacheRead`),
@@ -71,8 +72,10 @@ def _injection(ent):
             raise DataError(f"{ent.path}: chat-injection event has no string from or kind")
         kinds.add(ev["kind"])
         owner = owner or ev["from"] == OWNER
-    if len(kinds) != 1 or not kinds <= set(CHAT_KINDS):
-        raise DataError(f"{ent.path}: chat-injection kinds {sorted(kinds)} are not one of {CHAT_KINDS}")
+    if len(kinds) != 1:
+        raise DataError(f"{ent.path}: chat-injection events mix kinds {sorted(kinds)}")
+    if not kinds <= set(CHAT_KINDS):
+        raise DataError(f"{ent.path}: chat-injection kind {sorted(kinds)[0]!r} is not one of {CHAT_KINDS}")
     return kinds.pop(), owner, _timestamp(ent, ent.entry, "chat-injection entry")
 
 
