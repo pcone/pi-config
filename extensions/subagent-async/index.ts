@@ -119,6 +119,7 @@ import {
 	type CommitRunner,
 	formatTurnCap,
 	observeCommit,
+	resolveResumeCapRaise,
 	turnBudgetLine,
 	turnCapStep,
 	turnCapTurn,
@@ -1903,6 +1904,18 @@ export default function (pi: ExtensionAPI) {
 					"Working directory; defaults to the original subagent's recorded parentCwd.",
 			}),
 		),
+		turn_cap: Type.Optional(
+			Type.Number({
+				description:
+					"Raise the turn cap for this run: an absolute turn count, counted from the first run, that must exceed the turns already used. Needs turn_cap_reason. Omitted, the recorded cap carries over.",
+			}),
+		),
+		turn_cap_reason: Type.Optional(
+			Type.String({
+				description:
+					"One line saying why the cap is raised. Required with turn_cap; passing it without turn_cap is an error.",
+			}),
+		),
 	});
 
 	pi.registerTool({
@@ -1960,6 +1973,20 @@ export default function (pi: ExtensionAPI) {
 				};
 			}
 
+			// 3b. A raised cap is checked against the recorded count before anything
+			// spawns; the raise reaches the meta only once the run has started.
+			// Absent on a meta written before decision 046: that run counted from zero.
+			const resumeTurnsBefore = resolvedMeta.turnsUsed ?? 0;
+			let raise: { cap: number; reason: string } | undefined;
+			try {
+				raise = resolveResumeCapRaise(params.turn_cap, params.turn_cap_reason, resumeTurnsBefore);
+			} catch (e) {
+				return {
+					content: [{ type: "text", text: e instanceof Error ? e.message : String(e) }],
+					isError: true,
+				};
+			}
+
 			// 4. Build a synthetic AgentConfig from the persisted meta fields.
 			const syntheticAgent = buildAgentConfigFromMeta(resolvedMeta);
 			const cwd = params.cwd ?? (resolvedMeta.parentCwd || ctx.cwd);
@@ -1970,9 +1997,7 @@ export default function (pi: ExtensionAPI) {
 			// back in its own input convention, so a meta without a recorded cap (a
 			// resume of a session spawned before this decision) resolves to the
 			// default rather than to "uncapped".
-			const resumeTurnCap = resolveTurnCap(resolvedMeta.turnCap);
-			// Absent on a meta written before decision 046: that run counted from zero.
-			const resumeTurnsBefore = resolvedMeta.turnsUsed ?? 0;
+			const resumeTurnCap = raise ? raise.cap : resolveTurnCap(resolvedMeta.turnCap);
 			const rs = await spawnSubagent(
 				pi,
 				ctx,
@@ -2002,6 +2027,7 @@ export default function (pi: ExtensionAPI) {
 				resumeTurnCap, // decision 046: the recorded cap, carried over
 				resumeTurnsBefore, // decision 046: continue the recorded turn count
 			);
+			if (raise) updateMetaJson(sid, { turnCap: raise.cap, turnCapReason: raise.reason });
 			// The resumed run completes the same work-order record (decisions/work-order-records/001).
 			// A resume is not isolated — its commits land in `cwd` — so that is the tree its record
 			// writes go to, whatever tree the original spawn used (WO-2026-094 M1). The dispatch it
@@ -2025,7 +2051,7 @@ export default function (pi: ExtensionAPI) {
 						text: [
 							`Subagent resumed: ${syntheticAgent.name} (session: ${sid})`,
 							`Task: ${params.task.slice(0, 200)}${params.task.length > 200 ? "..." : ""}`,
-							turnBudgetLine(resumeTurnCap, resumeTurnsBefore, false),
+							turnBudgetLine(resumeTurnCap, resumeTurnsBefore, false, raise?.reason),
 							"",
 							"Watch live:",
 							"```bash",

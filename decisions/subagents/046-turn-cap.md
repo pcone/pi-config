@@ -129,6 +129,9 @@ long healthy run loses one message and nothing else.
   its first turn: a resume buys one more grace window, not a fresh budget. The
   follow-up recalibration order is the place to revisit that if the ledger says
   resume needs room.
+
+> **Superseded in part (owner 2026-12-04, WO-resume-cap, chat `$inY8kr6_tl-HDMW8HPRyoWvug5fCjx7QqdJME9m8xHs`: "agree"):** a resume may carry a raised cap. `subagent_resume` takes `turn_cap` (above the turns already used) and `turn_cap_reason`, and the raised cap is recorded in the meta and carried to later resumes. A resume without `turn_cap` keeps the recorded cap, so the one-grace-window rule holds there. The count still continues across runs.
+
 - **A resume re-trips the flag.** `turn_cap_reached` is per run, so the resumed
   run's result carries it again when it reaches the cap.
 - **The stall arm is skipped where there is no branch to watch.** A non-isolated

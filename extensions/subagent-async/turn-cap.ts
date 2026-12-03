@@ -13,6 +13,7 @@ import {
 	TURN_CAP_GRACE,
 	decideTurnAction,
 	nextStallState,
+	resolveTurnCap,
 	stallSampleDue,
 	type CommitObservation,
 	type PendingStallObservation,
@@ -37,14 +38,43 @@ export function formatTurnCap(cap: number): string {
 
 /**
  * The parent-facing budget line for a spawn/resume result: the cap, the turns
- * counted so far, and — when the run has no branch to watch — the fact that the
- * stall arm is skipped. Never reaches the child.
+ * counted so far, when the run has no branch to watch the fact that the stall
+ * arm is skipped, and — on a resume that raised the cap — the reason. Never
+ * reaches the child.
  */
-export function turnBudgetLine(cap: number, turns: number, hasBranch: boolean): string {
+export function turnBudgetLine(cap: number, turns: number, hasBranch: boolean, raiseReason?: string): string {
 	return (
 		`turn_cap: ${formatTurnCap(cap)} | turns_used: ${turns}` +
-		(hasBranch ? "" : " | stall_watch: none (no isolation branch)")
+		(hasBranch ? "" : " | stall_watch: none (no isolation branch)") +
+		(raiseReason === undefined ? "" : ` | turn_cap_reason: ${raiseReason}`)
 	);
+}
+
+/**
+ * A resume's cap raise (decision 046, WO resume-cap). The new cap is an absolute
+ * turn count that must exceed the turns already used, and the reason is required
+ * with it. A reason without a cap is refused too. The check reads the raw value,
+ * so `0` (disable) is refused: a resume may raise the tripwire, not remove it.
+ * Returns `undefined` when the resume raises nothing.
+ */
+export function resolveResumeCapRaise(
+	turnCap: number | undefined,
+	reason: string | undefined,
+	turnsUsedSoFar: number,
+): { cap: number; reason: string } | undefined {
+	if (turnCap === undefined) {
+		if (reason === undefined) return undefined;
+		throw new Error("turn_cap_reason needs turn_cap: a reason records a raised cap, so pass the new cap with it.");
+	}
+	if (reason === undefined || reason.trim() === "") {
+		throw new Error("turn_cap needs turn_cap_reason: one line saying why the cap is raised.");
+	}
+	if (turnCap <= turnsUsedSoFar) {
+		throw new Error(
+			`turn_cap ${turnCap} must exceed the ${turnsUsedSoFar} turns already used: a resume raises the cap past them.`,
+		);
+	}
+	return { cap: resolveTurnCap(turnCap), reason };
 }
 
 /** How the commit observation runs its command. Injectable so the rows can
