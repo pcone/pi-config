@@ -1,5 +1,6 @@
 auth.json
 bin/*
+!bin/cargo
 !bin/heavy
 !bin/heavy_slot.py
 !bin/scratch-sweep

@@ -11,7 +11,7 @@
 
 import { afterAll, describe, expect, it } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, readFileSync, readlinkSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -26,6 +26,7 @@ const SYSTEMD_DIR = join(import.meta.dir, "..", "systemd");
 const SYSTEMD_FILES = ["heavy.slice", "scratch-sweep.service", "scratch-sweep.timer"];
 const SWEEP = join(import.meta.dir, "..", "bin", "scratch-sweep");
 const HEAVY_SLOT = join(import.meta.dir, "..", "bin", "heavy_slot.py");
+const CARGO = join(import.meta.dir, "..", "bin", "cargo");
 /** The calls a main-checkout run makes for the units: the timer's enable, after the reload. */
 const TIMER_ENABLE = "--user daemon-reload\n--user enable scratch-sweep.timer\n";
 /** name in `~/.pi/agent` -> the repo path it links to. */
@@ -156,6 +157,8 @@ async function skeleton(opts: {
 	for (const f of SYSTEMD_FILES) writeFileSync(join(repo, "systemd", f), readFileSync(join(SYSTEMD_DIR, f)));
 	writeFileSync(join(repo, "bin", "scratch-sweep"), readFileSync(SWEEP), { mode: 0o755 });
 	writeFileSync(join(repo, "bin", "heavy_slot.py"), readFileSync(HEAVY_SLOT));
+	// setup links ~/bin/cargo to this file.
+	writeFileSync(join(repo, "bin", "cargo"), readFileSync(CARGO), { mode: 0o755 });
 	// setup sources bin/lib/install.sh from beside itself.
 	await mkdir(join(repo, "bin", "lib"), { recursive: true });
 	writeFileSync(join(repo, "bin", "lib", "install.sh"), readFileSync(INSTALL_SH));
@@ -509,5 +512,59 @@ describe("bin/setup — settings.json extensions in sibling checkouts", () => {
 		const result = await run(env);
 		expect(result.err).toBe("");
 		expect(result.code).toBe(0);
+	}, 20_000);
+});
+
+describe("bin/setup — ~/bin/cargo, the heavy-job stand-in", () => {
+	const isLink = (path: string) => {
+		try {
+			return lstatSync(path).isSymbolicLink();
+		} catch {
+			return false;
+		}
+	};
+
+	it("links ~/bin/cargo to the checkout's bin/cargo from the main checkout, creating ~/bin", async () => {
+		const env = await skeleton({ baba: "repo" });
+		const result = await run(env);
+		expect({ code: result.code, err: result.err }).toEqual({ code: 0, err: "" });
+		expect(readlinkSync(join(env.home, "bin", "cargo"))).toBe(join(env.repo, "bin", "cargo"));
+	}, 20_000);
+
+	it("does not link ~/bin/cargo from a worktree outside $HOME/Developer/pi-config", async () => {
+		const env = await skeleton({ baba: "repo", outside: true });
+		const result = await run(env);
+		expect(result.code).toBe(0);
+		expect(result.out).toContain(`~/bin/cargo: not linked; ${realpathSync(env.repo)} is not $HOME/Developer/pi-config`);
+		expect(isLink(join(env.home, "bin", "cargo"))).toBe(false);
+	}, 20_000);
+
+	it("refuses to overwrite a regular file at ~/bin/cargo, and leaves it as it was", async () => {
+		const env = await skeleton({ baba: "repo" });
+		mkdirSync(join(env.home, "bin"), { recursive: true });
+		writeFileSync(join(env.home, "bin", "cargo"), "a real binary\n");
+		const result = await run(env);
+		expect(result.code).toBe(1);
+		expect(result.err).toContain(`${join(env.home, "bin", "cargo")} exists and is not a symlink`);
+		expect(readFileSync(join(env.home, "bin", "cargo"), "utf-8")).toBe("a real binary\n");
+	}, 20_000);
+
+	it("refuses to replace a symlink that names some other file at ~/bin/cargo", async () => {
+		const env = await skeleton({ baba: "repo" });
+		mkdirSync(join(env.home, "bin"), { recursive: true });
+		symlinkSync("/usr/bin/true", join(env.home, "bin", "cargo"));
+		const result = await run(env);
+		expect(result.code).toBe(1);
+		expect(result.err).toContain("links to /usr/bin/true, not to a bin/cargo");
+		expect(readlinkSync(join(env.home, "bin", "cargo"))).toBe("/usr/bin/true");
+	}, 20_000);
+
+	it("replaces a link it owns: one into an older checkout's bin/cargo", async () => {
+		const env = await skeleton({ baba: "repo" });
+		mkdirSync(join(env.home, "bin"), { recursive: true });
+		symlinkSync(join(env.root, "old-checkout", "bin", "cargo"), join(env.home, "bin", "cargo"));
+		const result = await run(env);
+		expect({ code: result.code, err: result.err }).toEqual({ code: 0, err: "" });
+		expect(readlinkSync(join(env.home, "bin", "cargo"))).toBe(join(env.repo, "bin", "cargo"));
 	}, 20_000);
 });

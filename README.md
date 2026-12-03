@@ -79,12 +79,15 @@ fetch-url and kagi-search save large pages / search responses under `~/.pi/tmp/<
 - **`wait_for(reason?, kind?, clear?, id?)`** — Record what the session is waiting for (`owner`, `peer`, `restart`, `subagent`, `other`). A pending wait stops the next checkpoint from continuing on its own; `wait_for({ clear: true, id? })` drops it. Running subagents and unanswered `expectReply` sends are waits automatically, derived by their own extensions; this tool records what nothing else can see. Mail does not clear a manual wait; a peer wait ends on a reply to the asking message, or on a DM from that peer sent after it (015/33). Persisted as a full snapshot entry on the session branch, so it survives compaction and a restart, and the first turn after a restart opens with `WAITING ON: …`. Design: `docs/design/checkpoint-waits.md`; decision: `decisions/checkpoint/003`; tests: `tests/checkpoint-waits.test.ts`.
 - **`checkpoint_fork(newCwd, summary{…same schema…}, nextSteps?, continue?, relevantPaths?)`** — Stage a fork into `newCwd` (must exist; the switch happens on the next `/go`): archive the source session (meta binds the *source* cwd's git ref and records `newCwd`), create a session file in the target cwd with the rendered summary as its initial context, and inject `relevantPaths` (read from the source cwd) into the new session. A pending manual wait travels with it, written as a `checkpoint-wait` entry on the new session's branch (decision `checkpoint/003`, ruling 4); derived waits do not, since each belongs to a process and a source. Nothing is written to the old session.
 - **`bin/heavy -- <cmd> [args…]`** — Run a command holding one of `HEAVY_SLOTS` (default 1) machine-wide slots under `~/.cache/heavy-slots/`, waiting while all are held (decision `external-tools/010`), inside `heavy.slice` with `TMPDIR` on disk (§ heavy.slice). `bin/heavy_slot.py` is the same `slot()` and slice step as an importable module.
+- **`bin/cargo`** — The stand-in `bin/setup` links as `~/bin/cargo` from the main checkout. `build test check clippy run bench rustc doc` run through `bin/heavy --` with the real cargo; any other subcommand, and any call with `HEAVY_SLOT_HELD` set, execs the real cargo as is. A `+toolchain` first argument is skipped.
 
 ## heavy.slice
 
 On Linux, `bin/heavy` runs its command in `heavy.slice` (`systemd-run --user --scope --slice=heavy.slice`), and a command already in the slice runs as is. Without `systemd-run` on the machine, `bin/heavy` exits 2 and runs nothing. The slice caps the work: `MemoryHigh=16G`, `MemoryMax=18G`, `CPUWeight=20`, `IOWeight=20`.
 
 `TMPDIR` is `~/Developer/scratch/tmp` (`$HEAVY_SCRATCH` overrides it), on disk rather than the RAM-backed `/tmp`. `bin/scratch-sweep`, run daily by `scratch-sweep.timer`, removes its top-level entries untouched for 24 h. Unit files live in `systemd/`; `bin/setup` installs them from the main checkout only (`$SYSTEMD_USER_DIR` redirects the write and enables nothing).
+
+Hand-run heavy cargo subcommands take a slot through the `bin/cargo` stand-in (`~/bin/cargo`, ahead of `~/.cargo/bin` on PATH).
 
 ## Compaction
 
