@@ -6,7 +6,7 @@
  */
 
 import { afterEach, describe, expect, it } from "bun:test";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -90,6 +90,17 @@ function runScript(f: Fixture, dir: string, extra: Record<string, string> = {}) 
 	});
 }
 
+/** The same run, for a row that needs two in flight at once. */
+function spawnScript(f: Fixture, extra: Record<string, string>) {
+	return new Promise<{ status: number | null }>((resolve) => {
+		const child = spawn("bash", [join(f.work, "bin", "test-with-agent-chat"), f.agent], {
+			cwd: f.work,
+			env: childEnv({ CROSS_TEST_DIR: f.cross, RECORD: f.record, ...extra }),
+		});
+		child.on("close", (status) => resolve({ status }));
+	});
+}
+
 function crossClones(f: Fixture): string[] {
 	if (!existsSync(f.cross)) return [];
 	return readdirSync(f.cross).filter((n) => n.startsWith("pi-config-"));
@@ -116,6 +127,46 @@ describe("bin/test-with-agent-chat", () => {
 		const r = runScript(f, f.agent);
 		expect(r.status).toBe(0);
 		expect(crossClones(f)).toEqual([]);
+	});
+
+	it("two runs at one sha do not delete each other's clone", async () => {
+		// Mutation: name the clone by sha alone and rm -rf it unconditionally. The second run
+		// then deletes the first run's tree while its command is still inside it, so that run
+		// exits nonzero and both report the same clone path.
+		const f = fixture();
+		// The probe reads a file the fixture origin commits, so it exits nonzero once the
+		// clone it stands in is gone.
+		const probe = (tag: string) => `sleep 1; printf "%s %s\\n" ${tag} "$PWD" >> "$RECORD"; test -f README.md`;
+		const first = spawnScript(f, { TEST_WITH_CMD: probe("A") });
+		await new Promise((r) => setTimeout(r, 300));
+		const second = spawnScript(f, { TEST_WITH_CMD: probe("B") });
+		const [a, b] = await Promise.all([first, second]);
+		expect(a.status).toBe(0);
+		expect(b.status).toBe(0);
+		const dirs = readFileSync(f.record, "utf8").trim().split("\n").map((line) => line.split(" ")[1]);
+		expect(dirs.length).toBe(2);
+		expect(dirs[0]).not.toBe(dirs[1]);
+	});
+
+	it("a failed run keeps its clone, and a second failure at the same sha leaves both", () => {
+		// Mutation: name the clone by sha alone and rm -rf it before cloning. The second run
+		// then deletes the first run's leftover, so one directory is left instead of two.
+		const f = fixture();
+		const keptPath = (stderr: string) => {
+			const found = /clone kept at (\S+)/.exec(stderr);
+			if (!found) throw new Error(`no kept-clone path in stderr: ${stderr}`);
+			return found[1];
+		};
+		const first = runScript(f, f.agent, { TEST_WITH_CMD: "false" });
+		const second = runScript(f, f.agent, { TEST_WITH_CMD: "false" });
+		expect(first.status).not.toBe(0);
+		expect(second.status).not.toBe(0);
+		const firstKept = keptPath(first.stderr);
+		const secondKept = keptPath(second.stderr);
+		expect(crossClones(f).length).toBe(2);
+		expect(existsSync(firstKept)).toBe(true);
+		expect(existsSync(secondKept)).toBe(true);
+		expect(firstKept).not.toBe(secondKept);
 	});
 
 	it("leaves the running checkout's agent-chat link unchanged", () => {
