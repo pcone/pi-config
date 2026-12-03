@@ -19,3 +19,4 @@ sys.path.insert(0, _registry)
 import registry_format  # noqa: E402
 import git_read  # noqa: E402
 import ask_list  # noqa: E402
+import blocks  # noqa: E402

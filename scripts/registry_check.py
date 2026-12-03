@@ -7,19 +7,21 @@ core's (agent-chat:docs/design/registry.md § Invariants).
 import os
 import sys
 
-from agent_chat import git_read, registry_format
+from agent_chat import blocks, git_read, registry_format
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def file_errors(reader, path):
     """`[message]` for one review file: parse errors (which include each priority cell, checked by
-    `parse_items`), then each row's rules, then the ids."""
-    rows, errors = registry_format.parse_items(reader.text(path))
+    `parse_items`), then each row's rules, then the ids, then each open row's block and options."""
+    text = reader.text(path)
+    rows, errors = registry_format.parse_items(text)
     found = list(errors)
     for row in rows:
         found.extend(message for _code, message in registry_format.row_errors(row))
     found.extend(message for _code, message in registry_format.duplicate_id_errors(rows))
+    found.extend(message for _code, message in blocks.open_block_errors(text, rows))
     return found
 
 

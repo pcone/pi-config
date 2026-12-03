@@ -97,6 +97,37 @@ describe("registry_check.py", () => {
 		expect(r.status).toBe(1);
 		expect(r.stdout).toContain("docs/reviews/x.md: no item table");
 	});
+
+	// An open row's block is checked by the core (`blocks.open_block_errors`); one row per code.
+	const OPEN_BLOCK = "\n### A1 — the ask\n\n";
+	const TWO_OPTIONS = "- **Yes** (recommended): keep it.\n- **No**: drop it.\n";
+
+	it("passes an open row whose block has two options, one recommended", () => {
+		const root = fixture({ link: "live", reviews: { "x.md": review([OPEN_ROW]) + OPEN_BLOCK + TWO_OPTIONS } });
+		const r = script(root, "registry_check.py");
+		expect({ status: r.status, out: r.stdout }).toEqual({ status: 0, out: "" });
+	});
+
+	it("reports an open row with no block (OPEN_WITHOUT_BLOCK)", () => {
+		const root = fixture({ link: "live", reviews: { "x.md": review([OPEN_ROW]) } });
+		const r = script(root, "registry_check.py");
+		expect(r.status).toBe(1);
+		expect(r.stdout).toContain("docs/reviews/x.md: A1: an open item needs a block under its own heading");
+	});
+
+	it("reports an open row whose block has fewer than two options (OPEN_WITHOUT_OPTIONS)", () => {
+		const root = fixture({ link: "live", reviews: { "x.md": review([OPEN_ROW]) + OPEN_BLOCK + "- **Yes** (recommended)\n" } });
+		const r = script(root, "registry_check.py");
+		expect(r.status).toBe(1);
+		expect(r.stdout).toContain("docs/reviews/x.md: A1: an open item's block needs at least two options");
+	});
+
+	it("reports an open row whose options do not name exactly one recommended (OPTIONS_RECOMMENDED)", () => {
+		const root = fixture({ link: "live", reviews: { "x.md": review([OPEN_ROW]) + OPEN_BLOCK + "- **Yes**: a\n- **No**: b\n" } });
+		const r = script(root, "registry_check.py");
+		expect(r.status).toBe(1);
+		expect(r.stdout).toContain("docs/reviews/x.md: A1: exactly one option must be marked `(recommended)`");
+	});
 });
 
 describe("reviews_status.py", () => {
