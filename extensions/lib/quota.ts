@@ -556,17 +556,20 @@ function minimaxParts(json: unknown, { now, warn }: { now: number; warn: QuotaWa
 	return parts;
 }
 
+/** Go's normalised usage; no usable window warns and yields undefined. */
+function goUsageOf(json: unknown, warn: QuotaWarn): GoUsage | undefined {
+	const usage = normalizeGoUsage(json);
+	if (!usage) warn("response missing usage windows");
+	return usage;
+}
+
 const goDescriptor: QuotaDescriptor = {
 	provider: GO_PROVIDER,
 	endpoint: "https://opencode.ai/zen/go/v1/usage",
 	auth: bearer,
 	parse: (json, { warn }) => {
-		const usage = normalizeGoUsage(json);
-		if (!usage) {
-			warn("response missing usage windows");
-			return undefined;
-		}
-		return goParts(usage);
+		const usage = goUsageOf(json, warn);
+		return usage ? goParts(usage) : undefined;
 	},
 	render: renderQuotaSnapshot,
 	overflow: "truncate",
@@ -623,15 +626,16 @@ export function warnOnce(provider: string, detail: string): void {
 }
 
 /**
- * Fetch and parse one provider's quota. Returns undefined on any failure —
- * the caller keeps whatever it had cached, so a transient HTTP error does not
- * blank the footer. Every failure warns once per provider per process.
+ * Fetch one provider's endpoint and pass its JSON to `use`. Returns undefined
+ * on any failure, including a throw from `use`, so the caller keeps whatever
+ * it had cached and a transient error does not blank the footer. Every failure
+ * warns once per provider per process.
  */
-export async function fetchQuotaSnapshot(
+async function fetchQuotaJson<T>(
 	descriptor: QuotaDescriptor,
 	apiKey: string,
-	now: number = Date.now(),
-): Promise<QuotaSnapshot | undefined> {
+	use: (json: unknown) => T,
+): Promise<T | undefined> {
 	const controller = new AbortController();
 	const timeoutId = setTimeout(() => controller.abort(), QUOTA_TIMEOUT_MS);
 	const warn: QuotaWarn = (detail) => warnOnce(descriptor.provider, detail);
@@ -644,12 +648,31 @@ export async function fetchQuotaSnapshot(
 			warn(`fetch failed: HTTP ${res.status}`);
 			return undefined;
 		}
-		const parts = descriptor.parse(await res.json(), { now, warn });
-		return parts ? snapshotFor(descriptor, parts) : undefined;
+		return use(await res.json());
 	} catch (err: unknown) {
 		warn(`fetch error: ${err instanceof Error ? err.message : String(err)}`);
 		return undefined;
 	} finally {
 		clearTimeout(timeoutId);
 	}
+}
+
+/**
+ * Fetch and parse one provider's quota. Returns undefined on any failure
+ * (see `fetchQuotaJson`).
+ */
+export async function fetchQuotaSnapshot(
+	descriptor: QuotaDescriptor,
+	apiKey: string,
+	now: number = Date.now(),
+): Promise<QuotaSnapshot | undefined> {
+	const warn: QuotaWarn = (detail) => warnOnce(descriptor.provider, detail);
+	const parts = await fetchQuotaJson(descriptor, apiKey, (json) => descriptor.parse(json, { now, warn }));
+	return parts ? snapshotFor(descriptor, parts) : undefined;
+}
+
+/** Go's usage windows for the spend-pace anchor, through the footer's fetch path
+ *  (same endpoint, timeout and warn-once). Undefined on any failure. */
+export function fetchGoUsage(apiKey: string): Promise<GoUsage | undefined> {
+	return fetchQuotaJson(goDescriptor, apiKey, (json) => goUsageOf(json, (d) => warnOnce(GO_PROVIDER, d)));
 }
