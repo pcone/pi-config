@@ -830,24 +830,24 @@ describe("a resume carries the cap and the turn count over", () => {
 		writeMetaJson(sid, { sessionFile, agentName: "implement", parentCwd: process.cwd(), ...fields });
 	}
 
-	async function resumeRow(fields: Record<string, any>): Promise<{ text: string; rs: any }> {
+	/** One resume of `sid` with a child that never runs a turn: the rows are about
+	 *  the meta hand-off. Kills the run and waits for it to leave the registry. */
+	async function resumeOnce(
+		sid: string,
+		params: Record<string, any> = {},
+	): Promise<{ text: string; isError: boolean; rs: any }> {
 		const { tools, ui } = fakePi();
-		const sid = `subagent-${randomUUID()}`;
-		sidsToClean.push(sid);
 		logsToClean.push(`/tmp/pi-subagent-${sid}.log`, `/tmp/pi-subagent-${sid}.sock`);
-		writeResumeMeta(sid, fields);
-
-		// A child that never runs a turn: this row is about the meta hand-off.
 		process.argv[1] = standIn!;
 		try {
 			const res = await tools.subagent_resume.execute(
 				"w9",
-				{ session_id: sid, task: "continue" },
+				{ session_id: sid, task: "continue", ...params },
 				undefined,
 				undefined,
 				{ cwd: process.cwd(), sessionManager: { getSessionId: () => `w9-${randomUUID()}` }, ui } as any,
 			);
-			return { text: String(res.content[0].text), rs: _testRunning.get(sid) };
+			return { text: String(res.content[0].text), isError: res.isError === true, rs: _testRunning.get(sid) };
 		} finally {
 			try {
 				await tools.subagent_kill.execute("w9k", { session_id: sid }, undefined, undefined, {} as any);
@@ -859,6 +859,16 @@ describe("a resume carries the cap and the turn count over", () => {
 				process.argv[1] = realPi!;
 			}
 		}
+	}
+
+	async function resumeRow(
+		fields: Record<string, any>,
+		params: Record<string, any> = {},
+	): Promise<{ sid: string; text: string; isError: boolean; rs: any }> {
+		const sid = `subagent-${randomUUID()}`;
+		sidsToClean.push(sid);
+		writeResumeMeta(sid, fields);
+		return { sid, ...(await resumeOnce(sid, params)) };
 	}
 
 	it("W9: the recorded cap and count reach the resumed run, and a legacy meta resolves to the default", async () => {
@@ -878,6 +888,118 @@ describe("a resume carries the cap and the turn count over", () => {
 
 		// A cap above the hard limit cannot come back through a resume either.
 		await expect(resumeRow({ turnCap: 600 })).rejects.toThrow(/600/);
+	}, 120_000);
+
+	it("W9b: a raised cap reaches the run, the result line with its reason, and the meta", async () => {
+		const r = await resumeRow(
+			{ turnCap: 40, turnsUsed: 137 },
+			{ turn_cap: 200, turn_cap_reason: "wind-down left two tasks" },
+		);
+		expect(r.isError).toBe(false);
+		expect(r.text).toContain("turn_cap: 200 | turns_used: 137");
+		expect(r.text).toContain("turn_cap_reason: wind-down left two tasks");
+		expect(r.rs?.turnCap).toBe(200);
+		expect(r.rs?.turnsBefore).toBe(137);
+		const meta = readMetaJson(r.sid);
+		expect(meta?.turnCap).toBe(200);
+		expect(meta?.turnCapReason).toBe("wind-down left two tasks");
+	}, 120_000);
+
+	it("W9c: a cap at or below the turns already used is refused before anything spawns", async () => {
+		const at = await resumeRow({ turnCap: 40, turnsUsed: 137 }, { turn_cap: 137, turn_cap_reason: "r" });
+		expect(at.isError).toBe(true);
+		expect(at.text).toContain("137 turns already used");
+		expect(at.rs).toBeUndefined();
+		// The recorded cap is untouched by a refused raise.
+		expect(readMetaJson(at.sid)?.turnCap).toBe(40);
+
+		const below = await resumeRow({ turnCap: 40, turnsUsed: 137 }, { turn_cap: 0, turn_cap_reason: "r" });
+		expect(below.isError).toBe(true);
+		expect(below.text).toContain("137 turns already used");
+		expect(below.rs).toBeUndefined();
+	}, 120_000);
+
+	it("W9d: a cap without a reason, and a reason without a cap, are both refused", async () => {
+		const noReason = await resumeRow({ turnCap: 40, turnsUsed: 137 }, { turn_cap: 200 });
+		expect(noReason.isError).toBe(true);
+		expect(noReason.text).toContain("turn_cap needs turn_cap_reason");
+		expect(noReason.rs).toBeUndefined();
+
+		const blankReason = await resumeRow({ turnCap: 40, turnsUsed: 137 }, { turn_cap: 200, turn_cap_reason: "  " });
+		expect(blankReason.isError).toBe(true);
+		expect(blankReason.rs).toBeUndefined();
+
+		const noCap = await resumeRow({ turnCap: 40, turnsUsed: 137 }, { turn_cap_reason: "r" });
+		expect(noCap.isError).toBe(true);
+		expect(noCap.text).toContain("turn_cap_reason needs turn_cap");
+		expect(noCap.rs).toBeUndefined();
+	}, 120_000);
+
+	it("W9e: a raised cap is carried to a later resume from the meta, not from the param", async () => {
+		const sid = `subagent-${randomUUID()}`;
+		sidsToClean.push(sid);
+		writeResumeMeta(sid, { turnCap: 40, turnsUsed: 137 });
+		const raised = await resumeOnce(sid, { turn_cap: 200, turn_cap_reason: "r" });
+		expect(raised.rs?.turnCap).toBe(200);
+
+		const later = await resumeOnce(sid);
+		expect(later.isError).toBe(false);
+		expect(later.text).toContain("turn_cap: 200 | turns_used: 137");
+		expect(later.text).not.toContain("turn_cap_reason");
+		expect(later.rs?.turnCap).toBe(200);
+		expect(later.rs?.turnsBefore).toBe(137);
+	}, 120_000);
+
+	it("W9f: a resume cannot lower the recorded cap", async () => {
+		const sid = `subagent-${randomUUID()}`;
+		sidsToClean.push(sid);
+		writeResumeMeta(sid, { turnCap: 200, turnsUsed: 137 });
+		const lowered = await resumeOnce(sid, { turn_cap: 150, turn_cap_reason: "r" });
+		expect(lowered.isError).toBe(true);
+		expect(lowered.text).toContain("recorded cap (200)");
+		expect(lowered.rs).toBeUndefined();
+		expect(readMetaJson(sid)?.turnCap).toBe(200);
+	}, 120_000);
+
+	it("W9g: the lowest accepted raise sits one above the higher of the recorded cap and the turns used", async () => {
+		// The recorded cap is the higher floor.
+		const atCap = await resumeRow({ turnCap: 200, turnsUsed: 137 }, { turn_cap: 200, turn_cap_reason: "r" });
+		expect(atCap.isError).toBe(true);
+		expect(atCap.rs).toBeUndefined();
+		const aboveCap = await resumeRow({ turnCap: 200, turnsUsed: 137 }, { turn_cap: 201, turn_cap_reason: "r" });
+		expect(aboveCap.isError).toBe(false);
+		expect(aboveCap.rs?.turnCap).toBe(201);
+
+		// The turns used are the higher floor.
+		const atTurns = await resumeRow({ turnCap: 40, turnsUsed: 137 }, { turn_cap: 137, turn_cap_reason: "r" });
+		expect(atTurns.isError).toBe(true);
+		expect(atTurns.rs).toBeUndefined();
+		const aboveTurns = await resumeRow({ turnCap: 40, turnsUsed: 137 }, { turn_cap: 138, turn_cap_reason: "r" });
+		expect(aboveTurns.isError).toBe(false);
+		expect(aboveTurns.rs?.turnCap).toBe(138);
+	}, 120_000);
+
+	it("W9h: a legacy meta with no recorded cap takes a raise only above the default", async () => {
+		const atDefault = await resumeRow({}, { turn_cap: TURN_CAP_DEFAULT, turn_cap_reason: "r" });
+		expect(atDefault.isError).toBe(true);
+		expect(atDefault.text).toContain(`recorded cap (${TURN_CAP_DEFAULT})`);
+		expect(atDefault.rs).toBeUndefined();
+
+		const aboveDefault = await resumeRow({}, { turn_cap: TURN_CAP_DEFAULT + 1, turn_cap_reason: "r" });
+		expect(aboveDefault.isError).toBe(false);
+		expect(aboveDefault.rs?.turnCap).toBe(TURN_CAP_DEFAULT + 1);
+		expect(aboveDefault.rs?.turnsBefore).toBe(0);
+	}, 120_000);
+
+	it("W9i: a reason with a line break is refused", async () => {
+		const r = await resumeRow(
+			{ turnCap: 40, turnsUsed: 137 },
+			{ turn_cap: 200, turn_cap_reason: "first line\nsecond line" },
+		);
+		expect(r.isError).toBe(true);
+		expect(r.text).toContain("one line");
+		expect(r.rs).toBeUndefined();
+		expect(readMetaJson(r.sid)?.turnCap).toBe(40);
 	}, 120_000);
 });
 

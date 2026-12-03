@@ -160,6 +160,7 @@ sub-chunk that a work order covers directly.
 Set `turn_cap` from the size class, not from a fresh guess: **S** (one file, no E2E rows) 40, **M** (multi-file, targeted rows) 120, **L** (mechanism plus E2E rows) 180. Recalibrate from the ledger's p90 per class as it fills.
 - **Probe first.** When an order's mechanism is unproven, run a short probe before the build run: the smallest dispatch that shows the mechanism works at all. A probe that comes back wrong costs a fraction of the build run it saves.
 - **Resume by default after a cap.** Continue the same session with the next step; re-dispatch from scratch only with a stated reason, because a resume keeps the context the cap interrupted.
+- **Raise the cap on resume, with a reason.** To give a capped run more turns, resume it with `turn_cap` above the turns already used and a one-line `turn_cap_reason`; a resume with `turn_cap` but no reason, or a reason but no `turn_cap`, is refused.
 - Record **planned / cap / actual** turns in the completion report or the work order's stamp. An unmeasured number is worse than none.
 
 ### 4. Gate each implementer's completion
