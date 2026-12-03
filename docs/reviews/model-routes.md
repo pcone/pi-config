@@ -23,9 +23,9 @@ Within one call the affordable ceiling fell from 34591 to 29350. A request reser
 
 **Options.**
 
-- A. Cap output on the flash route, say at 8k, so the reservation fits a thin balance.
-- B. No cap. The turn dies and the error surfaces, as today.
-- C. Cap, and name the balance in the 402 instead of a generic model error. **Recommended.** The cap bounds the loss and the message makes it actionable; a cap alone moves the cliff. The cap must sit above the largest legitimate turn, or long reports and completion reports truncate.
+- **(A) Cap output on the flash route,** say at 8k, so the reservation fits a thin balance.
+- **(B) No cap.** The turn dies and the error surfaces, as today.
+- **(C) Cap, and name the balance in the 402** instead of a generic model error (recommended). The cap bounds the loss and the message makes it actionable; a cap alone moves the cliff. The cap must sit above the largest legitimate turn, or long reports and completion reports truncate.
 
 **Unblocks.** Nothing today: no provider error in any session log for six hours, and the model-inheritance rows run on the faux provider. It bites a thin balance mid-report, which is how it first showed.
 
@@ -43,9 +43,9 @@ Plan-route `429`s are a reset window (`decisions/model-tiers/005-shared-allowanc
 
 **Options.**
 
-- A. Bounded jittered retry: three attempts, honour `Retry-After`, at most 60 s in total, then today's behaviour.
-- B. No retry. Today's behaviour.
-- C. Retry only when `Retry-After` is present and at most 60 s, never on a plan-window `429`. **Recommended, with two refinements from bug-triage (2026-12-01):** the backoff is shared across seats, so parallel sessions do not retry in step; and a provider error does not count toward a turn cap. It separates a burst from quota without guessing at a window; A retries a plan `429` three times and fails anyway.
+- **(A) Bounded jittered retry:** three attempts, honour `Retry-After`, at most 60 s in total, then today's behaviour.
+- **(B) No retry.** Today's behaviour.
+- **(C) Retry only when `Retry-After` is present and at most 60 s,** never on a plan-window `429` (recommended, with two refinements from bug-triage (2026-12-01)): the backoff is shared across seats, so parallel sessions do not retry in step; and a provider error does not count toward a turn cap. It separates a burst from quota without guessing at a window; A retries a plan `429` three times and fails anyway.
 
 **Unblocks.** A turn that today dies on a burst, losing its tool work, costs a delay instead.
 
