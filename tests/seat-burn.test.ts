@@ -12,8 +12,9 @@ import { childEnv } from "./helpers/subagent-env.ts";
 
 const REPO = join(import.meta.dir, "..");
 
-// The child's ceiling; the row outlives it, so a child killed at the ceiling
-// reports its own failure rather than the row's timeout.
+// The child's ceiling, and a row deadline above it: a child killed at the
+// ceiling reports its own failure rather than the row's timeout. The 30 s covers
+// the SIGTERM and the child's report coming back.
 const CHILD_TIMEOUT_MS = 120_000;
 const ROW_TIMEOUT_MS = CHILD_TIMEOUT_MS + 30_000;
 
@@ -27,5 +28,11 @@ describe("seat_burn.py --selftest", () => {
 		});
 		const failed = (r.stdout + r.stderr).split("\n").filter((line) => line.startsWith("FAIL"));
 		expect({ status: r.status, failed }).toEqual({ status: 0, failed: [] });
+	});
+
+	// The ordering is the mechanism: at or below the ceiling, a child killed at
+	// its ceiling dies as the row's timeout and the row cannot say why.
+	it("the row deadline sits above the child's ceiling", () => {
+		expect(ROW_TIMEOUT_MS).toBeGreaterThan(CHILD_TIMEOUT_MS);
 	});
 });
