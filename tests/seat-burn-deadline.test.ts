@@ -14,7 +14,7 @@
 
 import { describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -26,6 +26,14 @@ const SPAWN_TIMEOUT_MS = 120_000;
 const ROW_TIMEOUT_MS = SPAWN_TIMEOUT_MS + 30_000;
 // The junit testcase's name: the row's own, without its suite's.
 const CASE = "passes every fixture case and the live-table case";
+// The attribute is XML-escaped and matched as a regex, so escape it for both.
+const CASE_PATTERN = RegExp.escape(
+	CASE.replace(/&/g, "&amp;")
+		.replace(/</g, "&lt;")
+		.replace(/>/g, "&gt;")
+		.replace(/"/g, "&quot;")
+		.replace(/'/g, "&apos;"),
+);
 
 describe("seat-burn's row deadline", () => {
 	it("the selftest row outlives a runner default below its child's floor", { timeout: ROW_TIMEOUT_MS }, () => {
@@ -52,8 +60,11 @@ describe("seat-burn's row deadline", () => {
 			);
 			const report = `${r.stdout ?? ""}${r.stderr ?? ""}`;
 			// The child's report is the only thing that says why; "Received: 1" is not actionable.
-			if (r.status !== 0)
-				throw new Error(`the child run exited ${r.status}; the row "${CASE}" did not pass: ${report}`);
+			if (r.status !== 0) {
+				// A killed child has no exit status: say what killed it, or the message reads "exited null".
+				const cause = [r.signal ? `signal ${r.signal}` : undefined, r.error?.message].filter(Boolean).join("; ");
+				throw new Error(`the child run exited ${r.status}${cause ? ` (${cause})` : ""}; the row "${CASE}" did not pass: ${report}`);
+			}
 
 			let xml: string;
 			try {
@@ -65,9 +76,18 @@ describe("seat-burn's row deadline", () => {
 			// long prefix and then takes the `>…</testcase>` branch on a self-closing
 			// element, attributing a later testcase's body to this one.
 			const element = new RegExp(
-				`<testcase\\b[^>]*\\bname="${CASE}"[^>]*?(?:/>|>([\\s\\S]*?)</testcase>)`,
+				`<testcase\\b[^>]*\\bname="${CASE_PATTERN}"[^>]*?(?:/>|>([\\s\\S]*?)</testcase>)`,
 			).exec(xml);
-			if (element === null) throw new Error(`the child's junit report has no row "${CASE}": ${report}`);
+			if (element === null) {
+				// Under agent mode the console report carries no names, and the file is gone
+				// by the time this throws: the testcase names are the evidence.
+				const names = [...xml.matchAll(/<testcase\b[^>]*>/g)].map(
+					(m) => /\bname="([^"]*)"/.exec(m[0])?.[1] ?? "(unnamed)",
+				);
+				throw new Error(
+					`the child's junit report has no row "${CASE}"; its testcase names are: ${names.join(", ") || "(none)"}: ${report}`,
+				);
+			}
 			// A self-closing testcase is a pass: the format marks a skipped or failed
 			// case with a child element, never with an attribute.
 			const body = element[1] ?? "";
@@ -84,5 +104,7 @@ describe("seat-burn's row deadline", () => {
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}
+		// The green path is the one that can show the cleanup ran; a red throws past this.
+		expect(existsSync(dir), "the pin left its temp dir behind").toBe(false);
 	});
 });

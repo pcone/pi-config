@@ -64,8 +64,8 @@ None. Author's choice, for the record: read the junit report rather than strip t
 ### Prohibitions
 
 - No console-reporter parsing left in the pin: `rg -n 'startsWith\("\(pass\)"|"\(pass\)' tests/seat-burn-deadline.test.ts` → no hits.
-- No change outside the one file: `git diff --name-only 8091be0..HEAD` lists `tests/seat-burn-deadline.test.ts` only.
-- No new dependency: `git diff 8091be0..HEAD -- package.json bun.lock` is empty.
+- No change outside the one file in code: `git diff --name-only ffbaea3..HEAD -- tests/` lists `tests/seat-burn-deadline.test.ts` only. The other path in `8091be0..HEAD` is this order's own file, from its reservation and this round's correction.
+- No new dependency: `git diff 8091be0..HEAD -- package-lock.json extensions/package.json` is empty.
 - No temp residue: after a run, no `seat-burn-pin-*` directory survives under `$TMPDIR` (the row removes it in a `finally`).
 
 ### Implementation Specification
