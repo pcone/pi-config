@@ -18,9 +18,9 @@ import { childEnv } from "./helpers/subagent-env.ts";
 const REPO = join(import.meta.dir, "..");
 const SCRIPTS = join(REPO, "scripts");
 const SCRIPT_FILES = ["agent_chat.py", "reviews_status.py", "registry_check.py"];
-const HEADER = "| id | priority | item | question-state | impl-state | ruled | revisit | asked-by |\n" +
-	"|----|----------|------|----------------|------------|-------|---------|--------|\n";
-const OPEN_ROW = "| A1 | later | Ask? | open | not-started | — | — | asker |";
+const HEADER = "| id | priority | item | question-state | impl-state | ruled | revisit | asked-by | group |\n" +
+	"|----|----------|------|----------------|------------|-------|---------|--------|-----|\n";
+const OPEN_ROW = "| A1 | later | Ask? | open | not-started | — | — | asker | — |";
 
 const roots: string[] = [];
 afterAll(() => {
@@ -91,14 +91,14 @@ describe("registry_check.py", () => {
 	});
 
 	it("reports a question-state outside the vocabulary", () => {
-		const root = fixture({ link: "live", reviews: { "x.md": review(["| A1 | later | Ask? | maybe | not-started | — | — | asker |"]) } });
+		const root = fixture({ link: "live", reviews: { "x.md": review(["| A1 | later | Ask? | maybe | not-started | — | — | asker | — |"]) } });
 		const r = script(root, "registry_check.py");
 		expect(r.status).toBe(1);
 		expect(r.stdout).toContain("docs/reviews/x.md: A1: invalid question-state 'maybe'");
 	});
 
 	it("reports a priority the question-state does not take", () => {
-		const root = fixture({ link: "live", reviews: { "x.md": review(["| A1 | blocking | Ask? | answered | not-started | 2026-12-01 | — | — |"]) } });
+		const root = fixture({ link: "live", reviews: { "x.md": review(["| A1 | blocking | Ask? | answered | not-started | 2026-12-01 | — | — | — |"]) } });
 		const r = script(root, "registry_check.py");
 		expect(r.status).toBe(1);
 		expect(r.stdout).toContain("question-state 'answered' needs priority '—', found 'blocking'");
