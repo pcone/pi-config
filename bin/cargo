@@ -1,0 +1,47 @@
+#!/usr/bin/env -S python3 -I
+"""cargo stand-in: heavy cargo subcommands take a heavy-job slot (README.md § heavy.slice).
+
+Linked as ~/bin/cargo by bin/setup from the main checkout, so it is first on PATH.
+Routed subcommands run as `bin/heavy -- <real cargo> <args>`; the rest, and any call
+under a held slot (HEAVY_SLOT_HELD), exec the real cargo unchanged.
+
+Usage: cargo [+toolchain] <subcommand> [args…]
+"""
+import os
+import sys
+
+ROUTED = {"build", "test", "check", "clippy", "run", "bench", "rustc", "doc"}
+HERE = os.path.dirname(os.path.realpath(__file__))  # this checkout's bin/
+
+
+def find_real(path, self_path):
+    """The first executable cargo on PATH that is not this file, resolving symlinks."""
+    for entry in path.split(os.pathsep):
+        candidate = os.path.join(entry or ".", "cargo")
+        if not os.path.isfile(candidate) or not os.access(candidate, os.X_OK):
+            continue
+        if os.path.realpath(candidate) == self_path:
+            continue
+        return candidate
+    return None
+
+
+def subcommand(args):
+    index = 1 if args and args[0].startswith("+") else 0
+    return args[index] if len(args) > index else None
+
+
+def main(args):
+    self_path = os.path.realpath(__file__)
+    real = find_real(os.environ.get("PATH", ""), self_path)
+    if real is None:
+        print(f"cargo: no cargo on PATH besides {self_path}; PATH={os.environ.get('PATH', '')}", file=sys.stderr)
+        return 127
+    if "HEAVY_SLOT_HELD" in os.environ or subcommand(args) not in ROUTED:
+        os.execv(real, [real, *args])
+    heavy = os.path.join(HERE, "heavy")
+    os.execv(heavy, [heavy, "--", real, *args])
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

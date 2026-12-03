@@ -231,3 +231,17 @@ else
   # The timer goes last: its enable reloads systemd, which must see the service.
   install_unit "$REPO/systemd/scratch-sweep.timer" enable
 fi
+
+# ── ~/bin/cargo: the heavy-job stand-in (README.md § heavy.slice) ───────────
+# The main checkout only: the link names this checkout's bin/cargo. A symlink
+# that names some other file is not ours, so it is refused like a real file.
+if [ "$MAIN_CHECKOUT" = 1 ]; then
+  CARGO_LINK="$HOME/bin/cargo"
+  if [ -L "$CARGO_LINK" ] && [[ "$(readlink "$CARGO_LINK")" != */bin/cargo ]]; then
+    fail "$CARGO_LINK links to $(readlink "$CARGO_LINK"), not to a bin/cargo; move it aside and re-run"
+  fi
+  link_at "$CARGO_LINK" "$REPO/bin/cargo" "cargo stand-in"
+  echo "Linked $CARGO_LINK -> $REPO/bin/cargo"
+else
+  echo "~/bin/cargo: not linked; $CHECKOUT is not \$HOME/Developer/pi-config"
+fi
