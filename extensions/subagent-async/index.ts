@@ -1977,9 +1977,11 @@ export default function (pi: ExtensionAPI) {
 			// spawns; the raise reaches the meta only once the run has started.
 			// Absent on a meta written before decision 046: that run counted from zero.
 			const resumeTurnsBefore = resolvedMeta.turnsUsed ?? 0;
+			// The recorded cap in resolved form: the floor a raise must sit above.
+			const recordedCap = resolveTurnCap(resolvedMeta.turnCap);
 			let raise: { cap: number; reason: string } | undefined;
 			try {
-				raise = resolveResumeCapRaise(params.turn_cap, params.turn_cap_reason, resumeTurnsBefore);
+				raise = resolveResumeCapRaise(params.turn_cap, params.turn_cap_reason, resumeTurnsBefore, recordedCap);
 			} catch (e) {
 				return {
 					content: [{ type: "text", text: e instanceof Error ? e.message : String(e) }],
@@ -1997,7 +1999,7 @@ export default function (pi: ExtensionAPI) {
 			// back in its own input convention, so a meta without a recorded cap (a
 			// resume of a session spawned before this decision) resolves to the
 			// default rather than to "uncapped".
-			const resumeTurnCap = raise ? raise.cap : resolveTurnCap(resolvedMeta.turnCap);
+			const resumeTurnCap = raise ? raise.cap : recordedCap;
 			const rs = await spawnSubagent(
 				pi,
 				ctx,
@@ -2027,6 +2029,7 @@ export default function (pi: ExtensionAPI) {
 				resumeTurnCap, // decision 046: the recorded cap, carried over
 				resumeTurnsBefore, // decision 046: continue the recorded turn count
 			);
+			// The reason is the audit record of the raise, kept in the meta with the cap.
 			if (raise) updateMetaJson(sid, { turnCap: raise.cap, turnCapReason: raise.reason });
 			// The resumed run completes the same work-order record (decisions/work-order-records/001).
 			// A resume is not isolated — its commits land in `cwd` — so that is the tree its record

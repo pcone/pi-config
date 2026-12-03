@@ -949,6 +949,58 @@ describe("a resume carries the cap and the turn count over", () => {
 		expect(later.rs?.turnCap).toBe(200);
 		expect(later.rs?.turnsBefore).toBe(137);
 	}, 120_000);
+
+	it("W9f: a resume cannot lower the recorded cap", async () => {
+		const sid = `subagent-${randomUUID()}`;
+		sidsToClean.push(sid);
+		writeResumeMeta(sid, { turnCap: 200, turnsUsed: 137 });
+		const lowered = await resumeOnce(sid, { turn_cap: 150, turn_cap_reason: "r" });
+		expect(lowered.isError).toBe(true);
+		expect(lowered.text).toContain("recorded cap (200)");
+		expect(lowered.rs).toBeUndefined();
+		expect(readMetaJson(sid)?.turnCap).toBe(200);
+	}, 120_000);
+
+	it("W9g: the lowest accepted raise sits one above the higher of the recorded cap and the turns used", async () => {
+		// The recorded cap is the higher floor.
+		const atCap = await resumeRow({ turnCap: 200, turnsUsed: 137 }, { turn_cap: 200, turn_cap_reason: "r" });
+		expect(atCap.isError).toBe(true);
+		expect(atCap.rs).toBeUndefined();
+		const aboveCap = await resumeRow({ turnCap: 200, turnsUsed: 137 }, { turn_cap: 201, turn_cap_reason: "r" });
+		expect(aboveCap.isError).toBe(false);
+		expect(aboveCap.rs?.turnCap).toBe(201);
+
+		// The turns used are the higher floor.
+		const atTurns = await resumeRow({ turnCap: 40, turnsUsed: 137 }, { turn_cap: 137, turn_cap_reason: "r" });
+		expect(atTurns.isError).toBe(true);
+		expect(atTurns.rs).toBeUndefined();
+		const aboveTurns = await resumeRow({ turnCap: 40, turnsUsed: 137 }, { turn_cap: 138, turn_cap_reason: "r" });
+		expect(aboveTurns.isError).toBe(false);
+		expect(aboveTurns.rs?.turnCap).toBe(138);
+	}, 120_000);
+
+	it("W9h: a legacy meta with no recorded cap takes a raise only above the default", async () => {
+		const atDefault = await resumeRow({}, { turn_cap: TURN_CAP_DEFAULT, turn_cap_reason: "r" });
+		expect(atDefault.isError).toBe(true);
+		expect(atDefault.text).toContain(`recorded cap (${TURN_CAP_DEFAULT})`);
+		expect(atDefault.rs).toBeUndefined();
+
+		const aboveDefault = await resumeRow({}, { turn_cap: TURN_CAP_DEFAULT + 1, turn_cap_reason: "r" });
+		expect(aboveDefault.isError).toBe(false);
+		expect(aboveDefault.rs?.turnCap).toBe(TURN_CAP_DEFAULT + 1);
+		expect(aboveDefault.rs?.turnsBefore).toBe(0);
+	}, 120_000);
+
+	it("W9i: a reason with a line break is refused", async () => {
+		const r = await resumeRow(
+			{ turnCap: 40, turnsUsed: 137 },
+			{ turn_cap: 200, turn_cap_reason: "first line\nsecond line" },
+		);
+		expect(r.isError).toBe(true);
+		expect(r.text).toContain("one line");
+		expect(r.rs).toBeUndefined();
+		expect(readMetaJson(r.sid)?.turnCap).toBe(40);
+	}, 120_000);
 });
 
 // ── E: the mechanism and real dispatches ───────────────────────────────────

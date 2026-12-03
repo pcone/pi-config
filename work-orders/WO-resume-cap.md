@@ -12,3 +12,5 @@ Slug-only until dispatch. Status: **plan**, 2026-12-04.
 `subagent_resume` gains optional `turn_cap` (same type and resolution as `subagent_spawn`'s, `extensions/subagent-async/index.ts` ~:1432/:1499) and `turn_cap_reason` (non-empty string, required when `turn_cap` is given). Absent: today's behaviour (the recorded cap, `:1973`). Given: the resumed run uses it, the meta records it, the resume result's budget line shows the raised cap and the reason. A cap at or below the turns already used, or a cap without a reason, is an error naming which.
 
 Supersede decision 046's "a resume buys one more grace window, not a fresh budget" with a note citing this ruling; the forward doc that states resume behaviour is rewritten.
+
+Forward doc for resume and the cap: `agents/orchestrator.md` (§ Dispatch budgets). README.md documents no `subagent_resume` params.

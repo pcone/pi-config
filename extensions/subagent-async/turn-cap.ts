@@ -51,16 +51,17 @@ export function turnBudgetLine(cap: number, turns: number, hasBranch: boolean, r
 }
 
 /**
- * A resume's cap raise (decision 046, WO resume-cap). The new cap is an absolute
- * turn count that must exceed the turns already used, and the reason is required
- * with it. A reason without a cap is refused too. The check reads the raw value,
- * so `0` (disable) is refused: a resume may raise the tripwire, not remove it.
- * Returns `undefined` when the resume raises nothing.
+ * A resume's cap raise (decision 046, WO resume-cap). The new cap must sit above
+ * both the recorded cap and the turns already used, so a resume raises the
+ * tripwire and never lowers it. `0` (disable) is refused for the same reason.
+ * The reason is required with a cap, must be one line, and a reason without a
+ * cap is refused. Returns `undefined` when the resume raises nothing.
  */
 export function resolveResumeCapRaise(
 	turnCap: number | undefined,
 	reason: string | undefined,
 	turnsUsedSoFar: number,
+	recordedCap: number,
 ): { cap: number; reason: string } | undefined {
 	if (turnCap === undefined) {
 		if (reason === undefined) return undefined;
@@ -69,9 +70,13 @@ export function resolveResumeCapRaise(
 	if (reason === undefined || reason.trim() === "") {
 		throw new Error("turn_cap needs turn_cap_reason: one line saying why the cap is raised.");
 	}
-	if (turnCap <= turnsUsedSoFar) {
+	if (/[\r\n]/.test(reason)) {
+		throw new Error("turn_cap_reason must be one line: pass the reason without a line break.");
+	}
+	if (turnCap <= Math.max(turnsUsedSoFar, recordedCap)) {
 		throw new Error(
-			`turn_cap ${turnCap} must exceed the ${turnsUsedSoFar} turns already used: a resume raises the cap past them.`,
+			`turn_cap ${turnCap} is not above the recorded cap (${formatTurnCap(recordedCap)}) ` +
+				`or the ${turnsUsedSoFar} turns already used; a resume raises the cap past both.`,
 		);
 	}
 	return { cap: resolveTurnCap(turnCap), reason };
