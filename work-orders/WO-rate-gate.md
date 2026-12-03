@@ -20,3 +20,26 @@ Asked after a usage review (`~/Developer/notes/token-usage/report.md`): (a) a da
 - **The day's allowance is what remains, spread over what is left** (owner 2026-12-03, `$LXQnAUrr508sx0ZgPbQnIH-tvNJPkDzVOI6kyN5TliE`: "can we make the caps proportional to what's *remaining* in the current billing period - I.e. if we don't use much for the first half of the month, the limits should be relaxed because we have more to burn"): (allowance − spent this billing period) ÷ days left in it, recomputed each day. **Burst after a quiet stretch** (owner 2026-12-03, `$YEp4Va6wwWOTRRNrHBi1yxx0apZG-EyddRwBcmH8j_0`: "when there's more remaining than there would be if we'd consistently hit the exact whole month division, the caps should actually be a bit *higher* than the math says"). Proposed: daily cap = allowance ÷ 30 + surplus ÷ 7, where surplus = remaining − the remaining an even pace would leave; with no surplus, remaining ÷ days left. Offered a 7-day payout (recommended), 3 days, or another number. Answer: "Yeah this sounds solid to me" (`$P76YKPPdfRIx0X9DbeI35eUtfGoBOVseZfmaCXalu4U`); recorder's reading: the formula with 7 days. This replaces the plain remaining ÷ days-left rule above when there is a surplus. Settle at planning: the billing period's start date and whether spent-so-far comes from opencode's usage endpoint or pi's own sums. Held requests wait; they do not fail. The owner lifts the hold from chat.
 - Spend is pi's own per-request `cost` on the opencode-go route, summed across sessions.
 - Settle at planning: where the running sums live, which sessions are held first (subagents before seats, seats before owner-facing turns), and the override's surface (an owner ask).
+
+### Rulings 2026-12-04
+
+- **Build now, ahead of the shared gate.** Owner (2026-12-04, event `$-RiXRJDeiM6B1PLjJFCkSFdf2eMiC_goXSPgqW8Dzfs`, room `!DtywOykrzRpm3-JXac5oZARMGb1y_vGreMV9VE_xTs8`): "yeah we should build the spend pace". The shared request gate keeps its 2026-12-02 schedule. Record: `~/Developer/notes/spend-pace/rulings.md`.
+- **Model-error notices and cache warming.** Owner (2026-12-04, event `$EvcwW7nxlXzRBG0a2ZJr5-BFWmnYtvXJ4Wgv0Wo5v_8`, room `!DtywOykrzRpm3-JXac5oZARMGb1y_vGreMV9VE_xTs8`): "yeah agree on a and b, def look into session start size too". Options agreed: (a) notices reach the recipient at its next turn or batched one per 30 min, not as a wake; carrier pi-config WO-2026-065. (b) declare prompt caching on the opencode-go model entry, measured first. Session start size is investigated separately.
+- Recorder's reading: the mechanism of (a) is settled at planning between "next natural turn" and "one batched notice per 30 min".
+
+### Plan answers 2026-12-04
+
+Owner (2026-12-04, event `$ucX2zUNAxYHG3U61hIR2G3IhKBG34osRhGyKfRVlUHQ`, room `!DtywOykrzRpm3-JXac5oZARMGb1y_vGreMV9VE_xTs8`): "Yeah all sounds good, you can get accurate remaining usage numbers with the same API call our pi footer uses".
+
+Recorder's reading: O1–O7 are ruled as recommended in the plan's § 6. In short:
+
+- O1: $200 per 100% monthly, $40 per 5 h, $100 per week. The $/% is checked by the printed implied rate.
+- O2: day-allowance factors subagent 1.0, seat 1.25, owner-facing 1.5; cap fractions 0.80, 0.90, 0.97.
+- O3: no anchor fails open and loud (`pace: unarmed`, one notice).
+- O4: `lift` is a CLI that needs `--owner-event`. The hold notice offers a "lift 6h" reply.
+- O5: UTC day, real period length L (28 to 31 days).
+- O6: one #peers line per hold episode.
+- O7: one tracked config file, `extensions/lib/spend-pace/config.ts`. The only env flag is `SPEND_PACE_DIR`, for tests.
+- The anchor is the footer's usage call (`extensions/lib/quota.ts`).
+
+The plan is `~/Developer/notes/spend-pace/plan.md`. It is carried into the repo as `docs/design/spend-pace.md` at S2.
