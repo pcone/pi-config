@@ -1004,6 +1004,8 @@ describe("reap build output (real git, injected registry)", () => {
 		const home = tempDir("pi-reap-home-");
 		const repo = makeRepo();
 		const repoName = repo.split("/").pop()!;
+		// The clone is live: a shared dir whose clone is gone is removed whole (WO-disk-cruft R4).
+		mkdirSync(join(home, "Developer", repoName), { recursive: true });
 		const worktreePath = join(home, "Developer", "wt", "subagents", `${repoName}-4add98737109`);
 		const shared = join(home, ".cache", "cargo-target", repoName);
 		const deps = join(shared, "debug", "deps");
@@ -1065,6 +1067,8 @@ describe("reap build output (real git, injected registry)", () => {
 		const home = tempDir("pi-reap-home-");
 		const repo = makeRepo();
 		const repoName = repo.split("/").pop()!;
+		// The clone is live: a shared dir whose clone is gone is removed whole (WO-disk-cruft R4).
+		mkdirSync(join(home, "Developer", repoName), { recursive: true });
 		const worktreePath = join(home, "Developer", "wt", "subagents", `${repoName}-4add98737109`);
 		const deps = join(home, ".cache", "cargo-target", repoName, "debug", "deps");
 		mkdirSync(deps, { recursive: true });
@@ -1099,6 +1103,8 @@ describe("reap build output (real git, injected registry)", () => {
 		const home = tempDir("pi-reap-home-");
 		const repo = makeRepo();
 		const repoName = repo.split("/").pop()!;
+		// The clone is live: a shared dir whose clone is gone is removed whole (WO-disk-cruft R4).
+		mkdirSync(join(home, "Developer", repoName), { recursive: true });
 		// A tree that is already gone (its meta still names it), and its share of
 		// the clone's shared dir, which only the bound's pass can reach.
 		const deadPath = join(home, "Developer", "wt", "subagents", `${repoName}-1234567890ab`);
