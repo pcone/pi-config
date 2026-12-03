@@ -61,7 +61,12 @@ describe("seat-burn's row deadline", () => {
 			} catch (err) {
 				throw new Error(`the child wrote no junit report, so the row "${CASE}" could not be read: ${String(err)}\n${report}`);
 			}
-			const element = new RegExp(`<testcase\\b[^>]*\\bname="${CASE}"[^>]*(?:/>|>([\\s\\S]*?)</testcase>)`).exec(xml);
+			// The open tag is matched lazily: a greedy `[^>]*` reaches the maximally
+			// long prefix and then takes the `>…</testcase>` branch on a self-closing
+			// element, attributing a later testcase's body to this one.
+			const element = new RegExp(
+				`<testcase\\b[^>]*\\bname="${CASE}"[^>]*?(?:/>|>([\\s\\S]*?)</testcase>)`,
+			).exec(xml);
 			if (element === null) throw new Error(`the child's junit report has no row "${CASE}": ${report}`);
 			// A self-closing testcase is a pass: the format marks a skipped or failed
 			// case with a child element, never with an attribute.
@@ -72,7 +77,7 @@ describe("seat-burn's row deadline", () => {
 			const openTag = element[0].slice(0, element[0].indexOf(">") + 1);
 			const seconds = Number(/\btime="([^"]+)"/.exec(openTag)?.[1]);
 			if (!Number.isFinite(seconds))
-				throw new Error(`the child's junit report has no duration for the row "${CASE}": ${openTag}`);
+				throw new Error(`the child's junit report has no duration for the row "${CASE}": ${openTag}\n${report}`);
 			// A child faster than the default would let a row without its own deadline
 			// pass, so the pin would stop discriminating.
 			expect(seconds * 1000, "pin vacuous: the child now runs under the runner default").toBeGreaterThan(RUNNER_DEFAULT_MS);
