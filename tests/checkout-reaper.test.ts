@@ -20,8 +20,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+	describePassRemovals,
 	formatReport,
 	IDLE_DAYS,
+	TARGET_IDLE_DAYS,
 	parseStatus,
 	readReaperReport,
 	reapCheckouts,
@@ -33,6 +35,7 @@ import {
 	type ProcessCwd,
 	type ReaperReport,
 } from "../extensions/lib/checkout-reaper.ts";
+import { runGit } from "../extensions/lib/git-run.ts";
 import {
 	lsofProcessCwds,
 	procCwdProbe,
@@ -892,5 +895,189 @@ describe("the probes", () => {
 		const r = wtRoots("/home/x");
 		expect(r.root).toBe("/home/x/Developer/wt");
 		expect(r.subagentBase).toBe("/home/x/Developer/wt/subagents");
+	});
+});
+
+// ── WO-disk-cruft D1 / R2: an idle landed tree loses its target/, not its tree ──
+
+describe("D1 R2 — target/ of a clean, pushed, unused tree idle TARGET_IDLE_DAYS", () => {
+	/** A tree on a pushed branch carrying a 4 KiB `target/`, its git metadata and
+	 *  files all `days` old. */
+	function treeWithTarget(f: ReapFixture, name: string, days: number, opts: { push?: boolean } = {}) {
+		const { repo } = makeRepo(f.home);
+		const tree = join(f.subagentBase, `myrepo-${name}`);
+		addWorktree(repo, tree, `wt-${name}`, opts);
+		mkdirSync(join(tree, "target", "debug"), { recursive: true });
+		writeFileSync(join(tree, "target", "debug", "out"), "x".repeat(4096));
+		return {
+			repo,
+			tree,
+			target: join(tree, "target"),
+			age: (d: number = days) => {
+				backdate(gitDirOf(tree), d);
+				backdate(tree, d);
+			},
+		};
+	}
+
+	it("drops target/ and keeps the tree, and says how much", async () => {
+		const f = fixture();
+		const t = treeWithTarget(f, "d1drop00000", 3);
+		t.age();
+
+		const { report } = await reap(f);
+		const row = rowFor(report, t.tree);
+
+		expect(verdictOf(row)).toBe("kept:active");
+		expect(row?.targetDropped?.bytes ?? 0).toBeGreaterThan(0);
+		expect(existsSync(t.target)).toBe(false);
+		expect(existsSync(t.tree)).toBe(true);
+		expect(formatReport(report)).toContain("target/ dropped, tree kept (1):");
+		expect(formatReport(report)).not.toContain("active, not actionable");
+		expect(summarizeReport(report)).toContain("1 target/ dropped");
+		expect(describePassRemovals(report)).toMatch(/^\[Reaper\] dropped target\/ of 1 \(.+\) — \/reaper$/);
+	});
+
+	it("keeps target/ of a tree idle less than TARGET_IDLE_DAYS", async () => {
+		const f = fixture();
+		const t = treeWithTarget(f, "d1young0000", 0.5);
+		t.age(TARGET_IDLE_DAYS / 2);
+
+		const { report } = await reap(f);
+
+		expect(verdictOf(rowFor(report, t.tree))).toBe("kept:active");
+		expect(rowFor(report, t.tree)?.targetDropped).toBeUndefined();
+		expect(existsSync(t.target)).toBe(true);
+	});
+
+	it("keeps target/ of a tree with an unpushed commit", async () => {
+		const f = fixture();
+		const t = treeWithTarget(f, "d1unpushed0", 3, { push: false });
+		writeFileSync(join(t.tree, "work.txt"), "only here\n");
+		mustGit(t.tree, ["add", "-A"]);
+		mustGit(t.tree, ["commit", "-q", "-m", "local only"]);
+		t.age();
+
+		const { report } = await reap(f);
+
+		expect(verdictOf(rowFor(report, t.tree))).toBe("kept:active");
+		expect(rowFor(report, t.tree)?.targetDropped).toBeUndefined();
+		expect(existsSync(t.target)).toBe(true);
+	});
+
+	it("keeps target/ of a dirty tree", async () => {
+		const f = fixture();
+		const t = treeWithTarget(f, "d1dirty0000", 3);
+		writeFileSync(join(t.tree, "untracked.txt"), "work\n");
+		t.age();
+
+		const { report } = await reap(f);
+
+		expect(verdictOf(rowFor(report, t.tree))).toBe("kept:active");
+		expect(rowFor(report, t.tree)?.targetDropped).toBeUndefined();
+		expect(existsSync(t.target)).toBe(true);
+	});
+
+	it("keeps target/ of a tree a process is working in", async () => {
+		const f = fixture();
+		const t = treeWithTarget(f, "d1busy00000", 3);
+		t.age();
+
+		const { report } = await reap(f, {
+			listCwds: async () => ({ cwds: [{ pid: 4321, cwd: join(t.tree, "src") }], problem: null }),
+		});
+
+		expect(verdictOf(rowFor(report, t.tree))).toBe("kept:active");
+		expect(rowFor(report, t.tree)?.targetDropped).toBeUndefined();
+		expect(existsSync(t.target)).toBe(true);
+	});
+
+	it("keeps target/ when the cwd sweep cannot answer", async () => {
+		const f = fixture();
+		const t = treeWithTarget(f, "d1nosweep00", 3);
+		t.age();
+
+		const { report } = await reap(f, { listCwds: async () => ({ cwds: [], problem: "lsof unavailable" }) });
+
+		expect(verdictOf(rowFor(report, t.tree))).toBe("kept:active");
+		expect(rowFor(report, t.tree)?.targetDropped).toBeUndefined();
+		expect(existsSync(t.target)).toBe(true);
+	});
+
+	it("keeps target/ of a tree with a file changed inside TARGET_IDLE_DAYS while its git metadata is older", async () => {
+		const f = fixture();
+		const t = treeWithTarget(f, "d1freshfile", 3);
+		backdate(t.tree, 3);
+		// Clean and pushed, but one tracked file changed a moment ago.
+		writeFileSync(join(t.tree, "seed.txt"), "edited just now\n");
+		mustGit(t.tree, ["add", "-A"]);
+		mustGit(t.tree, ["commit", "-q", "-m", "fresh"]);
+		mustGit(t.repo, ["push", "-q", "origin", "refs/heads/wt-d1freshfile:refs/heads/wt-d1freshfile"]);
+		backdate(gitDirOf(t.tree), 3);
+
+		const { report } = await reap(f);
+
+		expect(verdictOf(rowFor(report, t.tree))).toBe("kept:active");
+		expect(rowFor(report, t.tree)?.targetDropped).toBeUndefined();
+		expect(existsSync(t.target)).toBe(true);
+	});
+
+	it("drops target/ of a tree whose files changed inside IDLE_DAYS but not inside TARGET_IDLE_DAYS", async () => {
+		const f = fixture();
+		const t = treeWithTarget(f, "d1midfiles0", 3);
+		backdate(gitDirOf(t.tree), IDLE_DAYS + 3); // metadata old enough to be a removal candidate
+		backdate(t.tree, 3); // files not: the tree stays
+
+		const { report } = await reap(f);
+		const row = rowFor(report, t.tree);
+
+		expect(verdictOf(row)).toBe("kept:active");
+		expect(row?.detail).toBe("a file in the tree changed inside the idle window");
+		expect(row?.targetDropped).toBeDefined();
+		expect(existsSync(t.target)).toBe(false);
+		expect(existsSync(t.tree)).toBe(true);
+	});
+
+	it("drops nothing in a dry run", async () => {
+		const f = fixture();
+		const t = treeWithTarget(f, "d1dryrun000", 3);
+		t.age();
+
+		const { report } = await reap(f, { dryRun: true });
+
+		expect(verdictOf(rowFor(report, t.tree))).toBe("kept:dry-run");
+		expect(existsSync(t.target)).toBe(true);
+	});
+
+	it("words the session notice: nothing, a removal, and both", () => {
+		const row = (path: string, extra: object = {}) => ({
+			path, kind: "worktree" as const, scope: "wt" as const, ageDays: 9, state: "kept" as const, gate: null, checkedAt: "t", ...extra,
+		});
+		const base = { generatedAt: "t", budgetMs: 1, elapsedMs: 1, removed: [], kept: [row("/a")], deferred: [], problems: [] };
+		expect(describePassRemovals(base)).toBeNull();
+		const removed = { ...base, removed: [row("/gone", { state: "removed" })] };
+		expect(describePassRemovals(removed)).toBe("[Reaper] removed 1: /gone — /reaper");
+		const both = { ...removed, kept: [row("/b", { gate: "active", targetDropped: { bytes: 2 * 1024 ** 3 } })] };
+		expect(describePassRemovals(both)).toBe("[Reaper] removed 1: /gone; dropped target/ of 1 (2.0 GiB) — /reaper");
+	});
+
+	it("spends no spawn on a tree under IDLE_DAYS that has no target/", async () => {
+		const f = fixture();
+		const { repo } = makeRepo(f.home);
+		const tree = join(f.subagentBase, "myrepo-d1notarget0");
+		addWorktree(repo, tree, "wt-d1notarget0");
+		backdate(gitDirOf(tree), 3);
+		backdate(tree, 3);
+		let spawns = 0;
+
+		const { report } = await reap(f, {
+			git: (...args) => {
+				spawns++;
+				return runGit(...args);
+			},
+		});
+
+		expect(verdictOf(rowFor(report, tree))).toBe("kept:active");
+		expect(spawns).toBe(0);
 	});
 });

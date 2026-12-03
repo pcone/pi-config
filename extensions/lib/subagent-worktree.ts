@@ -10,7 +10,7 @@
  * Decision: decisions/subagents/0NN-worktree-location.md.
  */
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { absoluteEnvPath, UnusableEnvPathError } from "./env-path.ts";
 
 /**
@@ -123,6 +123,18 @@ export const PI_SUBAGENT_CARGO_HOME_ENV = "PI_SUBAGENT_CARGO_HOME";
  */
 export function subagentCargoHome(): string {
 	return absoluteEnvPath(PI_SUBAGENT_CARGO_HOME_ENV, homedir());
+}
+
+/**
+ * The two directories a clone can live in: `~/Developer` (a seat's own clone) and
+ * `~/Developer/wt` (a hand-made worktree or clone). A shared cargo dir is named
+ * for one of them, so a dir with no counterpart in either belongs to a clone that
+ * no longer exists. Derived from {@link SUBAGENT_WORKTREE_NAMESPACE}, never from
+ * `PI_SUBAGENT_WT_ROOT`: the override moves subagent trees, not the clones.
+ */
+export function cloneRoots(home: string = homedir()): { developer: string; wt: string } {
+	const wt = dirname(join(home, SUBAGENT_WORKTREE_NAMESPACE));
+	return { developer: dirname(wt), wt };
 }
 
 /** The 12-char session tail `subagentWorktreePath` appends, plus its separator. */

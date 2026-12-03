@@ -223,3 +223,13 @@ shape; it is recorded so the next reader does not rediscover the fork.
   shared dir exists to keep — the outcome the bound is meant to avoid.
 - **Reaping `target/` inside the worktree guard.** The guard blocks writes; the
   removal sites are where a tree's end is known.
+
+## Note — gone clones' shared dirs are removed; the per-clone bound stays (2026-12-04)
+
+Owner 2026-12-04 on the disk-cruft report (`work-orders/WO-disk-cruft.md` § Rulings
+carried): R4 was a 15 GB total cap on `~/.cache/cargo-target`; narrowed to "we don't
+want to lose the shared cargo cache". M3 gains one step before its bound: a shared
+dir whose clone exists in neither `~/Developer` nor `~/Developer/wt` is removed
+whole (`removeGoneCloneDirs`). The 20 GiB per-clone bound is unchanged and still
+never fires on this box (largest dir 7 GB); it removes no dir and no total cap
+replaces it. Current behaviour: `docs/design/checkout-reaper.md` § Shared cargo dirs.

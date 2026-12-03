@@ -42,7 +42,9 @@ that is not 091's, and the only one that can be (owner 2026-11-09).
 ## Gates
 
 Every gate must hold. A gate that cannot be evaluated is a keep. The probes run
-cheapest first, so a checkout that is young or locked costs no spawn.
+cheapest first, so a checkout that is young or locked costs no spawn. (A tree
+short of 7 days that has a `target/` runs them to decide the `target/`, see
+[Idle build output](#idle-build-output).)
 
 The unused gate answers only for the processes the invoking user can inspect: on
 macOS `lsof` without root omits other users' processes, and on Linux `/proc`, which
@@ -124,6 +126,50 @@ so the reaper runs 091's exact route (route 1) for the directory names that tree
 is known by. The coarse route (route 2) is not run per removal: the bound
 (091 M3) owns it, and a `cargo clean -p` per removal rebuilds other trees'
 crates inside a session-start pass.
+
+## Idle build output
+
+A tree short of `IDLE_DAYS` keeps its tree and can still lose its own `target/`
+(owner 2026-12-04, `work-orders/WO-disk-cruft.md` § Rulings carried, R2). The
+`target/` goes when every gate above holds, the tree has been idle
+`TARGET_IDLE_DAYS` (1), and no process is inside it:
+
+- The age is the same two-part idle test as the removal's, with the shorter
+  window: the checkout's own git metadata, then the newest non-ignored file.
+- "Landed" is the reaper's own gate 2: every commit is on a remote ref. A pushed
+  branch not yet merged qualifies.
+- The removal is `removeWorktreeTarget` (091 M1); a symlinked `target/` is never
+  followed. The row stays in `kept` with `targetDropped.bytes`, the size `du`
+  measured before the removal (`null` when it could not be read). `/reaper` lists
+  it under "target/ dropped", the summary counts it, and the session notice names
+  the bytes.
+- A tree that fails any gate keeps its `target/`, and its row is the `active` it
+  was before: only a tree of `IDLE_DAYS` or more reports the gate that held it.
+- A tree short of `IDLE_DAYS` with no `target/` of its own is not judged and costs
+  no spawn. A tree of `IDLE_DAYS` or more whose files changed inside the window
+  stays, and drops its `target/` when those files are older than `TARGET_IDLE_DAYS`.
+- `dryRun` reports `dry-run` and drops nothing.
+
+The 7-day rule for the tree is unchanged: the tree and its shared-dir share go at
+`IDLE_DAYS`.
+
+## Shared cargo dirs
+
+The bound pass (`createReapBuildOutput().enforceBound`, run at session start by
+027's reap) does two things to `~/.cache/cargo-target`:
+
+1. **Gone clones.** A dir `<name>` with no `~/Developer/<name>` and no
+   `~/Developer/wt/<name>` is removed whole (`removeGoneCloneDirs`; owner
+   2026-12-04, R4 narrowed). `~/Developer` unreadable removes nothing and
+   reports a problem: every dir would look gone. A dir is judged by name only; a
+   clone elsewhere than those two roots is not a clone to this rule. The pass
+   prints each removal with its size.
+2. **The per-clone bound.** 20 GiB per clone dir (091 M3, unchanged): route 1 for
+   dead worktrees, then one coarse pass. It never removes a dir.
+
+There is no total cap and no eviction of a live clone's dir, whatever its size: the
+shared cache is what keeps a clone's rebuilds fast (owner 2026-12-04, "we don't
+want to lose the shared cargo cache").
 
 ## The report
 

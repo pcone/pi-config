@@ -28,6 +28,7 @@ import {
 	createReapBuildOutput,
 	pruneCargoArtifactsFor,
 	pruneExactArtifacts,
+	removeGoneCloneDirs,
 	removeWorktreeTarget,
 	type CommandRunner,
 } from "../extensions/lib/build-output-reaper.ts";
@@ -1016,5 +1017,106 @@ describe("dirSizeBytes", () => {
 
 	it("throws for a path that is not there rather than reporting an under-bound 0", async () => {
 		await expect(dirSizeBytes(join(tempDir("pi-reaper-size-"), "nope"))).rejects.toThrow("du -sk");
+	});
+});
+
+// ── M3b — a shared dir whose clone is gone (WO-disk-cruft D1 / R4) ─────────
+
+describe("removeGoneCloneDirs", () => {
+	/** A home whose cargo cache holds one dir per name, and whose clones are the
+	 *  `developer` / `wt` names that exist. */
+	function homeWith(opts: { cache: string[]; developer?: string[]; wt?: string[]; developerRoot?: boolean }): string {
+		const home = tempDir("pi-gone-clone-");
+		for (const name of opts.cache) write(join(home, ".cache", "cargo-target", name, "debug", "artifact"), "x");
+		if (opts.developerRoot !== false) mkdirSync(join(home, "Developer", "wt"), { recursive: true });
+		for (const name of opts.developer ?? []) mkdirSync(join(home, "Developer", name), { recursive: true });
+		for (const name of opts.wt ?? []) mkdirSync(join(home, "Developer", "wt", name), { recursive: true });
+		return home;
+	}
+	const cacheDir = (home: string, name: string) => join(home, ".cache", "cargo-target", name);
+
+	it("removes the dir of a clone that exists nowhere, and reports its size", async () => {
+		const home = homeWith({ cache: ["tfd-gone"] });
+
+		const report = await removeGoneCloneDirs({ cargoHome: home, sizeOf: () => 3 * GiB });
+
+		expect(report.entries).toEqual([{ cargoTargetDir: cacheDir(home, "tfd-gone"), bytes: 3 * GiB, removed: true }]);
+		expect(existsSync(cacheDir(home, "tfd-gone"))).toBe(false);
+	});
+
+	it("keeps the dir of a clone under ~/Developer and one under ~/Developer/wt, whatever their size", async () => {
+		const home = homeWith({ cache: ["seat-clone", "tfd-tree", "tfd-gone"], developer: ["seat-clone"], wt: ["tfd-tree"] });
+
+		const report = await removeGoneCloneDirs({ cargoHome: home, sizeOf: () => 500 * GiB });
+
+		expect(report.entries.map((e) => e.cargoTargetDir)).toEqual([cacheDir(home, "tfd-gone")]);
+		expect(existsSync(join(cacheDir(home, "seat-clone"), "debug", "artifact"))).toBe(true);
+		expect(existsSync(join(cacheDir(home, "tfd-tree"), "debug", "artifact"))).toBe(true);
+	});
+
+	it("removes nothing when ~/Developer is not there to tell a gone clone from a live one", async () => {
+		const home = homeWith({ cache: ["tfd-a", "tfd-b"], developerRoot: false });
+
+		const report = await removeGoneCloneDirs({ cargoHome: home, sizeOf: () => 1 });
+
+		expect(report.entries).toEqual([]);
+		expect(report.problems).toHaveLength(1);
+		expect(report.problems[0]).toContain("no shared dir removed");
+		expect(existsSync(cacheDir(home, "tfd-a"))).toBe(true);
+		expect(existsSync(cacheDir(home, "tfd-b"))).toBe(true);
+	});
+
+	it("still removes the dir when its size cannot be read, and says the size is unknown", async () => {
+		const home = homeWith({ cache: ["tfd-gone"] });
+
+		const report = await removeGoneCloneDirs({
+			cargoHome: home,
+			sizeOf: () => {
+				throw new Error("du: boom");
+			},
+		});
+
+		expect(report.entries).toEqual([{ cargoTargetDir: cacheDir(home, "tfd-gone"), bytes: null, removed: true }]);
+		expect(existsSync(cacheDir(home, "tfd-gone"))).toBe(false);
+	});
+
+	it("leaves a symlink in the cache root alone", async () => {
+		const home = homeWith({ cache: [] });
+		const elsewhere = write(join(tempDir("pi-gone-link-"), "keep", "file"), "x");
+		mkdirSync(join(home, ".cache", "cargo-target"), { recursive: true });
+		symlinkSync(join(elsewhere, ".."), cacheDir(home, "tfd-link"));
+
+		const report = await removeGoneCloneDirs({ cargoHome: home, sizeOf: () => 1 });
+
+		expect(report.entries).toEqual([]);
+		expect(existsSync(elsewhere)).toBe(true);
+	});
+
+	it("answers nothing, quietly, when there is no cargo cache", async () => {
+		const home = homeWith({ cache: [] });
+
+		expect(await removeGoneCloneDirs({ cargoHome: home })).toEqual({ entries: [], problems: [] });
+	});
+});
+
+describe("the reap's bound pass and gone clones", () => {
+	it("prints what it removed and how much, and leaves a live clone's over-bound dir whole", async () => {
+		const home = tempDir("pi-gone-reap-");
+		write(join(home, ".cache", "cargo-target", "tfd-gone", "debug", "artifact"));
+		write(join(home, ".cache", "cargo-target", "tfd-live", "debug", "artifact"));
+		mkdirSync(join(home, "Developer", "tfd-live"), { recursive: true });
+
+		const lines = await createReapBuildOutput({
+			...homesAt(home),
+			sizeOf: (dir) => (dir.endsWith("tfd-live") ? 100 * GiB : 3 * GiB),
+			run: fakeRunner().run,
+		}).enforceBound();
+
+		expect(lines.join("\n")).toContain(`shared dir of a gone clone removed ${join(home, ".cache", "cargo-target", "tfd-gone")}: 3.0 GiB`);
+		expect(existsSync(join(home, ".cache", "cargo-target", "tfd-gone"))).toBe(false);
+		// 100 GiB is over the per-clone bound, which reports it and prunes nothing
+		// of a live clone without a dead worktree to attribute: the dir stays.
+		expect(lines.join("\n")).toContain("shared dir OVER bound");
+		expect(existsSync(join(home, ".cache", "cargo-target", "tfd-live", "debug", "artifact"))).toBe(true);
 	});
 });

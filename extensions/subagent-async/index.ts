@@ -33,6 +33,7 @@ import {
 } from "../lib/build-output-reaper.ts";
 import { discoverSessions } from "../lib/subagent-discovery.ts";
 import {
+	describePassRemovals,
 	formatReport as formatReaperReport,
 	readReaperReport,
 	reapCheckouts,
@@ -1205,9 +1206,8 @@ export default function (pi: ExtensionAPI) {
 					}),
 				)
 				.then(({ report }) => {
-					if (report.removed.length === 0) return;
-					const lines = report.removed.map((row) => `${row.path}${row.removed?.orphaned ? " (orphaned)" : ""}`);
-					const text = `[Reaper] removed ${report.removed.length}: ${lines.slice(0, 6).join(", ")}${lines.length > 6 ? `, +${lines.length - 6} more` : ""} — /reaper`;
+					const text = describePassRemovals(report);
+					if (text === null) return;
 					debugLog(text);
 					if (ctx.hasUI) ctx.ui.notify(text, "info");
 				})
