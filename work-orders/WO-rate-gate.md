@@ -29,9 +29,21 @@ Asked after a usage review (`~/Developer/notes/token-usage/report.md`): (a) a da
 
 ### Plan answers 2026-12-04
 
-Owner (2026-12-04, event `$ucX2zUNAxYHG3U61hIR2G3IhKBG34osRhGyKfRVlUHQ`, room `!DtywOykrzRpm3-JXac5oZARMGb1y_vGreMV9VE_xTs8`): "Yeah all sounds good, you can get accurate remaining usage numbers with the same API call our pi footer uses".
+The summary sent to the owner (DM `!DtywOykrzRpm3-JXac5oZARMGb1y_vGreMV9VE_xTs8`, 2026-12-03T23:09:13Z UTC), verbatim from `~/Developer/notes/spend-pace/owner-summary-2026-12-04.md`:
 
-Recorder's reading: O1–O7 are ruled as recommended in the plan's § 6. In short:
+> The spend pace plan is ready (5 small steps). Before the hold is switched on, it first just measures and prints, so you can check its numbers. It needs a few inputs from you; my recommendation for each is first:
+> 1. **Plan in dollars:** the usage page only shows percent. I'd use $200 for 100% of the month, $40 per 5 hours and $100 per week, and check them against the printed $-per-% once it's measuring. Correct me if the plan's prices differ.
+> 2. **Who waits first (recommended):** subagents are held once the day's spend reaches the allowance, seats at 1.25×, and turns facing you at 1.5×. So seats keep going in the evening after subagents stop.
+> 3. **If the usage page can't be read:** don't hold anyone, and say so loudly (recommended), rather than hold everything during an outage.
+> 4. **Lifting a hold:** a command that needs your message as authority, plus a "lift 6h"-style reply you can send from your phone in answer to the hold notice (recommended).
+> 5. **Day boundary:** UTC days, and the real month length (recommended).
+> 6. **Hold notice:** one line to #peers each time a hold starts (recommended), or a DM to you.
+> 7. **Settings:** kept in one tracked code file, changed by commit, not a config option (recommended).
+> One more thing: the usage page reads about $70 more than the logs on this box hold. The logs only go back to Nov 26, so that's probably earlier or other-machine use. The plan anchors on the page's number, not the logs.
+
+The owner's reply (2026-12-03T23:32:55Z UTC, event `$ucX2zUNAxYHG3U61hIR2G3IhKBG34osRhGyKfRVlUHQ`, room `!DtywOykrzRpm3-JXac5oZARMGb1y_vGreMV9VE_xTs8`): "Yeah all sounds good, you can get accurate remaining usage numbers with the same API call our pi footer uses".
+
+Recorder's reading, not the owner's words: the reply accepts the summary's recommendations, items 1 to 7. In the plan (`~/Developer/notes/spend-pace/plan.md` § 6), that means:
 
 - O1: $200 per 100% monthly, $40 per 5 h, $100 per week. The $/% is checked by the printed implied rate.
 - O2: day-allowance factors subagent 1.0, seat 1.25, owner-facing 1.5; cap fractions 0.80, 0.90, 0.97.
@@ -42,4 +54,4 @@ Recorder's reading: O1–O7 are ruled as recommended in the plan's § 6. In shor
 - O7: one tracked config file, `extensions/lib/spend-pace/config.ts`. The only env flag is `SPEND_PACE_DIR`, for tests.
 - The anchor is the footer's usage call (`extensions/lib/quota.ts`).
 
-The plan is `~/Developer/notes/spend-pace/plan.md`. It is carried into the repo as `docs/design/spend-pace.md` at S2.
+The plan is carried into the repo as `docs/design/spend-pace.md` at S2.
