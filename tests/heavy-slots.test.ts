@@ -36,6 +36,8 @@ function heavy(args: string[], extra: Record<string, string> = {}) {
 	const env: Record<string, string> = { ...(process.env as Record<string, string>), HOME: home };
 	delete env.HEAVY_SLOT_HELD;
 	delete env.HEAVY_SLOTS;
+	// The test preload points XDG_RUNTIME_DIR at a temp dir, which hides the user bus that bin/heavy's systemd-run needs.
+	env.XDG_RUNTIME_DIR = `/run/user/${process.getuid?.() ?? 0}`;
 	Object.assign(env, extra);
 	return Bun.spawn(["python3", "-I", HEAVY, "--", ...args], {
 		env,

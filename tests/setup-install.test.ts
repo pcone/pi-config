@@ -22,6 +22,12 @@ import { run, writeShims } from "./helpers/setup-shims.ts";
 const SETUP = join(import.meta.dir, "..", "bin", "setup");
 const HOOK = join(import.meta.dir, "..", "bin", "pre-push");
 const INSTALL_SH = join(import.meta.dir, "..", "bin", "lib", "install.sh");
+const SYSTEMD_DIR = join(import.meta.dir, "..", "systemd");
+const SYSTEMD_FILES = ["heavy.slice", "scratch-sweep.service", "scratch-sweep.timer"];
+const SWEEP = join(import.meta.dir, "..", "bin", "scratch-sweep");
+const HEAVY_SLOT = join(import.meta.dir, "..", "bin", "heavy_slot.py");
+/** The calls a main-checkout run makes for the units: the timer's enable, after the reload. */
+const TIMER_ENABLE = "--user daemon-reload\n--user enable scratch-sweep.timer\n";
 /** name in `~/.pi/agent` -> the repo path it links to. */
 const AGENT_LINKS: Record<string, string> = {
 	agents: "agents",
@@ -145,6 +151,11 @@ async function skeleton(opts: {
 	chmodSync(join(repo, "bin", "setup"), 0o755);
 	// setup installs bin/pre-push into the repo's git hooks, so the skeleton is a git repo holding it.
 	writeFileSync(join(repo, "bin", "pre-push"), readFileSync(HOOK), { mode: 0o755 });
+	// The systemd units and the sweep they run, as the checkout has them.
+	await mkdir(join(repo, "systemd"), { recursive: true });
+	for (const f of SYSTEMD_FILES) writeFileSync(join(repo, "systemd", f), readFileSync(join(SYSTEMD_DIR, f)));
+	writeFileSync(join(repo, "bin", "scratch-sweep"), readFileSync(SWEEP), { mode: 0o755 });
+	writeFileSync(join(repo, "bin", "heavy_slot.py"), readFileSync(HEAVY_SLOT));
 	// setup sources bin/lib/install.sh from beside itself.
 	await mkdir(join(repo, "bin", "lib"), { recursive: true });
 	writeFileSync(join(repo, "bin", "lib", "install.sh"), readFileSync(INSTALL_SH));
@@ -393,6 +404,57 @@ describe("bin/setup — pre-push hook and pi.mainline", () => {
 		expect(result.code).toBe(0);
 		expect(mainline(env).out).toBe("hamster");
 		expect(result.out).not.toContain("pi.mainline");
+	}, 20_000);
+});
+
+describe("bin/setup — systemd units: heavy.slice and the scratch sweep", () => {
+	const calls = (env: Skeleton) => readFileSync(join(env.root, "systemctl-calls"), "utf8");
+	const unitDir = (env: Skeleton) => join(env.home, ".config", "systemd", "user");
+
+	it("in the main checkout writes heavy.slice with the caps and weights, and the sweep's service and timer", async () => {
+		const env = await skeleton({ baba: "repo" });
+		expect((await run(env)).code).toBe(0);
+		const slice = readFileSync(join(unitDir(env), "heavy.slice"), "utf8");
+		for (const line of ["MemoryHigh=16G", "MemoryMax=18G", "CPUWeight=20", "IOWeight=20"]) expect(slice).toContain(`\n${line}\n`);
+		const service = readFileSync(join(unitDir(env), "scratch-sweep.service"), "utf8");
+		expect(service).toContain(`ExecStart=${env.repo}/bin/scratch-sweep\n`);
+		expect(service).not.toContain("@");
+		const timer = readFileSync(join(unitDir(env), "scratch-sweep.timer"), "utf8");
+		expect(timer).toContain("\nOnCalendar=daily\n");
+		expect(timer).toContain("\nPersistent=true\n");
+	}, 20_000);
+
+	it("enables only scratch-sweep.timer, after the reload", async () => {
+		const env = await skeleton({ baba: "repo" });
+		expect((await run(env)).code).toBe(0);
+		expect(calls(env)).toBe(TIMER_ENABLE);
+	}, 20_000);
+
+	it("outside the main checkout writes no unit and says so", async () => {
+		const env = await skeleton({ baba: "repo", outside: true });
+		const r = await run(env);
+		expect(r.code).toBe(0);
+		expect(r.out).toContain(`systemd units: not installed; ${env.repo} is not ${env.home}/Developer/pi-config`);
+		for (const f of SYSTEMD_FILES) expect(existsSync(join(unitDir(env), f))).toBe(false);
+		expect(calls(env)).toBe("");
+	}, 20_000);
+
+	it("with SYSTEMD_USER_DIR, writes the units there and touches no systemd", async () => {
+		const env = await skeleton({ baba: "repo" });
+		const dir = join(env.root, "units");
+		expect((await run(env, { SYSTEMD_USER_DIR: dir })).code).toBe(0);
+		for (const f of SYSTEMD_FILES) expect(existsSync(join(dir, f))).toBe(true);
+		expect(existsSync(join(unitDir(env), "heavy.slice"))).toBe(false);
+		expect(calls(env)).toBe("");
+	}, 20_000);
+
+	it.skipIf(spawnSync("systemd-analyze", ["--version"], { env: childEnv() }).status !== 0)("systemd-analyze --user verify accepts the units", async () => {
+		const env = await skeleton({ baba: "repo" });
+		expect((await run(env)).code).toBe(0);
+		const files = SYSTEMD_FILES.map((f) => join(unitDir(env), f));
+		const v = spawnSync("systemd-analyze", ["--user", "verify", ...files], { encoding: "utf-8", env: childEnv({ HOME: env.home }) });
+		expect(v.stderr + v.stdout).toBe("");
+		expect(v.status).toBe(0);
 	}, 20_000);
 });
 

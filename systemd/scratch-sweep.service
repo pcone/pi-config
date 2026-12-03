@@ -1,0 +1,8 @@
+# A template: bin/setup writes it to ~/.config/systemd/user/scratch-sweep.service
+# with @REPO@ filled in. The timer starts it. Rule: README.md § heavy.slice.
+[Unit]
+Description=Remove entries of the heavy scratch dir untouched for 24 h
+
+[Service]
+Type=oneshot
+ExecStart=@REPO@/bin/scratch-sweep

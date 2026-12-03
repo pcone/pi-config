@@ -2,19 +2,25 @@
 
 slot() holds one of HEAVY_SLOTS exclusive flock() locks for its with-block.
 The kernel drops a lock when its holder dies, so no lock goes stale.
-Stdlib only; imported by bin/heavy and by the tfd test harness.
+The slice step (slice_argv, enter_slice) runs a command in heavy.slice with
+TMPDIR on disk (README.md § heavy.slice).
+Stdlib only; imported by bin/heavy, bin/scratch-sweep and the tfd test harness.
 """
 import contextlib
 import fcntl
 import json
 import os
 import shlex
+import shutil
 import sys
 import time
 
 ENV_HELD = "HEAVY_SLOT_HELD"
 POLL_SECONDS = 0.5
 CMD_WIDTH = 60
+SLICE = "heavy.slice"
+CGROUP_FILE = "/proc/self/cgroup"
+NO_SYSTEMD_RUN = "heavy: systemd-run not found; refusing to run outside heavy.slice"
 
 
 def _slot_dir():
@@ -116,3 +122,63 @@ def slot(command, *, report_every=60):
             os.unlink(info)
     finally:
         os.close(fd)
+
+
+def scratch_path():
+    """The heavy scratch dir, the one default: $HEAVY_SCRATCH, else ~/Developer/scratch/tmp. Not created."""
+    return os.environ.get("HEAVY_SCRATCH") or os.path.join(os.path.expanduser("~"), "Developer", "scratch", "tmp")
+
+
+def scratch_dir():
+    path = scratch_path()
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def read_cgroup(path=CGROUP_FILE):
+    """The text of this process's cgroup file, or None where there is none (macOS)."""
+    try:
+        with open(path) as f:
+            return f.read()
+    except FileNotFoundError:
+        return None
+
+
+def in_slice(cgroup_text):
+    """True when a cgroup path in the text is heavy.slice or a unit below it."""
+    for line in cgroup_text.splitlines():
+        parts = line.split(":", 2)  # hierarchy-id:controllers:path
+        if len(parts) != 3:
+            continue
+        path = parts[2]
+        if path.endswith("/heavy.slice") or "/heavy.slice/" in path:
+            return True
+    return False
+
+
+def slice_argv(cmd, read=read_cgroup, which=shutil.which):
+    """The argv that runs cmd in heavy.slice.
+
+    cmd itself when it is already in the slice or there is no cgroup file. Raises
+    RuntimeError(NO_SYSTEMD_RUN) when it must be wrapped and systemd-run is not on PATH.
+    """
+    cgroup = read()
+    if cgroup is None or in_slice(cgroup):
+        return list(cmd)
+    if which("systemd-run") is None:
+        raise RuntimeError(NO_SYSTEMD_RUN)
+    return ["systemd-run", "--user", "--scope", "--quiet", f"--slice={SLICE}", "--", *cmd]
+
+
+def enter_slice(argv, read=read_cgroup, which=shutil.which):
+    """Replace this process with argv running in heavy.slice, TMPDIR on disk.
+
+    Returns, changing nothing, where there is no cgroup file. Returns after
+    setting TMPDIR when argv already runs in the slice. Raises RuntimeError as slice_argv does.
+    """
+    if read() is None:
+        return
+    os.environ["TMPDIR"] = scratch_dir()
+    wrapped = slice_argv(argv, read, which)
+    if wrapped != list(argv):
+        os.execvp(wrapped[0], wrapped)
