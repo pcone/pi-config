@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { ENV_HELD, heavyBinPath, heavyEntry, parseCmdline, type HeavyEntryIO } from "./heavy-entry.ts";
 
 const PI = "/w/pi-config/tests";
-const PI_BIN = "/w/pi-config/bin/heavy";
+const REPO_HEAVY = "/w/pi-config/bin/heavy";
 const AC = "/w/agent-chat/node_modules/pi-config/tests";
 const AC_BIN = "/w/agent-chat/node_modules/pi-config/bin/heavy";
 const CGROUP = "0::/user.slice/user-1002.slice/session-23.scope\n";
@@ -30,7 +30,7 @@ function fakeIO(over: {
 		"/proc/self/cgroup": over.cgroup === undefined ? CGROUP : over.cgroup,
 		"/proc/self/cmdline": over.cmdline === undefined ? CMDLINE : over.cmdline,
 	};
-	const have = new Set(over.exists ?? [PI_BIN]);
+	const have = new Set(over.exists ?? [REPO_HEAVY]);
 	return {
 		calls,
 		readProc: (path) => proc[path] ?? null,
@@ -47,7 +47,7 @@ describe("heavyEntry", () => {
 	it("on Linux with no slot held: spawns pi-config's bin/heavy -- with the exact argv and returns the child's status", () => {
 		const io = fakeIO({ exitCode: 7 });
 		expect(heavyEntry(PI, io)).toBe(7);
-		expect(io.calls).toEqual([[PI_BIN, "--", "bun", "test", "tests/registry.test.ts"]]);
+		expect(io.calls).toEqual([[REPO_HEAVY, "--", "bun", "test", "tests/registry.test.ts"]]);
 	});
 
 	it("a child exit of 0 is returned, not treated as continue", () => {
@@ -72,13 +72,13 @@ describe("heavyEntry", () => {
 	});
 
 	it("missing bin/heavy is an error naming the path tried", () => {
-		expect(() => heavyEntry(PI, fakeIO({ exists: [] }))).toThrow(`tried ${PI_BIN}`);
+		expect(() => heavyEntry(PI, fakeIO({ exists: [] }))).toThrow(`tried ${REPO_HEAVY}`);
 	});
 });
 
 describe("heavyBinPath", () => {
 	it("pi-config as the repo: <root>/bin/heavy", () => {
-		expect(heavyBinPath(PI, (p) => p === PI_BIN)).toBe(PI_BIN);
+		expect(heavyBinPath(PI, (p) => p === REPO_HEAVY)).toBe(REPO_HEAVY);
 	});
 
 	it("pi-config under agent-chat's node_modules: <node_modules/pi-config>/bin/heavy", () => {
@@ -94,7 +94,7 @@ describe("parseCmdline", () => {
 
 // Real rows: a fixture dir whose preload calls heavyEntry, and whose test prints
 // its slot and cgroup. The child env drops HEAVY_SLOT_HELD so the fixture re-enters,
-// and sets HEAVY_SLOTS=2 so it does not wait for the slot this run already holds.
+// and sets HEAVY_SLOTS=32 so it does not queue behind the slot this run holds or other sessions.
 const tmp = mkdtempSync(join(tmpdir(), "heavy-entry-probe-"));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
@@ -121,7 +121,7 @@ function runProbe(): string {
 	const env: Record<string, string | undefined> = {
 		...process.env,
 		XDG_RUNTIME_DIR: `/run/user/${process.getuid?.()}`,
-		HEAVY_SLOTS: "2",
+		HEAVY_SLOTS: "32",
 	};
 	delete env[ENV_HELD];
 	const r = Bun.spawnSync([process.execPath, "test", "probe.test.ts"], {
