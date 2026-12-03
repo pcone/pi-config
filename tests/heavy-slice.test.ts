@@ -5,7 +5,9 @@
  *
  * The bin/heavy rows run the real systemd-run as the user manager. The test
  * preload points XDG_RUNTIME_DIR at a temp dir, which hides that bus, so those
- * rows pin it back to /run/user/<uid>. HEAVY_SCRATCH and HOME are temp dirs, so
+ * rows pin it back to /run/user/<uid>. Each bin/heavy row starts bin/heavy in a
+ * scope under heavytest.slice, outside heavy.slice, so the rows hold when the
+ * suite itself runs inside heavy.slice. HEAVY_SCRATCH and HOME are temp dirs, so
  * the real ~/Developer/scratch/tmp and ~/.cache are not written.
  */
 
@@ -41,8 +43,20 @@ function py(code: string, env: Record<string, string | undefined> = {}) {
 	return { status: r.status, stdout: r.stdout, stderr: r.stderr };
 }
 
+const SYSTEMD_RUN = Bun.which("systemd-run") ?? "/usr/bin/systemd-run";
+
+/**
+ * Runs argv in a scope under heavytest.slice, so it starts outside heavy.slice whatever
+ * slice the test process is in (a full suite runs inside heavy.slice). No dash in the
+ * slice name: a dash would nest it under heavy.slice.
+ */
+function outsideSlice(argv: string[], env: NodeJS.ProcessEnv) {
+	return spawnSync(SYSTEMD_RUN, ["--user", "--scope", "--quiet", "--slice=heavytest.slice", "--", ...argv], { encoding: "utf-8", env });
+}
+
+/** A bin/heavy run with its own slot: HEAVY_SLOT_HELD is dropped, since a suite run under bin/heavy holds one. */
 function heavy(args: string[], env: Record<string, string> = {}) {
-	return spawnSync("python3", ["-I", HEAVY, "--", ...args], { encoding: "utf-8", env: childEnv({ XDG_RUNTIME_DIR: USER_RUNTIME, ...env }) });
+	return outsideSlice(["python3", "-I", HEAVY, "--", ...args], childEnv({ HEAVY_SLOT_HELD: undefined, XDG_RUNTIME_DIR: USER_RUNTIME, ...env }));
 }
 
 const IN_SLICE = "0::/user.slice/user-1002.slice/user@1002.service/heavy.slice/run-r1.scope\n";
@@ -170,7 +184,8 @@ describe("bin/heavy — slice placement", () => {
 		// Only python3 is on PATH: systemd-run is not, and the command is /bin/sh, which is never reached.
 		mkdirSync(bin);
 		symlinkSync(realpathSync(Bun.which("python3") ?? "/usr/bin/python3"), join(bin, "python3"));
-		const r = spawnSync(join(bin, "python3"), ["-I", HEAVY, "--", "/bin/sh", "-c", `touch ${marker}`], {
+		// systemd-run is named by its absolute path, so the launch works with PATH stripped; the stripped PATH is what the refusal sees.
+		const r = spawnSync(SYSTEMD_RUN, ["--user", "--scope", "--quiet", "--slice=heavytest.slice", "--", join(bin, "python3"), "-I", HEAVY, "--", "/bin/sh", "-c", `touch ${marker}`], {
 			encoding: "utf-8",
 			env: { PATH: bin, HOME: root, HEAVY_SCRATCH: join(root, "scratch"), XDG_RUNTIME_DIR: USER_RUNTIME },
 		});

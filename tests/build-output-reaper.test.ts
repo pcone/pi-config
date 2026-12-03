@@ -972,27 +972,37 @@ describe("enforceCargoTargetBound (M3)", () => {
 
 describe("dirSizeBytes", () => {
 	const MiB = 1024 ** 2;
+	// Extent and index blocks add a few KiB per file, by filesystem layout, so the expectation is a window:
+	// at least `expected`, under `expected` plus half a MiB. A followed link adds 1 MiB and a double-counted hard link 1 MiB, outside the window.
+	const expectWithin = (actual: number, expected: number) => {
+		expect(actual).toBeGreaterThanOrEqual(expected);
+		expect(actual).toBeLessThan(expected + MiB / 2);
+	};
 
 	it("sums nested file sizes and does not follow symlinks", async () => {
 		const dir = tempDir("pi-reaper-size-");
 		const outside = tempDir("pi-reaper-size-outside-");
-		writeFileSync(join(dir, "a"), Buffer.alloc(MiB));
 		mkdirSync(join(dir, "nested", "deeper"), { recursive: true });
+		// du charges each directory's own block, and that size differs by filesystem (0 on tmpfs, 4 KiB on ext4):
+		// measure the skeleton, then expect the file bytes on top of it.
+		const skeleton = await dirSizeBytes(dir);
+		writeFileSync(join(dir, "a"), Buffer.alloc(MiB));
 		writeFileSync(join(dir, "nested", "deeper", "b"), Buffer.alloc(MiB));
 		// A link to a third MiB outside: following it would double-count the
 		// shared dir a symlinked target/ points at.
 		writeFileSync(join(outside, "c"), Buffer.alloc(MiB));
 		symlinkSync(join(outside, "c"), join(dir, "link"));
 
-		expect(await dirSizeBytes(dir)).toBe(2 * MiB);
+		expectWithin(await dirSizeBytes(dir), skeleton + 2 * MiB);
 	});
 
 	it("counts a hard link once, the reason it shells out to du", async () => {
 		const dir = tempDir("pi-reaper-size-");
+		const empty = await dirSizeBytes(dir);
 		writeFileSync(join(dir, "a"), Buffer.alloc(MiB));
 		linkSync(join(dir, "a"), join(dir, "b"));
 
-		expect(await dirSizeBytes(dir)).toBe(MiB);
+		expectWithin(await dirSizeBytes(dir), empty + MiB);
 	});
 
 	it("reports a failed measure instead of answering 0", async () => {
