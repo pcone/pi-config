@@ -36,6 +36,8 @@ import { childEnv, setEnvForRow } from "./helpers/subagent-env.ts";
  *  the human base whatever the run's override is. */
 const REAL_WT_ROOT = join(homedir(), "Developer", "wt");
 const REAL_BASE = subagentWorktreeBase(homedir());
+/** Symlink-resolved prefix, so the comparison matches RUN_ROOT. A missing dir stays as given. */
+const realOrSelf = (p: string): string => (existsSync(p) ? realpathSync(p) : p);
 
 /** The run's base, set by the preload before this file loaded. */
 const RUN_ROOT = process.env[PI_SUBAGENT_WT_ROOT_ENV] ?? "";
@@ -82,7 +84,10 @@ describe("worktree root isolation", () => {
 		// Symlink-resolved: the guard compares realpath'd prefixes.
 		expect(RUN_ROOT).toBe(realpathSync(RUN_ROOT));
 		expect(RUN_ROOT.startsWith(realpathSync(tmpdir()) + sep)).toBe(true);
-		expect(RUN_ROOT.startsWith(homedir() + sep)).toBe(false);
+		// Scratch lives on disk under ~/Developer/scratch (WO-box-isolation), which is under home,
+		// so the check is the human worktree namespace, not home.
+		expect(RUN_ROOT.startsWith(realOrSelf(REAL_WT_ROOT) + sep)).toBe(false);
+		expect(RUN_ROOT.startsWith(realOrSelf(REAL_BASE) + sep)).toBe(false);
 		// The derivation the spawn path uses answers it, not the human namespace.
 		expect(subagentWorktreeBase()).toBe(RUN_ROOT);
 	});
