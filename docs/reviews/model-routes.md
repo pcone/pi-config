@@ -8,12 +8,12 @@ Owner questions on the model routes. The item table is the list; each open item 
 
 | id | priority | item | question-state | impl-state | ruled | revisit | asked-by | group |
 |----|----------|------|----------------|------------|-------|---------|--------|-----|
-| MR1 | later | Flash route `max_tokens`: cap at 8k (A), no cap (B), or cap with a 402 naming the balance (C)? (C) | open | not-started | — | — | pi-01a18bfd-6d15-71e2-8aca-ce95f67d87ae | — |
-| MR2 | later | On a `429`: an explicit retry honouring `Retry-After` (A), retry off (B), or pi's default retry except on a plan-window `429` (C)? (C) | open | not-started | — | — | pi-01a18bfd-6d15-71e2-8aca-ce95f67d87ae | — |
+| MR1 | later | Should the cheap model route cap how many output tokens a request may ask for, or leave it uncapped, and should the error name the remaining balance? (recommended: cap it and name the balance) | open | not-started | — | — | pi-01a18bfd-6d15-71e2-8aca-ce95f67d87ae | — |
+| MR2 | later | On a rate-limit error: retry a fixed number of times, do not retry, or retry everything except a plan-quota block? (recommended: retry except a plan-quota block) | open | not-started | — | — | pi-01a18bfd-6d15-71e2-8aca-ce95f67d87ae | — |
 
 ## MR1
 
-**Question** Cap the flash route's `max_tokens` at 8k (A), leave it uncapped (B), or cap it and name the balance in the 402 (C)?
+**Question** Should the cheap model route cap how many output tokens a request may ask for, or ask for everything and fail when the balance is thin? A route is the config entry naming the model that serves a session, and a request reserves its prompt plus its output budget before it runs, so a large ask against a small balance dies mid-report. No work is dispatched on this yet.
 Not asking: the cap's value and the error text.
 
 **Gap** No doc covers the flash route's `max_tokens`. `decisions/model-tiers/005-shared-allowance-not-buckets.md` covers the route's shared allowance and the 429 at exhaustion, not the request's prompt-plus-`max_tokens` reservation, so a ruling would extend that file.
@@ -44,12 +44,13 @@ Within one call the ceiling fell 34591 → 29350. A request reserves prompt plus
 
 **Confidence** medium — the balance behind the 402 has not recurred in six hours.
 
+**Fresh read**: 2026-12-04 claude-haiku-4.5: Choose whether the cheap model route caps the output tokens a request may ask for and names the remaining balance in the error, rather than leaving it uncapped.
 **Unblocks** Nothing — documentation only: no provider error in any session log for six hours.
 
 ## MR2
 
-**Question** On a `429`: an explicit retry honouring `Retry-After` (A), `retry.enabled` off (B), or pi's default retry except on a plan-window `429` (C)?
-Not asking: which seats take it, or whether pi's loop moves into the harness.
+**Question** Should a rate-limited turn keep the retries Pi already performs, drop them, or keep them except when the provider has blocked the plan until its window resets? Pi retries a failed turn three times with a doubling delay by default, and the delay is not shared between seats, so parallel sessions retry in step. The retry policy for rate-limit errors waits on this answer.
+Not asking: which seats take it, or whether Pi's retry loop moves into the harness.
 
 **Gap** `decisions/model-tiers/005-shared-allowance-not-buckets.md`: "HTTP 429 hard block until the window resets — no grace margin, no overage billing." That settles that a plan 429 outlasts a bounded retry. It leaves open whether an agent-level retry should fire on one, and whether backoff is shared across seats, so the ruling lands there.
 
@@ -78,6 +79,7 @@ Not asking: which seats take it, or whether pi's loop moves into the harness.
 
 **Confidence** high — 53 429s and 3 503s in one hour, the reset ruling, two bug-triage refinements.
 
+**Fresh read**: 2026-12-04 claude-haiku-4.5: Choose whether rate-limited turns keep Pi's three retries, drop them, or skip the retry only when the plan is blocked until its window resets.
 **Unblocks** Nothing — documentation only: no retry policy is dispatched; the default covers a common burst.
 
 ## Background
