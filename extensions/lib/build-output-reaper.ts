@@ -16,7 +16,7 @@ import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, statSync } fr
 import { spawn } from "node:child_process";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { cargoTargetDirFor, cargoTargetRoot, repoNameFromWorktreePath } from "./subagent-worktree.ts";
+import { cargoTargetDirFor, cargoTargetRoot, cloneRoots, repoNameFromWorktreePath } from "./subagent-worktree.ts";
 
 /** Bound on one clone's shared cargo target dir: 20 GiB.
  *
@@ -57,23 +57,30 @@ export function formatBytes(bytes: number): string {
 
 // ── M1 — the worktree's own `target/` ──────────────────────────────────────
 
-/**
- * Delete `<worktreePath>/target`, when it is a real directory.
- *
- * Returns whether anything was deleted. A symlinked `target/` is left alone:
- * lstat, not stat, because the link may point at a shared or hand-built tree
- * that is not this worktree's to delete. `onFailure` receives the unlink error
- * so the caller can put it in its own report — this never throws.
- */
-export function removeWorktreeTarget(worktreePath: string, onFailure?: (detail: string) => void): boolean {
+/** `<worktreePath>/target` when it is a real directory, else null. lstat, not
+ *  stat: a symlinked `target/` may point at a shared or hand-built tree that is
+ *  not this worktree's to delete. The one definition of "this worktree has a
+ *  `target/` of its own", for the removal and for the reaper's idle-target drop. */
+export function worktreeTargetDir(worktreePath: string): string | null {
 	const target = join(worktreePath, "target");
 	let st;
 	try {
 		st = lstatSync(target);
 	} catch {
-		return false; // absent: nothing this worktree owns
+		return null; // absent: nothing this worktree owns
 	}
-	if (!st.isDirectory() || st.isSymbolicLink()) return false;
+	return st.isDirectory() && !st.isSymbolicLink() ? target : null;
+}
+
+/**
+ * Delete `<worktreePath>/target`, when it is a real directory.
+ *
+ * Returns whether anything was deleted. `onFailure` receives the unlink error
+ * so the caller can put it in its own report — this never throws.
+ */
+export function removeWorktreeTarget(worktreePath: string, onFailure?: (detail: string) => void): boolean {
+	const target = worktreeTargetDir(worktreePath);
+	if (target === null) return false;
 	try {
 		rmSync(target, { recursive: true, force: true });
 		return true;
@@ -623,6 +630,82 @@ export async function dirSizeBytes(dir: string, run: CommandRunner = spawnRunner
 	return kb * 1024;
 }
 
+// ── M3b — a shared dir whose clone is gone ────────────────────────────────
+
+export interface GoneCloneEntry {
+	cargoTargetDir: string;
+	/** Allocated size before the removal; `null` when `du` could not read it (the
+	 *  removal does not depend on it). */
+	bytes: number | null;
+	removed: boolean;
+	/** Why it was not removed, when it was not. */
+	problem?: string;
+}
+
+export interface GoneCloneReport {
+	entries: GoneCloneEntry[];
+	/** Failures outside any one dir: the clones root cannot be read. */
+	problems: string[];
+}
+
+/**
+ * Remove every `~/.cache/cargo-target/<name>` whose clone no longer exists: no
+ * `~/Developer/<name>` and no `~/Developer/wt/<name>` (owner 2026-12-04, WO-disk-cruft
+ * R4 narrowed). A live clone's dir is never touched, whatever its size: the shared
+ * cache is what keeps a clone's rebuilds fast.
+ *
+ * `~/Developer` unreadable makes every dir look gone, so it is a reported keep of
+ * all of them, never a removal. Never throws.
+ */
+export async function removeGoneCloneDirs(
+	opts: { cargoHome?: string; sizeOf?: (dir: string) => number | Promise<number> } = {},
+): Promise<GoneCloneReport> {
+	const report: GoneCloneReport = { entries: [], problems: [] };
+	const sizeOf = opts.sizeOf ?? dirSizeBytes;
+	const cacheRoot = cargoTargetRoot(opts.cargoHome);
+	let names: string[];
+	try {
+		names = readdirSync(cacheRoot, { withFileTypes: true })
+			.filter((e) => e.isDirectory())
+			.map((e) => e.name)
+			.sort();
+	} catch {
+		return report; // no shared dir yet: no clone left a dir behind
+	}
+	if (names.length === 0) return report;
+	const roots = cloneRoots(opts.cargoHome);
+	try {
+		if (!statSync(roots.developer).isDirectory()) throw new Error("not a directory");
+	} catch (e) {
+		report.problems.push(
+			`${roots.developer} not readable (${e instanceof Error ? e.message : String(e)}): cannot tell a gone clone from a live one, no shared dir removed`,
+		);
+		return report;
+	}
+	for (const name of names) {
+		if (existsSync(join(roots.developer, name)) || existsSync(join(roots.wt, name))) continue;
+		const cargoTargetDir = join(cacheRoot, name);
+		let bytes: number | null = null;
+		try {
+			bytes = await sizeOf(cargoTargetDir);
+		} catch {
+			/* reported as an unknown size; the removal does not depend on it */
+		}
+		try {
+			rmSync(cargoTargetDir, { recursive: true, force: true });
+			report.entries.push({ cargoTargetDir, bytes, removed: true });
+		} catch (e) {
+			report.entries.push({
+				cargoTargetDir,
+				bytes,
+				removed: false,
+				problem: `not removed: ${e instanceof Error ? e.message : String(e)}`,
+			});
+		}
+	}
+	return report;
+}
+
 export interface CargoBoundAction {
 	cargoTargetDir: string;
 	/** Dead worktrees whose share route 1 tries, path by path. */
@@ -878,6 +961,17 @@ export function createReapBuildOutput(opts: ReapBuildOutputOptions = {}): ReapBu
 		},
 		async enforceBound() {
 			const lines: string[] = [];
+			// Gone clones first: their dirs are neither measured nor pruned by the bound.
+			const gone = await removeGoneCloneDirs({ cargoHome: opts.cargoHome, sizeOf: opts.sizeOf });
+			for (const problem of gone.problems) lines.push(`reap: gone clones: ${problem}`);
+			for (const entry of gone.entries) {
+				const size = entry.bytes === null ? "size unknown" : formatBytes(entry.bytes);
+				lines.push(
+					entry.removed
+						? `reap: shared dir of a gone clone removed ${entry.cargoTargetDir}: ${size}`
+						: `reap: shared dir of a gone clone kept ${entry.cargoTargetDir}: ${size}, ${entry.problem}`,
+				);
+			}
 			const bound = await enforceCargoTargetBound({
 				cargoHome: opts.cargoHome,
 				base: opts.base,

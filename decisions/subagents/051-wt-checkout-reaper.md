@@ -193,3 +193,11 @@ partial sweep is stated rather than passed off as an empty one. The deferral unt
 the sweep, the "no evidence, no removal" rule and the call site are unchanged; the probe result gained
 a `note`, the `listCwds` seam is typed `CwdProbe`, `processCwdProbe` replaces `lsofProcessCwds` as the
 default, and the family moved to `extensions/lib/cwd-probe.ts`.
+
+## Note — an idle landed tree loses its `target/` after 1 day (2026-12-04)
+
+Owner 2026-12-04, "agree on recommended" (`work-orders/WO-disk-cruft.md` § Rulings
+carried, R2): the 7-day idle rule keeps the tree, but a tree that passes every gate
+and has been idle 1 day loses its own `target/` (`TARGET_IDLE_DAYS`). The gates, the
+`removeWorktreeTree` removal and the 7-day tree rule are unchanged. Current
+behaviour: `docs/design/checkout-reaper.md` § Idle build output.

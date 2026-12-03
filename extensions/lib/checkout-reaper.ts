@@ -36,9 +36,12 @@ import {
 	type CargoPruneResult,
 	type CommandRunner,
 	describeBuildOutput,
+	dirSizeBytes,
 	pruneCargoArtifactsFor,
+	removeWorktreeTarget,
 	sharedDepInfoFiles,
 	spawnRunner,
+	worktreeTargetDir,
 } from "./build-output-reaper.ts";
 import { runGit } from "./git-run.ts";
 import { cargoTargetDirFor, cargoTargetRoot, repoNameFromWorktreePath, subagentWorktreeBase } from "./subagent-worktree.ts";
@@ -49,6 +52,12 @@ import { cargoTargetDirFor, cargoTargetRoot, repoNameFromWorktreePath, subagentW
  *  candidate. The owner asked for "no longer needed" and left the number to the
  *  recorder, who set 7 days (WO-2026-092 §Rulings). */
 export const IDLE_DAYS = 7;
+
+/** A checkout that passes every gate except the 7-day idle ones keeps its tree
+ *  but loses its own `target/` once it has been idle this long (owner 2026-12-04,
+ *  WO-disk-cruft R2: "agree on recommended"). Build output is the bulk of a
+ *  landed tree's bytes and is rebuilt on demand; the tree is not. */
+export const TARGET_IDLE_DAYS = 1;
 
 /** Wall-time bound on one pass, gates included. Measured, not asserted:
  *  `docs/design/checkout-reaper.md` §Cost carries the numbers behind it. */
@@ -330,6 +339,9 @@ export interface ReaperRow {
 	detail?: string;
 	unsaved?: UnsavedFacts;
 	removed?: RemovedFacts;
+	/** The tree stayed and its `target/` went (R2): `bytes` is the size measured
+	 *  before the removal, `null` when `du` could not read it. */
+	targetDropped?: { bytes: number | null };
 	/** Scratch rows: measured bytes, and whether the walk stopped early — `true`
 	 *  means `bytes` is a floor, not a total. */
 	bytes?: number;
@@ -385,6 +397,8 @@ export function writeReaperReport(root: string, report: ReaperReport): void {
 export function summarizeReport(report: ReaperReport): string {
 	const parts = [`${report.kept.length} held`, `${report.removed.length} removed`];
 	if (report.deferred.length > 0) parts.push(`${report.deferred.length} deferred`);
+	const dropped = report.kept.filter((row) => row.targetDropped).length;
+	if (dropped > 0) parts.push(`${dropped} target/ dropped`);
 	const byGate = new Map<KeepGate, number>();
 	for (const row of report.kept) {
 		if (!row.gate || row.gate === "scratch" || row.gate === "active") continue;
@@ -392,6 +406,24 @@ export function summarizeReport(report: ReaperReport): string {
 	}
 	const named = [...byGate.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([gate, n]) => `${gate} ${n}`);
 	return `[Reaper] ${parts.join(", ")}${named.length > 0 ? ` (${named.join(", ")})` : ""} as of ${report.generatedAt.slice(11, 16)} — /reaper`;
+}
+
+/** The session-start notice for one pass: what it removed and the `target/` it
+ *  dropped, or null when it did neither. */
+export function describePassRemovals(report: ReaperReport): string | null {
+	const dropped = report.kept.filter((row) => row.targetDropped);
+	if (report.removed.length === 0 && dropped.length === 0) return null;
+	const parts: string[] = [];
+	if (report.removed.length > 0) {
+		const lines = report.removed.map((row) => `${row.path}${row.removed?.orphaned ? " (orphaned)" : ""}`);
+		parts.push(`removed ${lines.length}: ${lines.slice(0, 6).join(", ")}${lines.length > 6 ? `, +${lines.length - 6} more` : ""}`);
+	}
+	if (dropped.length > 0) {
+		const freed = dropped.reduce((sum, row) => sum + (row.targetDropped?.bytes ?? 0), 0);
+		const floor = dropped.some((row) => row.targetDropped?.bytes === null) ? "+" : "";
+		parts.push(`dropped target/ of ${dropped.length} (${formatBytes(freed)}${floor})`);
+	}
+	return `[Reaper] ${parts.join("; ")} — /reaper`;
 }
 
 /** `/reaper`: one line per row, grouped, with the unsaved thing named. */
@@ -427,6 +459,14 @@ export function formatReport(report: ReaperReport): string {
 			lines.push(`  ${shortPath(row.path)} (${age(row)})${extras.length > 0 ? ` — ${extras.join("; ")}` : ""}`);
 		}
 	}
+	const dropped = report.kept.filter((row) => row.targetDropped);
+	if (dropped.length > 0) {
+		lines.push(`target/ dropped, tree kept (${dropped.length}):`);
+		for (const row of dropped) {
+			const bytes = row.targetDropped?.bytes;
+			lines.push(`  ${shortPath(row.path)} (${age(row)}) — ${typeof bytes === "number" ? formatBytes(bytes) : "size not measured"}`);
+		}
+	}
 	const kept = report.kept.filter((row) => row.gate !== "active");
 	if (kept.length > 0) {
 		lines.push(`kept (${kept.length}):`);
@@ -436,7 +476,7 @@ export function formatReport(report: ReaperReport): string {
 			lines.push(`  ${shortPath(row.path)} (${age(row)}) [${row.gate ?? "?"}] ${[what, scratch].filter(Boolean).join(" ")}`.trimEnd());
 		}
 	}
-	const active = report.kept.filter((row) => row.gate === "active");
+	const active = report.kept.filter((row) => row.gate === "active" && !row.targetDropped);
 	if (active.length > 0) {
 		const shown = active.slice(0, 8).map((row) => shortPath(row.path));
 		lines.push(
@@ -750,36 +790,50 @@ async function gateAndReap(entry: CheckoutEntry, ctx: ReapContext): Promise<Reap
 	}
 	// gate 5 — idle. No metadata read at all is not an age.
 	if (entry.ageDays === null) return keep("age-unknown", { detail: "no readable git metadata" });
-	if (entry.ageDays < IDLE_DAYS) return keep("active");
+	if (entry.ageDays < TARGET_IDLE_DAYS) return keep("active");
+	// Short of IDLE_DAYS the tree stays whatever the gates say, and the gates only
+	// decide whether its `target/` goes (R2). A tree with no `target/` of its own has
+	// nothing to decide, so it costs no spawn. Failing any gate keeps the `target/`,
+	// and the row stays the "active" it always was.
+	const treeIdle = entry.ageDays >= IDLE_DAYS;
+	const target = worktreeTargetDir(entry.path);
+	if (!treeIdle && target === null) return keep("active");
+	const hold = (gate: KeepGate, extra?: Partial<ReaperRow>): ReaperRow => (treeIdle ? keep(gate, extra) : keep("active"));
 
 	// gate 1 (+ 3's bytes) — one `git status` answers the working tree, the
 	// branch and the ignored paths.
 	const status = parseStatus(
 		await ctx.git(entry.path, ["--no-optional-locks", "status", "--porcelain", "--branch", "--ignored=matching", "-uall"]),
 	);
-	if (!status.ok) return keep("git-error", { detail: status.detail });
+	if (!status.ok) return hold("git-error", { detail: status.detail });
 	const unsaved: UnsavedFacts = { branch: status.branch, dirtyFiles: status.dirtyFiles };
-	const ignoredBytes = await ignoredBytesOf(entry, ctx, status.ignoredPaths);
+	// Report-only, and the young tree's row says none of it: skip the `du`.
+	const ignoredBytes = treeIdle ? await ignoredBytesOf(entry, ctx, status.ignoredPaths) : null;
 	if (ignoredBytes !== null) unsaved.ignoredBytes = ignoredBytes;
-	if (status.dirtyFiles > 0) return keep("dirty", { unsaved });
+	if (status.dirtyFiles > 0) return hold("dirty", { unsaved });
 
 	const stash = stashesFor(entry, status.branch);
-	if (stash.lost > 0) return keep("stash", { unsaved: { ...unsaved, stashes: stash.lost }, detail: stash.detail });
+	if (stash.lost > 0) return hold("stash", { unsaved: { ...unsaved, stashes: stash.lost }, detail: stash.detail });
 
 	// gate 2 — nothing only local.
 	const local = await unpushed(entry, ctx, status);
-	if (!local.ok) return keep("git-error", { detail: local.detail });
+	if (!local.ok) return hold("git-error", { detail: local.detail });
 	unsaved.unpushedCommits = local.commits;
 	if (local.branches.length > 0) unsaved.unpushedBranches = local.branches;
-	if (local.commits > 0) return keep("unpushed", { unsaved });
+	if (local.commits > 0) return hold("unpushed", { unsaved });
 
-	// gate 5 again, on the tree: metadata is not the whole checkout.
-	const fresh = treeNewestWithin(entry.path, ctx.now - IDLE_DAYS * MS_PER_DAY, status.ignoredPaths);
-	if (fresh !== null) {
-		return keep("active", {
-			unsaved: { ...unsaved, newestFileDays: (ctx.now - fresh) / MS_PER_DAY },
-			detail: "a file in the tree changed inside the idle window",
-		});
+	// gate 5 again, on the tree: metadata is not the whole checkout. The tree
+	// stays when a file changed inside the idle window; its `target/` can still go.
+	const fresh = treeIdle ? treeNewestWithin(entry.path, ctx.now - IDLE_DAYS * MS_PER_DAY, status.ignoredPaths) : null;
+	if (!treeIdle || fresh !== null) {
+		const stays =
+			fresh === null
+				? keep("active")
+				: keep("active", {
+						unsaved: { ...unsaved, newestFileDays: (ctx.now - fresh) / MS_PER_DAY },
+						detail: "a file in the tree changed inside the idle window",
+					});
+		return dropIdleTarget(entry, ctx, status, target, stays);
 	}
 
 	// gate 4b — unused, and the last expensive probe before a removal: a pass
@@ -807,6 +861,35 @@ async function unusedCheck(entry: CheckoutEntry, ctx: ReapContext): Promise<Reap
 	const busy = processInside(probe.cwds, entry.path);
 	if (!busy) return null;
 	return { ...baseRow(entry, ctx.checkedAt), gate: "in-use", unsaved: { pid: busy.pid, processCwd: busy.cwd } };
+}
+
+/** R2: a tree that stays (`stays` is its row) loses its own `target/` when every
+ *  gate has held and the tree has also been idle `TARGET_IDLE_DAYS` and is unused.
+ *  The removal is 091's `removeWorktreeTarget`; any other outcome returns `stays`
+ *  unchanged. */
+async function dropIdleTarget(
+	entry: CheckoutEntry,
+	ctx: ReapContext,
+	status: StatusResult,
+	target: string | null,
+	stays: ReaperRow,
+): Promise<ReaperRow> {
+	if (target === null) return stays;
+	if (treeNewestWithin(entry.path, ctx.now - TARGET_IDLE_DAYS * MS_PER_DAY, status.ignoredPaths) !== null) return stays;
+	if (await unusedCheck(entry, ctx)) return stays;
+	if (ctx.dryRun) return { ...stays, gate: "dry-run", detail: "every gate holds: dry run, target/ not dropped" };
+	let bytes: number | null = null;
+	try {
+		bytes = await dirSizeBytes(target, ctx.run);
+	} catch {
+		/* the drop does not depend on the size; the row says it was not measured */
+	}
+	const failures: string[] = [];
+	if (!removeWorktreeTarget(entry.path, (detail) => failures.push(detail))) {
+		ctx.report.problems.push(...failures);
+		return { ...stays, detail: [stays.detail, ...failures].filter(Boolean).join("; ") || undefined };
+	}
+	return { ...stays, targetDropped: { bytes } };
 }
 
 /**
