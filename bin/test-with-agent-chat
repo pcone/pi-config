@@ -44,11 +44,11 @@ if ! git -C "$root" fetch --quiet origin main; then
 fi
 sha=$(git -C "$root" rev-parse FETCH_HEAD) || exit 1
 
-# The name is keyed by sha and only this script writes it, so a leftover clone at
-# this sha is from a failed run and is replaced.
-clone="$cross_dir/pi-config-$sha"
+# The name is unique to this run, so a concurrent run at the same sha cannot delete
+# this one's tree. The clone is removed on success and kept, with its path printed,
+# on failure.
 mkdir -p "$cross_dir" || exit 1
-rm -rf -- "$clone"
+clone=$(mktemp -d "$cross_dir/pi-config-$sha.XXXXXX") || exit 1
 if ! { git clone --quiet --no-checkout "$root" "$clone" &&
        git -C "$clone" checkout --quiet --detach "$sha"; }; then
   echo "test-with-agent-chat: clone of $sha into $clone failed" >&2
