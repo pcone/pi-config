@@ -8,7 +8,7 @@
 
 import { afterAll, describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -53,10 +53,30 @@ function script(root: string, name: string, args: string[] = []) {
 	return spawnSync("python3", [join(root, "scripts", name), ...args], { cwd: root, encoding: "utf8", timeout: 60_000, env: childEnv() });
 }
 
+/** Runs `script` in REPO with a `bun` on PATH that logs each start: the status, and how many bun processes started. */
+function countBunSpawns(script: string, args: string[]): { status: number | null; spawns: number } {
+	const bin = mkdtempSync(join(tmpdir(), "bun-wrap-"));
+	roots.push(bin);
+	const log = join(bin, "spawns.log");
+	writeFileSync(join(bin, "bun"), `#!/bin/sh\necho spawn >> "${log}"\nexec "${process.execPath}" "$@"\n`, { mode: 0o755 });
+	const r = spawnSync("python3", [script, ...args], {
+		cwd: REPO,
+		encoding: "utf8",
+		timeout: 60_000,
+		env: { ...childEnv(), PATH: `${bin}:${process.env.PATH}` },
+	});
+	const spawns = existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean).length : 0;
+	return { status: r.status, spawns };
+}
+
 describe("registry_check.py", () => {
 	it("passes on this checkout's docs/reviews", () => {
 		const r = spawnSync("python3", [join(SCRIPTS, "registry_check.py")], { cwd: REPO, encoding: "utf8", timeout: 60_000, env: childEnv() });
 		expect({ status: r.status, out: r.stdout + r.stderr }).toEqual({ status: 0, out: "" });
+	});
+
+	it("starts one bun for the check", () => {
+		expect(countBunSpawns(join(SCRIPTS, "registry_check.py"), [])).toEqual({ status: 0, spawns: 1 });
 	});
 
 	it("fails naming docs/reviews when it is absent or holds no review files", () => {
@@ -136,6 +156,10 @@ describe("reviews_status.py", () => {
 		expect(r.status).toBe(0);
 		expect(r.stdout).toMatch(/^docs\/reviews\/model-routes\.md  MR1  later  /m);
 		expect(r.stdout).toMatch(/^docs\/reviews\/model-routes\.md  MR2  later  /m);
+	});
+
+	it("starts one bun for the ask-list", () => {
+		expect(countBunSpawns(join(SCRIPTS, "reviews_status.py"), ["--plain"])).toEqual({ status: 0, spawns: 1 });
 	});
 
 	it("resolves docs/reviews/model-routes.md#MR1 in the R6 existence check", () => {
