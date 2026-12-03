@@ -1,0 +1,10 @@
+# Written and enabled by bin/setup. Starts scratch-sweep.service daily.
+[Unit]
+Description=Daily sweep of the heavy scratch dir
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -3,7 +3,8 @@
 
 Usage: heavy -- <cmd> [args...]
 
-Exit status and stdout are the child's. Waiter lines go to stderr.
+Exit status and stdout are the child's. Waiter lines go to stderr. On Linux the
+command runs in heavy.slice with TMPDIR on disk (README.md § heavy.slice).
 """
 import os
 import signal
@@ -11,7 +12,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I omits the script dir
-from heavy_slot import slot  # noqa: E402
+from heavy_slot import read_cgroup, scratch_dir, slice_argv, slot  # noqa: E402
 
 USAGE = "usage: heavy -- <cmd> [args...]"
 
@@ -22,8 +23,15 @@ def main(argv):
         return 2
     cmd = argv[1:]
     try:
+        run_argv = slice_argv(cmd)  # refuses before waiting for a slot
+    except RuntimeError as err:
+        print(err, file=sys.stderr)
+        return 2
+    try:
         with slot(cmd):
-            child = subprocess.Popen(cmd)  # inherits HEAVY_SLOT_HELD from slot()
+            if read_cgroup() is not None:
+                os.environ["TMPDIR"] = scratch_dir()  # Popen inherits os.environ
+            child = subprocess.Popen(run_argv)  # inherits HEAVY_SLOT_HELD from slot()
             for sig in (signal.SIGINT, signal.SIGTERM):
                 signal.signal(sig, lambda signum, _frame: child.send_signal(signum))
             rc = child.wait()

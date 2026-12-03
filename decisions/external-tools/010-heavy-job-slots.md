@@ -57,3 +57,7 @@ the ruling `bin/heavy` cannot enforce.
 `bin/heavy_slot.py` keeps its `HEAVY_SLOTS=1` default: a machine states its width in its own
 environment, and a repo default of 3 would over-subscribe a 2-core CI runner. A running pi seat picks
 the new value up on restart, since the env is read at process start.
+
+## Later
+
+2026-12-04: the slot's command also runs in heavy.slice (agent-chat work-orders/WO-box-isolation.md, owner 2026-12-04).

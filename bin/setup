@@ -104,7 +104,12 @@ fi
 # or when PI_CODING_AGENT_DIR names another target. Any other checkout gets the
 # repo-local links only, so a clone cannot repoint the machine's live config.
 CHECKOUT="$(git -C "$REPO" rev-parse --show-toplevel)" || fail "$REPO is not a git checkout"
-if [ "$(realpath -m "$CHECKOUT")" = "$(realpath -m "$HOME/Developer/pi-config")" ] \
+# The main checkout is the one at $HOME/Developer/pi-config: the ~/.pi/agent links and the systemd units go there only.
+MAIN_CHECKOUT=0
+if [ "$(realpath -m "$CHECKOUT")" = "$(realpath -m "$HOME/Developer/pi-config")" ]; then
+  MAIN_CHECKOUT=1
+fi
+if [ "$MAIN_CHECKOUT" = 1 ] \
   || [ "$(realpath -m "$AGENT_DIR")" != "$(realpath -m "$HOME/.pi/agent")" ]; then
   # One link per entry, whole files and whole directories (`extensions`, `skills`,
   # `rules`, `agents`, `prompts` are read as sets). Two are renamed on the way in:
@@ -186,4 +191,43 @@ elif [ "$(uname -s)" = "Linux" ]; then
   echo "baba: unavailable here — extensions/baba points at ${BABA_TARGET:-nothing}, and baba needs the Apple ANE; the semantic_search tool is not loaded"
 else
   fail "extensions/baba does not resolve (points at ${BABA_TARGET:-nothing}); clone pcone/baba-pi there — baba needs the Apple ANE, so Linux is the one platform where its absence is expected"
+fi
+
+# ── systemd user units (README.md § heavy.slice) ────────────────────────────
+# The units run from this checkout, so only the main checkout installs them.
+# SYSTEMD_USER_DIR redirects the install (a test); a redirected install is
+# never enabled, so only a run into the real user unit directory touches systemd.
+UNIT_DIR=
+
+# install_unit <template> <enable|write-only>
+# Writes the template into the unit directory under its own name, with @REPO@
+# filled in. `enable` also reloads systemd and enables the unit, which makes the
+# reload see every unit written before it; `write-only` never calls systemctl.
+install_unit() {
+  local template="$1" mode="$2" name
+  name="$(basename "$template")"
+  case "$mode" in enable | write-only) ;; *) fail "install_unit: mode is '$mode', not enable or write-only" ;; esac
+  mkdir -p "$UNIT_DIR"
+  sed -e "s|@REPO@|$REPO|g" "$template" > "$UNIT_DIR/$name"
+  if [ "$mode" = write-only ]; then
+    echo "$name: written to $UNIT_DIR; not enabled"
+  elif [ -n "${SYSTEMD_USER_DIR:-}" ]; then
+    echo "$name: written to $UNIT_DIR (SYSTEMD_USER_DIR set: not enabled)"
+  elif command -v systemctl >/dev/null 2>&1; then
+    systemctl --user daemon-reload || fail "systemctl --user daemon-reload failed"
+    systemctl --user enable "$name" || fail "systemctl --user enable $name failed"
+    echo "$name: installed and enabled in $UNIT_DIR"
+  else
+    echo "$name: written to $UNIT_DIR; no systemctl here, so it is not enabled"
+  fi
+}
+
+if [ "$MAIN_CHECKOUT" != 1 ]; then
+  echo "systemd units: not installed; $CHECKOUT is not $HOME/Developer/pi-config, so this checkout installs links only"
+else
+  UNIT_DIR="${SYSTEMD_USER_DIR:-$HOME/.config/systemd/user}"
+  install_unit "$REPO/systemd/heavy.slice" write-only
+  install_unit "$REPO/systemd/scratch-sweep.service" write-only
+  # The timer goes last: its enable reloads systemd, which must see the service.
+  install_unit "$REPO/systemd/scratch-sweep.timer" enable
 fi

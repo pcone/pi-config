@@ -32,11 +32,17 @@ import { afterAll } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { heavyEntry } from "./heavy-entry.ts";
 import { PI_SUBAGENT_META_DIR_ENV } from "../extensions/lib/subagent-state.ts";
 import {
 	PI_SUBAGENT_CARGO_HOME_ENV,
 	PI_SUBAGENT_WT_ROOT_ENV,
 } from "../extensions/lib/subagent-worktree.ts";
+
+// First statement: a suite not already under bin/heavy re-runs itself through
+// `bin/heavy --` and exits with its status, before the env changes below.
+const reentryStatus = heavyEntry(import.meta.dir);
+if (reentryStatus !== undefined) process.exit(reentryStatus);
 
 const roots = {
 	[PI_SUBAGENT_WT_ROOT_ENV]: realpathSync(mkdtempSync(join(tmpdir(), "pi-subagent-wt-run-"))),

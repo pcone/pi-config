@@ -1,0 +1,9 @@
+# Builds and suites run here through bin/heavy. Numbers and rules: README.md § heavy.slice.
+[Unit]
+Description=Capped slice for builds and test suites
+
+[Slice]
+MemoryHigh=16G
+MemoryMax=18G
+CPUWeight=20
+IOWeight=20
