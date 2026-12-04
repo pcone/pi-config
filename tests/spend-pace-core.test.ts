@@ -203,7 +203,7 @@ describe("row 4: ledger under concurrency", () => {
 				for (let i = 0; i < ${PER}; i++) {
 					recordSpend(${JSON.stringify(dir)}, { t: ${DAY0 + 12 * 3_600_000} + ${idx} * 1000 + i, sid: "p${idx}", cls: "seat", model: "m", cost: 0.01, kind: "turn" });
 				}`;
-			return Bun.spawn([process.execPath, "-e", code], { stdout: "ignore", stderr: "pipe" });
+			return Bun.spawn([process.execPath, "-e", code], { env: process.env, stdout: "ignore", stderr: "pipe" });
 		});
 		const exits = await Promise.all(children.map(async (p) => ({ code: await p.exited, err: await new Response(p.stderr).text() })));
 		for (const e of exits) expect(e.err).toBe("");
@@ -283,7 +283,7 @@ describe("row 5: day-open", () => {
 				const { openDay } = await import(${JSON.stringify(STATE_MODULE)});
 				const r = openDay(${JSON.stringify(dir)}, "2026-12-04", () => ({ spentBefore: ${idx}, allowance: ${idx} + 0.5 }));
 				console.log(JSON.stringify({ idx: ${idx}, ...r }));`;
-			return Bun.spawn([process.execPath, "-e", code], { stdout: "pipe", stderr: "pipe" });
+			return Bun.spawn([process.execPath, "-e", code], { env: process.env, stdout: "pipe", stderr: "pipe" });
 		});
 		const results = await Promise.all(
 			children.map(async (p) => {
