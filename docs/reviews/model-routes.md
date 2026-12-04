@@ -17,10 +17,10 @@ Owner questions on the model routes. The item table is the list; each open item 
 Not asking: the cap's value and the wording of the error.
 
 **Terms**
-- **cheap route** — the config entry that names the low-cost model serving a session.
-- **output tokens** — the tokens a reply may contain; a request reserves them before it runs.
-- **balance** — the credit left on the provider account; a request the account cannot cover is refused.
-- **out-of-credit error** — the provider's refusal, HTTP 402, when the account cannot cover the request.
+  - **cheap route** — the config entry that names the low-cost model serving a session.
+  - **output tokens** — the tokens a reply may contain; a request reserves them before it runs.
+  - **balance** — the credit left on the provider account; a request the account cannot cover is refused.
+  - **out-of-credit error** — the provider's refusal, HTTP 402, when the account cannot cover the request.
 
 **Gap** No doc covers the cap on output tokens for the cheap route. `decisions/model-tiers/005-shared-allowance-not-buckets.md` covers how one allowance is shared across sessions and the too-many-requests refusal once it runs out, not the prompt-plus-output-tokens reservation, so a ruling would extend that file.
 
@@ -59,9 +59,9 @@ Within one call the credit the account could cover fell 34591 → 29350 tokens. 
 Not asking: which sessions take it, or whether the retry loop moves out of the tool.
 
 **Terms**
-- **rate-limit error** — the provider's reply that too many requests came too fast (HTTP 429).
-- **plan window** — the period the provider blocks every request until the account's allowance resets; it outlasts a short burst, which clears in seconds.
-- **backoff** — the wait before a retry; a shared backoff makes sessions wait together instead of each on its own.
+  - **rate-limit error** — the provider's reply that too many requests came too fast (HTTP 429).
+  - **plan window** — the period the provider blocks every request until the account's allowance resets; it outlasts a short burst, which clears in seconds.
+  - **backoff** — the wait before a retry; a shared backoff makes sessions wait together instead of each on its own.
 
 **Gap** `decisions/model-tiers/005-shared-allowance-not-buckets.md`: "HTTP 429 hard block until the window resets". That settles that a plan window outlasts a bounded retry. It leaves open whether a retry should fire during one, and whether the backoff is shared, so the ruling lands there.
 
