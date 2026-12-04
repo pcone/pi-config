@@ -1,20 +1,21 @@
 # Spend pace
 
-Status: S2, measure only. The extension records spend and shows the pace. Nothing waits or is refused. The hold is S3. Decision: `decisions/external-tools/017-spend-pace-measurement.md`.
+Status: measure only. The extension records spend and shows the pace. Nothing waits or is refused. The hold is S3. Decision: `decisions/external-tools/017-spend-pace-measurement.md`.
 
 Normative statements are marked **Rule**. Other text explains a rule.
 
 ## Cost
 
-**Rule.** The spend recorded for a request is pi's `usage.cost.total`, from three sources, for the `opencode-go` provider only:
+**Rule.** The spend recorded is pi's `usage.cost.total`, for the `opencode-go` provider only, from four sources:
 
 - each assistant message (`message_end`);
-- each compaction entry's `usage`, attributed to the fleet seat (`FLEET_PROVIDER`, `extensions/lib/fleet-model.ts`);
-- each `usage` entry of kind `cache_warm`, read from the session at the next `cache_warming_decision`, `agent_settled` or `session_shutdown`.
+- each cache refresh, a `usage` entry of kind `cache_warm`, read from the session at the next `cache_warming_decision`, `agent_settled` or `session_shutdown`;
+- each compaction that ran on the fleet seat. `compaction-model.ts` emits `FLEET_COMPACTION_EVENT` on `pi.events` with the usage after its summary succeeds. A compaction that fell back to the session's own model emits nothing;
+- each branch summary (`session_tree`) whose session model is opencode-go and that an extension did not make.
 
 **Rule.** Other providers record nothing.
 
-pi's cost is a list-price estimate from the model table, not the provider's billed figure. The calibration below measures the gap.
+pi's cost is a list-price estimate from the model table, not the provider's billed figure.
 
 ## Ledger
 
@@ -22,21 +23,23 @@ pi's cost is a list-price estimate from the model table, not the provider's bill
 
 **Rule.** A row is one `O_APPEND` write of `\n<json>\n`, under 4 KB. A non-finite cost is rejected before any write.
 
-The leading newline ends a crashed writer's fragment, so the fragment is counted torn on its own line. The reader consumes through the last newline it has seen. A row still being written waits in the file until its newline lands.
+**Rule.** The reader consumes through the last newline. A row still being written waits in the file until its newline lands.
 
-## Anchor
+The leading newline ends a crashed writer's fragment on its own line, so the fragment is counted as torn.
 
-**Rule.** The endpoint's reading is `$SPEND_PACE_DIR/anchor.json`. It is refreshed when older than 60 s (`ANCHOR_REFRESH_MS`). Only a complete reading (rolling, weekly and monthly all present) is stored. Each stored reading is appended to `anchor-history.jsonl`.
+## Readings and the anchor
 
-**Rule.** After a failed or incomplete fetch, the stored anchor serves until 5 min after its reading (`ANCHOR_MAX_AGE_MS`). After that there is no anchor.
+**Rule.** Readings of the endpoint share one fetch per directory in a process. The footer and the extension are loaded as separate modules, so the shared state lives on `globalThis`. A reading up to 60 s old (`ANCHOR_REFRESH_MS`) is served from memory. A fetch in flight is awaited by every caller.
 
-The footer's Go row and the spend-pace extension both call `refreshGoAnchor`. One fetch per refresh cycle serves both.
+**Rule.** A complete reading (rolling, weekly and monthly all present) is stored as `anchor.json` and appended to `anchor-history.jsonl`. Only complete readings are stored.
+
+**Rule.** No hook waits on a reading. Session start, settle and the 60 s tick start a refresh and do not await it. A failure is reported once for each episode of the same failure.
 
 ## Period spend and allowance
 
 **Rule.** A window's spend at `now` is the endpoint's percent times its cap, plus the ledger since the reading. After the window's reset it is the ledger since the reset. Caps: rolling $40, weekly $100, monthly `BUDGET` $200 (`config.ts`).
 
-**Rule.** The day's allowance, written once per UTC day at its first evaluation (`day-open/<day>.json`):
+**Rule.** The day's allowance is written once per UTC day, at its first evaluation (`day-open/<day>.json`):
 
 ```
 d       = days left in the period, today included
@@ -50,7 +53,7 @@ allowance = R/d                     if max(0, R - even) = 0
 
 The even-pace term and the day term both divide by the same `L`.
 
-**Rule.** The shared state dir and the clock are arguments. Only `extensions/lib/spend-pace/index.ts` reads the environment or the home directory.
+**Rule.** The shared state directory and the clock are arguments. Only `extensions/lib/spend-pace/index.ts` reads the environment or the home directory.
 
 ## Classes and admission
 
@@ -64,34 +67,42 @@ The even-pace term and the day term both divide by the same `L`.
 | seat | 1.25 | 0.90 | 15 s |
 | owner | 1.5 | 0.97 | 0 |
 
-**Rule.** An owner lift (`override.json`, `until`) overrides every condition until its time. S4 writes it.
+**Rule.** An owner lift (`override.json`, field `until`) overrides every condition until that time. S4 writes it.
 
 ## Unarmed
 
-**Rule.** With no anchor the pace is unarmed, and nothing is held. The cause is one of four:
+**Rule.** The gate's anchor is read in this order, and the first matching line decides:
 
-- `no API key`: the model registry has no key for `opencode-go`. No fetch is made.
-- `never fetched`: nothing stored, and the fetch failed.
-- `no reading within 5 min`: the stored anchor is past its max age, and the fetch failed.
-- `incomplete reading`: the fetch returned a payload without all three windows, and no anchor is held.
+1. No API key for `opencode-go`: unarmed, `no API key`. A stored anchor is not used.
+2. The stored anchor is at most 60 s old: armed with it. No fetch.
+3. The reading is complete: armed with it, and stored.
+4. The stored anchor is at most 5 min old (`ANCHOR_MAX_AGE_MS`): armed with it.
+5. The reading is partial: unarmed, `incomplete reading`.
+6. The reading failed and a stored anchor exists: unarmed, `no reading within 5 min`.
+7. The reading failed and no stored anchor exists: unarmed, `never fetched`.
 
-**Rule.** The status line shows `pace: unarmed (<cause>)`. A notice is shown once per episode. An episode is a run of unarmed reads with one cause.
+**Rule.** Unarmed holds nothing. The status line shows `pace: unarmed (<cause>)`, and a notice is shown once per episode of one cause.
 
-The footer keeps its last good Go row while unarmed.
+**Rule.** The footer's Go row is separate from the gate's anchor:
 
-Explanation: the owner chose fail-open over a hold on an outage (owner O3, 2026-12-04). The provider's own caps still apply.
+- no API key: no row, as before;
+- a stored anchor at most 60 s old: its row, with no fetch;
+- otherwise the latest reading's row. A partial reading shows the windows it has. A failed reading keeps the last row.
+
+Explanation: the owner chose fail-open over a hold on an outage (owner O3, 2026-12-04). The provider's own caps still apply. The footer keeps showing what the endpoint reported, as it did before the gate existed.
 
 ## Calibration
 
 `impliedRates` (`calibrate.ts`) pairs consecutive readings in one window period. It takes the ledger's spend between them over the window's percent change, in dollars per percent. The plan's dollars per percent is the cap over 100 (`planDollarsPerPercent`).
 
-The owner checks the monthly figure against $2.00 before S3 arms the hold. Pairs across a reset, and pairs with no percent change, are skipped.
+Pairs across a window reset, and pairs with no percent rise, are skipped.
 
-A one-off script reads `anchor-history.jsonl` and the ledger, and calls `impliedRates`. S4 adds a CLI.
+No command prints this yet. A one-off script reads `anchor-history.jsonl` and the ledger, and calls `impliedRates`. The owner checks the monthly figure against $2.00 before S3 arms the hold. S4 adds the CLI.
 
 ## Open points
 
-- Compaction is attributed to the fleet seat. A compaction that falls back to the session model (`compaction-model.ts`) is recorded against the fleet seat too. The compaction entry carries no provider to tell them apart.
-- A cache-warm entry is recorded at the next scan, so it can lag its refresh by one turn.
-- Spend before 2026-11-26 is not in any local log. The endpoint's percent carries it, so the armed pace is unaffected.
-- The rolling window's calibration is read by the same print, once the rolling window's resets are known.
+- A compaction that falls back to the session's own model is not recorded. Compaction normally runs on the fleet seat.
+- Pi's default summary can split a turn into two calls, and only one of them carries usage. A compaction recorded from that path can cost less than it did. The `session_compact` entry carries no provider, which is why the fleet path emits its own event.
+- A branch summary made by an extension is not recorded, since its model is unknown here.
+- A cache-warm entry is recorded at the next scan, one turn after its refresh.
+- Spend before the first logged day is not in any local ledger. The endpoint's percent carries it, so the armed pace does not depend on it.

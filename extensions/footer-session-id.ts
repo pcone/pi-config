@@ -379,6 +379,11 @@ type FooterFactoryCtx = {
 /** Cached snapshot for the active provider, rendered at draw time. */
 let cachedQuota: QuotaSnapshot | undefined;
 
+/** The cached row, for tests that drive `refreshQuotaNow`. */
+export function cachedQuotaSnapshot(): QuotaSnapshot | undefined {
+	return cachedQuota;
+}
+
 /** Resolved API keys per provider; an empty string means "resolved, no key". */
 const quotaKeys = new Map<string, string>();
 
@@ -409,7 +414,7 @@ export async function quotaKey(fc: FooterFactoryCtx, provider: string): Promise<
  * Fire-and-forget at the call sites — render() reads `cachedQuota` at draw
  * time, so the awaiter never blocks on the network round-trip.
  */
-async function refreshQuotaNow(
+export async function refreshQuotaNow(
 	fc: FooterFactoryCtx,
 	requestRender: (() => void) | null | undefined,
 ): Promise<void> {

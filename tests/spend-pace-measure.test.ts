@@ -1,15 +1,18 @@
 /**
- * Spend pace, measure only (plan § 4 S2, rows 1 to 6). Real in-process pi sessions
- * with the real extension, on a faux provider named `opencode-go`: no network and
- * no model call. Faux reports cost 0, so tests/helpers/faux-priced.ts prices each
- * assistant message from a queue. The concurrency row spawns `bun -e` children,
- * never pi.
+ * Spend pace, measure only (plan § 4 S2). Real in-process pi sessions with the
+ * real extension, on a faux provider named `opencode-go`. The usage endpoint is
+ * stubbed on the global fetch: a complete reading by default, and a request that
+ * never answers in the hang row. Any other fetch throws. Faux reports cost 0, so
+ * tests/helpers/faux-priced.ts prices each assistant message from a queue. The
+ * concurrency row spawns `bun -e` children, never pi.
  */
 import { afterAll, describe, expect, it } from "bun:test";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai";
+// Compaction runs on pi-ai's global API registry; the faux API is registered there for the session.
+import { registerApiProvider, unregisterApiProviders } from "../node_modules/@earendil-works/pi-ai/dist/compat.js";
 import {
 	createAgentSession,
 	DefaultResourceLoader,
@@ -18,10 +21,12 @@ import {
 	SettingsManager,
 	type AgentSession,
 } from "@earendil-works/pi-coding-agent";
+import { FLEET_COMPACTION_EVENT } from "../extensions/lib/fleet-model.ts";
 import { childEnv, scrubSubagentEnv, setEnvForRow } from "./helpers/subagent-env.ts";
 import { disposeSessionLikeTheRuntime } from "./helpers/session-teardown.ts";
 
 const EXTENSION = join(import.meta.dir, "..", "extensions", "spend-pace.ts");
+const COMPACTION_MODEL = join(import.meta.dir, "..", "extensions", "compaction-model.ts");
 const PRICER = join(import.meta.dir, "helpers", "faux-priced.ts");
 const LEDGER_MODULE = join(import.meta.dir, "..", "extensions", "lib", "spend-pace", "ledger.ts");
 const GO = "opencode-go";
@@ -61,10 +66,58 @@ function readRows(dir: string): Row[] {
 		.map((line) => JSON.parse(line) as Row);
 }
 
-function stubUI(notes: { level: string; text: string }[]): any {
+/** A complete usage reading in the endpoint's JSON shape. */
+const USAGE_PAYLOAD = {
+	usage: {
+		rolling: { status: "ok", percent: 1, resetsAt: "2026-12-04T15:00:00.000Z" },
+		weekly: { status: "ok", percent: 17, resetsAt: "2026-12-10T00:00:00.000Z" },
+		monthly: { status: "ok", percent: 52, resetsAt: "2026-12-16T21:19:11.000Z" },
+	},
+};
+
+/** Route the usage endpoint; a hang never answers. Installed for one session; the returned restore puts fetch back. */
+function stubUsageFetch(hang: boolean): () => void {
+	const real = globalThis.fetch;
+	globalThis.fetch = (async (input: string | URL | Request) => {
+		const url = String(input instanceof Request ? input.url : input);
+		if (!url.includes("/zen/go/v1/usage")) throw new Error(`test: unexpected fetch ${url}`);
+		if (hang) return new Promise<Response>(() => {});
+		return new Response(JSON.stringify(USAGE_PAYLOAD), { status: 200 });
+	}) as typeof fetch;
+	return () => {
+		globalThis.fetch = real;
+	};
+}
+
+/** Resolve with `p`, or reject after `ms`: a hook that waits on the network fails the row, not the run. */
+function withinMs<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const deadline = new Promise<never>((_, reject) => {
+		timer = setTimeout(() => reject(new Error(`${what} did not return within ${ms} ms`)), ms);
+	});
+	return Promise.race([p, deadline]).finally(() => clearTimeout(timer));
+}
+
+interface Notice {
+	level: string;
+	text: string;
+}
+
+interface Harness {
+	session: AgentSession;
+	notes: Notice[];
+	statuses: { key: string; text: string | undefined }[];
+	dispose(): Promise<void>;
+}
+
+/** A UI stub that records notifications and status updates. Other UI methods are no-ops. */
+function stubUI(notes: Notice[], statuses: { key: string; text: string | undefined }[]): any {
 	const recorder = {
 		notify(text: string, level: string = "info") {
 			notes.push({ level, text });
+		},
+		setStatus(key: string, text: string | undefined) {
+			statuses.push({ key, text });
 		},
 	};
 	return new Proxy(recorder, {
@@ -72,40 +125,53 @@ function stubUI(notes: { level: string; text: string }[]): any {
 	});
 }
 
-interface Harness {
-	session: AgentSession;
-	dispose(): Promise<void>;
+interface SessionOptions {
+	settings?: Record<string, unknown>;
+	/** Load tests/helpers/faux-priced.ts's prices and compaction-model.ts, in that order, before the extension. */
+	compactionModel?: boolean;
+	/** The usage endpoint never answers. */
+	hangUsage?: boolean;
 }
 
 /**
- * A root pi session on a faux `provider`/`modelId`. `texts` are the scripted
- * replies in order; `costs` are the dollars each finalized assistant message is
- * priced at, in order.
+ * A root pi session on a faux `provider`/`modelId`. `texts` are the scripted replies in
+ * order; `costs` the dollars each finalized assistant message is priced at, in order.
  */
 async function startSession(
 	provider: string,
 	modelId: string,
 	texts: string[],
 	costs: number[],
-	settings: Record<string, unknown> = {},
+	options: SessionOptions = {},
 ): Promise<Harness> {
 	const agentDir = tempDir("spend-pace-agent-");
 	const cwd = tempDir("spend-pace-cwd-");
+	const restoreFetch = stubUsageFetch(options.hangUsage === true);
+
 	const handle = fauxProvider({ provider, models: [{ id: modelId, reasoning: false }] });
 	handle.setResponses(texts.map((t) => fauxAssistantMessage(t)));
 	const modelRuntime = await ModelRuntime.create({
 		authPath: join(agentDir, "auth.json"),
 		modelsPath: join(agentDir, "models.json"),
 	});
-	modelRuntime.registerNativeProvider(handle.provider);
+	// The faux provider declares a fake API key, so the extension's usage refresh runs (against the stub).
+	const keyed = { ...handle.provider, auth: { apiKey: { name: "test key", resolve: async () => ({ auth: { apiKey: "test-key" } }) } } };
+	modelRuntime.registerNativeProvider(keyed as typeof handle.provider);
+	const apiId = (handle as unknown as { api: string }).api;
+	registerApiProvider({
+		api: apiId,
+		stream: (handle.provider as any).stream,
+		streamSimple: (handle.provider as any).streamSimple,
+	} as any, apiId);
 	const model = modelRuntime.getModel(provider, modelId);
 	if (!model) throw new Error(`faux model ${provider}/${modelId} not registered`);
 	(globalThis as { __fauxCosts?: number[] }).__fauxCosts = [...costs];
-	const settingsManager = SettingsManager.inMemory(settings);
+	const settingsManager = SettingsManager.inMemory(options.settings ?? {});
+	const extensions = [PRICER, ...(options.compactionModel ? [COMPACTION_MODEL] : []), EXTENSION];
 	const loader = new DefaultResourceLoader({
 		cwd,
 		agentDir,
-		additionalExtensionPaths: [PRICER, EXTENSION],
+		additionalExtensionPaths: extensions,
 		noSkills: true,
 		noThemes: true,
 		noPromptTemplates: true,
@@ -123,11 +189,20 @@ async function startSession(
 		sessionManager: SessionManager.inMemory(cwd),
 		settingsManager,
 	});
-	await created.session.bindExtensions({ uiContext: stubUI([]), mode: "tui" });
+	const notes: Notice[] = [];
+	const statuses: { key: string; text: string | undefined }[] = [];
+	await created.session.bindExtensions({ uiContext: stubUI(notes, statuses), mode: "tui" });
 	return {
 		session: created.session,
+		notes,
+		statuses,
 		async dispose() {
-			await disposeSessionLikeTheRuntime(created.session);
+			try {
+				await disposeSessionLikeTheRuntime(created.session);
+			} finally {
+				unregisterApiProviders(apiId);
+				restoreFetch();
+			}
 		},
 	};
 }
@@ -199,28 +274,54 @@ describe("S2 row 4: a provider other than opencode-go writes no row", () => {
 	});
 });
 
-describe("S2 row 5: compaction and cache-warm usage each record one row", () => {
-	it("a compaction records one row, kind compaction, at the compaction entry's own cost", async () => {
+describe("S2 row 5: compaction and cache-warm usage", () => {
+	it("a fleet compaction's usage, emitted for this session, records one row of kind compaction", async () => {
 		const dir = tempDir("spend-pace-ledger-");
 		const restore = setEnvForRow("SPEND_PACE_DIR", dir);
-		// keepRecentTokens lowered so a short session has a cut point. The compaction itself
-		// comes from tests/helpers/faux-priced.ts with cost 0.02: pi's default summary can
-		// split a turn into two calls, and only one of them carries usage.
-		const h = await startSession(GO, GO_MODEL, ["one", "two"], [0.01, 0.01], {
-			compaction: { keepRecentTokens: 1000 },
+		const h = await startSession(GO, GO_MODEL, ["one"], [0.01]);
+		try {
+			// compaction-model.ts emits this after a fleet summary; the emission is driven here, since
+			// pi's compact() is mocked process-wide by summary-ownership.test.ts.
+			const pi = (globalThis as { __fauxPi?: { events: { emit(name: string, data: unknown): void } } }).__fauxPi!;
+			pi.events.emit(FLEET_COMPACTION_EVENT, { sessionId: h.session.sessionManager.getSessionId(), usage: { cost: { total: 0.02 } } });
+			const compactions = readRows(dir).filter((r) => r.kind === "compaction");
+			expect(compactions.map((r) => r.cost)).toEqual([0.02]);
+		} finally {
+			await h.dispose();
+			restore();
+		}
+	});
+
+	it("a fleet compaction emitted for another session records nothing", async () => {
+		const dir = tempDir("spend-pace-ledger-");
+		const restore = setEnvForRow("SPEND_PACE_DIR", dir);
+		const h = await startSession(GO, GO_MODEL, ["one"], [0.01]);
+		try {
+			const pi = (globalThis as { __fauxPi?: { events: { emit(name: string, data: unknown): void } } }).__fauxPi!;
+			pi.events.emit(FLEET_COMPACTION_EVENT, { sessionId: "some-other-session", usage: { cost: { total: 0.02 } } });
+			expect(readRows(dir).filter((r) => r.kind === "compaction")).toEqual([]);
+		} finally {
+			await h.dispose();
+			restore();
+		}
+	});
+
+	it("a compaction that fell back to the session's own model records nothing", async () => {
+		const dir = tempDir("spend-pace-ledger-");
+		const restore = setEnvForRow("SPEND_PACE_DIR", dir);
+		// The fleet seat is not registered in this runtime, so compaction-model.ts returns
+		// unrunnable and pi compacts on the session's model (faux-other).
+		const h = await startSession(OTHER, "other-1", ["one", "two", "summary of the session"], [0.5, 0.5], {
+			settings: { compaction: { keepRecentTokens: 1000 } },
+			compactionModel: true,
 		});
-		(globalThis as { __fauxCompactionCost?: number }).__fauxCompactionCost = 0.02;
 		try {
 			await h.session.prompt("x".repeat(8_000), { source: "rpc" });
 			await h.session.prompt("y".repeat(8_000), { source: "rpc" });
 			await h.session.compact();
-			const entry = h.session.sessionManager.getEntries().find((e) => e.type === "compaction") as any;
-			expect(entry).toBeDefined();
-			expect(entry.usage.cost.total).toBe(0.02);
-			const compactions = readRows(dir).filter((r) => r.kind === "compaction");
-			expect(compactions.map((r) => r.cost)).toEqual([0.02]);
+			expect(h.session.sessionManager.getEntries().some((e) => e.type === "compaction")).toBe(true);
+			expect(readRows(dir)).toEqual([]);
 		} finally {
-			delete (globalThis as { __fauxCompactionCost?: number }).__fauxCompactionCost;
 			await h.dispose();
 			restore();
 		}
@@ -251,6 +352,44 @@ describe("S2 row 5: compaction and cache-warm usage each record one row", () => 
 	});
 });
 
+describe("S2 row 4b: a branch summary that ran on opencode-go records one row", () => {
+	it("navigating the tree with a summary on opencode-go records the summary's cost", async () => {
+		const dir = tempDir("spend-pace-ledger-");
+		const restore = setEnvForRow("SPEND_PACE_DIR", dir);
+		const h = await startSession(GO, GO_MODEL, ["one", "two", "branch summary"], [0.01, 0.01]);
+		try {
+			await h.session.prompt("first", { source: "rpc" });
+			await h.session.prompt("second", { source: "rpc" });
+			const target = h.session.sessionManager.getEntries().find((e) => e.type === "message")!.id;
+			await h.session.navigateTree(target, { summarize: true });
+			const summary = h.session.sessionManager.getEntries().find((e) => e.type === "branch_summary") as any;
+			expect(summary).toBeDefined();
+			const branch = readRows(dir).filter((r) => r.kind === "branch_summary");
+			expect(branch.map((r) => r.cost)).toEqual([summary.usage.cost.total]);
+		} finally {
+			await h.dispose();
+			restore();
+		}
+	});
+
+	it("a branch summary on another provider records nothing", async () => {
+		const dir = tempDir("spend-pace-ledger-");
+		const restore = setEnvForRow("SPEND_PACE_DIR", dir);
+		const h = await startSession(OTHER, "other-1", ["one", "two", "branch summary"], [0.5, 0.5]);
+		try {
+			await h.session.prompt("first", { source: "rpc" });
+			await h.session.prompt("second", { source: "rpc" });
+			const target = h.session.sessionManager.getEntries().find((e) => e.type === "message")!.id;
+			await h.session.navigateTree(target, { summarize: true });
+			expect(h.session.sessionManager.getEntries().some((e) => e.type === "branch_summary")).toBe(true);
+			expect(readRows(dir).filter((r) => r.kind === "branch_summary")).toEqual([]);
+		} finally {
+			await h.dispose();
+			restore();
+		}
+	});
+});
+
 describe("S2 row 6: two processes writing sum to the parts", () => {
 	it("two bun -e children append 40 rows total; the sum is the sum of the parts", async () => {
 		const dir = tempDir("spend-pace-ledger-");
@@ -266,5 +405,65 @@ describe("S2 row 6: two processes writing sum to the parts", () => {
 		expect(rows.length).toBe(40);
 		const total = rows.reduce((sum, r) => sum + r.cost, 0);
 		expect(total).toBeCloseTo(20 * 0.01 + 20 * 0.02, 9);
+	});
+});
+
+describe("S2 row 1b: the usage refresh never holds a session start or a settle", () => {
+	it("a usage fetch that never answers does not hold session start or a prompt", async () => {
+		const dir = tempDir("spend-pace-ledger-");
+		const restore = setEnvForRow("SPEND_PACE_DIR", dir);
+		const h = await withinMs(startSession(GO, GO_MODEL, ["hi"], [0.01], { hangUsage: true }), 5_000, "session start");
+		try {
+			await withinMs(h.session.prompt("hello", { source: "rpc" }), 5_000, "a prompt's settle");
+			expect(readRows(dir).filter((r) => r.kind === "turn").length).toBe(1);
+		} finally {
+			await h.dispose();
+			restore();
+		}
+	});
+});
+
+describe("S2 row 7b: the status line follows the model", () => {
+	it("off opencode-go the status is cleared; on it the status is the pace", async () => {
+		const dir = tempDir("spend-pace-ledger-");
+		const restore = setEnvForRow("SPEND_PACE_DIR", dir);
+		const other = await startSession(OTHER, "other-1", ["hi"], [0.5]);
+		const go = await startSession(GO, GO_MODEL, ["hi"], [0.01]);
+		try {
+			const lastOther = other.statuses.filter((s) => s.key === "spend-pace").at(-1);
+			expect(lastOther).toEqual({ key: "spend-pace", text: undefined });
+			// The first reading is asynchronous: wait for the pace to replace the cleared status.
+			const deadline = Date.now() + 3_000;
+			while (!go.statuses.some((s) => s.key === "spend-pace" && typeof s.text === "string") && Date.now() < deadline) {
+				await new Promise((r) => setTimeout(r, 20));
+			}
+			const lastGo = go.statuses.filter((s) => s.key === "spend-pace").at(-1);
+			expect(typeof lastGo?.text).toBe("string");
+			expect(lastGo?.text?.startsWith("day $")).toBe(true);
+		} finally {
+			await other.dispose();
+			await go.dispose();
+			restore();
+		}
+	});
+});
+
+describe("S2 row 8: a bad anchor is reported once per episode, and the session runs", () => {
+	it("a corrupt anchor.json gives one error notice across several settles", async () => {
+		const dir = tempDir("spend-pace-ledger-");
+		writeFileSync(join(dir, "anchor.json"), "{");
+		const restore = setEnvForRow("SPEND_PACE_DIR", dir);
+		const h = await startSession(GO, GO_MODEL, ["one", "two"], [0.01, 0.01]);
+		try {
+			await h.session.prompt("first", { source: "rpc" });
+			await h.session.prompt("second", { source: "rpc" });
+			await new Promise((r) => setTimeout(r, 100));
+			const errors = h.notes.filter((n) => n.text.startsWith("spend pace:"));
+			expect(errors.map((n) => n.level)).toEqual(["error"]);
+			expect(readRows(dir).filter((r) => r.kind === "turn").length).toBe(2);
+		} finally {
+			await h.dispose();
+			restore();
+		}
 	});
 });

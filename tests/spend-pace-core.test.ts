@@ -151,9 +151,14 @@ describe("row 2: windowUsed", () => {
 		expect(await refreshAnchor(dir, T, incomplete)).toEqual({ armed: false, why: "incomplete reading" });
 		expect(readAnchor(dir)).toBeUndefined();
 
-		await refreshAnchor(dir, T, async () => ({ ...FULL_USAGE }));
-		expect(await refreshAnchor(dir, T + 61_000, incomplete)).toEqual({ armed: true, anchor: { ...FULL_USAGE, at: T } });
-		expect(readAnchor(dir)).toEqual({ ...FULL_USAGE, at: T });
+		// A reading is shared for 60 s, so the complete one is asked for a minute later.
+		await refreshAnchor(dir, T + 61_000, async () => ({ ...FULL_USAGE }));
+		expect(readAnchor(dir)).toEqual({ ...FULL_USAGE, at: T + 61_000 });
+		expect(await refreshAnchor(dir, T + 122_000, incomplete)).toEqual({
+			armed: true,
+			anchor: { ...FULL_USAGE, at: T + 61_000 },
+		});
+		expect(readAnchor(dir)).toEqual({ ...FULL_USAGE, at: T + 61_000 });
 	});
 });
 

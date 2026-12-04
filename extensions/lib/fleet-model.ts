@@ -20,3 +20,9 @@ export const FLEET_MODEL = "deepseek-v4.1-flash"
  * routes pick up traffic (owner ruling 2026-10-22).
  */
 export const FLEET_MODEL_SPEC = `${FLEET_PROVIDER}/${FLEET_MODEL}`
+
+/**
+ * pi.events name, emitted after a compaction ran on the fleet seat; payload `{ usage }`.
+ * The spend pace records it, since only the fleet path knows the model ran on opencode-go.
+ */
+export const FLEET_COMPACTION_EVENT = "spend-pace:fleet-compaction";

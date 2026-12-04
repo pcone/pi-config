@@ -1,18 +1,26 @@
 /**
- * The Go usage anchor for pi's processes: the spend-pace extension and the footer
- * both read it through here, so one fetch per refresh cycle serves both.
+ * The Go usage readings for pi's processes. The footer and the spend-pace
+ * extension read through here, so one fetch per cycle serves both.
  */
 import { fetchGoUsage, goSnapshot, type QuotaSnapshot } from "../quota.ts";
-import { type AnchorRead, refreshAnchor } from "./anchor.ts";
+import { type AnchorRead, anchorIsStale, latestReading, readAnchor, refreshAnchor } from "./anchor.ts";
 
-/** The anchor at `now`, fetched with `key` when it is due. */
+/** The gate's anchor at `now`. Complete readings only; see refreshAnchor. */
 export function refreshGoAnchor(dir: string, now: number, key: string | undefined): Promise<AnchorRead> {
 	if (!key) return Promise.resolve({ armed: false, why: "no API key" });
 	return refreshAnchor(dir, now, () => fetchGoUsage(key));
 }
 
-/** The footer's Go row. Undefined when unarmed: the footer keeps its last good row. */
+/**
+ * The footer's Go row. A fresh stored anchor is rendered with no fetch. Otherwise
+ * the latest reading is rendered, and a partial payload shows the windows it has,
+ * as the footer always did. Undefined when there is no key, the reading failed, or
+ * it has no window: the footer keeps its last good row.
+ */
 export async function goFooterSnapshot(dir: string, now: number, key: string | undefined): Promise<QuotaSnapshot | undefined> {
-	const read = await refreshGoAnchor(dir, now, key);
-	return read.armed ? goSnapshot(read.anchor) : undefined;
+	if (!key) return undefined;
+	const held = readAnchor(dir);
+	if (held && !anchorIsStale(held, now)) return goSnapshot(held);
+	const reading = await latestReading(dir, now, () => fetchGoUsage(key));
+	return reading.usage ? goSnapshot(reading.usage) : undefined;
 }

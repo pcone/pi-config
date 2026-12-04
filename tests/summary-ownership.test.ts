@@ -151,6 +151,7 @@ function captureExtension(
 		sendUserMessage: (text: string, options?: unknown) => {
 			sent.push({ text, options });
 		},
+		events: { emit: (name: string, data: unknown) => emitted.push({ name, data }), on: () => {} },
 	});
 	return { name, settingsPath, handlers, tools, sent };
 }
@@ -291,6 +292,9 @@ const REGISTRY_MODEL = {
 	type: "chat",
 };
 
+/** Events compaction-model.ts emitted on the fake bus, in order. */
+const emitted: Array<{ name: string; data: any }> = [];
+
 function makeCtx(opts: CtxOptions) {
 	const notifications: Array<{ message: string; level: string }> = [];
 	const compactRequests: Array<{ customInstructions?: string; onComplete?: any; onError?: any }> = [];
@@ -304,6 +308,7 @@ function makeCtx(opts: CtxOptions) {
 			notify: (message: string, level: string) => notifications.push({ message, level }),
 		},
 		sessionManager: {
+			getSessionId: () => "test-session",
 			getEntries: () => [],
 			// The wait store reads the session branch (main's `waitHost`); a
 			// checkpoint's continuation is "no wait pending" unless a row records one.
@@ -478,9 +483,12 @@ describe("summary ownership across the compaction boundary", () => {
 	it("R2: /compact (no marker) still gets the fleet rewrite", async () => {
 		await withCwd(async (cwd) => {
 			const h = makeCtx({ cwd });
+			emitted.length = 0;
 			const dispatched = await dispatchBeforeCompact(h.ctx, beforeCompactEvent(undefined));
 
 			expect(dispatched.errors).toEqual([]);
+			// The fleet seat ran it, so the spend pace is told, for this session.
+			expect(emitted.map((e) => [e.name, e.data.sessionId])).toEqual([["spend-pace:fleet-compaction", "test-session"]]);
 			expect(fleetCalls).toHaveLength(1);
 			expect(fleetCalls[0].customInstructions).toBeUndefined();
 			expect(fleetCalls[0].preparation).toEqual(BOUNDARY);
