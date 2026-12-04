@@ -126,6 +126,8 @@ interface RpcEvent {
 	// extension_ui_request payload
 	method?: string;
 	statusKey?: string;
+	// setStatus payload; absent on a clear (pi rpc-mode: statusText undefined).
+	statusText?: string;
 }
 
 /**

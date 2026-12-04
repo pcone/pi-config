@@ -26,8 +26,11 @@ import { STANDIN_EPILOGUE } from "./helpers/standin-epilogue.ts";
 
 type RunningSubagent = NonNullable<ReturnType<typeof resolveRunningSession>>;
 
-/** A live child that answers get_state, then emits a `setStatus` tick under `key` every 25 ms. */
-const tickingStandIn = (key: string) => `
+/**
+ * A live child that answers get_state, then emits a `setStatus` tick under `key` every 25 ms:
+ * `ticks` of them (forever by default), then, when `clear` is set, a clear (no statusText).
+ */
+const tickingStandIn = (key: string, ticks: number = Infinity, clear: boolean = false) => `
 process.stdin.setEncoding("utf8");
 process.stdin.on("data", (d) => {
 	for (const line of String(d).split("\\n")) {
@@ -40,10 +43,17 @@ process.stdin.on("data", (d) => {
 				data: { sessionId: "standin-held", sessionFile: "/tmp/standin-held.jsonl" },
 			}) + "\\n");
 			let n = 0;
-			setInterval(() => {
-				process.stdout.write(JSON.stringify({
-					type: "extension_ui_request", id: "u" + n, method: "setStatus",
-					statusKey: ${JSON.stringify(key)}, statusText: "held " + n++,
+			const timer = setInterval(() => {
+				if (n < ${ticks}) {
+					process.stdout.write(JSON.stringify({
+						type: "extension_ui_request", id: "u" + n, method: "setStatus",
+						statusKey: ${JSON.stringify(key)}, statusText: "held " + n++,
+					}) + "\\n");
+					return;
+				}
+				clearInterval(timer);
+				if (${clear}) process.stdout.write(JSON.stringify({
+					type: "extension_ui_request", id: "clear", method: "setStatus", statusKey: ${JSON.stringify(key)},
 				}) + "\\n");
 			}, 25);
 		}
@@ -85,6 +95,8 @@ interface Child {
 	sid: string;
 	rs: RunningSubagent;
 	delivered: string[];
+	/** The text `subagent_status` returns for this child. */
+	status: () => Promise<string>;
 }
 const children: Child[] = [];
 
@@ -98,9 +110,13 @@ async function waitFor(check: () => boolean, ms: number): Promise<boolean> {
 }
 
 let standIns = 0;
-async function spawnTicking(key: string, extra: Record<string, unknown>): Promise<Child> {
+async function spawnTicking(
+	key: string,
+	extra: Record<string, unknown>,
+	script: { ticks?: number; clear?: boolean } = {},
+): Promise<Child> {
 	const fakePi = join(fixtureRoot, `stand-in-${standIns++}.mjs`);
-	writeFileSync(fakePi, tickingStandIn(key) + STANDIN_EPILOGUE);
+	writeFileSync(fakePi, tickingStandIn(key, script.ticks, script.clear) + STANDIN_EPILOGUE);
 	process.argv[1] = fakePi;
 	const cwd = mkdtempSync(join(tmpdir(), "pi-held-heartbeat-case-"));
 	const delivered: string[] = [];
@@ -132,7 +148,15 @@ async function spawnTicking(key: string, extra: Record<string, unknown>): Promis
 	if (!match) throw new Error(`spawn did not return a session id:\n${res.content[0].text}`);
 	const rs = resolveRunningSession(match[1]!);
 	if (!rs) throw new Error(`no in-memory record for ${match[1]}`);
-	const child: Child = { sid: match[1]!, rs, delivered };
+	const child: Child = {
+		sid: match[1]!,
+		rs,
+		delivered,
+		status: async () => {
+			const r = await tools.get("subagent_status").execute("tc", { session_id: match[1]! }, undefined, undefined, ctx);
+			return r.content[0].text as string;
+		},
+	};
 	children.push(child);
 	return child;
 }
@@ -233,4 +257,30 @@ describe("only a held child's ticks keep the parent's watchdogs quiet", () => {
 			restoreTimers();
 		}
 	}, 30_000);
+});
+
+describe("a held child's status and live log say why it waits", () => {
+	it("subagent_status shows the held line while held", async () => {
+		const child = await spawnTicking(HOLD_STATUS_KEY, { silenceTimeoutMs: 0 });
+		expect(await waitFor(() => child.rs.heldStatus !== undefined, 5_000)).toBe(true);
+		const status = await child.status();
+		expect(status).toContain("Held by spend pace: held ");
+		expect(status).toContain("(a pause, not a fault: do not kill; it resumes on its own)");
+	}, 15_000);
+
+	it("the held line clears when the hold's clear arrives", async () => {
+		const child = await spawnTicking(HOLD_STATUS_KEY, { silenceTimeoutMs: 0 }, { ticks: 5, clear: true });
+		expect(await waitFor(() => child.rs.logLines.includes("▶ hold cleared"), 5_000)).toBe(true);
+		expect(child.rs.heldStatus).toBeUndefined();
+		expect(await child.status()).not.toContain("Held by spend pace");
+	}, 15_000);
+
+	it("the live log gets one line when a hold begins and one when it clears, not one per tick", async () => {
+		const child = await spawnTicking(HOLD_STATUS_KEY, { silenceTimeoutMs: 0 }, { ticks: 20, clear: true });
+		expect(await waitFor(() => child.rs.logLines.includes("▶ hold cleared"), 5_000)).toBe(true);
+		const begins = child.rs.logLines.filter((l) => l.startsWith("⏸ held by spend pace: held "));
+		expect(begins.length).toBe(1);
+		expect(child.rs.logLines.filter((l) => l === "▶ hold cleared").length).toBe(1);
+		expect(child.rs.logLines.indexOf(begins[0]!)).toBeLessThan(child.rs.logLines.indexOf("▶ hold cleared"));
+	}, 15_000);
 });
