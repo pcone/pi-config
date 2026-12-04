@@ -10,6 +10,9 @@ export * from "./pace.ts";
 export * from "./ledger.ts";
 export * from "./anchor.ts";
 export * from "./state.ts";
+export * from "./compose.ts";
+export * from "./calibrate.ts";
+export * from "./source.ts";
 
 /** `$SPEND_PACE_DIR`, else `~/.cache/spend-pace`. */
 export function spendPaceDir(): string {

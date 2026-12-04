@@ -2,3 +2,4 @@
 # <agent-chat path>  <how>. bin/sibling-imports prints these after the import closure.
 extensions/chat/index.ts  loaded by settings.json as a pi extension
 extensions/owner-asks/index.ts  loaded by settings.json as a pi extension
+apps/chatd/protocol.ts  the "[owner, " mail label that extensions/spend-pace.ts reads as owner-facing (mailLabel)

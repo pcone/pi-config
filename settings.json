@@ -7,6 +7,7 @@
     "extensions/checkpoint.ts",
     "extensions/go.ts",
     "extensions/footer-session-id.ts",
+    "extensions/spend-pace.ts",
     "extensions/session-name.ts",
     "extensions/auto-checkpoint.ts",
     "extensions/subagent-async/index.ts",

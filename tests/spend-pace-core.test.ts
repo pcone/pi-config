@@ -129,23 +129,30 @@ describe("row 2: windowUsed", () => {
 		expect(fetches).toBe(2);
 	});
 
-	it("a failed fetch serves the stored anchor within 5 min and no anchor past it", async () => {
+	it("a failed fetch serves the stored anchor within 5 min, and names why past it", async () => {
 		const dir = tempDir();
 		await refreshAnchor(dir, T, async () => ({ ...FULL_USAGE }));
 		const failed = async () => undefined;
-		expect(await refreshAnchor(dir, T + 4 * 60_000, failed)).toEqual({ ...FULL_USAGE, at: T });
-		expect(await refreshAnchor(dir, T + ANCHOR_MAX_AGE_MS, failed)).toEqual({ ...FULL_USAGE, at: T });
-		expect(await refreshAnchor(dir, T + ANCHOR_MAX_AGE_MS + 1, failed)).toBeUndefined();
+		expect(await refreshAnchor(dir, T + 4 * 60_000, failed)).toEqual({ armed: true, anchor: { ...FULL_USAGE, at: T } });
+		expect(await refreshAnchor(dir, T + ANCHOR_MAX_AGE_MS, failed)).toEqual({ armed: true, anchor: { ...FULL_USAGE, at: T } });
+		expect(await refreshAnchor(dir, T + ANCHOR_MAX_AGE_MS + 1, failed)).toEqual({
+			armed: false,
+			why: "no reading within 5 min",
+		});
 	});
 
-	it("an incomplete reading is not stored and counts as a failed fetch", async () => {
+	it("no stored anchor and a failed fetch is unarmed: never fetched", async () => {
+		expect(await refreshAnchor(tempDir(), T, async () => undefined)).toEqual({ armed: false, why: "never fetched" });
+	});
+
+	it("an incomplete reading is not stored and is unarmed when no anchor is held", async () => {
 		const dir = tempDir();
 		const incomplete = async () => ({ monthly: { percent: 60, resetsAtMs: RESETS } });
-		expect(await refreshAnchor(dir, T, incomplete)).toBeUndefined();
+		expect(await refreshAnchor(dir, T, incomplete)).toEqual({ armed: false, why: "incomplete reading" });
 		expect(readAnchor(dir)).toBeUndefined();
 
 		await refreshAnchor(dir, T, async () => ({ ...FULL_USAGE }));
-		expect(await refreshAnchor(dir, T + 61_000, incomplete)).toEqual({ ...FULL_USAGE, at: T });
+		expect(await refreshAnchor(dir, T + 61_000, incomplete)).toEqual({ armed: true, anchor: { ...FULL_USAGE, at: T } });
 		expect(readAnchor(dir)).toEqual({ ...FULL_USAGE, at: T });
 	});
 });

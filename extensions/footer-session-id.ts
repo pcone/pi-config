@@ -42,12 +42,15 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import {
 	fetchQuotaSnapshot,
+	GO_PROVIDER,
 	quotaDescriptorFor,
 	renderQuotaSnapshot,
 	resetQuotaWarnings,
 	warnOnce,
 	type QuotaSnapshot,
 } from "./lib/quota.ts";
+import { spendPaceDir } from "./lib/spend-pace/index.ts";
+import { goFooterSnapshot } from "./lib/spend-pace/source.ts";
 
 // ---------------------------------------------------------------------------
 // Word lists — 64 entries each. Fantasy and sci-fi mixed throughout.
@@ -424,7 +427,11 @@ async function refreshQuotaNow(
 		cachedQuota = undefined;
 		return;
 	}
-	const snapshot = await fetchQuotaSnapshot(descriptor, key);
+	// Go reads the shared usage anchor, which the spend-pace extension refreshes too.
+	const snapshot =
+		descriptor.provider === GO_PROVIDER
+			? await goFooterSnapshot(spendPaceDir(), Date.now(), key)
+			: await fetchQuotaSnapshot(descriptor, key);
 	if (snapshot) {
 		cachedQuota = snapshot;
 		requestRender?.();
