@@ -53,10 +53,11 @@ import { cargoTargetDirFor, cargoTargetRoot, repoNameFromWorktreePath, subagentW
  *  recorder, who set 7 days (WO-2026-092 §Rulings). */
 export const IDLE_DAYS = 7;
 
-/** A checkout that passes every gate except the 7-day idle ones keeps its tree
- *  but loses its own `target/` once it has been idle this long (owner 2026-12-04,
- *  WO-disk-cruft R2: "agree on recommended"). Build output is the bulk of a
- *  landed tree's bytes and is rebuilt on demand; the tree is not. */
+/** A checkout that passes every gate except the 7-day idle ones loses its own
+ *  `target/` once it has been idle this long (owner 2026-12-04, WO-disk-cruft R2:
+ *  "agree on recommended"), and the whole tree when it is also merged into the
+ *  remote mainline (D3, "Agree on a"). Build output is the bulk of a landed tree's
+ *  bytes and is rebuilt on demand; the tree is not. */
 export const TARGET_IDLE_DAYS = 1;
 
 /** Wall-time bound on one pass, gates included. Measured, not asserted:
@@ -315,6 +316,8 @@ export interface UnsavedFacts {
 export interface RemovedFacts {
 	/** The branch deleted with it, when one was. */
 	branchDeleted?: string | null;
+	/** D3: removed short of `IDLE_DAYS` because its HEAD is an ancestor of this ref. */
+	mergedInto?: string;
 	/** R13: an orphaned worktree, deleted with no repository to remove it from. */
 	orphaned?: { gitdir: string };
 	/** 091's build-output line: `target/` and the clone's shared cargo dir. */
@@ -451,6 +454,7 @@ export function formatReport(report: ReaperReport): string {
 			const extras = [
 				row.removed?.orphaned ? "orphaned: no repository left to remove it from" : null,
 				row.removed?.branchDeleted ? `branch ${row.removed.branchDeleted}` : null,
+				row.removed?.mergedInto ? `merged into ${row.removed.mergedInto}` : null,
 				row.removed?.buildOutput ?? null,
 				...(row.removed?.sharedWith ?? []).map(
 					(s) => `shared ${shortPath(s.depInfo)} also named ${s.checkouts.map(shortPath).join(",")}`,
@@ -791,13 +795,11 @@ async function gateAndReap(entry: CheckoutEntry, ctx: ReapContext): Promise<Reap
 	// gate 5 — idle. No metadata read at all is not an age.
 	if (entry.ageDays === null) return keep("age-unknown", { detail: "no readable git metadata" });
 	if (entry.ageDays < TARGET_IDLE_DAYS) return keep("active");
-	// Short of IDLE_DAYS the tree stays whatever the gates say, and the gates only
-	// decide whether its `target/` goes (R2). A tree with no `target/` of its own has
-	// nothing to decide, so it costs no spawn. Failing any gate keeps the `target/`,
-	// and the row stays the "active" it always was.
+	// Short of IDLE_DAYS the tree stays unless its work is merged (D3); the gates
+	// then decide its `target/` (R2) or its removal. Failing any gate keeps both,
+	// and a young tree's row stays the "active" it always was.
 	const treeIdle = entry.ageDays >= IDLE_DAYS;
 	const target = worktreeTargetDir(entry.path);
-	if (!treeIdle && target === null) return keep("active");
 	const hold = (gate: KeepGate, extra?: Partial<ReaperRow>): ReaperRow => (treeIdle ? keep(gate, extra) : keep("active"));
 
 	// gate 1 (+ 3's bytes) — one `git status` answers the working tree, the
@@ -822,10 +824,19 @@ async function gateAndReap(entry: CheckoutEntry, ctx: ReapContext): Promise<Reap
 	if (local.branches.length > 0) unsaved.unpushedBranches = local.branches;
 	if (local.commits > 0) return hold("unpushed", { unsaved });
 
-	// gate 5 again, on the tree: metadata is not the whole checkout. The tree
-	// stays when a file changed inside the idle window; its `target/` can still go.
+	// gate 5 again, on the tree: metadata is not the whole checkout.
 	const fresh = treeIdle ? treeNewestWithin(entry.path, ctx.now - IDLE_DAYS * MS_PER_DAY, status.ignoredPaths) : null;
-	if (!treeIdle || fresh !== null) {
+	const wholeTreeIdle = treeIdle && fresh === null;
+	let merged = false;
+	if (wholeTreeIdle) {
+		// gate 4b — unused, and the last expensive probe before a removal: a pass
+		// that removes nothing never pays for the cwd sweep. Without the probe
+		// there is no evidence either way, and "probably fine" is a keep.
+		const busy = await unusedCheck(entry, ctx);
+		if (busy) return keep(busy.gate, { unsaved: busy.unsaved, detail: busy.detail });
+	} else {
+		// The tree stays unless it is merged and has been idle `TARGET_IDLE_DAYS`
+		// (D3); its `target/` can still go (R2).
 		const stays =
 			fresh === null
 				? keep("active")
@@ -833,14 +844,11 @@ async function gateAndReap(entry: CheckoutEntry, ctx: ReapContext): Promise<Reap
 						unsaved: { ...unsaved, newestFileDays: (ctx.now - fresh) / MS_PER_DAY },
 						detail: "a file in the tree changed inside the idle window",
 					});
-		return dropIdleTarget(entry, ctx, status, target, stays);
+		if (treeNewestWithin(entry.path, ctx.now - TARGET_IDLE_DAYS * MS_PER_DAY, status.ignoredPaths) !== null) return stays;
+		merged = (await mergedIntoMainline(entry, ctx)) === "merged";
+		if (!merged) return dropIdleTarget(entry, ctx, target, stays);
+		if (await unusedCheck(entry, ctx)) return stays;
 	}
-
-	// gate 4b — unused, and the last expensive probe before a removal: a pass
-	// that removes nothing never pays for the cwd sweep. Without the probe
-	// there is no evidence either way, and "probably fine" is a keep.
-	const busy = await unusedCheck(entry, ctx);
-	if (busy) return keep(busy.gate, { unsaved: busy.unsaved, detail: busy.detail });
 
 	// Every gate holds. R12's scan runs before the removal deletes its evidence.
 	const sharedWith = sharedWithLive(entry, ctx);
@@ -850,7 +858,12 @@ async function gateAndReap(entry: CheckoutEntry, ctx: ReapContext): Promise<Reap
 
 	const removal = await removeCheckout(entry, ctx, status, sharedWith);
 	if (!removal.ok) return keep(removal.gate ?? "git-error", { unsaved, detail: removal.detail });
-	return { ...row, state: "removed", gate: null, removed: { ...removal.facts, ...(sharedWith.length > 0 ? { sharedWith } : {}) } };
+	return {
+		...row,
+		state: "removed",
+		gate: null,
+		removed: { ...removal.facts, ...(merged ? { mergedInto: MAINLINE_REF } : {}), ...(sharedWith.length > 0 ? { sharedWith } : {}) },
+	};
 }
 
 /** Gate 4b: the one cwd sweep, resolved on first need. The returned row is
@@ -864,18 +877,16 @@ async function unusedCheck(entry: CheckoutEntry, ctx: ReapContext): Promise<Reap
 }
 
 /** R2: a tree that stays (`stays` is its row) loses its own `target/` when every
- *  gate has held and the tree has also been idle `TARGET_IDLE_DAYS` and is unused.
+ *  gate has held, the caller has found the tree idle `TARGET_IDLE_DAYS`, and it is unused.
  *  The removal is 091's `removeWorktreeTarget`; any other outcome returns `stays`
  *  unchanged. */
 async function dropIdleTarget(
 	entry: CheckoutEntry,
 	ctx: ReapContext,
-	status: StatusResult,
 	target: string | null,
 	stays: ReaperRow,
 ): Promise<ReaperRow> {
 	if (target === null) return stays;
-	if (treeNewestWithin(entry.path, ctx.now - TARGET_IDLE_DAYS * MS_PER_DAY, status.ignoredPaths) !== null) return stays;
 	if (await unusedCheck(entry, ctx)) return stays;
 	if (ctx.dryRun) return { ...stays, gate: "dry-run", detail: "every gate holds: dry run, target/ not dropped" };
 	let bytes: number | null = null;
@@ -890,6 +901,27 @@ async function dropIdleTarget(
 		return { ...stays, detail: [stays.detail, ...failures].filter(Boolean).join("; ") || undefined };
 	}
 	return { ...stays, targetDropped: { bytes } };
+}
+
+/** The ref a worktree's work must be on to count as merged: the remote's default
+ *  branch, as last fetched. `origin/HEAD` names it without a second spawn to
+ *  resolve the branch. */
+export const MAINLINE_REF = "origin/HEAD";
+
+/** D3: is the worktree's HEAD an ancestor of the remote mainline? One spawn:
+ *  `rev-list HEAD --not <mainline>` prints the commits the mainline lacks, so empty
+ *  output is "merged", and a failed run (no `origin/HEAD`, a bad ref) is told apart
+ *  from "not merged" where `merge-base --is-ancestor` would answer both with its
+ *  exit status. "unknown" is reported and keeps the 7-day rule. A standalone clone
+ *  is never judged here: it takes every local ref with it, which no HEAD test covers. */
+async function mergedIntoMainline(entry: CheckoutEntry, ctx: ReapContext): Promise<"merged" | "unmerged" | "unknown"> {
+	if (entry.kind !== "worktree") return "unmerged";
+	const result = await ctx.git(entry.path, ["rev-list", "-n", "1", "HEAD", "--not", MAINLINE_REF]);
+	if (!result.ok) {
+		ctx.report.problems.push(`${entry.path}: not checked against ${MAINLINE_REF}: ${result.err}`);
+		return "unknown";
+	}
+	return result.out === "" ? "merged" : "unmerged";
 }
 
 /**

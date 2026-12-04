@@ -42,8 +42,9 @@ that is not 091's, and the only one that can be (owner 2026-11-09).
 ## Gates
 
 Every gate must hold. A gate that cannot be evaluated is a keep. The probes run
-cheapest first, so a checkout that is young or locked costs no spawn. (A tree
-short of 7 days that has a `target/` runs them to decide the `target/`, see
+cheapest first, so a checkout that is younger than `TARGET_IDLE_DAYS` or locked
+costs no spawn. (A tree short of 7 days runs them to decide whether it is
+merged, or failing that its `target/`, see [Merged trees](#merged-trees) and
 [Idle build output](#idle-build-output).)
 
 The unused gate answers only for the processes the invoking user can inspect: on
@@ -127,17 +128,39 @@ is known by. The coarse route (route 2) is not run per removal: the bound
 (091 M3) owns it, and a `cargo clean -p` per removal rebuilds other trees'
 crates inside a session-start pass.
 
+## Merged trees
+
+A tree whose work is merged into the remote mainline is removed whole once it has
+been idle `TARGET_IDLE_DAYS` (owner 2026-12-04, `work-orders/WO-disk-cruft.md` § D3,
+"Agree on a"). This supersedes the 7-day idle rule for merged trees; an unmerged
+tree keeps it.
+
+- **Merged** means the worktree's HEAD is an ancestor of `origin/HEAD`, the remote's
+  default branch as last fetched (`MAINLINE_REF`). One spawn per candidate:
+  `git rev-list -n 1 HEAD --not origin/HEAD`, empty output meaning merged. It tells a
+  failed run (no `origin/HEAD`; reported in `problems`, the 7-day rule applies) from
+  "not merged", which `merge-base --is-ancestor` would answer with one exit status.
+- It runs only after the tree has passed clean, no stash, nothing unpushed and the
+  1-day file idle test, and before the cwd sweep. A tree fully idle for `IDLE_DAYS`
+  is removed by the old rule and never asked.
+- The gates, the unused sweep and the removal (`removeWorktreeTree`) are the 7-day
+  rule's. The removed row carries `mergedInto`, and `/reaper` prints
+  "merged into origin/HEAD".
+- Only a `worktree` is judged. A standalone clone takes every local ref with it,
+  which no HEAD test covers, so it keeps the 7-day rule.
+- A tree with its HEAD at the mainline's tip and no work of its own counts as merged.
+
 ## Idle build output
 
-A tree short of `IDLE_DAYS` keeps its tree and can still lose its own `target/`
-(owner 2026-12-04, `work-orders/WO-disk-cruft.md` § Rulings carried, R2). The
-`target/` goes when every gate above holds, the tree has been idle
+A tree short of `IDLE_DAYS` that is not merged keeps its tree and can still lose its
+own `target/` (owner 2026-12-04, `work-orders/WO-disk-cruft.md` § Rulings carried,
+R2). The `target/` goes when every gate above holds, the tree has been idle
 `TARGET_IDLE_DAYS` (1), and no process is inside it:
 
 - The age is the same two-part idle test as the removal's, with the shorter
   window: the checkout's own git metadata, then the newest non-ignored file.
 - "Landed" is the reaper's own gate 2: every commit is on a remote ref. A pushed
-  branch not yet merged qualifies.
+  branch not yet merged qualifies (owner 2026-12-04, "agree").
 - The removal is `removeWorktreeTarget` (091 M1); a symlinked `target/` is never
   followed. The row stays in `kept` with `targetDropped.bytes`, the size `du`
   measured before the removal (`null` when it could not be read). `/reaper` lists
@@ -145,13 +168,12 @@ A tree short of `IDLE_DAYS` keeps its tree and can still lose its own `target/`
   the bytes.
 - A tree that fails any gate keeps its `target/`, and its row is the `active` it
   was before: only a tree of `IDLE_DAYS` or more reports the gate that held it.
-- A tree short of `IDLE_DAYS` with no `target/` of its own is not judged and costs
-  no spawn. A tree of `IDLE_DAYS` or more whose files changed inside the window
-  stays, and drops its `target/` when those files are older than `TARGET_IDLE_DAYS`.
+- A tree of `IDLE_DAYS` or more whose files changed inside the window stays, and
+  drops its `target/` when those files are older than `TARGET_IDLE_DAYS`.
 - `dryRun` reports `dry-run` and drops nothing.
 
-The 7-day rule for the tree is unchanged: the tree and its shared-dir share go at
-`IDLE_DAYS`.
+The 7-day rule for an unmerged tree is unchanged: the tree and its shared-dir
+share go at `IDLE_DAYS`.
 
 ## Shared cargo dirs
 
@@ -218,6 +240,12 @@ pass, `dryRun`, nothing removable:
 | the `lsof` pass, on a box where a candidate reached the unused gate | 388–1790 ms (macOS, measured 2026-11-09) |
 | the `/proc` sweep: 236 entries, 170 unreadable | 2.5 ms (Debian box, measured 2026-11-27) |
 | `du -csk` of one tree's in-tree `target/` (2.8 GiB) | 76 ms |
+
+A tree idle for `TARGET_IDLE_DAYS` or more costs one `git status` per pass (about
+75 ms each, from the 150 ms for two above) and, once it has passed the other gates and
+is not yet idle for `IDLE_DAYS`, one `rev-list` for the mainline test. The oldest-first
+order and the budget below bound the total; trees the budget does not reach are
+`deferred`.
 
 So the steady-state floor is ~250 ms and the scratch sizes are the pass's only
 heavy report step: they run last, under whatever budget is left, and a `du` the

@@ -201,3 +201,12 @@ carried, R2): the 7-day idle rule keeps the tree, but a tree that passes every g
 and has been idle 1 day loses its own `target/` (`TARGET_IDLE_DAYS`). The gates, the
 `removeWorktreeTree` removal and the 7-day tree rule are unchanged. Current
 behaviour: `docs/design/checkout-reaper.md` § Idle build output.
+
+## Note — a merged tree is removed after 1 day idle, not 7 (2026-12-04)
+
+Owner 2026-12-04, "Agree on a" (`work-orders/WO-disk-cruft.md` § D3), after asking
+that finished worktree dirs be cleaned out entirely once merged: the 7-day idle rule
+no longer applies to a worktree whose HEAD is an ancestor of `origin/HEAD`. That tree
+is removed whole through `removeWorktreeTree` once the gates hold and it has been idle
+1 day (`TARGET_IDLE_DAYS`); an unmerged tree keeps the 7-day rule and the `target/`
+drop above. Current behaviour: `docs/design/checkout-reaper.md` § Merged trees.
