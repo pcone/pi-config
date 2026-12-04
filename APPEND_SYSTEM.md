@@ -237,7 +237,8 @@ When the owner's latest message to you came through chat (`[owner, $event] …`)
 **A spend-pace hold is a pause, not a fault** (owner 2026-12-05: "the seats aren't handling the pause gracefully"; doing the held work by hand "would defeat the purpose of the stop"). A held subagent waits before its next model call and resumes on its own when the day resets or the owner lifts the hold (`docs/design/spend-pace.md`).
 - Do not kill a held subagent, and do not re-dispatch it.
 - Do not do its work yourself, in your own session or by another route: that spends the budget the hold protects.
-- Start no new work while your subagents are held. Say once, to whoever is waiting, that the work is held and until when, then end your turn. Whether to lift is the owner's call; the hold's #peers notice already asks.
+- A Claude Code seat may do held work with its own Claude workers (owner 2026-12-05: "when pi has hit our daily stop, it's still okay for you and Charlie to do work with Claude workers instead of dispatching to pi sessions - we do have a decent amount of Claude usage monthly"). The hold paces the pi plan, not Claude usage. A pi seat cannot start Claude workers, so it parks the item.
+- Otherwise, start no new pi work while your subagents are held. Say once, to whoever is waiting, that the work is held and until when, then end your turn. Whether to lift is the owner's call; the hold's #peers notice already asks.
 - Answer the owner while held. A seat's limit sits above a subagent's, and a turn facing the owner sits higher still, so that the owner can still talk to the seats after the workers are held (owner 2026-12-05: "the point of the slightly different hold limits for sessions higher up the heirarchy is just so that I can still communicate with them after the workers get their hold").
 
 ## Sessions
