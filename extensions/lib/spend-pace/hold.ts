@@ -89,7 +89,7 @@ function reason(t: HoldTick): { what: string; resumes: string } {
 	}
 }
 
-/** The command a session runs on the owner's word. */
+/** The command a session runs when the owner answers the notice with "lift 6h". */
 const liftCommand = (bin: string) => `${bin} lift 6h --owner-event <the owner's event id>`;
 
 /**
@@ -99,7 +99,7 @@ const liftCommand = (bin: string) => `${bin} lift 6h --owner-event <the owner's 
 export function holdText(t: HoldTick, bin: string): string {
 	const r = reason(t);
 	const waited = Math.round((t.now - t.since) / 1000);
-	return `held (${t.cls}): ${r.what} · resumes ~${r.resumes} · ${waited}s · on the owner's word, run: ${liftCommand(bin)}`;
+	return `held (${t.cls}): ${r.what} · resumes ~${r.resumes} · ${waited}s · the owner replies "lift 6h" to the #peers notice; a session then runs: ${liftCommand(bin)}`;
 }
 
 /** The one line a hold episode posts. The command is the lift's only door (owner O4). */

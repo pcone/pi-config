@@ -521,9 +521,9 @@ describe("S3 what a held session shows", () => {
 			expect(held.length).toBeGreaterThanOrEqual(3);
 			expect(new Set(held).size).toBe(held.length);
 			expect(held[0]).toContain("held (seat): day 5% of 5.0%");
-			// The lift hint names the command a session runs on the owner's word, by the checkout's own path.
-			expect(held[0]).toContain(`run: ${join(import.meta.dir, "..", "bin", "spend-pace")} lift 6h --owner-event`);
-			expect(held[0]).not.toContain("notice");
+			// The lift hint points at the owner's reply to the #peers notice and names the command a session then runs, by the checkout's own path.
+			expect(held[0]).toContain('the owner replies "lift 6h" to the #peers notice');
+			expect(held[0]).toContain(`runs: ${join(import.meta.dir, "..", "bin", "spend-pace")} lift 6h --owner-event`);
 			s.reading({ monthly: OPEN });
 			await s.clock.tick();
 			await s.clock.tick();

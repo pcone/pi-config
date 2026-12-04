@@ -96,7 +96,7 @@ The page reports whole percents, so today's use moves in steps of 1 and a fracti
 
 **Rule.** When the hold ends the request waits the class's `releaseDelayMs` plus up to `RELEASE_JITTER` (50%) of it at random, then goes. A request that was never held has no delay.
 
-**Rule.** While held, the status key `spend-pace-hold` (`HOLD_STATUS_KEY`) reads `held (<class>): <what is over> · resumes ~<time> · <seconds held>s · on the owner's word, run: <bin/spend-pace> lift 6h --owner-event <the owner's event id>`. It changes on every tick, and it is cleared when the last held request of the process ends. The pace refresh writes its own key, `spend-pace`, and never this one.
+**Rule.** While held, the status key `spend-pace-hold` (`HOLD_STATUS_KEY`) reads `held (<class>): <what is over> · resumes ~<time> · <seconds held>s · the owner replies "lift 6h" to the #peers notice; a session then runs: <bin/spend-pace> lift 6h --owner-event <the owner's event id>`. It changes on every tick, and it is cleared when the last held request of the process ends. The pace refresh writes its own key, `spend-pace`, and never this one.
 
 **Rule.** The tick on `spend-pace-hold` is the heartbeat of a held subagent, and no other status is. The parent counts a `setStatus` RPC event with that key as child activity (`isSpendPaceHeartbeat`, `extensions/subagent-async/index.ts`): it restarts the 30 minute silence timer's clock and the 5 minute stalled-turn window. Without it a day-long hold would be killed at 30 minutes.
 
@@ -110,7 +110,7 @@ Explanation: every session writes `spend-pace` every minute. Were that key a hea
 
 **Rule.** A hold episode is a run of held ticks across all processes on the directory, with no gap over `EPISODE_GAP_MS` (15 s). Each episode is a file `episode/<n>.json`. A held process touches the latest episode, or publishes `n + 1` when the latest is past the gap. The process that publishes posts one line to `#peers`.
 
-**Rule.** The post is `pi.events.emit("chat:post", { to, text, done })`. The chat extension is to answer by calling `done()` (or `done(error)`). With no answer within `CHAT_POST_WAIT_MS` the hold goes on and an error notice says no chat extension took it. The listener is carried by agent-chat `extensions/chat`: chat:post listener, vps-setup 2026-12-04 (`bin/sibling-couplings`). Until it lands, a hold posts nothing, and the status line is the only notice.
+**Rule.** The post is `pi.events.emit("chat:post", { to, text, done })`. The chat extension is to answer by calling `done()` (or `done(error)`). With no answer within `CHAT_POST_WAIT_MS` the hold goes on and an error notice says no chat extension took it. The listener is agent-chat 82f6c98, `extensions/chat/index.ts` chat:post: it posts through `chat_send`'s send, and calls `done()` when chatd accepts or `done(message)` when it refuses (`bin/sibling-couplings`).
 
 **Rule.** The line names the class held, what is over its limit, when it resumes, the reply `lift 6h`, and the command a session runs on hearing it. The command's path is the `bin/spend-pace` of the checkout the extension loads from (`spendPaceBin`).
 
@@ -166,5 +166,4 @@ Pairs across a window reset, and pairs with no percent rise, are skipped.
 - A branch summary made by an extension is not recorded, since its model is unknown here.
 - A cache-warm entry is recorded at the next scan, one turn after its refresh.
 - Spend before the first logged day is not in any local ledger. The endpoint's percent carries it, so the armed pace does not depend on it.
-- The hold notice needs agent-chat's chat extension to answer `chat:post` (carrier: agent-chat `extensions/chat`: chat:post listener, vps-setup 2026-12-04). Until it does, a hold says so in an error notice and posts nothing.
 - `status` does not list the sessions held now: the episode file says only when a hold was last seen.
