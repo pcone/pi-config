@@ -3,7 +3,7 @@
  * directory share one fetch. In one process a reading up to ANCHOR_REFRESH_MS old
  * is served from memory and a fetch in flight is awaited. Across processes the
  * fetch runs under `fetch.lock`: one process fetches and stores the anchor, and
- * the others wait for it and read the stored anchor.
+ * the others wait for the lock and use the stored anchor.
  *
  * The anchor (`anchor.json`) holds complete readings only, and each one is appended
  * to `anchor-history.jsonl`. Its percents are the level of each window; the ledger
@@ -72,21 +72,27 @@ export function latestReading(dir: string, now: number, fetchUsage: () => Promis
 }
 
 /**
- * One fetch for every process on `dir`. The process that takes the lock fetches and
- * stores a complete reading. The others wait for the lock to clear and take the
- * stored anchor if it is fresh; a peer's failed fetch is theirs too, for this cycle.
+ * One fetch for every process on `dir`. The process that takes the lock fetches and stores
+ * a complete reading. The others poll for the lock, up to LOCK_WAIT_POLLS: each poll tries
+ * it again, which breaks a dead holder's lock at once. A process that takes the lock looks
+ * at the stored anchor first, and uses it when a peer has just stored a fresh one. After the
+ * polls a peer's fresh anchor is taken if there is one, and a peer's failed fetch is theirs
+ * too, for this cycle.
  */
 async function fetchShared(dir: string, now: number, fetchUsage: () => Promise<GoUsage | undefined>): Promise<Reading> {
-	if (tryLock(dir, now)) {
-		try {
-			const usage = await fetchUsage();
-			if (isComplete(usage)) persistAnchor(dir, { ...usage, at: now });
-			return { at: now, usage };
-		} finally {
-			unlock(dir);
+	for (let poll = 0; ; poll++) {
+		if (tryLock(dir, now)) {
+			try {
+				const peer = readAnchor(dir);
+				if (peer && !anchorIsStale(peer, now)) return { at: peer.at, usage: peer };
+				const usage = await fetchUsage();
+				if (isComplete(usage)) persistAnchor(dir, { ...usage, at: now });
+				return { at: now, usage };
+			} finally {
+				unlock(dir);
+			}
 		}
-	}
-	for (let i = 0; i < LOCK_WAIT_POLLS && lockHolder(dir) !== undefined; i++) {
+		if (poll >= LOCK_WAIT_POLLS) break;
 		await new Promise((resolve) => setTimeout(resolve, LOCK_POLL_MS));
 	}
 	const peer = readAnchor(dir);
@@ -122,9 +128,9 @@ function isAlive(pid: number): boolean {
 }
 
 /**
- * Create the lock. A lock whose owner is dead is broken, once. A live owner's is respected,
- * and so is one still being written, until it is LOCK_UNWRITTEN_MS old: a crash between
- * creating the file and writing the pid must not wedge every fetch.
+ * Create the lock. A lock whose owner is dead is broken. A live owner's is respected, and so
+ * is one still being written, until it is LOCK_UNWRITTEN_MS old: a crash between creating the
+ * file and writing the pid must not hold every fetch for good.
  */
 function tryLock(dir: string, now: number): boolean {
 	mkdirSync(dir, { recursive: true });
@@ -141,11 +147,27 @@ function tryLock(dir: string, now: number): boolean {
 			if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
 			const holder = lockHolder(dir);
 			if (holder === undefined) continue;
-			if (holder === "unreadable" ? now - statSync(lockPath(dir)).mtimeMs <= LOCK_UNWRITTEN_MS : isAlive(holder)) return false;
+			if (holder === "unreadable") {
+				const mtime = lockMtime(dir);
+				if (mtime === undefined) continue;
+				if (now - mtime <= LOCK_UNWRITTEN_MS) return false;
+			} else if (isAlive(holder)) {
+				return false;
+			}
 			unlock(dir);
 		}
 	}
 	return false;
+}
+
+/** When the lock file was last written, or undefined if it went away meanwhile. */
+function lockMtime(dir: string): number | undefined {
+	try {
+		return statSync(lockPath(dir)).mtimeMs;
+	} catch (err) {
+		if ((err as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+		throw err;
+	}
 }
 
 function unlock(dir: string): void {

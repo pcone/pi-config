@@ -22,6 +22,16 @@ function readDayOpen(file: string): DayOpen {
 	return { openPercent: v.openPercent, allowance: v.allowance };
 }
 
+/** The day's opening values if they are on record, with no write. */
+export function peekDay(dir: string, day: string): DayOpen | undefined {
+	try {
+		return readDayOpen(join(dir, "day-open", `${day}.json`));
+	} catch (err) {
+		if ((err as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+		throw err;
+	}
+}
+
 /**
  * The day's opening values. The first process to evaluate the day publishes
  * `compute()`; later processes read that value. `won` tells the publisher

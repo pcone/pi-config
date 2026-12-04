@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { CHAT_POST_EVENT, CHAT_POST_WAIT_MS, EPISODE_GAP_MS, NOTICE_ROOM } from "./config.ts";
 import { publishNew, replaceFile } from "./files.ts";
 
-interface Episode {
+export interface Episode {
 	startedAt: number;
 	lastSeen: number;
 }
@@ -17,12 +17,22 @@ function episodeFile(dir: string, n: number): string {
 	return join(dir, "episode", `${n}.json`);
 }
 
-function latest(dir: string): number {
-	const numbers = readdirSync(join(dir, "episode"))
+/** The latest hold episode and its number, or undefined when there has been none. The one lookup. */
+export function latestEpisode(dir: string): { n: number; episode: Episode } | undefined {
+	let names: string[];
+	try {
+		names = readdirSync(join(dir, "episode"));
+	} catch (err) {
+		if ((err as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+		throw err;
+	}
+	const numbers = names
 		.map((name) => /^(\d+)\.json$/.exec(name)?.[1])
 		.filter((n): n is string => n !== undefined)
 		.map(Number);
-	return numbers.length === 0 ? 0 : Math.max(...numbers);
+	if (numbers.length === 0) return undefined;
+	const n = Math.max(...numbers);
+	return { n, episode: JSON.parse(readFileSync(episodeFile(dir, n), "utf8")) as Episode };
 }
 
 /**
@@ -32,15 +42,13 @@ function latest(dir: string): number {
  */
 export function touchEpisode(dir: string, now: number): boolean {
 	mkdirSync(join(dir, "episode"), { recursive: true });
-	const n = latest(dir);
-	if (n > 0) {
-		const ep = JSON.parse(readFileSync(episodeFile(dir, n), "utf8")) as Episode;
-		if (now - ep.lastSeen <= EPISODE_GAP_MS) {
-			replaceFile(episodeFile(dir, n), JSON.stringify({ ...ep, lastSeen: Math.max(ep.lastSeen, now) }));
-			return false;
-		}
+	const latest = latestEpisode(dir);
+	if (latest && now - latest.episode.lastSeen <= EPISODE_GAP_MS) {
+		const { n, episode } = latest;
+		replaceFile(episodeFile(dir, n), JSON.stringify({ ...episode, lastSeen: Math.max(episode.lastSeen, now) }));
+		return false;
 	}
-	return publishNew(episodeFile(dir, n + 1), JSON.stringify({ startedAt: now, lastSeen: now } satisfies Episode));
+	return publishNew(episodeFile(dir, (latest?.n ?? 0) + 1), JSON.stringify({ startedAt: now, lastSeen: now } satisfies Episode));
 }
 
 /** What a notice goes through: the pi.events bus, where the chat extension listens. */

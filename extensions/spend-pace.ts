@@ -33,7 +33,9 @@ import {
 	postNotice,
 	recordSpend,
 	spendPaceDir,
+	HOLD_STATUS_KEY,
 	STATUS_KEY as STATUS,
+	spendPaceBin,
 	statusText,
 	storedAnchor,
 	touchEpisode,
@@ -79,7 +81,7 @@ export default function (pi: ExtensionAPI) {
 	let runActive = false;
 	let cls: ClassName = "seat";
 	let episode: UnarmedWhy | undefined;
-	/** Requests of this process waiting in the hold; the hold owns the status line while it is above 0. */
+	/** Requests of this process waiting in the hold; the hold status clears when the last one ends. */
 	let held = 0;
 	let live: ExtensionContext | undefined;
 	let closed = false;
@@ -114,7 +116,7 @@ export default function (pi: ExtensionAPI) {
 		if (closed) return;
 		const pace = composePace(dir, now, await refreshGoAnchor(dir, now, key));
 		if (closed) return;
-		if (held === 0) ui.setStatus(STATUS, statusText(pace));
+		ui.setStatus(STATUS, statusText(pace));
 		const next = unarmedEpisode(episode, pace);
 		episode = next.remember;
 		if (next.notice) notify(ui, hasUI, next.notice, "warning");
@@ -158,14 +160,14 @@ export default function (pi: ExtensionAPI) {
 						holding = true;
 						held += 1;
 					}
-					ui.setStatus(STATUS, holdText(tick));
-					if (touchEpisode(dir, tick.now)) postNotice(pi.events, holdNotice(tick)).catch((err: unknown) => faults.report("gate", ui, hasUI, err));
+					ui.setStatus(HOLD_STATUS_KEY, holdText(tick, spendPaceBin()));
+					if (touchEpisode(dir, tick.now)) postNotice(pi.events, holdNotice(tick, spendPaceBin())).catch((err: unknown) => faults.report("gate", ui, hasUI, err));
 				},
 			});
 		} finally {
 			if (holding) {
 				held -= 1;
-				if (held === 0) kick(ctx);
+				if (held === 0) ui.setStatus(HOLD_STATUS_KEY, undefined);
 			}
 		}
 	}

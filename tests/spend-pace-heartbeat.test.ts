@@ -4,8 +4,8 @@
  * 30 minute silence kill (`armSilenceTimer`, decision 015 stage 2) and the 5 minute
  * stalled-turn wake (`bumpStaleWatchdog`, stage 1). The hold's status tick is the child's
  * only signal. These rows drive the real timers through the `subagent` tool against a
- * stand-in child that emits status ticks: one on the spend-pace key, and, as the control,
- * the same ticks on another key.
+ * stand-in child that emits status ticks: one on the hold's key, and, as the control,
+ * the same ticks on the pace refresh's key (`spend-pace`), which every session writes every minute.
  *
  * Run: bun test tests/spend-pace-heartbeat.test.ts
  */
@@ -20,7 +20,7 @@ import subagentFactory, {
 	metaPath,
 	resolveRunningSession,
 } from "../extensions/subagent-async/index.ts";
-import { STATUS_KEY } from "../extensions/lib/spend-pace/config.ts";
+import { HOLD_STATUS_KEY, STATUS_KEY } from "../extensions/lib/spend-pace/config.ts";
 import { scrubSubagentEnv } from "./helpers/subagent-env.ts";
 import { STANDIN_EPILOGUE } from "./helpers/standin-epilogue.ts";
 
@@ -153,26 +153,50 @@ afterEach(async () => {
 });
 
 describe("the classifier", () => {
-	it("a setStatus tick on the spend-pace key is activity; another key, another method and other types are not", () => {
-		expect(eventCountsAsActivity({ type: "extension_ui_request", method: "setStatus", statusKey: STATUS_KEY })).toBe(true);
+	it("a setStatus tick on the hold's key is activity; the refresh's key, another method and other types are not", () => {
+		expect(eventCountsAsActivity({ type: "extension_ui_request", method: "setStatus", statusKey: HOLD_STATUS_KEY })).toBe(true);
+		expect(eventCountsAsActivity({ type: "extension_ui_request", method: "setStatus", statusKey: STATUS_KEY })).toBe(false);
 		expect(eventCountsAsActivity({ type: "extension_ui_request", method: "setStatus", statusKey: "subagent-async" })).toBe(false);
-		expect(eventCountsAsActivity({ type: "extension_ui_request", method: "notify", statusKey: STATUS_KEY })).toBe(false);
+		expect(eventCountsAsActivity({ type: "extension_ui_request", method: "notify", statusKey: HOLD_STATUS_KEY })).toBe(false);
 		expect(eventCountsAsActivity({ type: "turn_start" })).toBe(false);
 		expect(eventCountsAsActivity({ type: "tool_execution_start" })).toBe(true);
 	});
 });
 
-describe("a held child's ticks keep the parent's watchdogs quiet", () => {
-	it("control: the same ticks on another status key do not stop the silence kill", async () => {
-		const child = await spawnTicking("something-else", { silenceTimeoutMs: 150 });
+/** Every `setTimeout` of the stalled-turn window while `fn` runs, with whether each was cleared. */
+const STALE_MS = 5 * 60 * 1000;
+const staleTimers: { cb: () => void; handle: unknown; cleared: boolean }[] = [];
+const realSetTimeout = globalThis.setTimeout;
+const realClearTimeout = globalThis.clearTimeout;
+function watchStaleTimers(): void {
+	staleTimers.length = 0;
+	globalThis.setTimeout = ((cb: () => void, ms?: number, ...args: unknown[]) => {
+		const handle = (realSetTimeout as any)(cb, ms, ...args);
+		if (ms === STALE_MS) staleTimers.push({ cb, handle, cleared: false });
+		return handle;
+	}) as typeof setTimeout;
+	globalThis.clearTimeout = ((handle: unknown) => {
+		const t = staleTimers.find((x) => x.handle === handle);
+		if (t) t.cleared = true;
+		return (realClearTimeout as any)(handle);
+	}) as typeof clearTimeout;
+}
+function restoreTimers(): void {
+	globalThis.setTimeout = realSetTimeout;
+	globalThis.clearTimeout = realClearTimeout;
+}
+
+describe("only a held child's ticks keep the parent's watchdogs quiet", () => {
+	it("an unheld child emitting the pace refresh's status past the silence budget is still killed", async () => {
+		const child = await spawnTicking(STATUS_KEY, { silenceTimeoutMs: 150 });
 		const killed = await waitFor(() => child.rs.killedExplicitly, 20_000);
 		expect(killed).toBe(true);
 		expect(child.rs.killedVia).toBe("progress-timeout");
 	}, 30_000);
 
-	it("spend-pace ticks stop the silence kill: the child outlives the control's kill by a wide margin", async () => {
-		const child = await spawnTicking(STATUS_KEY, { silenceTimeoutMs: 150 });
-		// The control above dies within the guard's first heartbeat window (about 10 s); wait past it.
+	it("a held child's ticks stop the silence kill: it outlives the unheld child's kill by a wide margin", async () => {
+		const child = await spawnTicking(HOLD_STATUS_KEY, { silenceTimeoutMs: 150 });
+		// The unheld child above dies within the guard's first heartbeat window (about 10 s); wait past it.
 		await new Promise((r) => setTimeout(r, 13_000));
 		expect(child.rs.killedExplicitly).toBe(false);
 		expect(resolveRunningSession(child.sid)).not.toBeNull();
@@ -180,15 +204,31 @@ describe("a held child's ticks keep the parent's watchdogs quiet", () => {
 		expect(Date.now() - child.rs.lastActivityMs).toBeLessThan(150);
 	}, 30_000);
 
-	it("a spend-pace tick restarts the stalled-turn window; another key's tick does not", async () => {
-		const held = await spawnTicking(STATUS_KEY, { silenceTimeoutMs: 0 });
-		const heldBefore = held.rs.staleTimer;
-		expect(heldBefore).not.toBeNull();
-		expect(await waitFor(() => held.rs.staleTimer !== heldBefore, 5_000)).toBe(true);
+	it("the stalled-turn notice: an unheld child's wake is not restarted and says stalled; a held child's is restarted each tick", async () => {
+		watchStaleTimers();
+		try {
+			const unheld = await spawnTicking(STATUS_KEY, { silenceTimeoutMs: 0 });
+			const before = staleTimers.length;
+			const activityAt = unheld.rs.lastActivityMs;
+			await new Promise((r) => setTimeout(r, 500));
+			expect(unheld.rs.lastActivityMs).toBe(activityAt);
+			// No restart: the one window armed at spawn is still the child's, and it was never cleared.
+			expect(staleTimers.length).toBe(before);
+			expect(staleTimers.at(-1)!.cleared).toBe(false);
+			// Its wake, fired after five quiet minutes, calls the child stalled: the refresh status gave it no activity.
+			unheld.rs.lastActivityMs = Date.now() - STALE_MS;
+			staleTimers.at(-1)!.cb();
+			expect(unheld.delivered.join("\n")).toContain("[Subagent stalled]");
 
-		const other = await spawnTicking("something-else", { silenceTimeoutMs: 0 });
-		const otherBefore = other.rs.staleTimer;
-		await new Promise((r) => setTimeout(r, 500));
-		expect(other.rs.staleTimer).toBe(otherBefore);
+			const held = await spawnTicking(HOLD_STATUS_KEY, { silenceTimeoutMs: 0 });
+			const first = staleTimers.length;
+			expect(await waitFor(() => staleTimers.length >= first + 3, 5_000)).toBe(true);
+			// Each tick cleared the window before it and armed another; the latest is live.
+			expect(staleTimers.slice(first - 1, -1).every((t) => t.cleared)).toBe(true);
+			expect(staleTimers.at(-1)!.cleared).toBe(false);
+			expect(held.delivered.join("\n")).not.toContain("[Subagent stalled]");
+		} finally {
+			restoreTimers();
+		}
 	}, 30_000);
 });

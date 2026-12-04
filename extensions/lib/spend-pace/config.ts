@@ -4,8 +4,18 @@
  * percentages). The gate works in the usage page's percent: a window is 100.
  */
 
-/** The status-line key. The hold's tick on it is a held subagent's heartbeat to its parent. */
+/** The status-line key of the pace, written by the refresh. */
 export const STATUS_KEY = "spend-pace";
+
+/**
+ * The status-line key of a hold, written only by the hold's tick and cleared when the last
+ * hold ends. A held subagent's tick on it is its heartbeat to its parent: the refresh's key
+ * must not be one, or a hung child on any model would look alive.
+ */
+export const HOLD_STATUS_KEY = "spend-pace-hold";
+
+/** The longest lift: a duration over this is refused, so no lift disables the gate for good. */
+export const MAX_LIFT_MS = 7 * 86_400_000;
 
 /** The `pi.events` channel that posts a line to a chat room (a coupling with agent-chat's chat extension). */
 export const CHAT_POST_EVENT = "chat:post";

@@ -3,9 +3,9 @@
  * after its class's release delay. Time, sleep and randomness are injected; the
  * pace is read through `pace`, which never touches the network.
  */
-import { CLASSES, HOLD_POLL_MS, RELEASE_JITTER, WINDOW_PERCENT, type ClassName } from "./config.ts";
+import { CLASSES, HOLD_POLL_MS, RELEASE_JITTER, type ClassName } from "./config.ts";
 import { type ArmedPace, type Gate, gateFor, type Pace } from "./compose.ts";
-import { DAY_MS, utcDayStart, windowResetsAt } from "./pace.ts";
+import { DAY_MS, limitsFor, utcDayStart, windowResetsAt } from "./pace.ts";
 
 export interface HoldIo {
 	now(): number;
@@ -78,33 +78,35 @@ const hhmm = (ms: number) => `${new Date(ms).toISOString().slice(11, 16)} UTC`;
 /** What is over its limit, and when the limit stops holding: a window's reset, or the next UTC day. */
 function reason(t: HoldTick): { what: string; resumes: string } {
 	const { state, anchor } = t.pace;
-	const c = CLASSES[t.cls];
+	const limit = limitsFor(t.cls, state.allowance);
 	switch (t.why) {
 		case "day":
-			return {
-				what: `day ${state.todayUse}% of ${(state.allowance * c.dayFactor).toFixed(1)}%`,
-				resumes: hhmm(utcDayStart(t.now) + DAY_MS),
-			};
+			return { what: `day ${state.todayUse}% of ${limit.day.toFixed(1)}%`, resumes: hhmm(utcDayStart(t.now) + DAY_MS) };
 		case "rolling":
-			return { what: `5h ${state.usedRolling}% of ${WINDOW_PERCENT * c.capFraction}%`, resumes: hhmm(windowResetsAt("rolling", anchor)) };
+			return { what: `5h ${state.usedRolling}% of ${limit.rolling}%`, resumes: hhmm(windowResetsAt("rolling", anchor)) };
 		case "weekly":
-			return { what: `7d ${state.usedWeekly}% of ${WINDOW_PERCENT * c.capFraction}%`, resumes: hhmm(windowResetsAt("weekly", anchor)) };
+			return { what: `7d ${state.usedWeekly}% of ${limit.weekly}%`, resumes: hhmm(windowResetsAt("weekly", anchor)) };
 	}
 }
 
-/** The status line while held. The elapsed seconds change on every tick: a held child's heartbeat is this line. */
-export function holdText(t: HoldTick): string {
+/** The command a session runs on the owner's word. */
+const liftCommand = (bin: string) => `${bin} lift 6h --owner-event <the owner's event id>`;
+
+/**
+ * The hold's status line. The elapsed seconds change on every tick: this line is a held
+ * child's heartbeat, on HOLD_STATUS_KEY.
+ */
+export function holdText(t: HoldTick, bin: string): string {
 	const r = reason(t);
 	const waited = Math.round((t.now - t.since) / 1000);
-	return `held (${t.cls}): ${r.what} · resumes ~${r.resumes} · ${waited}s · lift: reply "lift 6h" to the owner notice`;
+	return `held (${t.cls}): ${r.what} · resumes ~${r.resumes} · ${waited}s · on the owner's word, run: ${liftCommand(bin)}`;
 }
 
 /** The one line a hold episode posts. The command is the lift's only door (owner O4). */
-export function holdNotice(t: HoldTick): string {
+export function holdNotice(t: HoldTick, bin: string): string {
 	const r = reason(t);
 	return (
 		`spend pace: ${t.cls} requests are held (${r.what}), resuming ~${r.resumes}. ` +
-		`Owner: reply "lift 6h" to lift. A session that hears it runs ` +
-		`~/Developer/pi-config/bin/spend-pace lift 6h --owner-event <the owner's event id>.`
+		`Owner: reply "lift 6h" to lift. A session that hears it runs ${liftCommand(bin)}.`
 	);
 }

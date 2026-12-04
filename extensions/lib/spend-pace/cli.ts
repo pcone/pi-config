@@ -4,16 +4,16 @@
  * gate calls, so the CLI and the gate cannot disagree.
  *
  *   status                                    the pace as the gate reads it
- *   lift <duration> --owner-event <event id>  hold nothing until then (30m, 6h, 1d)
+ *   lift <duration> --owner-event <event id>  hold nothing until then (30m, 6h, 1d; at most 7d)
  *   restore                                   remove the lift
  */
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { CLASSES, WINDOW_PERCENT, type ClassName } from "./config.ts";
+import { CLASSES, MAX_LIFT_MS, type ClassName } from "./config.ts";
 import { readAnchorHistory, storedAnchor } from "./anchor.ts";
 import { composePace } from "./compose.ts";
 import { impliedRates, planDollarsPerPercent } from "./calibrate.ts";
 import { Ledger } from "./ledger.ts";
+import { limitsFor } from "./pace.ts";
+import { latestEpisode } from "./notice.ts";
 import { clearLift, readLift, writeLift } from "./state.ts";
 
 export interface CliIo {
@@ -25,12 +25,14 @@ export interface CliIo {
 
 const UNITS: Record<string, number> = { m: 60_000, h: 3_600_000, d: 86_400_000 };
 
-/** `6h` to milliseconds. Throws on anything else: a lift's length is never guessed. */
+/** `6h` to milliseconds. Throws on anything else, or on a lift over MAX_LIFT_MS: a lift's length is never guessed. */
 export function parseDuration(text: string): number {
 	const m = /^(\d+)([mhd])$/.exec(text);
 	const n = m ? Number(m[1]) : 0;
 	if (!m || n <= 0) throw new Error(`a duration is a whole number and m, h or d, as 30m, 6h or 1d: got ${JSON.stringify(text)}`);
-	return n * UNITS[m[2]!]!;
+	const ms = n * UNITS[m[2]!]!;
+	if (!(ms <= MAX_LIFT_MS)) throw new Error(`a lift is at most ${MAX_LIFT_MS / UNITS.d!}d: got ${JSON.stringify(text)}`);
+	return ms;
 }
 
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -49,6 +51,7 @@ function lift(argv: string[], io: CliIo): number {
 		return 2;
 	}
 	const until = io.now + parseDuration(rest[0]!);
+	if (!Number.isSafeInteger(until)) throw new Error(`a lift of ${rest[0]} ends at no valid time`);
 	writeLift(io.dir, { until, ownerEvent: event, at: io.now });
 	io.out(`lifted until ${iso(until)} on ${event}`);
 	return 0;
@@ -57,7 +60,7 @@ function lift(argv: string[], io: CliIo): number {
 function status(io: CliIo): number {
 	const { dir, now, out } = io;
 	const read = storedAnchor(dir, now);
-	const pace = composePace(dir, now, read);
+	const pace = composePace(dir, now, read, true);
 	if (read.armed) {
 		const { anchor } = read;
 		out(`anchor: read ${iso(anchor.at)}, ${Math.round((now - anchor.at) / 1000)}s ago`);
@@ -72,8 +75,8 @@ function status(io: CliIo): number {
 		out("armed: yes");
 		out(`day: opened at ${pace.day.openPercent}%, ${pace.state.todayUse}% used today of ${pace.day.allowance.toFixed(2)}% allowed`);
 		for (const cls of Object.keys(CLASSES) as ClassName[]) {
-			const c = CLASSES[cls];
-			out(`limit ${cls}: day ${(pace.day.allowance * c.dayFactor).toFixed(2)}%, 5h and 7d ${WINDOW_PERCENT * c.capFraction}%, release delay ${c.releaseDelayMs / 1000}s`);
+			const limit = limitsFor(cls, pace.day.allowance);
+			out(`limit ${cls}: day ${limit.day.toFixed(2)}%, 5h ${limit.rolling}%, 7d ${limit.weekly}%, release delay ${CLASSES[cls].releaseDelayMs / 1000}s`);
 		}
 	} else {
 		out(`armed: no (${pace.why}); nothing is held`);
@@ -93,18 +96,10 @@ function status(io: CliIo): number {
 }
 
 function lastEpisode(dir: string, now: number): string {
-	let files: string[];
-	try {
-		files = readdirSync(join(dir, "episode"));
-	} catch (err) {
-		if ((err as NodeJS.ErrnoException).code === "ENOENT") return "none";
-		throw err;
-	}
-	const numbers = files.map((f) => /^(\d+)\.json$/.exec(f)?.[1]).filter((n): n is string => n !== undefined).map(Number);
-	if (numbers.length === 0) return "none";
-	const n = Math.max(...numbers);
-	const ep = JSON.parse(readFileSync(join(dir, "episode", `${n}.json`), "utf8")) as { startedAt: number; lastSeen: number };
-	return `#${n} began ${iso(ep.startedAt)}, last held ${Math.round((now - ep.lastSeen) / 1000)}s ago`;
+	const latest = latestEpisode(dir);
+	if (!latest) return "none";
+	const { n, episode } = latest;
+	return `#${n} began ${iso(episode.startedAt)}, last held ${Math.round((now - episode.lastSeen) / 1000)}s ago`;
 }
 
 /** Run one command. Returns the exit code. */

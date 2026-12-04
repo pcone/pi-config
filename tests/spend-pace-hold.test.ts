@@ -13,6 +13,10 @@ import { join } from "node:path";
 import {
 	dayKey,
 	HOLD_POLL_MS,
+	HOLD_STATUS_KEY,
+	latestEpisode,
+	spendPaceBin,
+	STATUS_KEY,
 	type HoldIo,
 	openDay,
 	touchEpisode,
@@ -168,7 +172,7 @@ async function settledWithin(p: Promise<unknown>, ms: number): Promise<boolean> 
 	return Promise.race([p.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), ms))]);
 }
 
-const statusTexts = (h: Harness) => h.statuses.filter((s) => s.key === "spend-pace").map((s) => s.text);
+const statusTexts = (h: Harness, key: string = HOLD_STATUS_KEY) => h.statuses.filter((s) => s.key === key).map((s) => s.text);
 
 describe("S3 admit: a request goes at once below its class's threshold and waits at it", () => {
 	it("seat: today's use 4 goes with no wait; 5 waits", async () => {
@@ -485,18 +489,20 @@ describe("S3 a fault in the gate admits the request and says so once", () => {
 });
 
 describe("S3 what a held session shows", () => {
-	it("every tick sets the status line to a different held text, with the reason and the lift", async () => {
+	it("every tick sets the hold's status to a different held text, with the reason and the command that lifts", async () => {
 		const s = await scene({ monthly: OPEN + 5 });
 		try {
 			const run = s.h.session.prompt("go", { source: "rpc" });
 			await s.clock.tick();
 			await s.clock.tick();
 			await s.clock.tick();
-			const held = statusTexts(s.h).filter((t): t is string => typeof t === "string" && t.startsWith("held"));
+			const held = statusTexts(s.h).filter((t): t is string => typeof t === "string");
 			expect(held.length).toBeGreaterThanOrEqual(3);
 			expect(new Set(held).size).toBe(held.length);
 			expect(held[0]).toContain("held (seat): day 5% of 5.0%");
-			expect(held[0]).toContain("lift:");
+			// The lift hint names the command a session runs on the owner's word, by the checkout's own path.
+			expect(held[0]).toContain(`run: ${join(import.meta.dir, "..", "bin", "spend-pace")} lift 6h --owner-event`);
+			expect(held[0]).not.toContain("notice");
 			s.reading({ monthly: OPEN });
 			await s.clock.tick();
 			await s.clock.tick();
@@ -506,20 +512,20 @@ describe("S3 what a held session shows", () => {
 		}
 	});
 
-	it("a refresh that starts while held does not overwrite the held text", async () => {
+	it("the pace status keeps its own key while held, and the hold's status is cleared when it ends", async () => {
 		const s = await scene({ monthly: OPEN + 5 });
 		try {
 			const run = s.h.session.prompt("go", { source: "rpc" });
 			await s.clock.asleep();
-			// Past 60 s the stored anchor is due a refresh: the next tick starts one beside the hold.
+			// A refresh in the middle of the hold writes the pace to its own key, not over the held text.
 			s.clock.setNow(s.base + 90_000);
 			await s.clock.tick();
 			await new Promise((r) => setTimeout(r, 150));
+			expect(statusTexts(s.h, STATUS_KEY).some((t) => typeof t === "string" && t.startsWith("held"))).toBe(false);
 			expect(String(statusTexts(s.h).at(-1))).toStartWith("held (seat)");
 			s.reading({ monthly: OPEN });
-			await s.clock.tick();
-			await s.clock.tick();
-			await run;
+			await finish(s.clock, run);
+			expect(statusTexts(s.h).at(-1)).toBeUndefined();
 		} finally {
 			await s.end();
 		}
@@ -542,6 +548,13 @@ describe("S3 the cache warmer stops while held", () => {
 });
 
 describe("S3 one notice per hold episode", () => {
+	it("latestEpisode finds nothing before a hold and the newest after", () => {
+		const dir = tempDir("spend-pace-episode-");
+		expect(latestEpisode(dir)).toBeUndefined();
+		touchEpisode(dir, 1_000);
+		expect(latestEpisode(dir)).toEqual({ n: 1, episode: { startedAt: 1_000, lastSeen: 1_000 } });
+	});
+
 	it("a hold of several ticks posts one line to #peers, with the lift; a new hold after the gap posts again", async () => {
 		const s = await scene({ monthly: OPEN + 5, texts: ["a", "b"] });
 		try {
@@ -552,7 +565,7 @@ describe("S3 one notice per hold episode", () => {
 			expect(s.posts.length).toBe(1);
 			expect(s.posts[0]).toStartWith("#peers: spend pace: seat requests are held (day 5% of 5.0%)");
 			expect(s.posts[0]).toContain('reply "lift 6h"');
-			expect(s.posts[0]).toContain("--owner-event");
+			expect(s.posts[0]).toContain(`${spendPaceBin()} lift 6h --owner-event`);
 			s.reading({ monthly: OPEN });
 			await s.clock.tick();
 			await s.clock.tick();
@@ -613,6 +626,7 @@ describe("S3 one notice per hold episode", () => {
 		// past the gap it is over, and the next hold begins another
 		expect(touchEpisode(dir, now + 60_000)).toBe(true);
 		expect(readdirSync(join(dir, "episode")).filter((f) => f.endsWith(".json")).sort()).toEqual(["1.json", "2.json"]);
+		expect(latestEpisode(dir)).toEqual({ n: 2, episode: { startedAt: now + 60_000, lastSeen: now + 60_000 } });
 		expect(existsSync(join(dir, "episode", "3.json"))).toBe(false);
 	});
 });

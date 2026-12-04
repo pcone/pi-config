@@ -4,7 +4,7 @@
  * real script to pin the entry. No network, no pi.
  */
 import { afterAll, describe, expect, it } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -86,6 +86,21 @@ describe("S4 lift: the owner's say-so is required", () => {
 	});
 });
 
+describe("S4 lift: a lift has a longest length", () => {
+	it("7d is the longest; anything over it is refused before anything is written", () => {
+		const dir = tempDir();
+		expect(run(dir, ["lift", "7d", "--owner-event", "$e"]).code).toBe(0);
+		expect(readLift(dir)?.until).toBe(NOW + 7 * 86_400_000);
+		const other = tempDir();
+		for (const over of ["8d", "169h", "10081m", "99999999999999999999d", `${"9".repeat(400)}d`]) {
+			const r = run(other, ["lift", over, "--owner-event", "$e"]);
+			expect(r.code).toBe(1);
+			expect(r.err.join("\n")).toContain("a lift is at most 7d");
+		}
+		expect(existsSync(join(other, "override.json"))).toBe(false);
+	});
+});
+
 describe("S4 lift: the override the gate reads", () => {
 	it("lift 6h records until, the owner event and when; a later lift replaces it", () => {
 		const dir = tempDir();
@@ -153,7 +168,7 @@ describe("S4 status", () => {
 		]);
 		expect(r.out[0]).toContain("30s ago");
 		expect(r.out.find((l) => l.startsWith("day:"))).toBe("day: opened at 52%, 0% used today of 4.00% allowed");
-		expect(r.out.find((l) => l.startsWith("limit seat"))).toBe("limit seat: day 5.00%, 5h and 7d 90%, release delay 15s");
+		expect(r.out.find((l) => l.startsWith("limit seat"))).toBe("limit seat: day 5.00%, 5h 90%, 7d 90%, release delay 15s");
 		expect(r.out.find((l) => l.startsWith("lift"))).toBe("lift: none");
 	});
 
@@ -167,6 +182,21 @@ describe("S4 status", () => {
 		expect(r.out).toContain("armed: no (no reading within 5 min); nothing is held");
 		expect(r.out.find((l) => l.startsWith("lift:"))).toContain("(expired)");
 		expect(r.out.find((l) => l.startsWith("episode:"))).toContain("#1 began");
+	});
+
+	it("reads only: it writes no file, not even the day's opening record", () => {
+		const dir = tempDir();
+		seed(dir, 52);
+		const files = () => readdirSync(dir, { recursive: true }).map(String).sort();
+		const before = files();
+		const r = run(dir, ["status"], NOW + 1000);
+		expect(r.out).toContain("day: opened at 52%, 0% used today of 4.00% allowed");
+		expect(files()).toEqual(before);
+		// The gate's own evaluation is what opens the day; status then shows that record.
+		composePace(dir, NOW + 1000, storedAnchor(dir, NOW + 1000));
+		expect(files()).not.toEqual(before);
+		seed(dir, 55, NOW + 2000);
+		expect(run(dir, ["status"], NOW + 3000).out).toContain("day: opened at 52%, 3% used today of 4.00% allowed");
 	});
 
 	it("with no anchor it says nothing is held and why", () => {

@@ -7,7 +7,7 @@
 import { type ClassName, OPENING_LOOKBACK_MS, WINDOW_PERCENT } from "./config.ts";
 import { type Anchor, type AnchorRead, readAnchorHistory, type UnarmedWhy } from "./anchor.ts";
 import { admit, dayAllowance, daysLeft, periodDays, type PaceState, utcDay, utcDayStart, type Verdict, windowPercent, windowResetsAt } from "./pace.ts";
-import { type DayOpen, openDay, readLift } from "./state.ts";
+import { type DayOpen, openDay, peekDay, readLift } from "./state.ts";
 
 export type Pace =
 	| { armed: true; anchor: Anchor; state: PaceState; day: DayOpen }
@@ -31,8 +31,12 @@ export function dayKey(dayStart: number, renewal: number): string {
 	return `${utcDay(dayStart)}-${renewal}`;
 }
 
-/** The pace at `now`. Writes the day's opening record on the day's first evaluation. */
-export function composePace(dir: string, now: number, read: AnchorRead): Pace {
+/**
+ * The pace at `now`. The gate's evaluation writes the day's opening record the first time it
+ * runs in a day. `peek` reads only: an unwritten opening is computed and not stored, so a
+ * report cannot become the evaluation that opens the day.
+ */
+export function composePace(dir: string, now: number, read: AnchorRead, peek = false): Pace {
 	if (!read.armed) return { armed: false, why: read.why };
 	const { anchor } = read;
 	const renewal = windowResetsAt("monthly", anchor);
@@ -40,7 +44,7 @@ export function composePace(dir: string, now: number, read: AnchorRead): Pace {
 	if (now >= renewal) return { armed: false, why: "reading predates the renewal" };
 	const dayStart = utcDayStart(now);
 	const monthly = windowPercent("monthly", anchor, now);
-	const day = openDay(dir, dayKey(dayStart, renewal), () => {
+	const opening = (): DayOpen => {
 		const openPercent = openingPercent(readAnchorHistory(dir), dayStart, renewal, anchor);
 		const allowance = dayAllowance({
 			periodDays: periodDays(renewal),
@@ -48,7 +52,9 @@ export function composePace(dir: string, now: number, read: AnchorRead): Pace {
 			remaining: WINDOW_PERCENT - openPercent,
 		});
 		return { openPercent, allowance };
-	}).value;
+	};
+	const key = dayKey(dayStart, renewal);
+	const day = peek ? (peekDay(dir, key) ?? opening()) : openDay(dir, key, opening).value;
 	const state: PaceState = {
 		allowance: day.allowance,
 		todayUse: monthly - day.openPercent,

@@ -95,12 +95,18 @@ export interface PaceState {
 
 export type Verdict = { go: true } | { go: false; why: "day" | "rolling" | "weekly" };
 
+/** The percent at which a request of class `cls` is held, for each condition. The one home of the thresholds. */
+export function limitsFor(cls: ClassName, allowance: number): { day: number; rolling: number; weekly: number } {
+	const c = CLASSES[cls];
+	return { day: allowance * c.dayFactor, rolling: WINDOW_PERCENT * c.capFraction, weekly: WINDOW_PERCENT * c.capFraction };
+}
+
 /** Whether a request of class `cls` may go now. Checks run in the order day, rolling, weekly. */
 export function admit(state: PaceState, cls: ClassName, now: number): Verdict {
 	if (state.liftedUntil !== undefined && now < state.liftedUntil) return { go: true };
-	const c = CLASSES[cls];
-	if (state.todayUse >= state.allowance * c.dayFactor) return { go: false, why: "day" };
-	if (state.usedRolling >= WINDOW_PERCENT * c.capFraction) return { go: false, why: "rolling" };
-	if (state.usedWeekly >= WINDOW_PERCENT * c.capFraction) return { go: false, why: "weekly" };
+	const limit = limitsFor(cls, state.allowance);
+	if (state.todayUse >= limit.day) return { go: false, why: "day" };
+	if (state.usedRolling >= limit.rolling) return { go: false, why: "rolling" };
+	if (state.usedWeekly >= limit.weekly) return { go: false, why: "weekly" };
 	return { go: true };
 }

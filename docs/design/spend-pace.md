@@ -31,9 +31,11 @@ The leading newline ends a crashed writer's fragment on its own line, so the fra
 
 **Rule.** Readings of the endpoint share one fetch per directory in a process. The footer and the extension are loaded as separate modules, so the shared state lives on `globalThis`. A reading up to 60 s old (`ANCHOR_REFRESH_MS`) is served from memory. A fetch in flight is awaited by every caller.
 
-**Rule.** Across processes the fetch runs under `fetch.lock`, created exclusively with the holder's pid. The holder fetches, stores the anchor and removes the lock. A process that finds the lock waits for it to clear (up to `LOCK_WAIT_POLLS` polls of `LOCK_POLL_MS`) and takes the stored anchor if it is fresh. A lock whose pid is dead is broken, and so is one whose pid was never written once it is `LOCK_UNWRITTEN_MS` (30 s) old. A reader that gets no fresh anchor from a peer counts as a failed reading for that cycle.
+**Rule.** Across processes the fetch runs under `fetch.lock`, created exclusively with the holder's pid. The holder fetches, stores the anchor and removes the lock. A process that finds the lock polls for it, up to `LOCK_WAIT_POLLS` polls of `LOCK_POLL_MS`, and tries to take it at each poll. A process that takes the lock reads the stored anchor first and uses it if it is fresh, so a peer's reading is not fetched twice. A reader that gets no lock and no fresh anchor from a peer within the polls counts as a failed reading for that cycle.
 
-Explanation: N sessions on one box would otherwise each fetch every minute. A lock with a pid needs no clock and no daemon, and a crashed holder cannot wedge it.
+**Rule.** A lock whose pid is dead is broken by the next process that tries it, a waiter included. A lock whose pid was never written is broken once it is `LOCK_UNWRITTEN_MS` (30 s) old. A live holder keeps the lock for as long as it fetches, which the fetch's own timeout bounds at about 5 s.
+
+Explanation: N sessions on one box would otherwise each fetch every minute. A lock with a pid needs no clock and no daemon. A holder that is alive and hung past the polls costs the waiters one failed reading, and they stay unarmed for that cycle.
 
 **Rule.** A complete reading (rolling, weekly and monthly all present) is stored as `anchor.json` and appended to `anchor-history.jsonl`. Only complete readings are stored.
 
@@ -68,7 +70,7 @@ The page reports whole percents, so today's use moves in steps of 1 and a fracti
 
 **Rule.** A request's class is `subagent` when `PI_SUBAGENT_DEPTH` is 1 or more. Otherwise it is `owner` when the input is typed (`source` interactive) or starts with `[owner, `, and `seat` otherwise. The class is set on input and held for the run. `agent_settled` resets it to `seat`.
 
-**Rule.** The class table is `CLASSES` in `config.ts`. A request is held when today's use passes `allowance × dayFactor`, or the rolling or weekly use passes 100 × `capFraction`.
+**Rule.** The class table is `CLASSES` in `config.ts`, and `limitsFor(class, allowance)` in `pace.ts` turns it into the three thresholds that `admit`, the hold's status text and `status` all read. A request is held when today's use passes `allowance × dayFactor`, or the rolling or weekly use passes 100 × `capFraction`.
 
 | class | dayFactor | capFraction | releaseDelay |
 | --- | --- | --- | --- |
@@ -90,9 +92,11 @@ The page reports whole percents, so today's use moves in steps of 1 and a fracti
 
 **Rule.** When the hold ends the request waits the class's `releaseDelayMs` plus up to `RELEASE_JITTER` (50%) of it at random, then goes. A request that was never held has no delay.
 
-**Rule.** While held the status line reads `held (<class>): <what is over> · resumes ~<time> · <seconds held>s · lift: ...`. It changes on every tick. A refresh does not overwrite it.
+**Rule.** While held, the status key `spend-pace-hold` (`HOLD_STATUS_KEY`) reads `held (<class>): <what is over> · resumes ~<time> · <seconds held>s · on the owner's word, run: <bin/spend-pace> lift 6h --owner-event <the owner's event id>`. It changes on every tick, and it is cleared when the last held request of the process ends. The pace refresh writes its own key, `spend-pace`, and never this one.
 
-**Rule.** The tick is the heartbeat of a held subagent. The parent counts a `setStatus` RPC event with key `spend-pace` as child activity (`isSpendPaceHeartbeat`, `extensions/subagent-async/index.ts`): it restarts the 30 minute silence timer's clock and the 5 minute stalled-turn window. Without it a day-long hold would be killed at 30 minutes.
+**Rule.** The tick on `spend-pace-hold` is the heartbeat of a held subagent, and no other status is. The parent counts a `setStatus` RPC event with that key as child activity (`isSpendPaceHeartbeat`, `extensions/subagent-async/index.ts`): it restarts the 30 minute silence timer's clock and the 5 minute stalled-turn window. Without it a day-long hold would be killed at 30 minutes.
+
+Explanation: every session writes `spend-pace` every minute. Were that key a heartbeat, a hung subagent on any model would never be stall-noticed or silence-killed. Only the hold writes `spend-pace-hold`, and only while it waits.
 
 **Rule.** `cache_warming_decision` answers `stop` while the process's class is held.
 
@@ -102,9 +106,9 @@ The page reports whole percents, so today's use moves in steps of 1 and a fracti
 
 **Rule.** A hold episode is a run of held ticks across all processes on the directory, with no gap over `EPISODE_GAP_MS` (15 s). Each episode is a file `episode/<n>.json`. A held process touches the latest episode, or publishes `n + 1` when the latest is past the gap. The process that publishes posts one line to `#peers`.
 
-**Rule.** The post is `pi.events.emit("chat:post", { to, text, done })`. The chat extension is to answer by calling `done()` (or `done(error)`). With no answer within `CHAT_POST_WAIT_MS` the hold goes on and an error notice says no chat extension took it. The listener is agent-chat's (`bin/sibling-couplings`).
+**Rule.** The post is `pi.events.emit("chat:post", { to, text, done })`. The chat extension is to answer by calling `done()` (or `done(error)`). With no answer within `CHAT_POST_WAIT_MS` the hold goes on and an error notice says no chat extension took it. The listener is carried by agent-chat `extensions/chat`: chat:post listener, vps-setup 2026-12-04 (`bin/sibling-couplings`). Until it lands, a hold posts nothing, and the status line is the only notice.
 
-**Rule.** The line names the class held, what is over its limit, when it resumes, the reply `lift 6h`, and the command a session runs on hearing it.
+**Rule.** The line names the class held, what is over its limit, when it resumes, the reply `lift 6h`, and the command a session runs on hearing it. The command's path is the `bin/spend-pace` of the checkout the extension loads from (`spendPaceBin`).
 
 Explanation: the lift goes through a session because the owner is on chat and only a session can run the CLI. The CLI cannot check an event id, so it records it.
 
@@ -116,7 +120,9 @@ Explanation: the lift goes through a session because the owner is on chat and on
 - `lift <duration> --owner-event <event id>` writes `override.json`. A duration is whole minutes, hours or days: `30m`, `6h`, `1d`. The event id is required and starts with `$`: it is the owner's chat event that asked for the lift. No agent lifts on its own say-so, and a dispatcher's message is not the owner's.
 - `restore` removes the lift.
 
-A lift ends at its `until`: the gate compares it, and the file may stay.
+A lift ends at its `until`: the gate compares it, and the file may stay. A lift is at most `MAX_LIFT_MS` (7d). A longer duration is refused before anything is written, so no lift disables the gate for good.
+
+**Rule.** `status` writes nothing. It evaluates with `composePace(…, peek = true)`: a day's opening that is not on record is computed and not stored, and only the gate's evaluation stores it.
 
 ## Unarmed
 
@@ -156,5 +162,5 @@ Pairs across a window reset, and pairs with no percent rise, are skipped.
 - A branch summary made by an extension is not recorded, since its model is unknown here.
 - A cache-warm entry is recorded at the next scan, one turn after its refresh.
 - Spend before the first logged day is not in any local ledger. The endpoint's percent carries it, so the armed pace does not depend on it.
-- The hold notice needs agent-chat's chat extension to answer `chat:post`. Until it does, a hold says so in an error notice and posts nothing.
+- The hold notice needs agent-chat's chat extension to answer `chat:post` (carrier: agent-chat `extensions/chat`: chat:post listener, vps-setup 2026-12-04). Until it does, a hold says so in an error notice and posts nothing.
 - `status` does not list the sessions held now: the episode file says only when a hold was last seen.

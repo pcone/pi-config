@@ -13,6 +13,7 @@ import {
 	anchorIsStale,
 	dayAllowance,
 	daysLeft,
+	limitsFor,
 	DAY_MS,
 	Ledger,
 	periodDays,
@@ -24,8 +25,11 @@ import {
 	refreshAnchor,
 	openDay,
 	windowPercent,
+	writeAnchor,
 	writeLift,
 } from "../extensions/lib/spend-pace/index.ts";
+
+import { childEnv } from "./helpers/subagent-env.ts";
 
 const LEDGER_MODULE = new URL("../extensions/lib/spend-pace/ledger.ts", import.meta.url).pathname;
 const STATE_MODULE = new URL("../extensions/lib/spend-pace/state.ts", import.meta.url).pathname;
@@ -247,6 +251,52 @@ describe("row 2c: a lock whose owner never wrote its pid", () => {
 	});
 });
 
+describe("row 2d: a waiter and the lock", () => {
+	/** A child that holds nothing: it only has a pid for a lock to name. */
+	function lockOwner() {
+		return Bun.spawn([process.execPath, "-e", "setInterval(() => {}, 1000)"], { env: childEnv(), stdout: "ignore", stderr: "ignore" });
+	}
+
+	it("a waiter whose holder dies while it waits breaks the lock and fetches at once", async () => {
+		const dir = tempDir();
+		const owner = lockOwner();
+		writeFileSync(join(dir, "fetch.lock"), String(owner.pid));
+		let fetches = 0;
+		const started = Date.now();
+		const read = refreshAnchor(dir, NOW, async () => {
+			fetches += 1;
+			return { ...FULL_USAGE };
+		});
+		await new Promise((r) => setTimeout(r, 300));
+		expect(fetches).toBe(0);
+		owner.kill();
+		await owner.exited;
+		expect(await read).toEqual({ armed: true, anchor: { ...FULL_USAGE, at: NOW } });
+		expect(fetches).toBe(1);
+		// The polls run 10 s; breaking the lock took one of them.
+		expect(Date.now() - started).toBeLessThan(5_000);
+	});
+
+	it("a process that takes the lock looks at the stored anchor first, and uses a peer's fresh one", async () => {
+		const dir = tempDir();
+		const owner = lockOwner();
+		writeFileSync(join(dir, "fetch.lock"), String(owner.pid));
+		let fetches = 0;
+		const read = refreshAnchor(dir, NOW, async () => {
+			fetches += 1;
+			return { ...FULL_USAGE, monthly: { percent: 99, resetsAtMs: RESETS } };
+		});
+		await new Promise((r) => setTimeout(r, 300));
+		// The peer stores its reading and lets go of the lock; the waiter then gets the lock.
+		writeAnchor(dir, { ...FULL_USAGE, at: NOW });
+		rmSync(join(dir, "fetch.lock"));
+		expect(await read).toEqual({ armed: true, anchor: { ...FULL_USAGE, at: NOW } });
+		expect(fetches).toBe(0);
+		owner.kill();
+		await owner.exited;
+	});
+});
+
 describe("row 3: admit, in percent", () => {
 	const base: PaceState = { allowance: 4, todayUse: 0, usedRolling: 0, usedWeekly: 0 };
 
@@ -276,6 +326,19 @@ describe("row 3: admit, in percent", () => {
 			expect(admit({ ...base, usedRolling: at }, cls, NOW)).toEqual({ go: false, why: "rolling" });
 			expect(admit({ ...base, usedWeekly: at - 1 }, cls, NOW).go).toBe(true);
 			expect(admit({ ...base, usedWeekly: at }, cls, NOW)).toEqual({ go: false, why: "weekly" });
+		}
+	});
+
+	it("limitsFor is the one home of the thresholds: admit holds at exactly those numbers", () => {
+		expect(limitsFor("seat", 4)).toEqual({ day: 5, rolling: 90, weekly: 90 });
+		expect(limitsFor("subagent", 4)).toEqual({ day: 4, rolling: 80, weekly: 80 });
+		expect(limitsFor("owner", 4)).toEqual({ day: 6, rolling: 97, weekly: 97 });
+		for (const cls of ["subagent", "seat", "owner"] as const) {
+			const l = limitsFor(cls, 3.7);
+			expect(admit({ ...base, allowance: 3.7, todayUse: l.day }, cls, NOW)).toEqual({ go: false, why: "day" });
+			expect(admit({ ...base, allowance: 3.7, todayUse: l.day - 0.01 }, cls, NOW).go).toBe(true);
+			expect(admit({ ...base, usedRolling: l.rolling }, cls, NOW)).toEqual({ go: false, why: "rolling" });
+			expect(admit({ ...base, usedWeekly: l.weekly }, cls, NOW)).toEqual({ go: false, why: "weekly" });
 		}
 	});
 

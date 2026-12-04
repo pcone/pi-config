@@ -4,7 +4,7 @@
  * calibration print. No network: the global fetch is stubbed per row.
  */
 import { afterAll, describe, expect, it } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -140,6 +140,16 @@ describe("S3 composition: percent units, and the day's opening record", () => {
 		const later = composePace(dir, NOW + 61_000, next);
 		expect(later.armed && later.day.allowance).toBeCloseTo(4.0, 6);
 		expect(later.armed && later.state.todayUse).toBe(2);
+	});
+
+	it("a peek computes the day's opening and stores nothing; the gate's evaluation then stores it", async () => {
+		const dir = tempDir();
+		const read = await refreshAnchor(dir, NOW - 30_000, async () => usage(52));
+		const peeked = composePace(dir, NOW, read, true);
+		expect(peeked.armed && peeked.day).toEqual({ openPercent: 52, allowance: expect.closeTo(4.0, 6) });
+		expect(existsSync(join(dir, "day-open"))).toBe(false);
+		composePace(dir, NOW, read);
+		expect(existsSync(join(dir, "day-open", `2026-12-04-${RESETS}.json`))).toBe(true);
 	});
 
 	it("the ledger plays no part: spend recorded after the reading moves nothing", async () => {

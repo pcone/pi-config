@@ -3,7 +3,8 @@
  * the modules below take their directory and clock as arguments.
  */
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 export * from "./config.ts";
 export * from "./pace.ts";
@@ -21,4 +22,9 @@ export * from "./cli.ts";
 /** `$SPEND_PACE_DIR`, else `~/.cache/spend-pace`. */
 export function spendPaceDir(): string {
 	return process.env.SPEND_PACE_DIR ?? join(homedir(), ".cache", "spend-pace");
+}
+
+/** The `bin/spend-pace` of the checkout this module is loaded from. */
+export function spendPaceBin(): string {
+	return join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "bin", "spend-pace");
 }
