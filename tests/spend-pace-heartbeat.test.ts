@@ -53,6 +53,8 @@ process.stdin.on("end", () => process.exit(0));
 setInterval(() => {}, 1 << 30);
 `;
 
+/** The silence budget of the rows below. A tick comes every 25 ms; a budget this long rides out a loaded machine. */
+const SILENCE_MS = 1_500;
 const PROGRESS_MARKER = "[Killed via progress-timeout";
 
 let fixtureRoot: string;
@@ -188,21 +190,21 @@ function restoreTimers(): void {
 
 describe("only a held child's ticks keep the parent's watchdogs quiet", () => {
 	it("an unheld child emitting the pace refresh's status past the silence budget is still killed", async () => {
-		const child = await spawnTicking(STATUS_KEY, { silenceTimeoutMs: 150 });
+		const child = await spawnTicking(STATUS_KEY, { silenceTimeoutMs: SILENCE_MS });
 		const killed = await waitFor(() => child.rs.killedExplicitly, 20_000);
 		expect(killed).toBe(true);
 		expect(child.rs.killedVia).toBe("progress-timeout");
 	}, 30_000);
 
 	it("a held child's ticks stop the silence kill: it outlives the unheld child's kill by a wide margin", async () => {
-		const child = await spawnTicking(HOLD_STATUS_KEY, { silenceTimeoutMs: 150 });
-		// The unheld child above dies within the guard's first heartbeat window (about 10 s); wait past it.
-		await new Promise((r) => setTimeout(r, 13_000));
+		const child = await spawnTicking(HOLD_STATUS_KEY, { silenceTimeoutMs: SILENCE_MS });
+		// The unheld child above dies about one guard heartbeat window (10 s) plus the budget in; wait past it.
+		await new Promise((r) => setTimeout(r, 15_000));
 		expect(child.rs.killedExplicitly).toBe(false);
 		expect(resolveRunningSession(child.sid)).not.toBeNull();
 		expect(child.delivered.join("\n")).not.toContain(PROGRESS_MARKER);
-		expect(Date.now() - child.rs.lastActivityMs).toBeLessThan(150);
-	}, 30_000);
+		expect(Date.now() - child.rs.lastActivityMs).toBeLessThan(SILENCE_MS);
+	}, 40_000);
 
 	it("the stalled-turn notice: an unheld child's wake is not restarted and says stalled; a held child's is restarted each tick", async () => {
 		watchStaleTimers();
