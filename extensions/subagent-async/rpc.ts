@@ -123,6 +123,9 @@ interface RpcEvent {
 	errorMessage?: string;
 	success?: boolean;
 	finalError?: string;
+	// extension_ui_request payload
+	method?: string;
+	statusKey?: string;
 }
 
 /**

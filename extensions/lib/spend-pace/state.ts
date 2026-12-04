@@ -3,8 +3,9 @@
  * owner's lift. Each is written whole, then published, so a reader never sees a
  * partial file.
  */
-import { linkSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
+import { publishNew, replaceFile } from "./files.ts";
 
 export interface DayOpen {
 	/** Monthly percent used when the day opened. */
@@ -36,17 +37,8 @@ export function openDay(dir: string, day: string, compute: () => DayOpen): { val
 	} catch (err) {
 		if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
 	}
-	const tmp = `${file}.${process.pid}.tmp`;
-	writeFileSync(tmp, JSON.stringify(compute()));
-	try {
-		linkSync(tmp, file);
-		return { value: readDayOpen(file), won: true };
-	} catch (err) {
-		if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
-		return { value: readDayOpen(file), won: false };
-	} finally {
-		unlinkSync(tmp);
-	}
+	const won = publishNew(file, JSON.stringify(compute()));
+	return { value: readDayOpen(file), won };
 }
 
 /** The owner's lift (`override.json`): in force until `until`, on the owner's say-so `ownerEvent`. */
@@ -76,12 +68,10 @@ export function readLift(dir: string): Lift | undefined {
 	return { until: v.until, ownerEvent: v.ownerEvent, at: v.at };
 }
 
-/** Record a lift, replacing any earlier one. Written whole, then renamed into place. */
+/** Record a lift, replacing any earlier one. */
 export function writeLift(dir: string, lift: Lift): void {
 	mkdirSync(dir, { recursive: true });
-	const tmp = `${liftPath(dir)}.${process.pid}.tmp`;
-	writeFileSync(tmp, JSON.stringify(lift));
-	renameSync(tmp, liftPath(dir));
+	replaceFile(liftPath(dir), JSON.stringify(lift));
 }
 
 /** Remove the lift. Returns whether one was on record. */

@@ -58,6 +58,7 @@ import {
 	detach,
 	eventCountsAsActivity,
 	extractFilesFromArgs,
+	isSpendPaceHeartbeat,
 	formatToolAction,
 	getPiInvocation,
 	getParentTrackerKey,
@@ -440,8 +441,10 @@ export async function spawnSubagent(
 		// One classifier for every raw event type that proves the child is
 		// alive — tool lifecycle, streaming tool output, LLM-call streaming,
 		// provider retries. Cheap enough to run on every event.
-		if (eventCountsAsActivity(event.type)) {
+		if (eventCountsAsActivity(event)) {
 			bumpActivity(rs);
+			// A held child completes no turn, so the stalled-turn wake would fire on it: its tick restarts that window too.
+			if (isSpendPaceHeartbeat(event)) bumpStaleWatchdog(pi, rs);
 		}
 
 		// Provider retry lifecycle: log it (also activity via the classifier

@@ -4,19 +4,14 @@
  * gate does not read it. An unarmed state is returned here and never inferred
  * from a missing field.
  */
-import { OPENING_LOOKBACK_MS, WINDOW_PERCENT } from "./config.ts";
+import { type ClassName, OPENING_LOOKBACK_MS, WINDOW_PERCENT } from "./config.ts";
 import { type Anchor, type AnchorRead, readAnchorHistory, type UnarmedWhy } from "./anchor.ts";
-import { dayAllowance, daysLeft, periodDays, type PaceState, utcDay, utcDayStart, windowPercent } from "./pace.ts";
+import { admit, dayAllowance, daysLeft, periodDays, type PaceState, utcDay, utcDayStart, type Verdict, windowPercent, windowResetsAt } from "./pace.ts";
 import { type DayOpen, openDay, readLift } from "./state.ts";
 
 export type Pace =
 	| { armed: true; anchor: Anchor; state: PaceState; day: DayOpen }
 	| { armed: false; why: UnarmedWhy };
-
-function monthlyRenewal(anchor: Anchor): number {
-	if (!anchor.monthly) throw new Error("spend pace: anchor has no monthly window");
-	return anchor.monthly.resetsAtMs;
-}
 
 /**
  * The monthly percent when the day opened: the last reading in the hour before the
@@ -27,11 +22,12 @@ function openingPercent(history: Anchor[], dayStart: number, renewal: number, cu
 	const period = history.filter((a) => a.monthly?.resetsAtMs === renewal);
 	const before = period.filter((a) => a.at <= dayStart && dayStart - a.at <= OPENING_LOOKBACK_MS).at(-1);
 	const chosen = before ?? period.find((a) => a.at > dayStart) ?? current;
-	return chosen.monthly!.percent;
+	if (!chosen.monthly) throw new Error("spend pace: the opening reading has no monthly window");
+	return chosen.monthly.percent;
 }
 
 /** The key of a day's opening record: the UTC day and the billing period it falls in. */
-function dayKey(dayStart: number, renewal: number): string {
+export function dayKey(dayStart: number, renewal: number): string {
 	return `${utcDay(dayStart)}-${renewal}`;
 }
 
@@ -39,7 +35,7 @@ function dayKey(dayStart: number, renewal: number): string {
 export function composePace(dir: string, now: number, read: AnchorRead): Pace {
 	if (!read.armed) return { armed: false, why: read.why };
 	const { anchor } = read;
-	const renewal = monthlyRenewal(anchor);
+	const renewal = windowResetsAt("monthly", anchor);
 	// A reading from before the renewal says nothing of the new period; the next refresh does.
 	if (now >= renewal) return { armed: false, why: "reading predates the renewal" };
 	const dayStart = utcDayStart(now);
@@ -61,6 +57,21 @@ export function composePace(dir: string, now: number, read: AnchorRead): Pace {
 		liftedUntil: readLift(dir)?.until,
 	};
 	return { armed: true, anchor, state, day };
+}
+
+export type ArmedPace = Extract<Pace, { armed: true }>;
+
+/** The gate's one answer: the request goes, or waits and `why`. */
+export type Gate = { held: false } | { held: true; why: Extract<Verdict, { go: false }>["why"]; pace: ArmedPace };
+
+/**
+ * Whether a request of class `cls` waits. An unarmed pace never holds: the owner ruled
+ * that no reading means no hold, said loudly (O3). Every gate asks here.
+ */
+export function gateFor(pace: Pace, cls: ClassName, now: number): Gate {
+	if (!pace.armed) return { held: false };
+	const v = admit(pace.state, cls, now);
+	return v.go ? { held: false } : { held: true, why: v.why, pace };
 }
 
 /** The status-line text: `day x%/y% · 5h x% · 7d x%`, or `pace: unarmed (why)`. */

@@ -74,6 +74,13 @@ export function windowPercent(name: WindowName, anchor: Anchor, now: number): nu
 	return now < w.resetsAtMs ? w.percent : 0;
 }
 
+/** When a window next resets, by the anchor's reading. */
+export function windowResetsAt(name: WindowName, anchor: Anchor): number {
+	const w = anchor[name];
+	if (!w) throw new Error(`spend pace: anchor has no ${name} window`);
+	return w.resetsAtMs;
+}
+
 /** Everything `admit` reads, in percent. */
 export interface PaceState {
 	/** The day's allowance, percent of the month. */

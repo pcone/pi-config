@@ -1,6 +1,6 @@
 # Spend pace
 
-Status: measure only. The extension records spend and shows the pace. Nothing waits or is refused. Decision: `decisions/external-tools/017-spend-pace-measurement.md`.
+Status: the extension records spend, shows the pace and holds opencode-go requests that pass it. Decision: `decisions/external-tools/017-spend-pace-measurement.md`.
 
 Normative statements are marked **Rule**. Other text explains a rule.
 
@@ -76,21 +76,62 @@ The page reports whole percents, so today's use moves in steps of 1 and a fracti
 | seat | 1.25 | 0.90 | 15 s |
 | owner | 1.5 | 0.97 | 0 |
 
-**Rule.** An owner lift (`override.json`, field `until`) overrides every condition until that time. S4 writes it.
+**Rule.** An owner lift (`override.json`: `until`, `ownerEvent`, `at`) overrides every condition until `until`. `bin/spend-pace lift` writes it (§ Owner surface).
+
+## The hold
+
+**Rule.** The extension holds in `before_provider_request`, for requests whose `ctx.model.provider` is `opencode-go`. Other providers pass untouched. Compaction does not go through this hook and is not held: a session at its context limit that cannot compact is stuck.
+
+**Rule.** The hook reads the pace from the stored anchor (`storedAnchor`) and never awaits the network. A missing or stale anchor starts a refresh beside the read. The refresh shares one fetch across processes (§ Readings and the anchor).
+
+**Rule.** `gateFor(pace, class, now)` is the one answer: not held, or held and why (`day`, `rolling`, `weekly`). An unarmed pace is not held.
+
+**Rule.** A held request waits and re-evaluates every `HOLD_POLL_MS` (5 s). It waits on `ctx.signal`: a cancelled turn ends the hold at once and the request fails as aborted through the provider's own path. A held request completes no turn and records no spend.
+
+**Rule.** When the hold ends the request waits the class's `releaseDelayMs` plus up to `RELEASE_JITTER` (50%) of it at random, then goes. A request that was never held has no delay.
+
+**Rule.** While held the status line reads `held (<class>): <what is over> · resumes ~<time> · <seconds held>s · lift: ...`. It changes on every tick. A refresh does not overwrite it.
+
+**Rule.** The tick is the heartbeat of a held subagent. The parent counts a `setStatus` RPC event with key `spend-pace` as child activity (`isSpendPaceHeartbeat`, `extensions/subagent-async/index.ts`): it restarts the 30 minute silence timer's clock and the 5 minute stalled-turn window. Without it a day-long hold would be killed at 30 minutes.
+
+**Rule.** `cache_warming_decision` answers `stop` while the process's class is held.
+
+**Rule.** A fault in the gate (a corrupt state file, say) admits the request and is reported once, as an error notice, for each run of the same message. The refresh and the gate share that run: while either fails on one cause, neither repeats it.
+
+### Hold notice
+
+**Rule.** A hold episode is a run of held ticks across all processes on the directory, with no gap over `EPISODE_GAP_MS` (15 s). Each episode is a file `episode/<n>.json`. A held process touches the latest episode, or publishes `n + 1` when the latest is past the gap. The process that publishes posts one line to `#peers`.
+
+**Rule.** The post is `pi.events.emit("chat:post", { to, text, done })`. The chat extension is to answer by calling `done()` (or `done(error)`). With no answer within `CHAT_POST_WAIT_MS` the hold goes on and an error notice says no chat extension took it. The listener is agent-chat's (`bin/sibling-couplings`).
+
+**Rule.** The line names the class held, what is over its limit, when it resumes, the reply `lift 6h`, and the command a session runs on hearing it.
+
+Explanation: the lift goes through a session because the owner is on chat and only a session can run the CLI. The CLI cannot check an event id, so it records it.
+
+## Owner surface
+
+**Rule.** `bin/spend-pace` runs the commands of `extensions/lib/spend-pace/cli.ts` over the same core as the gate.
+
+- `status` prints the stored anchor and its age, the three windows, whether the pace is armed, the day's opening, use and allowance, each class's limits, the lift, the latest hold episode, and the implied dollars per percent next to the plan's.
+- `lift <duration> --owner-event <event id>` writes `override.json`. A duration is whole minutes, hours or days: `30m`, `6h`, `1d`. The event id is required and starts with `$`: it is the owner's chat event that asked for the lift. No agent lifts on its own say-so, and a dispatcher's message is not the owner's.
+- `restore` removes the lift.
+
+A lift ends at its `until`: the gate compares it, and the file may stay.
 
 ## Unarmed
 
-**Rule.** The gate's anchor is read in this order, and the first matching line decides:
+**Rule.** The gate reads the stored anchor. It is armed when the anchor is at most 5 min old (`ANCHOR_MAX_AGE_MS`) and its monthly window has not reset. Otherwise it is unarmed, with a cause: `never fetched`, `no reading within 5 min`, or `reading predates the renewal`. An unarmed gate holds nothing.
 
-1. No API key for `opencode-go`: unarmed, `no API key`. A stored anchor is not used.
+**Rule.** The refresh path reads in this order, and the first matching line decides:
+
+1. No API key for `opencode-go`: unarmed, `no API key`.
 2. The stored anchor is at most 60 s old: armed with it. No fetch.
 3. The reading is complete: armed with it, and stored.
-4. The stored anchor is at most 5 min old (`ANCHOR_MAX_AGE_MS`): armed with it.
+4. The stored anchor is at most 5 min old: armed with it.
 5. The reading is partial: unarmed, `incomplete reading`.
-6. The reading failed and a stored anchor exists: unarmed, `no reading within 5 min`.
-7. The reading failed and no stored anchor exists: unarmed, `never fetched`.
+6. Otherwise the stored anchor's own cause.
 
-**Rule.** Unarmed holds nothing. The status line shows `pace: unarmed (<cause>)`, and a notice is shown once per episode of one cause.
+**Rule.** The status line shows `pace: unarmed (<cause>)` for an unarmed refresh, and a notice is shown once per episode of one cause.
 
 **Rule.** The footer's Go row is separate from the gate's anchor:
 
@@ -98,7 +139,7 @@ The page reports whole percents, so today's use moves in steps of 1 and a fracti
 - a stored anchor at most 60 s old: its row, with no fetch;
 - otherwise the latest reading's row. A partial reading shows the windows it has. A failed reading keeps the last row.
 
-Explanation: the owner chose fail-open over a hold on an outage (owner O3, 2026-12-04). The provider's own caps still apply. The footer keeps showing what the endpoint reported, as it did before the gate existed.
+Explanation: the owner chose fail-open over a hold on an outage (owner O3, 2026-12-04). The provider's own caps still apply. The footer keeps showing what the endpoint reported, as it did before the gate existed. The gate does not need the key: it reads the anchor a peer stored.
 
 ## Calibration
 
@@ -106,7 +147,7 @@ Explanation: the owner chose fail-open over a hold on an outage (owner O3, 2026-
 
 Pairs across a window reset, and pairs with no percent rise, are skipped.
 
-No command prints this yet. A one-off script reads `anchor-history.jsonl` and the ledger, and calls `impliedRates`. 
+`spend-pace status` prints it from `anchor-history.jsonl` and the ledger.
 
 ## Open points
 
@@ -115,3 +156,5 @@ No command prints this yet. A one-off script reads `anchor-history.jsonl` and th
 - A branch summary made by an extension is not recorded, since its model is unknown here.
 - A cache-warm entry is recorded at the next scan, one turn after its refresh.
 - Spend before the first logged day is not in any local ledger. The endpoint's percent carries it, so the armed pace does not depend on it.
+- The hold notice needs agent-chat's chat extension to answer `chat:post`. Until it does, a hold says so in an error notice and posts nothing.
+- `status` does not list the sessions held now: the episode file says only when a hold was last seen.

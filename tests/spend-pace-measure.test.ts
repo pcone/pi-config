@@ -7,205 +7,28 @@
  * concurrency row spawns `bun -e` children, never pi.
  */
 import { afterAll, describe, expect, it } from "bun:test";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai";
-// Compaction runs on pi-ai's global API registry; the faux API is registered there for the session.
-import { registerApiProvider, unregisterApiProviders } from "../node_modules/@earendil-works/pi-ai/dist/compat.js";
-import {
-	createAgentSession,
-	DefaultResourceLoader,
-	ModelRuntime,
-	SessionManager,
-	SettingsManager,
-	type AgentSession,
-} from "@earendil-works/pi-coding-agent";
 import { FLEET_COMPACTION_EVENT } from "../extensions/lib/fleet-model.ts";
 import { childEnv, scrubSubagentEnv, setEnvForRow } from "./helpers/subagent-env.ts";
-import { disposeSessionLikeTheRuntime } from "./helpers/session-teardown.ts";
+import {
+	GO,
+	GO_MODEL,
+	OTHER,
+	readRows,
+	removeTempDirs,
+	startSession,
+	tempDir,
+	withinMs,
+} from "./helpers/spend-pace-session.ts";
 
-const EXTENSION = join(import.meta.dir, "..", "extensions", "spend-pace.ts");
-const COMPACTION_MODEL = join(import.meta.dir, "..", "extensions", "compaction-model.ts");
-const PRICER = join(import.meta.dir, "helpers", "faux-priced.ts");
 const LEDGER_MODULE = join(import.meta.dir, "..", "extensions", "lib", "spend-pace", "ledger.ts");
-const GO = "opencode-go";
-const GO_MODEL = "deepseek-v4.1-flash";
-const OTHER = "faux-other";
 
 // `.env.test` sets PI_SUBAGENT_DEPTH=1 for every run; these rows need the root session.
 const restoreEnv = scrubSubagentEnv();
 afterAll(restoreEnv);
+afterAll(removeTempDirs);
 
-const roots: string[] = [];
-function tempDir(prefix: string): string {
-	const dir = mkdtempSync(join(tmpdir(), prefix));
-	roots.push(dir);
-	return dir;
-}
-afterAll(() => {
-	for (const dir of roots) rmSync(dir, { recursive: true, force: true });
-});
-
-interface Row {
-	t: number;
-	sid: string;
-	cls: string;
-	model: string;
-	cost: number;
-	kind: string;
-}
-
-/** Every ledger row in `dir`, read straight from the segments. */
-function readRows(dir: string): Row[] {
-	const ledger = join(dir, "ledger");
-	if (!existsSync(ledger)) return [];
-	return readdirSync(ledger)
-		.flatMap((file) => readFileSync(join(ledger, file), "utf8").split("\n"))
-		.filter((line) => line.trim() !== "")
-		.map((line) => JSON.parse(line) as Row);
-}
-
-/** A complete usage reading in the endpoint's JSON shape. */
-const USAGE_PAYLOAD = {
-	usage: {
-		rolling: { status: "ok", percent: 1, resetsAt: "2026-12-04T15:00:00.000Z" },
-		weekly: { status: "ok", percent: 17, resetsAt: "2026-12-10T00:00:00.000Z" },
-		monthly: { status: "ok", percent: 52, resetsAt: "2026-12-16T21:19:11.000Z" },
-	},
-};
-
-/** Route the usage endpoint; a hang never answers. Installed for one session; the returned restore puts fetch back. */
-function stubUsageFetch(hang: boolean): () => void {
-	const real = globalThis.fetch;
-	globalThis.fetch = (async (input: string | URL | Request) => {
-		const url = String(input instanceof Request ? input.url : input);
-		if (!url.includes("/zen/go/v1/usage")) throw new Error(`test: unexpected fetch ${url}`);
-		if (hang) return new Promise<Response>(() => {});
-		return new Response(JSON.stringify(USAGE_PAYLOAD), { status: 200 });
-	}) as typeof fetch;
-	return () => {
-		globalThis.fetch = real;
-	};
-}
-
-/** Resolve with `p`, or reject after `ms`: a hook that waits on the network fails the row, not the run. */
-function withinMs<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
-	let timer: ReturnType<typeof setTimeout> | undefined;
-	const deadline = new Promise<never>((_, reject) => {
-		timer = setTimeout(() => reject(new Error(`${what} did not return within ${ms} ms`)), ms);
-	});
-	return Promise.race([p, deadline]).finally(() => clearTimeout(timer));
-}
-
-interface Notice {
-	level: string;
-	text: string;
-}
-
-interface Harness {
-	session: AgentSession;
-	notes: Notice[];
-	statuses: { key: string; text: string | undefined }[];
-	dispose(): Promise<void>;
-}
-
-/** A UI stub that records notifications and status updates. Other UI methods are no-ops. */
-function stubUI(notes: Notice[], statuses: { key: string; text: string | undefined }[]): any {
-	const recorder = {
-		notify(text: string, level: string = "info") {
-			notes.push({ level, text });
-		},
-		setStatus(key: string, text: string | undefined) {
-			statuses.push({ key, text });
-		},
-	};
-	return new Proxy(recorder, {
-		get: (target: any, prop) => (prop in target ? target[prop] : () => undefined),
-	});
-}
-
-interface SessionOptions {
-	settings?: Record<string, unknown>;
-	/** Load tests/helpers/faux-priced.ts's prices and compaction-model.ts, in that order, before the extension. */
-	compactionModel?: boolean;
-	/** The usage endpoint never answers. */
-	hangUsage?: boolean;
-}
-
-/**
- * A root pi session on a faux `provider`/`modelId`. `texts` are the scripted replies in
- * order; `costs` the dollars each finalized assistant message is priced at, in order.
- */
-async function startSession(
-	provider: string,
-	modelId: string,
-	texts: string[],
-	costs: number[],
-	options: SessionOptions = {},
-): Promise<Harness> {
-	const agentDir = tempDir("spend-pace-agent-");
-	const cwd = tempDir("spend-pace-cwd-");
-	const restoreFetch = stubUsageFetch(options.hangUsage === true);
-
-	const handle = fauxProvider({ provider, models: [{ id: modelId, reasoning: false }] });
-	handle.setResponses(texts.map((t) => fauxAssistantMessage(t)));
-	const modelRuntime = await ModelRuntime.create({
-		authPath: join(agentDir, "auth.json"),
-		modelsPath: join(agentDir, "models.json"),
-	});
-	// The faux provider declares a fake API key, so the extension's usage refresh runs (against the stub).
-	const keyed = { ...handle.provider, auth: { apiKey: { name: "test key", resolve: async () => ({ auth: { apiKey: "test-key" } }) } } };
-	modelRuntime.registerNativeProvider(keyed as typeof handle.provider);
-	const apiId = (handle as unknown as { api: string }).api;
-	registerApiProvider({
-		api: apiId,
-		stream: (handle.provider as any).stream,
-		streamSimple: (handle.provider as any).streamSimple,
-	} as any, apiId);
-	const model = modelRuntime.getModel(provider, modelId);
-	if (!model) throw new Error(`faux model ${provider}/${modelId} not registered`);
-	(globalThis as { __fauxCosts?: number[] }).__fauxCosts = [...costs];
-	const settingsManager = SettingsManager.inMemory(options.settings ?? {});
-	const extensions = [PRICER, ...(options.compactionModel ? [COMPACTION_MODEL] : []), EXTENSION];
-	const loader = new DefaultResourceLoader({
-		cwd,
-		agentDir,
-		additionalExtensionPaths: extensions,
-		noSkills: true,
-		noThemes: true,
-		noPromptTemplates: true,
-		noContextFiles: true,
-		settingsManager,
-	});
-	await loader.reload();
-	const created = await createAgentSession({
-		cwd,
-		model,
-		thinkingLevel: "off",
-		modelRuntime,
-		resourceLoader: loader,
-		tools: [],
-		sessionManager: SessionManager.inMemory(cwd),
-		settingsManager,
-	});
-	const notes: Notice[] = [];
-	const statuses: { key: string; text: string | undefined }[] = [];
-	await created.session.bindExtensions({ uiContext: stubUI(notes, statuses), mode: "tui" });
-	return {
-		session: created.session,
-		notes,
-		statuses,
-		async dispose() {
-			try {
-				await disposeSessionLikeTheRuntime(created.session);
-			} finally {
-				unregisterApiProviders(apiId);
-				restoreFetch();
-			}
-		},
-	};
-}
 
 describe("S2 row 1: a turn records its cost once, as seat", () => {
 	it("one opencode-go turn priced 0.01 appends one ledger row of 0.01, class seat", async () => {

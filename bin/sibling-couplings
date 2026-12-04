@@ -3,3 +3,4 @@
 extensions/chat/index.ts  loaded by settings.json as a pi extension
 extensions/owner-asks/index.ts  loaded by settings.json as a pi extension
 apps/chatd/protocol.ts  the "[owner, " mail label that extensions/spend-pace.ts reads as owner-facing (mailLabel)
+extensions/chat/index.ts  must answer the pi.events "chat:post" event ({ to, text, done }) that extensions/spend-pace.ts emits for the hold notice; until it does, the hold reports that no chat extension took it

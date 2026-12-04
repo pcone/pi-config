@@ -9,9 +9,10 @@
  * to `anchor-history.jsonl`. Its percents are the level of each window; the ledger
  * adds what came after.
  */
-import { appendFileSync, mkdirSync, openSync, closeSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { GoUsage } from "../quota.ts";
+import { replaceFile } from "./files.ts";
 import { ANCHOR_MAX_AGE_MS, ANCHOR_REFRESH_MS, LOCK_POLL_MS, LOCK_WAIT_POLLS } from "./config.ts";
 
 export type Anchor = GoUsage & { at: number };
@@ -186,10 +187,7 @@ function persistAnchor(dir: string, anchor: Anchor): void {
 
 export function writeAnchor(dir: string, anchor: Anchor): void {
 	mkdirSync(dir, { recursive: true });
-	const file = anchorPath(dir);
-	const tmp = `${file}.${process.pid}.tmp`;
-	writeFileSync(tmp, JSON.stringify(anchor));
-	renameSync(tmp, file);
+	replaceFile(anchorPath(dir), JSON.stringify(anchor));
 }
 
 /** Every complete reading, oldest first. */

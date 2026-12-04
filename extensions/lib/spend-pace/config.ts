@@ -4,6 +4,18 @@
  * percentages). The gate works in the usage page's percent: a window is 100.
  */
 
+/** The status-line key. The hold's tick on it is a held subagent's heartbeat to its parent. */
+export const STATUS_KEY = "spend-pace";
+
+/** The `pi.events` channel that posts a line to a chat room (a coupling with agent-chat's chat extension). */
+export const CHAT_POST_EVENT = "chat:post";
+
+/** The room the hold notice goes to (owner O6). */
+export const NOTICE_ROOM = "#peers";
+
+/** A notice waits this long for the chat extension to take it. */
+export const CHAT_POST_WAIT_MS = 3_000;
+
 /** The size of every window in the gate's unit: 100 percent. */
 export const WINDOW_PERCENT = 100;
 
