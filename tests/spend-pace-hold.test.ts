@@ -32,6 +32,12 @@ const BIN = join(import.meta.dir, "..", "bin", "spend-pace");
 const NOTICE_MODULE = join(import.meta.dir, "..", "extensions", "lib", "spend-pace", "notice.ts");
 const DAY = 86_400_000;
 
+/**
+ * A row starts real pi sessions, and some start six. On a loaded machine that passes 5 s, and a
+ * row that times out leaves its session holding, with the shared fake clock, under the next one.
+ */
+const row = (name: string, fn: () => Promise<unknown>, ms = 30_000) => it(name, fn, ms);
+
 const restoreEnv = scrubSubagentEnv();
 afterAll(restoreEnv);
 afterAll(removeTempDirs);
@@ -175,7 +181,7 @@ async function settledWithin(p: Promise<unknown>, ms: number): Promise<boolean> 
 const statusTexts = (h: Harness, key: string = HOLD_STATUS_KEY) => h.statuses.filter((s) => s.key === key).map((s) => s.text);
 
 describe("S3 admit: a request goes at once below its class's threshold and waits at it", () => {
-	it("seat: today's use 4 goes with no wait; 5 waits", async () => {
+	row("seat: today's use 4 goes with no wait; 5 waits", async () => {
 		const below = await scene({ monthly: OPEN + 4 });
 		try {
 			await below.h.session.prompt("hello", { source: "rpc" });
@@ -198,7 +204,7 @@ describe("S3 admit: a request goes at once below its class's threshold and waits
 		}
 	});
 
-	it("each class waits at its own day threshold: subagent 4, seat 5, owner 6", async () => {
+	row("each class waits at its own day threshold: subagent 4, seat 5, owner 6", async () => {
 		const cases: { name: string; depth?: string; source: "rpc" | "interactive"; use: number }[] = [
 			{ name: "subagent", depth: "1", source: "rpc", use: 4 },
 			{ name: "seat", source: "rpc", use: 5 },
@@ -226,7 +232,7 @@ describe("S3 admit: a request goes at once below its class's threshold and waits
 		}
 	});
 
-	it("each class waits at its own fraction of the 5 hour window: 80, 90, 97", async () => {
+	row("each class waits at its own fraction of the 5 hour window: 80, 90, 97", async () => {
 		const cases: { name: string; depth?: string; source: "rpc" | "interactive"; at: number }[] = [
 			{ name: "subagent", depth: "1", source: "rpc", at: 80 },
 			{ name: "seat", source: "rpc", at: 90 },
@@ -252,7 +258,7 @@ describe("S3 admit: a request goes at once below its class's threshold and waits
 		}
 	});
 
-	it("the weekly window holds a seat at 90", async () => {
+	row("the weekly window holds a seat at 90", async () => {
 		const s = await scene({ weekly: 90 });
 		try {
 			const run = s.h.session.prompt("go", { source: "rpc" });
@@ -267,7 +273,7 @@ describe("S3 admit: a request goes at once below its class's threshold and waits
 		}
 	});
 
-	it("another provider is never held", async () => {
+	row("another provider is never held", async () => {
 		const s = await scene({ monthly: OPEN + 50, provider: [OTHER, "other-1"] });
 		try {
 			await s.h.session.prompt("go", { source: "rpc" });
@@ -280,7 +286,7 @@ describe("S3 admit: a request goes at once below its class's threshold and waits
 });
 
 describe("S3 the hold waits, and releases", () => {
-	it("a held request is not sent while the reading is over, and is sent after the class's delay when it drops", async () => {
+	row("a held request is not sent while the reading is over, and is sent after the class's delay when it drops", async () => {
 		const s = await scene({ monthly: OPEN + 5 });
 		try {
 			const run = s.h.session.prompt("go", { source: "rpc" });
@@ -303,7 +309,7 @@ describe("S3 the hold waits, and releases", () => {
 		}
 	});
 
-	it("the release delay is the class's, plus jitter up to 50 percent", async () => {
+	row("the release delay is the class's, plus jitter up to 50 percent", async () => {
 		const table: { depth?: string; source: "rpc" | "interactive"; use: number; delay: number }[] = [
 			{ depth: "1", source: "rpc", use: 4, delay: 60_000 },
 			{ source: "rpc", use: 5, delay: 15_000 },
@@ -327,7 +333,7 @@ describe("S3 the hold waits, and releases", () => {
 		}
 	});
 
-	it("an owner-facing request has no release delay", async () => {
+	row("an owner-facing request has no release delay", async () => {
 		const s = await scene({ monthly: OPEN + 6 });
 		try {
 			const run = s.h.session.prompt("go", { source: "interactive" });
@@ -342,7 +348,7 @@ describe("S3 the hold waits, and releases", () => {
 		}
 	});
 
-	it("the UTC day rolling over opens a new day and releases the hold", async () => {
+	row("the UTC day rolling over opens a new day and releases the hold", async () => {
 		const midnight = utcDayStart(Date.now()) + DAY;
 		const s = await scene({ start: midnight - 3_000, monthly: OPEN + 5 });
 		try {
@@ -360,7 +366,7 @@ describe("S3 the hold waits, and releases", () => {
 		}
 	});
 
-	it("an owner lift releases the hold within one tick, for every class, and expires", async () => {
+	row("an owner lift releases the hold within one tick, for every class, and expires", async () => {
 		for (const c of [
 			{ depth: "1", source: "rpc" as const, use: 4 },
 			{ depth: undefined, source: "rpc" as const, use: 5 },
@@ -396,7 +402,7 @@ describe("S3 the hold waits, and releases", () => {
 		}
 	});
 
-	it("the lift CLI, run as the owner's session would, releases a held request", async () => {
+	row("the lift CLI, run as the owner's session would, releases a held request", async () => {
 		const s = await scene({ monthly: OPEN + 5 });
 		try {
 			const run = s.h.session.prompt("go", { source: "rpc" });
@@ -415,7 +421,7 @@ describe("S3 the hold waits, and releases", () => {
 		}
 	});
 
-	it("a cancelled turn ends the hold at once, and no request is sent", async () => {
+	row("a cancelled turn ends the hold at once, and no request is sent", async () => {
 		const s = await scene({ monthly: OPEN + 5, costs: [0] });
 		try {
 			const run = s.h.session.prompt("go", { source: "rpc" });
@@ -432,7 +438,7 @@ describe("S3 the hold waits, and releases", () => {
 		}
 	});
 
-	it("a fault in the gate while held admits the request, says so once, and clears the hold's status", async () => {
+	row("a fault in the gate while held admits the request, says so once, and clears the hold's status", async () => {
 		const s = await scene({ monthly: OPEN + 5 });
 		try {
 			const run = s.h.session.prompt("go", { source: "rpc" });
@@ -450,7 +456,7 @@ describe("S3 the hold waits, and releases", () => {
 		}
 	});
 
-	it("a held request completes no turn and records no spend", async () => {
+	row("a held request completes no turn and records no spend", async () => {
 		const s = await scene({ monthly: OPEN + 5, costs: [0.5] });
 		try {
 			const run = s.h.session.prompt("go", { source: "rpc" });
@@ -469,7 +475,7 @@ describe("S3 the hold waits, and releases", () => {
 });
 
 describe("S3 unarmed: no reading, no hold", () => {
-	it("with no anchor and an endpoint that answers nothing, a request goes at once", async () => {
+	row("with no anchor and an endpoint that answers nothing, a request goes at once", async () => {
 		const s = await scene({ seed: false, monthly: 0 });
 		try {
 			await s.h.session.prompt("go", { source: "rpc" });
@@ -480,7 +486,7 @@ describe("S3 unarmed: no reading, no hold", () => {
 		}
 	});
 
-	it("an anchor older than 5 minutes does not hold, however far over it was", async () => {
+	row("an anchor older than 5 minutes does not hold, however far over it was", async () => {
 		const s = await scene({ monthly: OPEN + 50 });
 		try {
 			s.clock.setNow(s.base + 6 * 60_000);
@@ -494,7 +500,7 @@ describe("S3 unarmed: no reading, no hold", () => {
 });
 
 describe("S3 a fault in the gate admits the request and says so once", () => {
-	it("a corrupt anchor.json: two prompts both go, one error notice", async () => {
+	row("a corrupt anchor.json: two prompts both go, one error notice", async () => {
 		const s = await scene({ seed: false, monthly: 0, noKey: true, texts: ["a", "b"] });
 		try {
 			writeFileSync(join(s.dir, "anchor.json"), "{");
@@ -510,7 +516,7 @@ describe("S3 a fault in the gate admits the request and says so once", () => {
 });
 
 describe("S3 what a held session shows", () => {
-	it("every tick sets the hold's status to a different held text, with the reason and the command that lifts", async () => {
+	row("every tick sets the hold's status to a different held text, with the reason and the command that lifts", async () => {
 		const s = await scene({ monthly: OPEN + 5 });
 		try {
 			const run = s.h.session.prompt("go", { source: "rpc" });
@@ -533,7 +539,7 @@ describe("S3 what a held session shows", () => {
 		}
 	});
 
-	it("the pace status keeps its own key while held, and the hold's status is cleared when it ends", async () => {
+	row("the pace status keeps its own key while held, and the hold's status is cleared when it ends", async () => {
 		const s = await scene({ monthly: OPEN + 5 });
 		try {
 			const run = s.h.session.prompt("go", { source: "rpc" });
@@ -554,7 +560,7 @@ describe("S3 what a held session shows", () => {
 });
 
 describe("S3 the cache warmer stops while held", () => {
-	it("cache_warming_decision answers stop while the class is held, and leaves pi's action otherwise", async () => {
+	row("cache_warming_decision answers stop while the class is held, and leaves pi's action otherwise", async () => {
 		const s = await scene({ monthly: OPEN + 5 });
 		try {
 			const runner = (s.h.session as any).extensionRunner;
@@ -569,14 +575,14 @@ describe("S3 the cache warmer stops while held", () => {
 });
 
 describe("S3 one notice per hold episode", () => {
-	it("latestEpisode finds nothing before a hold and the newest after", () => {
+	row("latestEpisode finds nothing before a hold and the newest after", () => {
 		const dir = tempDir("spend-pace-episode-");
 		expect(latestEpisode(dir)).toBeUndefined();
 		touchEpisode(dir, 1_000);
 		expect(latestEpisode(dir)).toEqual({ n: 1, episode: { startedAt: 1_000, lastSeen: 1_000 } });
 	});
 
-	it("a hold of several ticks posts one line to #peers, with the lift; a new hold after the gap posts again", async () => {
+	row("a hold of several ticks posts one line to #peers, with the lift; a new hold after the gap posts again", async () => {
 		const s = await scene({ monthly: OPEN + 5, texts: ["a", "b"] });
 		try {
 			const run = s.h.session.prompt("one", { source: "rpc" });
@@ -606,7 +612,7 @@ describe("S3 one notice per hold episode", () => {
 		}
 	});
 
-	it("with no chat extension to take the notice, the hold goes on and says so", async () => {
+	row("with no chat extension to take the notice, the hold goes on and says so", async () => {
 		const s = await scene({ monthly: OPEN + 5, listen: false });
 		try {
 			const run = s.h.session.prompt("one", { source: "rpc" });
@@ -626,7 +632,7 @@ describe("S3 one notice per hold episode", () => {
 		}
 	}, 15_000);
 
-	it("four processes that start holding together share one episode and one post", async () => {
+	row("four processes that start holding together share one episode and one post", async () => {
 		const dir = tempDir("spend-pace-episode-");
 		const now = Date.parse("2026-12-04T10:00:00Z");
 		const child = (at: number) => {
