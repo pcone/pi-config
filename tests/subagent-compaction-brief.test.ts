@@ -71,6 +71,7 @@ type Handler = (event: any, ctx: any) => unknown;
 const handlers = new Map<string, Handler>();
 compactionModelExtension({
 	on: (event: string, handler: Handler) => handlers.set(event, handler),
+	events: { emit: () => {} },
 } as any);
 const beforeCompact = handlers.get("session_before_compact");
 if (!beforeCompact) throw new Error("compaction-model.ts registered no session_before_compact");

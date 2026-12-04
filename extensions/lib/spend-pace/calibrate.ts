@@ -1,0 +1,51 @@
+/**
+ * Implied dollars per percent, from consecutive complete readings: the ledger's
+ * spend between two readings over the window's percent change. The owner checks
+ * these against the plan's dollar caps before the hold (S3) is armed.
+ */
+import type { Anchor } from "./anchor.ts";
+import { CAPS, type WindowName } from "./config.ts";
+import type { SumBetween } from "./pace.ts";
+
+export interface ImpliedRate {
+	window: WindowName;
+	from: number;
+	to: number;
+	ledgerDollars: number;
+	percentPoints: number;
+	dollarsPerPercent: number;
+}
+
+/**
+ * Pairs of consecutive readings in one window period, with a percent rise. A pair
+ * across a window reset is skipped: its percent change is not on one scale.
+ */
+export function impliedRates(history: Anchor[], sumBetween: SumBetween): ImpliedRate[] {
+	const out: ImpliedRate[] = [];
+	for (const window of ["monthly", "rolling"] as const) {
+		for (let i = 1; i < history.length; i++) {
+			const prev = history[i - 1]!;
+			const cur = history[i]!;
+			const before = prev[window];
+			const after = cur[window];
+			if (!before || !after || before.resetsAtMs !== after.resetsAtMs) continue;
+			const percentPoints = after.percent - before.percent;
+			if (percentPoints <= 0) continue;
+			const ledgerDollars = sumBetween(prev.at, cur.at);
+			out.push({
+				window,
+				from: prev.at,
+				to: cur.at,
+				ledgerDollars,
+				percentPoints,
+				dollarsPerPercent: ledgerDollars / percentPoints,
+			});
+		}
+	}
+	return out;
+}
+
+/** The plan's dollars per percent for a window: its cap over 100. */
+export function planDollarsPerPercent(window: WindowName): number {
+	return CAPS[window] / 100;
+}

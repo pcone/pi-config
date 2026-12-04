@@ -42,12 +42,15 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import {
 	fetchQuotaSnapshot,
+	GO_PROVIDER,
 	quotaDescriptorFor,
 	renderQuotaSnapshot,
 	resetQuotaWarnings,
 	warnOnce,
 	type QuotaSnapshot,
 } from "./lib/quota.ts";
+import { spendPaceDir } from "./lib/spend-pace/index.ts";
+import { goFooterSnapshot } from "./lib/spend-pace/source.ts";
 
 // ---------------------------------------------------------------------------
 // Word lists — 64 entries each. Fantasy and sci-fi mixed throughout.
@@ -376,6 +379,11 @@ type FooterFactoryCtx = {
 /** Cached snapshot for the active provider, rendered at draw time. */
 let cachedQuota: QuotaSnapshot | undefined;
 
+/** The cached row, for tests that drive `refreshQuotaNow`. */
+export function cachedQuotaSnapshot(): QuotaSnapshot | undefined {
+	return cachedQuota;
+}
+
 /** Resolved API keys per provider; an empty string means "resolved, no key". */
 const quotaKeys = new Map<string, string>();
 
@@ -406,7 +414,7 @@ export async function quotaKey(fc: FooterFactoryCtx, provider: string): Promise<
  * Fire-and-forget at the call sites — render() reads `cachedQuota` at draw
  * time, so the awaiter never blocks on the network round-trip.
  */
-async function refreshQuotaNow(
+export async function refreshQuotaNow(
 	fc: FooterFactoryCtx,
 	requestRender: (() => void) | null | undefined,
 ): Promise<void> {
@@ -424,7 +432,11 @@ async function refreshQuotaNow(
 		cachedQuota = undefined;
 		return;
 	}
-	const snapshot = await fetchQuotaSnapshot(descriptor, key);
+	// Go reads the shared usage anchor, which the spend-pace extension refreshes too.
+	const snapshot =
+		descriptor.provider === GO_PROVIDER
+			? await goFooterSnapshot(spendPaceDir(), Date.now(), key)
+			: await fetchQuotaSnapshot(descriptor, key);
 	if (snapshot) {
 		cachedQuota = snapshot;
 		requestRender?.();

@@ -25,7 +25,7 @@
 import { compact } from "@earendil-works/pi-coding-agent";
 import type { CompactionPreparation, ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { CHECKPOINT_MARKER } from "./lib/checkpoint-marker.ts";
-import { FLEET_MODEL, FLEET_MODEL_SPEC, FLEET_PROVIDER } from "./lib/fleet-model.ts";
+import { FLEET_COMPACTION_EVENT, FLEET_MODEL, FLEET_MODEL_SPEC, FLEET_PROVIDER } from "./lib/fleet-model.ts";
 import { safeNotify } from "./lib/safe-notify.ts";
 import {
 	failSubagentCompaction,
@@ -120,6 +120,10 @@ export default function (pi: ExtensionAPI) {
 				undefined, // streamFn: pi's own dispatch (`completeSimple`), as before
 				auth.env,
 			);
+
+			// The fleet seat ran this summary, so its spend is opencode-go's. The spend-pace
+			// ledger records it; a fallback to the session's model never emits this.
+			pi.events.emit(FLEET_COMPACTION_EVENT, { sessionId: ctx.sessionManager.getSessionId(), usage: result.usage });
 
 			return {
 				compaction:

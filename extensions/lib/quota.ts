@@ -380,7 +380,7 @@ export function normalizeGoUsage(json: unknown): GoUsage | undefined {
 	return out.rolling || out.weekly || out.monthly ? out : undefined;
 }
 
-const GO_PROVIDER = "opencode-go";
+export const GO_PROVIDER = "opencode-go";
 
 /** Go's three windows as segments — the display spec is decisions/external-tools/006:
  *  rolling percent + time left; weekly and monthly percent + %-through + time left.
@@ -554,6 +554,11 @@ function minimaxParts(json: unknown, { now, warn }: { now: number; warn: QuotaWa
 				: "";
 	if (tier) parts.push({ kind: "tier", text: tier, dropOrder: 1 });
 	return parts;
+}
+
+/** The footer's Go row from a usage reading (fetched or stored), as the fetch path builds it. */
+export function goSnapshot(usage: GoUsage): QuotaSnapshot {
+	return snapshotFor(goDescriptor, goParts(usage));
 }
 
 /** Go's normalised usage; no usable window warns and yields undefined. */
