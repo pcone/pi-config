@@ -35,7 +35,11 @@ The leading newline ends a crashed writer's fragment on its own line, so the fra
 
 **Rule.** A lock whose pid is dead is broken by the next process that tries it, a waiter included. A lock whose pid was never written is broken once it is `LOCK_UNWRITTEN_MS` (30 s) old. A live holder keeps the lock for as long as it fetches, which the fetch's own timeout bounds at about 5 s.
 
+**Rule.** The fetch is one per cycle when it succeeds. A failed fetch may be retried by each waiter in turn: each takes the lock after the one before and finds no fresh anchor.
+
 Explanation: N sessions on one box would otherwise each fetch every minute. A lock with a pid needs no clock and no daemon. A holder that is alive and hung past the polls costs the waiters one failed reading, and they stay unarmed for that cycle.
+
+Known limit: a live process that reuses a dead holder's pid keeps the lock, because the pid check cannot tell it from the holder. Every other process then gets no reading, the stored anchor ages past `ANCHOR_MAX_AGE_MS` (5 min), and the gate fails open until the lock is removed. The cost is fail-open for as long as that process lives; an mtime ceiling on a live-pid lock would end it, and is not built.
 
 **Rule.** A complete reading (rolling, weekly and monthly all present) is stored as `anchor.json` and appended to `anchor-history.jsonl`. Only complete readings are stored.
 

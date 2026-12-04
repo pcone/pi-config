@@ -420,10 +420,31 @@ describe("S3 the hold waits, and releases", () => {
 		try {
 			const run = s.h.session.prompt("go", { source: "rpc" });
 			await s.clock.asleep();
+			expect(String(statusTexts(s.h).at(-1))).toStartWith("held (seat)");
 			await s.h.session.abort();
 			expect(await settledWithin(run, 2_000)).toBe(true);
 			expect(s.h.requests()).toBe(0);
 			expect(readRows(s.dir).every((r) => r.cost === 0)).toBe(true);
+			// An abort ends the hold the same way a release does: the hold's status goes.
+			expect(statusTexts(s.h).at(-1)).toBeUndefined();
+		} finally {
+			await s.end();
+		}
+	});
+
+	it("a fault in the gate while held admits the request, says so once, and clears the hold's status", async () => {
+		const s = await scene({ monthly: OPEN + 5 });
+		try {
+			const run = s.h.session.prompt("go", { source: "rpc" });
+			await s.clock.tick();
+			expect(String(statusTexts(s.h).at(-1))).toStartWith("held (seat)");
+			// The anchor goes bad under the hold: the next evaluation throws.
+			writeFileSync(join(s.dir, "anchor.json"), "{");
+			await s.clock.tick();
+			await run;
+			expect(s.h.requests()).toBe(1);
+			expect(s.h.notes.filter((n) => n.text.startsWith("spend pace:")).map((n) => n.level)).toEqual(["error"]);
+			expect(statusTexts(s.h).at(-1)).toBeUndefined();
 		} finally {
 			await s.end();
 		}
