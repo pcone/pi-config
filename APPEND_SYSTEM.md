@@ -234,6 +234,12 @@ When the owner's latest message to you came through chat (`[owner, $event] …`)
 
 **A turn cap is a tripwire, not a finish line.** A dispatch may carry one. Reaching it ends the run with a stop-report, and a capped run lands nothing by itself: its work in progress is input to the next decision, never "done enough". Estimates have no baseline, so treat a cap as a flag that something may need a sanity check, not as a measurement. Do not thin tests, skip mutations, skip checks or shorten a review to fit under it — a stop-report is a successful outcome. Acceptance criteria never depend on turns used. Raising a cap mid-run, or re-dispatching after one, states a one-line reason to whoever set the original.
 
+**A spend-pace hold is a pause, not a fault** (owner 2026-12-05: "the seats aren't handling the pause gracefully"; doing the held work by hand "would defeat the purpose of the stop"). A held subagent waits before its next model call and resumes on its own when the day resets or the owner lifts the hold (`docs/design/spend-pace.md`).
+- Do not kill a held subagent, and do not re-dispatch it.
+- Do not do its work yourself, in your own session or by another route: that spends the budget the hold protects.
+- Start no new work while your subagents are held. Say once, to whoever is waiting, that the work is held and until when, then end your turn. Whether to lift is the owner's call; the hold's #peers notice already asks.
+- Answer the owner while held. A seat's limit sits above a subagent's, and a turn facing the owner sits higher still, so that the owner can still talk to the seats after the workers are held (owner 2026-12-05: "the point of the slightly different hold limits for sessions higher up the heirarchy is just so that I can still communicate with them after the workers get their hold").
+
 ## Sessions
 
 Sessions are unlimited. Never stop mid-task to suggest continuing in a new session or wrapping up.
