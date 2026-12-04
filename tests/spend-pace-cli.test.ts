@@ -1,0 +1,192 @@
+/**
+ * `bin/spend-pace` (WO-rate-gate § Spend pace, S4): the owner's lift. The command logic runs
+ * in process over a temp `SPEND_PACE_DIR`, with the clock an argument; one row spawns the
+ * real script to pin the entry. No network, no pi.
+ */
+import { afterAll, describe, expect, it } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+	composePace,
+	gateFor,
+	parseDuration,
+	readLift,
+	runCli,
+	storedAnchor,
+	touchEpisode,
+	writeAnchor,
+} from "../extensions/lib/spend-pace/index.ts";
+import { childEnv } from "./helpers/subagent-env.ts";
+
+const roots: string[] = [];
+function tempDir(): string {
+	const dir = mkdtempSync(join(tmpdir(), "spend-pace-cli-"));
+	roots.push(dir);
+	return dir;
+}
+afterAll(() => {
+	for (const dir of roots) rmSync(dir, { recursive: true, force: true });
+});
+
+const NOW = Date.parse("2026-12-04T10:00:00Z");
+const RENEWAL = Date.parse("2026-12-16T21:19:11Z");
+const BIN = join(import.meta.dir, "..", "bin", "spend-pace");
+
+function run(dir: string, argv: string[], now = NOW) {
+	const out: string[] = [];
+	const err: string[] = [];
+	const code = runCli(argv, { dir, now, out: (l) => out.push(l), err: (l) => err.push(l) });
+	return { code, out, err };
+}
+
+/** An anchor at `now` with the monthly percent at `monthly`; the day opened at 50, allowance 4 once composed. */
+function seed(dir: string, monthly: number, at = NOW): void {
+	writeAnchor(dir, {
+		at,
+		rolling: { percent: 1, resetsAtMs: at + 4 * 3_600_000 },
+		weekly: { percent: 10, resetsAtMs: at + 3 * 86_400_000 },
+		monthly: { percent: monthly, resetsAtMs: RENEWAL },
+	});
+}
+
+describe("S4 lift: the owner's say-so is required", () => {
+	it("without --owner-event it refuses, writes nothing, and exits 2", () => {
+		const dir = tempDir();
+		const r = run(dir, ["lift", "6h"]);
+		expect(r.code).toBe(2);
+		expect(r.err.join("\n")).toContain("--owner-event");
+		expect(existsSync(join(dir, "override.json"))).toBe(false);
+	});
+
+	it("an event id that is not a chat event id (no leading $) or is missing after the flag is refused", () => {
+		const dir = tempDir();
+		for (const argv of [
+			["lift", "6h", "--owner-event", "scott said so"],
+			["lift", "6h", "--owner-event", "abc"],
+			["lift", "6h", "--owner-event"],
+			["lift", "--owner-event", "$e"],
+		]) {
+			const r = run(dir, argv);
+			expect(r.code).toBe(2);
+		}
+		expect(existsSync(join(dir, "override.json"))).toBe(false);
+	});
+
+	it("a duration is whole minutes, hours or days, and nothing is guessed", () => {
+		expect(parseDuration("30m")).toBe(1_800_000);
+		expect(parseDuration("6h")).toBe(21_600_000);
+		expect(parseDuration("1d")).toBe(86_400_000);
+		for (const bad of ["6", "h6", "0h", "-1h", "1.5h", "6 h", "6w", ""]) expect(() => parseDuration(bad)).toThrow("a duration is");
+		const dir = tempDir();
+		const r = run(dir, ["lift", "soon", "--owner-event", "$e"]);
+		expect(r.code).toBe(1);
+		expect(r.err.join("\n")).toContain("a duration is");
+		expect(existsSync(join(dir, "override.json"))).toBe(false);
+	});
+});
+
+describe("S4 lift: the override the gate reads", () => {
+	it("lift 6h records until, the owner event and when; a later lift replaces it", () => {
+		const dir = tempDir();
+		const r = run(dir, ["lift", "6h", "--owner-event", "$abc"]);
+		expect(r.code).toBe(0);
+		expect(readLift(dir)).toEqual({ until: NOW + 6 * 3_600_000, ownerEvent: "$abc", at: NOW });
+		run(dir, ["lift", "30m", "--owner-event", "$def"], NOW + 1000);
+		expect(readLift(dir)).toEqual({ until: NOW + 1000 + 1_800_000, ownerEvent: "$def", at: NOW + 1000 });
+	});
+
+	it("the gate holds every class over its limit before the lift, lets all go during it, and holds again at its end", () => {
+		const dir = tempDir();
+		seed(dir, 50);
+		// open the day at 50 percent, then the page reads 70: every class is over its day limit
+		composePace(dir, NOW, storedAnchor(dir, NOW));
+		seed(dir, 70, NOW + 1000);
+		const at = NOW + 2000;
+		const held = (now: number) =>
+			(["subagent", "seat", "owner"] as const).map((c) => gateFor(composePace(dir, now, storedAnchor(dir, now)), c, now).held);
+		expect(held(at)).toEqual([true, true, true]);
+		run(dir, ["lift", "1h", "--owner-event", "$e"], at);
+		expect(held(at + 1)).toEqual([false, false, false]);
+		const until = at + 3_600_000;
+		seed(dir, 70, until - 1000);
+		expect(held(until - 1)).toEqual([false, false, false]);
+		seed(dir, 70, until);
+		expect(held(until)).toEqual([true, true, true]);
+	});
+
+	it("restore removes the lift and the gate holds again", () => {
+		const dir = tempDir();
+		seed(dir, 50);
+		composePace(dir, NOW, storedAnchor(dir, NOW));
+		seed(dir, 70, NOW + 1000);
+		run(dir, ["lift", "6h", "--owner-event", "$e"], NOW + 2000);
+		const r = run(dir, ["restore"], NOW + 3000);
+		expect(r).toEqual({ code: 0, out: ["lift removed"], err: [] });
+		expect(readLift(dir)).toBeUndefined();
+		expect(gateFor(composePace(dir, NOW + 3000, storedAnchor(dir, NOW + 3000)), "seat", NOW + 3000).held).toBe(true);
+		expect(run(dir, ["restore"]).out).toEqual(["no lift on record"]);
+	});
+});
+
+describe("S4 status", () => {
+	it("an armed pace prints the anchor, windows, day, each class's limits, the lift and the implied rates", () => {
+		const dir = tempDir();
+		seed(dir, 52);
+		const r = run(dir, ["status"], NOW + 30_000);
+		expect(r.code).toBe(0);
+		const keys = r.out.map((l) => l.split(":")[0]);
+		expect(keys).toEqual([
+			"anchor",
+			"monthly",
+			"rolling",
+			"weekly",
+			"armed",
+			"day",
+			"limit subagent",
+			"limit seat",
+			"limit owner",
+			"lift",
+			"episode",
+			"implied monthly",
+			"implied rolling",
+		]);
+		expect(r.out[0]).toContain("30s ago");
+		expect(r.out.find((l) => l.startsWith("day:"))).toBe("day: opened at 52%, 0% used today of 4.00% allowed");
+		expect(r.out.find((l) => l.startsWith("limit seat"))).toBe("limit seat: day 5.00%, 5h and 7d 90%, release delay 15s");
+		expect(r.out.find((l) => l.startsWith("lift"))).toBe("lift: none");
+	});
+
+	it("shows an expired lift as expired, and the latest hold episode", () => {
+		const dir = tempDir();
+		seed(dir, 52);
+		run(dir, ["lift", "30m", "--owner-event", "$e"], NOW);
+		touchEpisode(dir, NOW + 1000);
+		const r = run(dir, ["status"], NOW + 2 * 3_600_000 - 60_000);
+		// the anchor is now 2 h old: unarmed, nothing held
+		expect(r.out).toContain("armed: no (no reading within 5 min); nothing is held");
+		expect(r.out.find((l) => l.startsWith("lift:"))).toContain("(expired)");
+		expect(r.out.find((l) => l.startsWith("episode:"))).toContain("#1 began");
+	});
+
+	it("with no anchor it says nothing is held and why", () => {
+		const r = run(tempDir(), ["status"]);
+		expect(r.out).toContain("armed: no (never fetched); nothing is held");
+	});
+});
+
+describe("S4 the entry script", () => {
+	it("bin/spend-pace lift writes the override in SPEND_PACE_DIR, and refuses without an event", async () => {
+		const dir = tempDir();
+		const spawn = (...args: string[]) =>
+			Bun.spawn([process.execPath, BIN, ...args], { env: { ...childEnv(), SPEND_PACE_DIR: dir }, stdout: "pipe", stderr: "pipe" });
+		const refused = spawn("lift", "6h");
+		expect(await refused.exited).toBe(2);
+		expect(existsSync(join(dir, "override.json"))).toBe(false);
+		const ok = spawn("lift", "6h", "--owner-event", "$abc");
+		expect(await ok.exited).toBe(0);
+		const lift = JSON.parse(readFileSync(join(dir, "override.json"), "utf8"));
+		expect(lift.ownerEvent).toBe("$abc");
+		expect(lift.until - lift.at).toBe(6 * 3_600_000);
+	});
+});

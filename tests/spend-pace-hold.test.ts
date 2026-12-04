@@ -24,6 +24,7 @@ import { HOLD_IO_KEY } from "../extensions/spend-pace.ts";
 import { childEnv, scrubSubagentEnv, setEnvForRow } from "./helpers/subagent-env.ts";
 import { GO, GO_MODEL, OTHER, readRows, removeTempDirs, startSession, tempDir, type Harness } from "./helpers/spend-pace-session.ts";
 
+const BIN = join(import.meta.dir, "..", "bin", "spend-pace");
 const NOTICE_MODULE = join(import.meta.dir, "..", "extensions", "lib", "spend-pace", "notice.ts");
 const DAY = 86_400_000;
 
@@ -386,6 +387,25 @@ describe("S3 the hold waits, and releases", () => {
 			await s.clock.tick();
 			await s.clock.tick();
 			await run;
+		} finally {
+			await s.end();
+		}
+	});
+
+	it("the lift CLI, run as the owner's session would, releases a held request", async () => {
+		const s = await scene({ monthly: OPEN + 5 });
+		try {
+			const run = s.h.session.prompt("go", { source: "rpc" });
+			await s.clock.asleep();
+			expect(s.h.requests()).toBe(0);
+			const cli = Bun.spawn([process.execPath, BIN, "lift", "6h", "--owner-event", "$owner-asked"], {
+				env: { ...childEnv(), SPEND_PACE_DIR: s.dir },
+				stdout: "pipe",
+				stderr: "pipe",
+			});
+			expect(await cli.exited).toBe(0);
+			await finish(s.clock, run);
+			expect(s.h.requests()).toBe(1);
 		} finally {
 			await s.end();
 		}
