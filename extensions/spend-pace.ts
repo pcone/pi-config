@@ -1,7 +1,8 @@
 /**
- * Spend pace, measure only (WO-rate-gate § Spend pace; plan S2). Records opencode-go
- * spend to the ledger and shows the pace in the status line. No hook waits on the
- * network, and no hook delays or refuses a request.
+ * Spend pace (WO-rate-gate § Spend pace; docs/design/spend-pace.md). Records opencode-go
+ * spend to the ledger, shows the pace in the status line, and holds opencode-go
+ * requests that pass the pace (`before_provider_request`). No hook waits on the
+ * network: the gate reads the stored anchor, and a refresh runs beside it.
  *
  * Recorded: each opencode-go assistant turn; each cache refresh (a `usage` entry of
  * kind cache_warm); each compaction that ran on the fleet seat (pi.events, from
@@ -18,21 +19,61 @@ import { FLEET_COMPACTION_EVENT, FLEET_MODEL } from "./lib/fleet-model.ts";
 import { GO_PROVIDER } from "./lib/quota.ts";
 import { subagentDepth } from "./lib/subagent-depth.ts";
 import {
+	abortableSleep,
+	anchorIsStale,
 	ANCHOR_REFRESH_MS,
+	awaitAdmission,
 	type ClassName,
 	composePace,
-	Ledger,
+	gateFor,
+	type HoldIo,
+	holdNotice,
+	holdText,
+	type Pace,
+	postNotice,
 	recordSpend,
 	spendPaceDir,
+	HOLD_STATUS_KEY,
+	STATUS_KEY as STATUS,
+	spendPaceBin,
 	statusText,
+	storedAnchor,
+	touchEpisode,
 	type UnarmedWhy,
 	unarmedEpisode,
-	utcDayStart,
 } from "./lib/spend-pace/index.ts";
 import { refreshGoAnchor } from "./lib/spend-pace/source.ts";
 
 const OWNER_MAIL = /^\[owner, /;
-const STATUS = "spend-pace";
+
+/** @internal Test seam: a row sets a `HoldIo` here to drive the clock and the waits. */
+export const HOLD_IO_KEY = "__pi_spend_pace_hold_io_v1__";
+const REAL_IO: HoldIo = { now: () => Date.now(), sleep: abortableSleep, random: Math.random };
+const holdIo = (): HoldIo => ((globalThis as Record<string, unknown>)[HOLD_IO_KEY] as HoldIo | undefined) ?? REAL_IO;
+
+type FaultSource = "refresh" | "gate";
+
+/**
+ * A fault is reported once per run of the same message. The refresh and the gate can fail
+ * on the same cause: while either still fails, the run goes on and neither repeats it.
+ */
+function onceReporter(notify: (ui: ExtensionUI, hasUI: boolean, text: string, level: "warning" | "error") => void) {
+	let last: string | undefined;
+	const failing = new Set<FaultSource>();
+	return {
+		report(source: FaultSource, ui: ExtensionUI, hasUI: boolean, err: unknown): void {
+			failing.add(source);
+			const text = `spend pace: ${err instanceof Error ? err.message : String(err)}`;
+			if (text === last) return;
+			last = text;
+			notify(ui, hasUI, text, "error");
+		},
+		clear(source: FaultSource): void {
+			failing.delete(source);
+			if (failing.size === 0) last = undefined;
+		},
+	};
+}
 
 export default function (pi: ExtensionAPI) {
 	let sid = "";
@@ -40,23 +81,15 @@ export default function (pi: ExtensionAPI) {
 	let runActive = false;
 	let cls: ClassName = "seat";
 	let episode: UnarmedWhy | undefined;
-	let failing: string | undefined;
+	/** Requests of this process waiting in the hold; the hold status clears when the last one ends. */
+	let held = 0;
 	let live: ExtensionContext | undefined;
 	let closed = false;
 	let timer: ReturnType<typeof setInterval> | undefined;
-	let ledgerDir: string | undefined;
-	let ledger: Ledger | undefined;
-
-	/** One Ledger per process: its tail reader keeps offsets across calls. */
-	const ledgerAt = (dir: string): Ledger => {
-		if (!ledger || ledgerDir !== dir) {
-			ledger = new Ledger(dir);
-			ledgerDir = dir;
-		}
-		return ledger;
-	};
 
 	const currentClass = (): ClassName => (subagentDepth() >= 1 ? "subagent" : cls);
+
+	const faults = onceReporter(notify);
 
 	/** Show a notice on the UI captured when its refresh started: a ctx is stale once its session is replaced. */
 	function notify(ui: ExtensionUI, hasUI: boolean, text: string, level: "warning" | "error"): void {
@@ -81,14 +114,13 @@ export default function (pi: ExtensionAPI) {
 		const now = Date.now();
 		const key = await ctx.modelRegistry.getApiKeyForProvider(GO_PROVIDER);
 		if (closed) return;
-		const led = ledgerAt(dir);
-		const pace = composePace(dir, now, led, await refreshGoAnchor(dir, now, key));
+		const pace = composePace(dir, now, await refreshGoAnchor(dir, now, key));
 		if (closed) return;
-		ui.setStatus(STATUS, statusText(pace, led.sumBetween(utcDayStart(now), now)));
+		ui.setStatus(STATUS, statusText(pace));
 		const next = unarmedEpisode(episode, pace);
 		episode = next.remember;
 		if (next.notice) notify(ui, hasUI, next.notice, "warning");
-		failing = undefined;
+		faults.clear("refresh");
 	}
 
 	/**
@@ -98,12 +130,46 @@ export default function (pi: ExtensionAPI) {
 	function kick(ctx: ExtensionContext): void {
 		const { ui, hasUI } = ctx;
 		refreshStatus(ctx).catch((err: unknown) => {
-			if (closed) return;
-			const text = `spend pace: ${err instanceof Error ? err.message : String(err)}`;
-			if (text === failing) return;
-			failing = text;
-			notify(ui, hasUI, text, "error");
+			if (!closed) faults.report("refresh", ui, hasUI, err);
 		});
+	}
+
+	/**
+	 * The pace from the stored anchor, with no network. A missing or stale anchor starts a
+	 * refresh beside the read; the answer here is the one the stored anchor gives.
+	 */
+	function currentPace(ctx: ExtensionContext, dir: string, now: number): Pace {
+		const read = storedAnchor(dir, now);
+		if (!read.armed || anchorIsStale(read.anchor, now)) kick(ctx);
+		return composePace(dir, now, read);
+	}
+
+	/** Wait in the hold while this process's class is held; show it, and post one notice per episode. */
+	async function hold(ctx: ExtensionContext): Promise<void> {
+		const { ui, hasUI } = ctx;
+		const dir = spendPaceDir();
+		let holding = false;
+		try {
+			await awaitAdmission({
+				cls: currentClass(),
+				signal: ctx.signal,
+				io: holdIo(),
+				pace: (now) => currentPace(ctx, dir, now),
+				onTick: (tick) => {
+					if (!holding) {
+						holding = true;
+						held += 1;
+					}
+					ui.setStatus(HOLD_STATUS_KEY, holdText(tick, spendPaceBin()));
+					if (touchEpisode(dir, tick.now)) postNotice(pi.events, holdNotice(tick, spendPaceBin())).catch((err: unknown) => faults.report("gate", ui, hasUI, err));
+				},
+			});
+		} finally {
+			if (holding) {
+				held -= 1;
+				if (held === 0) ui.setStatus(HOLD_STATUS_KEY, undefined);
+			}
+		}
 	}
 
 	/** Record the cache-refresh usage entries appended since the last scan. */
@@ -192,9 +258,31 @@ export default function (pi: ExtensionAPI) {
 		});
 	});
 
+	// Held in the hold, a request waits and fails nothing; a fault in the gate admits it and says so once.
+	pi.on("before_provider_request", async (_event, ctx) => {
+		if (ctx.model?.provider !== GO_PROVIDER) return undefined;
+		try {
+			await hold(ctx);
+			faults.clear("gate");
+		} catch (err) {
+			faults.report("gate", ctx.ui, ctx.hasUI, err);
+		}
+		return undefined;
+	});
+
+	// A warm refresh is a request nobody asked for: it stops while this process's class is held.
 	pi.on("cache_warming_decision", (_event, ctx) => {
 		scanWarm(ctx);
-		return undefined;
+		if (ctx.model?.provider !== GO_PROVIDER) return undefined;
+		try {
+			const dir = spendPaceDir();
+			const now = holdIo().now();
+			const gate = gateFor(composePace(dir, now, storedAnchor(dir, now)), currentClass(), now);
+			return gate.held ? { action: "stop" as const } : undefined;
+		} catch (err) {
+			faults.report("gate", ctx.ui, ctx.hasUI, err);
+			return undefined;
+		}
 	});
 
 	pi.on("agent_settled", (_event, ctx) => {

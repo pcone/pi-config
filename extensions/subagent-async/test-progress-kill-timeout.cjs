@@ -30,13 +30,13 @@ const assert = require("node:assert");
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// ── Constants — KEEP IN SYNC with index.ts:274 (SILENCE_TIMEOUT_DEFAULT_MS), :259 (HARD_KILL_DELAY_MS),
-// :279-280 (SLEEP_GUARD_HEARTBEAT_MS, SLEEP_GUARD_SLACK_MS) and extensions/lib/subagent-state.ts:21
+// ── Constants — KEEP IN SYNC with index.ts:297 (SILENCE_TIMEOUT_DEFAULT_MS), :282 (HARD_KILL_DELAY_MS),
+// :302-303 (SLEEP_GUARD_HEARTBEAT_MS, SLEEP_GUARD_SLACK_MS) and extensions/lib/subagent-state.ts:22
 // (SUBAGENT_STALE_TURN_MS) — the modules import these values, they do not own them.- ─────────────────────
 const SUBAGENT_STALE_TURN_MS = 5 * 60 * 1000; // 5 minutes (stage-1 wake, unchanged)
 const SILENCE_TIMEOUT_DEFAULT_MS = 30 * 60 * 1000; // 30 minutes (stage-2 kill)
 const HARD_KILL_DELAY_MS = 5000;
-// Sleep guard (decision 015 fix) — KEEP IN SYNC with index.ts:279-280. Heartbeat
+// Sleep guard (decision 015 fix) — KEEP IN SYNC with index.ts:302-303. Heartbeat
 // cadence + jitter slack for detecting system sleep, and the module-level
 // heartbeat bookkeeping the silence timer's just-woke guard reads.
 const SLEEP_GUARD_HEARTBEAT_MS = 10 * 1000;
@@ -52,7 +52,7 @@ function resolveSilenceTimeout(param) {
 }
 
 // ── bumpActivity — KEEP IN SYNC with rpc.ts ──────────────────────────────────────────────────────────────────────────────────
-// ── ACTIVITY_EVENT_TYPES / eventCountsAsActivity — KEEP IN SYNC with index.ts:288,297 ────────────────────────────────────────
+// ── ACTIVITY_EVENT_TYPES / eventCountsAsActivity — KEEP IN SYNC with index.ts:311,325 (and lib/spend-pace/config.ts HOLD_STATUS_KEY) ────────────────────────────────────────
 // Decision 015 guards 3+4: the raw RPC event types that count as child
 // activity. Guard 3: tool lifecycle + streaming tool output. Guard 4 (issue
 // #1): LLM-call streaming + provider retry lifecycle — a child mid-LLM-call
@@ -69,8 +69,11 @@ const ACTIVITY_EVENT_TYPES = new Set([
 	"auto_retry_start",
 	"auto_retry_end",
 ]);
-function eventCountsAsActivity(type) {
-	return ACTIVITY_EVENT_TYPES.has(type);
+// A held child's status tick (WO-rate-gate § Spend pace): written only by the hold, on this key.
+const HOLD_STATUS_KEY = "spend-pace-hold";
+function eventCountsAsActivity(event) {
+	const heartbeat = event.type === "extension_ui_request" && event.method === "setStatus" && event.statusKey === HOLD_STATUS_KEY;
+	return ACTIVITY_EVENT_TYPES.has(event.type) || heartbeat;
 }
 
 // Index.ts routes every ACTIVITY_EVENT_TYPES event through bumpActivity via
@@ -508,11 +511,17 @@ function eq(actual, expected, msg) {
 			"tool_execution_start", "tool_execution_end", "tool_execution_update",
 			"message_start", "message_update", "auto_retry_start", "auto_retry_end",
 		]) {
-			assert.ok(eventCountsAsActivity(t), `${t} must count as activity`);
+			assert.ok(eventCountsAsActivity({ type: t }), `${t} must count as activity`);
 		}
 		for (const t of ["turn_start", "turn_end", "queue_update", "compaction_start", "agent_start", "response"]) {
-			assert.ok(!eventCountsAsActivity(t), `${t} must NOT count as activity`);
+			assert.ok(!eventCountsAsActivity({ type: t }), `${t} must NOT count as activity`);
 		}
+	});
+	await test("(j1) a held child's tick counts; the pace refresh's status does not", () => {
+		const tick = (statusKey) => ({ type: "extension_ui_request", method: "setStatus", statusKey });
+		assert.ok(eventCountsAsActivity(tick("spend-pace-hold")), "the hold's tick must count as activity");
+		assert.ok(!eventCountsAsActivity(tick("spend-pace")), "the refresh's status must NOT count as activity");
+		assert.ok(!eventCountsAsActivity({ type: "extension_ui_request", method: "notify", statusKey: "spend-pace-hold" }));
 	});
 	await test("(j2) a child whose only activity is message_update deltas survives past the threshold", async () => {
 		reset();
@@ -520,7 +529,7 @@ function eq(actual, expected, msg) {
 		armSilenceTimer(rs);
 		for (let i = 0; i < 14; i++) { // ~420ms of streaming deltas >> 5× 80ms
 			await sleep(30);
-			if (eventCountsAsActivity("message_update")) bumpActivity(rs); // the spawn.ts route
+			if (eventCountsAsActivity({ type: "message_update" })) bumpActivity(rs); // the spawn.ts route
 		}
 		eq(rs.killedExplicitly, false, "mid-LLM-call streaming child survives");
 		assert.deepStrictEqual(procKills, [], "no signals dispatched");
@@ -531,7 +540,7 @@ function eq(actual, expected, msg) {
 		lastHeartbeatMs = Date.now();
 		armSilenceTimer(rs);
 		await sleep(30);
-		if (eventCountsAsActivity("auto_retry_start")) bumpActivity(rs); // one retry, then the provider goes fully silent
+		if (eventCountsAsActivity({ type: "auto_retry_start" })) bumpActivity(rs); // one retry, then the provider goes fully silent
 		await sleep(300);
 		eq(rs.killedExplicitly, true, "silent-after-retries child still auto-killed");
 		eq(rs.killedVia, "progress-timeout", "kill source recorded");

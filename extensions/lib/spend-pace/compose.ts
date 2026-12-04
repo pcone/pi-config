@@ -1,58 +1,90 @@
 /**
- * Joins the anchor, the ledger, the day-open record and the owner's lift into
- * one PaceState. Everything after S2 takes this result, so an unarmed state
- * is returned here and never inferred from a missing field.
+ * Joins the anchor, the day-open record and the owner's lift into one PaceState,
+ * in the usage page's percent. The ledger plays no part: it measures, and the
+ * gate does not read it. An unarmed state is returned here and never inferred
+ * from a missing field.
  */
-import { BUDGET, CAPS, type WindowName } from "./config.ts";
-import type { Anchor, AnchorRead, UnarmedWhy } from "./anchor.ts";
-import type { Ledger } from "./ledger.ts";
-import { dayAllowance, daysLeft, periodDays, type PaceState, utcDay, utcDayStart, windowUsed } from "./pace.ts";
-import { type DayOpen, openDay, readLiftedUntil } from "./state.ts";
+import { type ClassName, OPENING_LOOKBACK_MS, WINDOW_PERCENT } from "./config.ts";
+import { type Anchor, type AnchorRead, readAnchorHistory, type UnarmedWhy } from "./anchor.ts";
+import { admit, dayAllowance, daysLeft, periodDays, type PaceState, utcDay, utcDayStart, type Verdict, windowPercent, windowResetsAt } from "./pace.ts";
+import { type DayOpen, openDay, peekDay, readLift } from "./state.ts";
 
 export type Pace =
-	| { armed: true; anchor: Anchor; state: PaceState; day: DayOpen; monthlyUsed: number }
+	| { armed: true; anchor: Anchor; state: PaceState; day: DayOpen }
 	| { armed: false; why: UnarmedWhy };
 
-function resetsAt(anchor: Anchor, name: WindowName): number {
-	const w = anchor[name];
-	if (!w) throw new Error(`spend pace: anchor has no ${name} window`);
-	return w.resetsAtMs;
+/**
+ * The monthly percent when the day opened: the last reading in the hour before the
+ * day began, else the first one after it, else the current reading. Only readings of
+ * the same billing period count.
+ */
+function openingPercent(history: Anchor[], dayStart: number, renewal: number, current: Anchor): number {
+	const period = history.filter((a) => a.monthly?.resetsAtMs === renewal);
+	const before = period.filter((a) => a.at <= dayStart && dayStart - a.at <= OPENING_LOOKBACK_MS).at(-1);
+	const chosen = before ?? period.find((a) => a.at > dayStart) ?? current;
+	if (!chosen.monthly) throw new Error("spend pace: the opening reading has no monthly window");
+	return chosen.monthly.percent;
 }
 
-/** The pace at `now`. Writes the day's opening record on the day's first evaluation. */
-export function composePace(dir: string, now: number, ledger: Ledger, read: AnchorRead): Pace {
+/** The key of a day's opening record: the UTC day and the billing period it falls in. */
+export function dayKey(dayStart: number, renewal: number): string {
+	return `${utcDay(dayStart)}-${renewal}`;
+}
+
+/**
+ * The pace at `now`. The gate's evaluation writes the day's opening record the first time it
+ * runs in a day. `peek` reads only: an unwritten opening is computed and not stored, so a
+ * report cannot become the evaluation that opens the day.
+ */
+export function composePace(dir: string, now: number, read: AnchorRead, peek = false): Pace {
 	if (!read.armed) return { armed: false, why: read.why };
 	const { anchor } = read;
-	const sum = ledger.sumBetween;
-	const monthlyUsed = windowUsed("monthly", anchor, now, sum);
-	const ledgerToday = sum(utcDayStart(now), now);
-	const renewal = resetsAt(anchor, "monthly");
-	const day = openDay(dir, utcDay(now), () => {
-		const spentBefore = monthlyUsed - ledgerToday;
+	const renewal = windowResetsAt("monthly", anchor);
+	// A reading from before the renewal says nothing of the new period; the next refresh does.
+	if (now >= renewal) return { armed: false, why: "reading predates the renewal" };
+	const dayStart = utcDayStart(now);
+	const monthly = windowPercent("monthly", anchor, now);
+	const opening = (): DayOpen => {
+		const openPercent = openingPercent(readAnchorHistory(dir), dayStart, renewal, anchor);
 		const allowance = dayAllowance({
-			budget: BUDGET,
 			periodDays: periodDays(renewal),
 			daysLeft: daysLeft(now, renewal),
-			remaining: BUDGET - spentBefore,
+			remaining: WINDOW_PERCENT - openPercent,
 		});
-		return { spentBefore, allowance };
-	}).value;
+		return { openPercent, allowance };
+	};
+	const key = dayKey(dayStart, renewal);
+	const day = peek ? (peekDay(dir, key) ?? opening()) : openDay(dir, key, opening).value;
 	const state: PaceState = {
 		allowance: day.allowance,
-		ledgerToday,
-		usedRolling: windowUsed("rolling", anchor, now, sum),
-		usedWeekly: windowUsed("weekly", anchor, now, sum),
-		liftedUntil: readLiftedUntil(dir),
+		todayUse: monthly - day.openPercent,
+		usedRolling: windowPercent("rolling", anchor, now),
+		usedWeekly: windowPercent("weekly", anchor, now),
+		liftedUntil: readLift(dir)?.until,
 	};
-	return { armed: true, anchor, state, day, monthlyUsed };
+	return { armed: true, anchor, state, day };
 }
 
-/** The status-line text: `day $x/$y · 5h x% · 7d x%`, or `pace: unarmed (why)`. */
-export function statusText(pace: Pace, ledgerToday: number): string {
+export type ArmedPace = Extract<Pace, { armed: true }>;
+
+/** The gate's one answer: the request goes, or waits and `why`. */
+export type Gate = { held: false } | { held: true; why: Extract<Verdict, { go: false }>["why"]; pace: ArmedPace };
+
+/**
+ * Whether a request of class `cls` waits. An unarmed pace never holds: the owner ruled
+ * that no reading means no hold, said loudly (O3). Every gate asks here.
+ */
+export function gateFor(pace: Pace, cls: ClassName, now: number): Gate {
+	if (!pace.armed) return { held: false };
+	const v = admit(pace.state, cls, now);
+	return v.go ? { held: false } : { held: true, why: v.why, pace };
+}
+
+/** The status-line text: `day x%/y% · 5h x% · 7d x%`, or `pace: unarmed (why)`. */
+export function statusText(pace: Pace): string {
 	if (!pace.armed) return `pace: unarmed (${pace.why})`;
-	const five = Math.round((pace.state.usedRolling / CAPS.rolling) * 100);
-	const seven = Math.round((pace.state.usedWeekly / CAPS.weekly) * 100);
-	return `day $${ledgerToday.toFixed(2)}/$${pace.state.allowance.toFixed(2)} · 5h ${five}% · 7d ${seven}%`;
+	const { state } = pace;
+	return `day ${state.todayUse}%/${state.allowance.toFixed(1)}% · 5h ${state.usedRolling}% · 7d ${state.usedWeekly}%`;
 }
 
 /**

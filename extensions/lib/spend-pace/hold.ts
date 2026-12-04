@@ -1,0 +1,112 @@
+/**
+ * The hold: a request of class `cls` waits while `verdictFor` says no, and goes
+ * after its class's release delay. Time, sleep and randomness are injected; the
+ * pace is read through `pace`, which never touches the network.
+ */
+import { CLASSES, HOLD_POLL_MS, RELEASE_JITTER, type ClassName } from "./config.ts";
+import { type ArmedPace, type Gate, gateFor, type Pace } from "./compose.ts";
+import { DAY_MS, limitsFor, utcDayStart, windowResetsAt } from "./pace.ts";
+
+export interface HoldIo {
+	now(): number;
+	/** Resolves after `ms`, or at once when `signal` aborts. */
+	sleep(ms: number, signal: AbortSignal | undefined): Promise<void>;
+	random(): number;
+}
+
+/** A sleep on the event loop that an abort cuts short. */
+export function abortableSleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
+	return new Promise((resolve) => {
+		if (signal?.aborted) return resolve();
+		const done = () => {
+			clearTimeout(timer);
+			signal?.removeEventListener("abort", done);
+			resolve();
+		};
+		const timer = setTimeout(done, ms);
+		signal?.addEventListener("abort", done, { once: true });
+	});
+}
+
+/** What a holder shows while it waits. */
+export interface HoldTick {
+	cls: ClassName;
+	/** Why the request waits: the verdict's reason. */
+	why: Extract<Gate, { held: true }>["why"];
+	pace: ArmedPace;
+	now: number;
+	since: number;
+}
+
+export type Admission = "admitted" | "aborted";
+
+/**
+ * Wait until the request may go: at once when it is not held. Calls `onTick` on each
+ * evaluation that holds, the first one included, so the tick is a heartbeat every
+ * HOLD_POLL_MS. Returns `aborted` as soon as `signal` aborts: the caller's request then
+ * fails as aborted through the provider's own path.
+ */
+export async function awaitAdmission(args: {
+	cls: ClassName;
+	signal: AbortSignal | undefined;
+	io: HoldIo;
+	pace: (now: number) => Pace;
+	onTick: (tick: HoldTick) => void;
+}): Promise<Admission> {
+	const { cls, signal, io, pace, onTick } = args;
+	const evaluate = (now: number) => gateFor(pace(now), cls, now);
+	const since = io.now();
+	let gate = evaluate(since);
+	if (!gate.held) return "admitted";
+	while (gate.held) {
+		onTick({ cls, why: gate.why, pace: gate.pace, now: io.now(), since });
+		await io.sleep(HOLD_POLL_MS, signal);
+		if (signal?.aborted) return "aborted";
+		gate = evaluate(io.now());
+	}
+	// A release is spread by class so a day roll or a lift does not send every session at once.
+	const base = CLASSES[cls].releaseDelayMs;
+	if (base > 0) {
+		await io.sleep(base * (1 + RELEASE_JITTER * io.random()), signal);
+		if (signal?.aborted) return "aborted";
+	}
+	return "admitted";
+}
+
+const hhmm = (ms: number) => `${new Date(ms).toISOString().slice(11, 16)} UTC`;
+
+/** What is over its limit, and when the limit stops holding: a window's reset, or the next UTC day. */
+function reason(t: HoldTick): { what: string; resumes: string } {
+	const { state, anchor } = t.pace;
+	const limit = limitsFor(t.cls, state.allowance);
+	switch (t.why) {
+		case "day":
+			return { what: `day ${state.todayUse}% of ${limit.day.toFixed(1)}%`, resumes: hhmm(utcDayStart(t.now) + DAY_MS) };
+		case "rolling":
+			return { what: `5h ${state.usedRolling}% of ${limit.rolling}%`, resumes: hhmm(windowResetsAt("rolling", anchor)) };
+		case "weekly":
+			return { what: `7d ${state.usedWeekly}% of ${limit.weekly}%`, resumes: hhmm(windowResetsAt("weekly", anchor)) };
+	}
+}
+
+/** The command a session runs when the owner answers the notice with "lift 6h". */
+const liftCommand = (bin: string) => `${bin} lift 6h --owner-event <the owner's event id>`;
+
+/**
+ * The hold's status line. The elapsed seconds change on every tick: this line is a held
+ * child's heartbeat, on HOLD_STATUS_KEY.
+ */
+export function holdText(t: HoldTick, bin: string): string {
+	const r = reason(t);
+	const waited = Math.round((t.now - t.since) / 1000);
+	return `held (${t.cls}): ${r.what} · resumes ~${r.resumes} · ${waited}s · the owner replies "lift 6h" to the #peers notice; a session then runs: ${liftCommand(bin)}`;
+}
+
+/** The one line a hold episode posts. The command is the lift's only door (owner O4). */
+export function holdNotice(t: HoldTick, bin: string): string {
+	const r = reason(t);
+	return (
+		`spend pace: ${t.cls} requests are held (${r.what}), resuming ~${r.resumes}. ` +
+		`Owner: reply "lift 6h" to lift. A session that hears it runs ${liftCommand(bin)}.`
+	);
+}

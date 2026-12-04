@@ -22,6 +22,7 @@ import { FLEET_MODEL_SPEC } from "../lib/fleet-model.ts";
 import { registerWaitSource } from "../lib/waits.ts";
 import { nextSubagentDepth, subagentDepth } from "../lib/subagent-depth.ts";
 import { rethrowIfUnusableEnvPath } from "../lib/env-path.ts";
+import { HOLD_STATUS_KEY } from "../lib/spend-pace/config.ts";
 import { validateOwnerAsks } from "../lib/owner-row.ts";
 import { cargoTargetDirFor, subagentWorktreePath } from "../lib/subagent-worktree.ts";
 import {
@@ -316,8 +317,13 @@ export const ACTIVITY_EVENT_TYPES: ReadonlySet<string> = new Set([
 	"auto_retry_start",
 	"auto_retry_end",
 ]);
-export function eventCountsAsActivity(type: string): boolean {
-	return ACTIVITY_EVENT_TYPES.has(type);
+/** A held child's status tick (`lib/spend-pace/hold.ts`): the hold makes no tool call and streams
+ *  nothing, so its tick is the child's only sign of life while it waits (WO-rate-gate § Spend pace). */
+export function isSpendPaceHeartbeat(event: { type: string; method?: string; statusKey?: string }): boolean {
+	return event.type === "extension_ui_request" && event.method === "setStatus" && event.statusKey === HOLD_STATUS_KEY;
+}
+export function eventCountsAsActivity(event: { type: string; method?: string; statusKey?: string }): boolean {
+	return ACTIVITY_EVENT_TYPES.has(event.type) || isSpendPaceHeartbeat(event);
 }
 // Stage-1 softening: activity within this window means the child is emitting
 // (LLM deltas / retries arrive sub-second) — soften the stall notice instead

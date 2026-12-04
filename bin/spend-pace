@@ -1,0 +1,12 @@
+#!/usr/bin/env bun
+// The spend pace's owner surface: status, lift, restore. Rules: docs/design/spend-pace.md.
+import { runCli, spendPaceDir } from "../extensions/lib/spend-pace/index.ts";
+
+process.exit(
+	runCli(process.argv.slice(2), {
+		dir: spendPaceDir(),
+		now: Date.now(),
+		out: (line) => console.log(line),
+		err: (line) => console.error(line),
+	}),
+);
