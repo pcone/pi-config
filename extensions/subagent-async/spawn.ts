@@ -276,6 +276,20 @@ export async function spawnSubagent(
 		}
 	};
 
+	// The hold text changes on every tick, so the status is updated each tick but the
+	// live log records only the transitions into and out of the hold.
+	const applyHoldStatus = (text: string | undefined) => {
+		if (!text) {
+			if (rs.heldStatus === undefined) return;
+			rs.heldStatus = undefined;
+			logEntry("▶ hold cleared");
+			return;
+		}
+		const began = rs.heldStatus === undefined;
+		rs.heldStatus = text;
+		if (began) logEntry(`⏸ held by spend pace: ${text}`);
+	};
+
 	// ANSI style helpers (Catppuccin-like)
 	const S = {
 		reset: "\x1b[0m",
@@ -444,7 +458,10 @@ export async function spawnSubagent(
 		if (eventCountsAsActivity(event)) {
 			bumpActivity(rs);
 			// A held child completes no turn, so the stalled-turn wake would fire on it: its tick restarts that window too.
-			if (isSpendPaceHeartbeat(event)) bumpStaleWatchdog(pi, rs);
+			if (isSpendPaceHeartbeat(event)) {
+				bumpStaleWatchdog(pi, rs);
+				applyHoldStatus(event.statusText);
+			}
 		}
 
 		// Provider retry lifecycle: log it (also activity via the classifier

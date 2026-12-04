@@ -100,6 +100,8 @@ The page reports whole percents, so today's use moves in steps of 1 and a fracti
 
 **Rule.** The tick on `spend-pace-hold` is the heartbeat of a held subagent, and no other status is. The parent counts a `setStatus` RPC event with that key as child activity (`isSpendPaceHeartbeat`, `extensions/subagent-async/index.ts`): it restarts the 30 minute silence timer's clock and the 5 minute stalled-turn window. Without it a day-long hold would be killed at 30 minutes.
 
+**Rule.** The parent shows the held text in `subagent_status` (as `Held by spend pace: …`) and logs the hold's start and clear in the live log, one line each, so a parent reads the child as paused and does not kill it.
+
 Explanation: every session writes `spend-pace` every minute. Were that key a heartbeat, a hung subagent on any model would never be stall-noticed or silence-killed. Only the hold writes `spend-pace-hold`, and only while it waits.
 
 **Rule.** `cache_warming_decision` answers `stop` while the process's class is held.

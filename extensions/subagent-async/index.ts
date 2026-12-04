@@ -672,6 +672,9 @@ export interface RunningSubagent {
 	// stop), or "turn-cap" (decision 046's cap + grace exhausted). Null until
 	// killedExplicitly.
 	killedVia: "kill-tool" | "progress-timeout" | "turn-limit" | "turn-cap" | null;
+	// Spend-pace hold: the held child's latest hold status text, set by each tick on
+	// HOLD_STATUS_KEY and cleared by its clear. Undefined while the child is not held.
+	heldStatus?: string;
 }
 
 export const running = runner.running;
@@ -890,6 +893,7 @@ function formatProgress(rs: RunningSubagent): string {
 		rs.turnCapReached ? "Turn cap reached: true" : null,
 		`Elapsed: ${mins}m ${secs}s`,
 		`Activity: ${p.currentActivity}`,
+		rs.heldStatus ? `Held by spend pace: ${rs.heldStatus} (a pause, not a fault: do not kill; it resumes on its own)` : null,
 		p.filesRead.size > 0 ? `Files read: ${p.filesRead.size}` : null,
 		p.filesModified.size > 0 ? `Files modified: ${p.filesModified.size}` : null,
 		p.errors.length > 0 ? `Errors: ${p.errors.length}` : null,
