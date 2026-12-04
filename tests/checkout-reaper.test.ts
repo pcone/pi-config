@@ -1061,23 +1061,197 @@ describe("D1 R2 — target/ of a clean, pushed, unused tree idle TARGET_IDLE_DAY
 		expect(describePassRemovals(both)).toBe("[Reaper] removed 1: /gone; dropped target/ of 1 (2.0 GiB) — /reaper");
 	});
 
-	it("spends no spawn on a tree under IDLE_DAYS that has no target/", async () => {
-		const f = fixture();
+});
+
+// ── WO-disk-cruft D3: a merged, idle tree is removed whole ─────────────────
+
+describe("D3 — a clean, pushed, unused tree merged into the remote mainline, idle TARGET_IDLE_DAYS", () => {
+	/** One repo whose `origin/HEAD` names `origin/main`, as a clone's does. */
+	function mainlineRepo(f: ReapFixture): string {
 		const { repo } = makeRepo(f.home);
-		const tree = join(f.subagentBase, "myrepo-d1notarget0");
-		addWorktree(repo, tree, "wt-d1notarget0");
-		backdate(gitDirOf(tree), 3);
-		backdate(tree, 3);
-		let spawns = 0;
+		mustGit(repo, ["remote", "set-head", "origin", "main"]);
+		return repo;
+	}
+
+	/** A worktree at the mainline's tip (merged), with a `target/`, `days` old. */
+	function tree(f: ReapFixture, repo: string, name: string, days: number): string {
+		const path = join(f.subagentBase, `myrepo-${name}`);
+		addWorktree(repo, path, `wt-${name}`);
+		mkdirSync(join(path, "target", "debug"), { recursive: true });
+		writeFileSync(join(path, "target", "debug", "out"), "x".repeat(4096));
+		backdate(gitDirOf(path), days);
+		backdate(path, days);
+		return path;
+	}
+
+	/** Commit on the tree's branch and push it: pushed, not in the mainline. */
+	function pushUnmerged(path: string, name: string): void {
+		writeFileSync(join(path, "feature.txt"), "not in main\n");
+		mustGit(path, ["add", "-A"]);
+		mustGit(path, ["commit", "-q", "-m", "feature"]);
+		mustGit(path, ["push", "-q", "origin", `HEAD:refs/heads/wt-${name}`]);
+	}
+
+	it("removes the tree whole, its branch and its target, and names the mainline in the report", async () => {
+		const f = fixture();
+		const repo = mainlineRepo(f);
+		const path = tree(f, repo, "d3merged000", 3);
+
+		const { report } = await reap(f);
+		const row = rowFor(report, path);
+
+		expect(row?.state).toBe("removed");
+		expect(row?.removed?.mergedInto).toBe("origin/HEAD");
+		expect(existsSync(path)).toBe(false);
+		expect(mustGit(repo, ["branch", "--list", "wt-d3merged000"]).trim()).toBe("");
+		expect(formatReport(report)).toContain("merged into origin/HEAD");
+		expect(describePassRemovals(report)).toContain(path);
+	});
+
+	it("removes a merged tree whose files changed inside IDLE_DAYS but not inside TARGET_IDLE_DAYS", async () => {
+		const f = fixture();
+		const repo = mainlineRepo(f);
+		const path = join(f.subagentBase, "myrepo-d3midfiles0");
+		addWorktree(repo, path, "wt-d3midfiles0");
+		backdate(gitDirOf(path), IDLE_DAYS + 3);
+		backdate(path, 3);
+
+		const { report } = await reap(f);
+
+		expect(rowFor(report, path)?.state).toBe("removed");
+		expect(existsSync(path)).toBe(false);
+	});
+
+	it("keeps a merged tree idle less than TARGET_IDLE_DAYS", async () => {
+		const f = fixture();
+		const repo = mainlineRepo(f);
+		const path = tree(f, repo, "d3young0000", TARGET_IDLE_DAYS / 2);
+
+		const { report } = await reap(f);
+
+		expect(verdictOf(rowFor(report, path))).toBe("kept:active");
+		expect(existsSync(path)).toBe(true);
+		expect(existsSync(join(path, "target"))).toBe(true);
+	});
+
+	it("keeps a merged tree with a file changed inside TARGET_IDLE_DAYS while its git metadata is older", async () => {
+		const f = fixture();
+		const repo = mainlineRepo(f);
+		const path = tree(f, repo, "d3freshfile", 3);
+		writeFileSync(join(path, "seed.txt"), "edited just now\n");
+		mustGit(path, ["add", "-A"]);
+		mustGit(path, ["commit", "-q", "-m", "fresh"]);
+		// Merged: the mainline holds the commit too.
+		mustGit(path, ["push", "-q", "origin", "HEAD:refs/heads/main"]);
+		mustGit(repo, ["fetch", "-q", "origin"]);
+		backdate(gitDirOf(path), 3);
+
+		const { report } = await reap(f);
+
+		expect(verdictOf(rowFor(report, path))).toBe("kept:active");
+		expect(existsSync(path)).toBe(true);
+	});
+
+	it("keeps an unmerged pushed tree, and drops only its target/", async () => {
+		const f = fixture();
+		const repo = mainlineRepo(f);
+		const path = tree(f, repo, "d3unmerged0", 3);
+		pushUnmerged(path, "d3unmerged0");
+		backdate(gitDirOf(path), 3);
+		backdate(path, 3);
+
+		const { report } = await reap(f);
+		const row = rowFor(report, path);
+
+		expect(verdictOf(row)).toBe("kept:active");
+		expect(row?.targetDropped).toBeDefined();
+		expect(existsSync(path)).toBe(true);
+		expect(existsSync(join(path, "target"))).toBe(false);
+	});
+
+	it("keeps a merged tree that is dirty, one a process is in, and one with a stash", async () => {
+		const f = fixture();
+		const repo = mainlineRepo(f);
+		const dirty = tree(f, repo, "d3dirty0000", 3);
+		writeFileSync(join(dirty, "untracked.txt"), "work\n");
+		backdate(gitDirOf(dirty), 3);
+		backdate(dirty, 3); // old mtimes: only the clean gate can keep it
+		const busy = tree(f, repo, "d3busy00000", 3);
+		const stashed = tree(f, repo, "d3stash0000", 3);
+		writeFileSync(join(stashed, "seed.txt"), "stash me\n");
+		mustGit(stashed, ["stash", "push", "-q"]);
+		backdate(gitDirOf(stashed), 3);
+		backdate(stashed, 3);
 
 		const { report } = await reap(f, {
-			git: (...args) => {
-				spawns++;
-				return runGit(...args);
+			listCwds: async () => ({ cwds: [{ pid: 4321, cwd: join(busy, "src") }], problem: null }),
+		});
+
+		// The gate's own verdict, not git's refusal to remove a dirty tree.
+		for (const path of [dirty, busy, stashed]) {
+			expect(verdictOf(rowFor(report, path))).toBe("kept:active");
+			expect(existsSync(path)).toBe(true);
+		}
+	});
+
+	it("keeps the 7-day rule, and says why, when the repository has no origin/HEAD", async () => {
+		const f = fixture();
+		const { repo } = makeRepo(f.home); // no `remote set-head`
+		const path = join(f.subagentBase, "myrepo-d3nohead000");
+		addWorktree(repo, path, "wt-d3nohead000");
+		backdate(gitDirOf(path), 3);
+		backdate(path, 3);
+
+		const { report } = await reap(f);
+
+		expect(rowFor(report, path)?.state).toBe("kept");
+		expect(existsSync(path)).toBe(true);
+		expect(report.problems.join("\n")).toContain(`${path}: not checked against origin/HEAD`);
+	});
+
+	it("never removes a standalone clone early: it takes every local ref with it", async () => {
+		const f = fixture();
+		const repo = mainlineRepo(f);
+		const clone = join(f.root, "clone-d3");
+		mustGit(f.home, ["clone", "-q", repo, clone]);
+		mkdirSync(join(clone, "target"), { recursive: true });
+		writeFileSync(join(clone, "target", "out"), "x");
+		backdate(join(clone, ".git"), 3);
+		backdate(clone, 3);
+
+		const { report } = await reap(f);
+
+		expect(rowFor(report, clone)?.state).toBe("kept");
+		expect(existsSync(clone)).toBe(true);
+		expect(existsSync(join(clone, "target"))).toBe(false);
+	});
+
+	it("spends the one mainline probe only on a tree that passed every other gate", async () => {
+		const f = fixture();
+		const repo = mainlineRepo(f);
+		const merged = tree(f, repo, "d3spawn0000", 3);
+		const dirty = tree(f, repo, "d3spawn0001", 3);
+		writeFileSync(join(dirty, "untracked.txt"), "work\n");
+		backdate(gitDirOf(dirty), 3);
+		backdate(dirty, 3); // old mtimes: only the clean gate can keep it
+		tree(f, repo, "d3spawn0002", TARGET_IDLE_DAYS / 2);
+		const unmerged = tree(f, repo, "d3spawn0003", 3);
+		pushUnmerged(unmerged, "d3spawn0003");
+		backdate(gitDirOf(unmerged), 3);
+		backdate(unmerged, 3);
+		// Fully idle for 7 days: the old rule removes it, no mainline question asked.
+		const old = tree(f, repo, "d3spawn0004", IDLE_DAYS + 3);
+		const probes: string[] = [];
+
+		const { report } = await reap(f, {
+			git: (cwd, args, opts) => {
+				if (args.includes("origin/HEAD")) probes.push(cwd);
+				return runGit(cwd, args, opts);
 			},
 		});
 
-		expect(verdictOf(rowFor(report, tree))).toBe("kept:active");
-		expect(spawns).toBe(0);
+		expect(rowFor(report, merged)?.state).toBe("removed");
+		expect(rowFor(report, old)?.state).toBe("removed");
+		expect(probes.sort()).toEqual([merged, unmerged].sort());
 	});
 });
