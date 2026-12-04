@@ -13,50 +13,61 @@ Owner questions on the model routes. The item table is the list; each open item 
 
 ## MR1
 
-**Question** Should the cheap model route cap how many output tokens a request may ask for, or ask for everything and fail when the balance is thin? A route is the config entry naming the model that serves a session, and a request reserves its prompt plus its output budget before it runs, so a large ask against a small balance dies mid-report. No work is dispatched on this yet.
-Not asking: the cap's value and the error text.
+**Question** Should the cheap route cap how many output tokens a reply may ask for, or ask for everything and fail when the balance is thin? A request reserves its prompt plus its output tokens before it runs, so a large ask against a small balance fails partway through a long reply. No work is dispatched on this yet.
+Not asking: the cap's value and the wording of the error.
 
-**Gap** No doc covers the flash route's `max_tokens`. `decisions/model-tiers/005-shared-allowance-not-buckets.md` covers the route's shared allowance and the 429 at exhaustion, not the request's prompt-plus-`max_tokens` reservation, so a ruling would extend that file.
+**Terms**
+- **cheap route** — the config entry that names the low-cost model serving a session.
+- **output tokens** — the tokens a reply may contain; a request reserves them before it runs.
+- **balance** — the credit left on the provider account; a request the account cannot cover is refused.
+- **out-of-credit error** — the provider's refusal, HTTP 402, when the account cannot cover the request.
+
+**Gap** No doc covers the cap on output tokens for the cheap route. `decisions/model-tiers/005-shared-allowance-not-buckets.md` covers how one allowance is shared across sessions and the too-many-requests refusal once it runs out, not the prompt-plus-output-tokens reservation, so a ruling would extend that file.
 
 **Settled by** none found — `rg -ln 'max_tokens|402|flash route' docs/ decisions/` matches only data files and this review.
 
-**Example** The `subagent-model-inheritance` child session, 2026-11-30:
+**Example** The `subagent-model-inheritance` child session, 2026-11-30, refused by the provider with an HTTP 402 out-of-credit reply:
 
 ```
 402: … You requested up to 38831 tokens, but can only afford 29350 …
 ```
 
-Within one call the ceiling fell 34591 → 29350. A request reserves prompt plus `max_tokens`, so a large prompt fails even when the completion is short.
+Within one call the credit the account could cover fell 34591 → 29350 tokens. Because a request reserves its prompt plus its output tokens, a large prompt fails even when the reply is short.
 
 **Options**
 
-- **(A) Cap output on the flash route,** say at 8k, so the reservation fits a thin balance.
-  **Pro:** A thin balance answers a short turn.
-  **Con:** A cap alone moves the cliff; the error stays generic.
-- **(B) No cap.** The turn dies and the error surfaces, as today.
-  **Pro:** No turn loses output to a ceiling.
-  **Con:** A thin balance kills the turn mid-report.
-- **(C) Cap, and name the balance in the 402** instead of a generic model error (recommended).
+- **(A) Cap output on the cheap route,** say at 8k, so the reservation fits a thin balance.
+  **Pro:** A thin balance answers a short reply instead of refusing it.
+  **Con:** A cap alone moves the problem; the error stays generic.
+- **(B) No cap.** The reply dies and the error surfaces, as today.
+  **Pro:** No reply loses output to a ceiling.
+  **Con:** A thin balance kills a long report partway.
+- **(C) Cap, and name the balance in the out-of-credit error** instead of a generic message (recommended).
   **Pro:** The cap bounds the loss; the message makes it actionable.
-  **Con:** The cap must sit above the largest legitimate turn or long reports and completion reports truncate.
+  **Con:** The cap must sit above the longest legitimate reply or long reports truncate.
 
 **Reversibility** two-way — one config value and one message string.
 
-**Confidence** medium — the balance behind the 402 has not recurred in six hours.
+**Confidence** medium — the balance behind the out-of-credit error has not recurred in six hours.
 
-**Fresh read**: 2026-12-04 claude-haiku-4.5: Choose whether the cheap model route caps the output tokens a request may ask for and names the remaining balance in the error, rather than leaving it uncapped.
+**Fresh read**: 2026-12-04 claude-haiku-5-5: Should the low-cost model setup limit how long one answer may be so a small remaining credit still covers it, or let every request ask for the full length and fail when credit runs short, and should the failure message say how much credit is left?
 **Unblocks** Nothing — documentation only: no provider error in any session log for six hours.
 
 ## MR2
 
-**Question** Should a rate-limited turn keep the retries Pi already performs, drop them, or keep them except when the provider has blocked the plan until its window resets? Pi retries a failed turn three times with a doubling delay by default, and the delay is not shared between seats, so parallel sessions retry in step. The retry policy for rate-limit errors waits on this answer.
-Not asking: which seats take it, or whether Pi's retry loop moves into the harness.
+**Question** Should a rate-limited reply keep the retries the tool already makes, drop them, or keep them except when the provider has blocked the account until its plan window resets? The tool retries a failed reply three times with a doubling backoff by default, and that backoff is not shared between sessions, so parallel sessions retry together. The retry policy for rate-limit errors waits on this answer.
+Not asking: which sessions take it, or whether the retry loop moves out of the tool.
 
-**Gap** `decisions/model-tiers/005-shared-allowance-not-buckets.md`: "HTTP 429 hard block until the window resets — no grace margin, no overage billing." That settles that a plan 429 outlasts a bounded retry. It leaves open whether an agent-level retry should fire on one, and whether backoff is shared across seats, so the ruling lands there.
+**Terms**
+- **rate-limit error** — the provider's reply that too many requests came too fast (HTTP 429).
+- **plan window** — the period the provider blocks every request until the account's allowance resets; it outlasts a short burst, which clears in seconds.
+- **backoff** — the wait before a retry; a shared backoff makes sessions wait together instead of each on its own.
 
-**Settled by** Same decision (the reset window); pi's defaults are `retry.enabled` true, `retry.maxRetries` 3, `retry.baseDelayMs` 2000 (`pi docs/settings.md:130-137`), and our settings set no `retry` key.
+**Gap** `decisions/model-tiers/005-shared-allowance-not-buckets.md`: "HTTP 429 hard block until the window resets". That settles that a plan window outlasts a bounded retry. It leaves open whether a retry should fire during one, and whether the backoff is shared, so the ruling lands there.
 
-**Example** Today a 429 is retried 2 s then doubling, no jitter, no `Retry-After` (`pi-ai/dist/utils/retry.js:156-160`), then the turn ends with the error:
+**Settled by** Same decision (the plan window); the tool's defaults are `retry.enabled` true, `retry.maxRetries` 3, `retry.baseDelayMs` 2000 (`pi docs/settings.md:130-137`), and our settings set no `retry` key.
+
+**Example** Today a rate-limit error is retried after 2 s then doubling, with no random spread and no use of the wait the provider asks for (`pi-ai/dist/utils/retry.js:156-160`), then the reply ends with the error:
 
 ```
 ↻ retry 1/3 in 2000ms: Rate limit exceeded
@@ -65,22 +76,22 @@ Not asking: which seats take it, or whether Pi's retry loop moves into the harne
 
 **Options**
 
-- **(A) Set an explicit retry policy:** honour `Retry-After`, add jitter, share the backoff across seats, at most 60 s.
-  **Pro:** Seats stop retrying in step; a server-requested delay is respected.
-  **Con:** It is near the default, and still retries a plan 429 three times and fails anyway.
-- **(B) Turn `retry.enabled` off.**
-  **Pro:** A 429 costs no delay.
-  **Con:** A burst kills the turn outright, losing its tool work.
-- **(C) Keep the default retry, and do not retry a plan-window `429`** (recommended) — a policy on pi's defaults, not a new loop.
-  **Pro:** It separates a burst from a reset window without guessing at the window.
-  **Con:** Telling a plan-window 429 from a transient one can fail a recoverable turn.
+- **(A) An explicit retry policy:** honour the wait the provider asks for, spread the delays randomly, share the backoff across sessions, at most 60 s.
+  **Pro:** Sessions stop retrying together; a provider-requested delay is respected.
+  **Con:** It is near the default, and still retries a plan window three times and fails anyway.
+- **(B) Turn automatic retry off.**
+  **Pro:** A rate-limit error costs no delay.
+  **Con:** A short burst kills the reply outright, losing its tool work.
+- **(C) Keep the default retry, but not on a plan window** (recommended) — a policy on the tool's defaults, not a new loop.
+  **Pro:** It separates a short burst from a plan window without guessing at the window.
+  **Con:** Telling a plan window from a transient failure can fail a recoverable reply.
 
 **Reversibility** two-way — `retry.*` keys and one policy switch; reverting restores today's behaviour.
 
-**Confidence** high — 53 429s and 3 503s in one hour, the reset ruling, two bug-triage refinements.
+**Confidence** high — 53 rate-limit errors and 3 server errors in one hour, the plan-window ruling, two triage refinements.
 
-**Fresh read**: 2026-12-04 claude-haiku-4.5: Choose whether rate-limited turns keep Pi's three retries, drop them, or skip the retry only when the plan is blocked until its window resets.
-**Unblocks** Nothing — documentation only: no retry policy is dispatched; the default covers a common burst.
+**Fresh read**: 2026-12-04 claude-haiku-5-5: Should an agent keep trying again after a provider says it is getting too many requests, stop trying, or keep trying except when the provider has shut the account off until its usage allowance resets?
+**Unblocks** Nothing — documentation only: no retry policy is dispatched; the default covers a short burst.
 
 ## Background
 
