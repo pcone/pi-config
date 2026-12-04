@@ -595,16 +595,10 @@ describe("S3 one notice per hold episode", () => {
 	it("four processes that start holding together share one episode and one post", async () => {
 		const dir = tempDir("spend-pace-episode-");
 		const now = Date.parse("2026-12-04T10:00:00Z");
-		const child = (at: number) =>
-			Bun.spawn(
-				[
-					process.execPath,
-					"-e",
-					`const { touchEpisode } = await import(${JSON.stringify(NOTICE_MODULE)});
-					console.log(touchEpisode(${JSON.stringify(dir)}, ${at}));`,
-				],
-				{ env: childEnv(), stdout: "pipe", stderr: "pipe" },
-			);
+		const child = (at: number) => {
+			const code = `const { touchEpisode } = await import(${JSON.stringify(NOTICE_MODULE)}); console.log(touchEpisode(${JSON.stringify(dir)}, ${at}));`;
+			return Bun.spawn([process.execPath, "-e", code], { env: childEnv(), stdout: "pipe", stderr: "pipe" });
+		};
 		const first = await Promise.all(
 			Array.from({ length: 4 }, async () => {
 				const p = child(now);
