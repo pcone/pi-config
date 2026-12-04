@@ -51,6 +51,9 @@ export const OPENING_LOOKBACK_MS = 3_600_000;
 export const LOCK_WAIT_POLLS = 100;
 export const LOCK_POLL_MS = 100;
 
+/** A fetch lock whose owner never wrote its pid is broken after this long. */
+export const LOCK_UNWRITTEN_MS = 30_000;
+
 export type ClassName = "subagent" | "seat" | "owner";
 
 /**

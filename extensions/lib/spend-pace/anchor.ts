@@ -9,11 +9,11 @@
  * to `anchor-history.jsonl`. Its percents are the level of each window; the ledger
  * adds what came after.
  */
-import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { GoUsage } from "../quota.ts";
 import { replaceFile } from "./files.ts";
-import { ANCHOR_MAX_AGE_MS, ANCHOR_REFRESH_MS, LOCK_POLL_MS, LOCK_WAIT_POLLS } from "./config.ts";
+import { ANCHOR_MAX_AGE_MS, ANCHOR_REFRESH_MS, LOCK_POLL_MS, LOCK_UNWRITTEN_MS, LOCK_WAIT_POLLS } from "./config.ts";
 
 export type Anchor = GoUsage & { at: number };
 
@@ -77,7 +77,7 @@ export function latestReading(dir: string, now: number, fetchUsage: () => Promis
  * stored anchor if it is fresh; a peer's failed fetch is theirs too, for this cycle.
  */
 async function fetchShared(dir: string, now: number, fetchUsage: () => Promise<GoUsage | undefined>): Promise<Reading> {
-	if (tryLock(dir)) {
+	if (tryLock(dir, now)) {
 		try {
 			const usage = await fetchUsage();
 			if (isComplete(usage)) persistAnchor(dir, { ...usage, at: now });
@@ -121,8 +121,12 @@ function isAlive(pid: number): boolean {
 	}
 }
 
-/** Create the lock. A lock whose owner is dead is broken, once; a live or unreadable one is respected. */
-function tryLock(dir: string): boolean {
+/**
+ * Create the lock. A lock whose owner is dead is broken, once. A live owner's is respected,
+ * and so is one still being written, until it is LOCK_UNWRITTEN_MS old: a crash between
+ * creating the file and writing the pid must not wedge every fetch.
+ */
+function tryLock(dir: string, now: number): boolean {
 	mkdirSync(dir, { recursive: true });
 	for (let attempt = 0; attempt < 2; attempt++) {
 		try {
@@ -137,7 +141,7 @@ function tryLock(dir: string): boolean {
 			if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
 			const holder = lockHolder(dir);
 			if (holder === undefined) continue;
-			if (holder === "unreadable" || isAlive(holder)) return false;
+			if (holder === "unreadable" ? now - statSync(lockPath(dir)).mtimeMs <= LOCK_UNWRITTEN_MS : isAlive(holder)) return false;
 			unlock(dir);
 		}
 	}

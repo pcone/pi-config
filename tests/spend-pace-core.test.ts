@@ -216,6 +216,37 @@ describe("row 2b: one fetch across processes", () => {
 	});
 });
 
+describe("row 2c: a lock whose owner never wrote its pid", () => {
+	/** A directory holding an empty `fetch.lock`, and the lock's mtime. */
+	function unwrittenLock(): { dir: string; mtime: number } {
+		const dir = tempDir();
+		writeFileSync(join(dir, "fetch.lock"), "");
+		return { dir, mtime: statSync(join(dir, "fetch.lock")).mtimeMs };
+	}
+
+	it("is respected while young: no fetch, and no reading to take", async () => {
+		const { dir, mtime } = unwrittenLock();
+		let fetches = 0;
+		const read = await refreshAnchor(dir, mtime + 29_000, async () => {
+			fetches += 1;
+			return { ...FULL_USAGE };
+		});
+		expect(read).toEqual({ armed: false, why: "never fetched" });
+		expect(fetches).toBe(0);
+	}, 30_000);
+
+	it("is broken once older than 30 s, and the fetch goes ahead", async () => {
+		const { dir, mtime } = unwrittenLock();
+		let fetches = 0;
+		const read = await refreshAnchor(dir, mtime + 31_000, async () => {
+			fetches += 1;
+			return { ...FULL_USAGE };
+		});
+		expect(read).toEqual({ armed: true, anchor: { ...FULL_USAGE, at: mtime + 31_000 } });
+		expect(fetches).toBe(1);
+	});
+});
+
 describe("row 3: admit, in percent", () => {
 	const base: PaceState = { allowance: 4, todayUse: 0, usedRolling: 0, usedWeekly: 0 };
 

@@ -31,7 +31,7 @@ The leading newline ends a crashed writer's fragment on its own line, so the fra
 
 **Rule.** Readings of the endpoint share one fetch per directory in a process. The footer and the extension are loaded as separate modules, so the shared state lives on `globalThis`. A reading up to 60 s old (`ANCHOR_REFRESH_MS`) is served from memory. A fetch in flight is awaited by every caller.
 
-**Rule.** Across processes the fetch runs under `fetch.lock`, created exclusively with the holder's pid. The holder fetches, stores the anchor and removes the lock. A process that finds the lock waits for it to clear (up to `LOCK_WAIT_POLLS` polls of `LOCK_POLL_MS`) and takes the stored anchor if it is fresh. A lock whose pid is dead is broken. A reader that gets no fresh anchor from a peer counts as a failed reading for that cycle.
+**Rule.** Across processes the fetch runs under `fetch.lock`, created exclusively with the holder's pid. The holder fetches, stores the anchor and removes the lock. A process that finds the lock waits for it to clear (up to `LOCK_WAIT_POLLS` polls of `LOCK_POLL_MS`) and takes the stored anchor if it is fresh. A lock whose pid is dead is broken, and so is one whose pid was never written once it is `LOCK_UNWRITTEN_MS` (30 s) old. A reader that gets no fresh anchor from a peer counts as a failed reading for that cycle.
 
 Explanation: N sessions on one box would otherwise each fetch every minute. A lock with a pid needs no clock and no daemon, and a crashed holder cannot wedge it.
 
