@@ -124,9 +124,11 @@ describe("registry_check.py", () => {
 
 	// A block in the full shape for a two-way ask (agent-chat:docs/design/registry.md § Item shape).
 	const WHOLE_BLOCK = "**Question**: Should model routes cap retries?\nNot asking: which cap value.\n" +
+		"**Terms**: none\n" +
 		"**Settled by**: `decisions/model-tiers/005-shared-allowance-not-buckets.md`\n**Example**: `cap = 3`\n" +
 		"**Options**\n" + TWO_OPTIONS + "\n**Reversibility**: two-way — one config key\n" +
-		"**Confidence**: medium — a guess\n**Unblocks**: the 429 work\n";
+		"**Confidence**: medium — a guess\n**Unblocks**: the 429 work\n" +
+		"**Fresh read**: 2026-12-04 claude-haiku-5-5: Choose whether model routes cap retries, and how many.\n";
 
 	it("passes an open row whose block has two options, one recommended", () => {
 		const root = fixture({ link: "live", reviews: { "x.md": review([OPEN_ROW]) + OPEN_BLOCK + WHOLE_BLOCK } });
