@@ -1,21 +1,28 @@
 /**
- * The endpoint's usage readings, and the anchor the gate uses. In one process,
- * readers of a directory share one fetch: a reading up to ANCHOR_REFRESH_MS old is
- * served from memory, and a fetch in flight is awaited, not repeated.
+ * The endpoint's usage readings, and the anchor the gate uses. Readers of a
+ * directory share one fetch. In one process a reading up to ANCHOR_REFRESH_MS old
+ * is served from memory and a fetch in flight is awaited. Across processes the
+ * fetch runs under `fetch.lock`: one process fetches and stores the anchor, and
+ * the others wait for it and read the stored anchor.
  *
  * The anchor (`anchor.json`) holds complete readings only, and each one is appended
  * to `anchor-history.jsonl`. Its percents are the level of each window; the ledger
  * adds what came after.
  */
-import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, openSync, closeSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { GoUsage } from "../quota.ts";
-import { ANCHOR_MAX_AGE_MS, ANCHOR_REFRESH_MS } from "./config.ts";
+import { ANCHOR_MAX_AGE_MS, ANCHOR_REFRESH_MS, LOCK_POLL_MS, LOCK_WAIT_POLLS } from "./config.ts";
 
 export type Anchor = GoUsage & { at: number };
 
 /** Why there is no anchor (owner O3: no hold, said loudly). */
-export type UnarmedWhy = "no API key" | "never fetched" | "no reading within 5 min" | "incomplete reading";
+export type UnarmedWhy =
+	| "no API key"
+	| "never fetched"
+	| "no reading within 5 min"
+	| "incomplete reading"
+	| "reading predates the renewal";
 
 export type AnchorRead = { armed: true; anchor: Anchor } | { armed: false; why: UnarmedWhy };
 
@@ -51,9 +58,7 @@ export function latestReading(dir: string, now: number, fetchUsage: () => Promis
 	const slot = slotFor(dir);
 	if (slot.reading && now - slot.reading.at <= ANCHOR_REFRESH_MS) return Promise.resolve(slot.reading);
 	if (slot.inflight) return slot.inflight;
-	const inflight = fetchUsage().then((usage) => {
-		const reading: Reading = { at: now, usage };
-		if (isComplete(usage)) persistAnchor(dir, { ...usage, at: now });
+	const inflight = fetchShared(dir, now, fetchUsage).then((reading) => {
 		slot.reading = reading;
 		return reading;
 	});
@@ -63,6 +68,87 @@ export function latestReading(dir: string, now: number, fetchUsage: () => Promis
 	};
 	inflight.then(clear, clear);
 	return inflight;
+}
+
+/**
+ * One fetch for every process on `dir`. The process that takes the lock fetches and
+ * stores a complete reading. The others wait for the lock to clear and take the
+ * stored anchor if it is fresh; a peer's failed fetch is theirs too, for this cycle.
+ */
+async function fetchShared(dir: string, now: number, fetchUsage: () => Promise<GoUsage | undefined>): Promise<Reading> {
+	if (tryLock(dir)) {
+		try {
+			const usage = await fetchUsage();
+			if (isComplete(usage)) persistAnchor(dir, { ...usage, at: now });
+			return { at: now, usage };
+		} finally {
+			unlock(dir);
+		}
+	}
+	for (let i = 0; i < LOCK_WAIT_POLLS && lockHolder(dir) !== undefined; i++) {
+		await new Promise((resolve) => setTimeout(resolve, LOCK_POLL_MS));
+	}
+	const peer = readAnchor(dir);
+	if (peer && !anchorIsStale(peer, now)) return { at: peer.at, usage: peer };
+	return { at: now, usage: undefined };
+}
+
+function lockPath(dir: string): string {
+	return join(dir, "fetch.lock");
+}
+
+/** The pid on the lock, `unreadable` while its owner is still writing it, or undefined with no lock. */
+function lockHolder(dir: string): number | "unreadable" | undefined {
+	let text: string;
+	try {
+		text = readFileSync(lockPath(dir), "utf8");
+	} catch (err) {
+		if ((err as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+		throw err;
+	}
+	const pid = Number(text);
+	return Number.isInteger(pid) && pid > 0 ? pid : "unreadable";
+}
+
+function isAlive(pid: number): boolean {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (err) {
+		if ((err as NodeJS.ErrnoException).code === "ESRCH") return false;
+		return true;
+	}
+}
+
+/** Create the lock. A lock whose owner is dead is broken, once; a live or unreadable one is respected. */
+function tryLock(dir: string): boolean {
+	mkdirSync(dir, { recursive: true });
+	for (let attempt = 0; attempt < 2; attempt++) {
+		try {
+			const fd = openSync(lockPath(dir), "wx");
+			try {
+				writeFileSync(fd, String(process.pid));
+			} finally {
+				closeSync(fd);
+			}
+			return true;
+		} catch (err) {
+			if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+			const holder = lockHolder(dir);
+			if (holder === undefined) continue;
+			if (holder === "unreadable" || isAlive(holder)) return false;
+			unlock(dir);
+		}
+	}
+	return false;
+}
+
+function unlock(dir: string): void {
+	try {
+		unlinkSync(lockPath(dir));
+	} catch (err) {
+		if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+	}
 }
 
 /** Whether an anchor is due a refresh. The one staleness definition. */
@@ -122,7 +208,19 @@ export function readAnchorHistory(dir: string): Anchor[] {
 }
 
 /**
- * The anchor the gate uses at `now`. A stored anchor up to ANCHOR_REFRESH_MS old
+ * The stored anchor as the gate may use it, with no fetch: armed while it is at most
+ * ANCHOR_MAX_AGE_MS old, otherwise unarmed and naming why. Hooks and the hold loop read
+ * this; the refresh runs beside them, never under them.
+ */
+export function storedAnchor(dir: string, now: number): AnchorRead {
+	const held = readAnchor(dir);
+	if (!held) return { armed: false, why: "never fetched" };
+	if (now - held.at > ANCHOR_MAX_AGE_MS) return { armed: false, why: "no reading within 5 min" };
+	return { armed: true, anchor: held };
+}
+
+/**
+ * The anchor the gate uses at `now`, refreshing it when due. A stored anchor up to ANCHOR_REFRESH_MS old
  * is used as it is. Otherwise the reading is taken (`latestReading`), which stores
  * a complete one. A failed or partial reading
  * leaves the stored anchor in use until ANCHOR_MAX_AGE_MS; past that the result
@@ -137,7 +235,7 @@ export async function refreshAnchor(
 	if (held && !anchorIsStale(held, now)) return { armed: true, anchor: held };
 	const reading = await latestReading(dir, now, fetchUsage);
 	if (isComplete(reading.usage)) return { armed: true, anchor: { ...reading.usage, at: reading.at } };
-	if (held && now - held.at <= ANCHOR_MAX_AGE_MS) return { armed: true, anchor: held };
-	if (reading.usage !== undefined) return { armed: false, why: "incomplete reading" };
-	return { armed: false, why: held ? "no reading within 5 min" : "never fetched" };
+	const stored = storedAnchor(dir, now);
+	if (stored.armed) return stored;
+	return reading.usage !== undefined ? { armed: false, why: "incomplete reading" } : stored;
 }

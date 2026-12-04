@@ -4,7 +4,7 @@
  * these against the plan's dollar caps before the hold (S3) is armed.
  */
 import type { Anchor } from "./anchor.ts";
-import { CAPS, type WindowName } from "./config.ts";
+import { PLAN_DOLLARS, type WindowName } from "./config.ts";
 import type { SumBetween } from "./pace.ts";
 
 export interface ImpliedRate {
@@ -47,5 +47,5 @@ export function impliedRates(history: Anchor[], sumBetween: SumBetween): Implied
 
 /** The plan's dollars per percent for a window: its cap over 100. */
 export function planDollarsPerPercent(window: WindowName): number {
-	return CAPS[window] / 100;
+	return PLAN_DOLLARS[window] / 100;
 }

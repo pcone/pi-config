@@ -1,6 +1,6 @@
 # Spend pace
 
-Status: measure only. The extension records spend and shows the pace. Nothing waits or is refused. The hold is S3. Decision: `decisions/external-tools/017-spend-pace-measurement.md`.
+Status: measure only. The extension records spend and shows the pace. Nothing waits or is refused. Decision: `decisions/external-tools/017-spend-pace-measurement.md`.
 
 Normative statements are marked **Rule**. Other text explains a rule.
 
@@ -31,27 +31,36 @@ The leading newline ends a crashed writer's fragment on its own line, so the fra
 
 **Rule.** Readings of the endpoint share one fetch per directory in a process. The footer and the extension are loaded as separate modules, so the shared state lives on `globalThis`. A reading up to 60 s old (`ANCHOR_REFRESH_MS`) is served from memory. A fetch in flight is awaited by every caller.
 
+**Rule.** Across processes the fetch runs under `fetch.lock`, created exclusively with the holder's pid. The holder fetches, stores the anchor and removes the lock. A process that finds the lock waits for it to clear (up to `LOCK_WAIT_POLLS` polls of `LOCK_POLL_MS`) and takes the stored anchor if it is fresh. A lock whose pid is dead is broken. A reader that gets no fresh anchor from a peer counts as a failed reading for that cycle.
+
+Explanation: N sessions on one box would otherwise each fetch every minute. A lock with a pid needs no clock and no daemon, and a crashed holder cannot wedge it.
+
 **Rule.** A complete reading (rolling, weekly and monthly all present) is stored as `anchor.json` and appended to `anchor-history.jsonl`. Only complete readings are stored.
 
 **Rule.** No hook waits on a reading. Session start, settle and the 60 s tick start a refresh and do not await it. A failure is reported once for each episode of the same failure.
 
-## Period spend and allowance
+## Units, period use and allowance
 
-**Rule.** A window's spend at `now` is the endpoint's percent times its cap, plus the ledger since the reading. After the window's reset it is the ledger since the reset. Caps: rolling $40, weekly $100, monthly `BUDGET` $200 (`config.ts`).
+**Rule.** The gate works in the usage page's percent, not in dollars (owner 2026-12-04). A window is 100 (`WINDOW_PERCENT`). The ledger measures and calibrates; the gate never reads it.
 
-**Rule.** The day's allowance is written once per UTC day, at its first evaluation (`day-open/<day>.json`):
+**Rule.** A window's use at `now` is the endpoint's percent while the window runs. Once `now` reaches the window's reset the reading predates it and the use is 0. For the monthly window a reset means a new period, and the pace is unarmed (`reading predates the renewal`) until the next reading.
+
+**Rule.** The day's opening record is written once per UTC day and billing period, at the first evaluation (`day-open/<day>-<renewal ms>.json`). The opening percent is the monthly percent of the last stored reading in the hour before the day began (`OPENING_LOOKBACK_MS`), else of the first reading after it, else of the current reading. Only readings of the same period count. Today's use is the monthly percent now less the opening percent.
+
+**Rule.** The day's allowance, in percent of the month, is:
 
 ```
 d       = days left in the period, today included
 L       = real period length in days (28 to 31)
-B       = BUDGET
-R       = B - spent before today
-even    = B * d / L
+R       = 100 - opening percent
+even    = 100 * d / L
 allowance = R/d                     if max(0, R - even) = 0
-          = B/L + (R - even)/7      otherwise
+          = 100/L + (R - even)/7    otherwise
 ```
 
-The even-pace term and the day term both divide by the same `L`.
+The even-pace term and the day term both divide by the same `L`. On 2026-12-04, with 52 used, d is 13 and L is 30, so R is 48, even is 43.3 and the allowance is 4.0.
+
+The page reports whole percents, so today's use moves in steps of 1 and a fractional allowance gates on the next whole step.
 
 **Rule.** The shared state directory and the clock are arguments. Only `extensions/lib/spend-pace/index.ts` reads the environment or the home directory.
 
@@ -59,7 +68,7 @@ The even-pace term and the day term both divide by the same `L`.
 
 **Rule.** A request's class is `subagent` when `PI_SUBAGENT_DEPTH` is 1 or more. Otherwise it is `owner` when the input is typed (`source` interactive) or starts with `[owner, `, and `seat` otherwise. The class is set on input and held for the run. `agent_settled` resets it to `seat`.
 
-**Rule.** The class table is `CLASSES` in `config.ts`. S3 holds a request when the day's ledger passes `allowance × dayFactor`, or the rolling or weekly spend passes its cap × `capFraction`.
+**Rule.** The class table is `CLASSES` in `config.ts`. A request is held when today's use passes `allowance × dayFactor`, or the rolling or weekly use passes 100 × `capFraction`.
 
 | class | dayFactor | capFraction | releaseDelay |
 | --- | --- | --- | --- |
@@ -93,11 +102,11 @@ Explanation: the owner chose fail-open over a hold on an outage (owner O3, 2026-
 
 ## Calibration
 
-`impliedRates` (`calibrate.ts`) pairs consecutive readings in one window period. It takes the ledger's spend between them over the window's percent change, in dollars per percent. The plan's dollars per percent is the cap over 100 (`planDollarsPerPercent`).
+`impliedRates` (`calibrate.ts`) pairs consecutive readings in one window period. It takes the ledger's spend between them over the window's percent change, in dollars per percent. The plan's dollars per percent is `PLAN_DOLLARS` over 100 (`planDollarsPerPercent`). These dollar figures are for measurement only.
 
 Pairs across a window reset, and pairs with no percent rise, are skipped.
 
-No command prints this yet. A one-off script reads `anchor-history.jsonl` and the ledger, and calls `impliedRates`. The owner checks the monthly figure against $2.00 before S3 arms the hold. S4 adds the CLI.
+No command prints this yet. A one-off script reads `anchor-history.jsonl` and the ledger, and calls `impliedRates`. 
 
 ## Open points
 

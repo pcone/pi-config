@@ -2,12 +2,12 @@
  * Pure spend-pace arithmetic. Nothing here reads a clock, a directory or the
  * environment: callers pass `now` and a `sumBetween` over the ledger.
  */
-import { CAPS, CLASSES, SURPLUS_DAYS, type ClassName, type WindowName } from "./config.ts";
+import { CLASSES, SURPLUS_DAYS, WINDOW_PERCENT, type ClassName, type WindowName } from "./config.ts";
 import type { Anchor } from "./anchor.ts";
 
 export const DAY_MS = 86_400_000;
 
-/** Spend recorded in the half-open interval [from, to), in dollars. */
+/** Spend recorded in the half-open interval [from, to), in dollars. Measurement only. */
 export type SumBetween = (from: number, to: number) => number;
 
 /** UTC calendar day, `YYYY-MM-DD`: the key for ledger segments and day-open. */
@@ -48,33 +48,38 @@ export function daysLeft(now: number, resetsAtMs: number): number {
 }
 
 export interface AllowanceInput {
-	budget: number;
 	periodDays: number;
 	daysLeft: number;
+	/** Percent of the month still unused before today. */
 	remaining: number;
 }
 
-/** The day's allowance in dollars. `remaining` is the budget less spend before today. */
-export function dayAllowance({ budget, periodDays: L, daysLeft: d, remaining: R }: AllowanceInput): number {
+/** The day's allowance in percent of the month. */
+export function dayAllowance({ periodDays: L, daysLeft: d, remaining: R }: AllowanceInput): number {
 	if (!(d >= 1)) throw new Error(`spend pace: ${d} days left in the period`);
-	const even = (budget * d) / L;
+	const even = (WINDOW_PERCENT * d) / L;
 	const surplus = Math.max(0, R - even);
 	// The clamp matters: an unclamped negative surplus would take the surplus branch.
-	return surplus === 0 ? R / d : budget / L + surplus / SURPLUS_DAYS;
+	return surplus === 0 ? R / d : WINDOW_PERCENT / L + surplus / SURPLUS_DAYS;
 }
 
-/** Period spend so far in a window, in dollars. Before the window's reset it is the
- *  endpoint's percent plus the ledger since the reading; after it, the ledger since the reset. */
-export function windowUsed(name: WindowName, anchor: Anchor, now: number, sumBetween: SumBetween): number {
+/**
+ * A window's percent used at `now`: the endpoint's reading while its window runs.
+ * Once the window's reset has passed the reading predates it, and the window has
+ * used nothing since, to within one refresh.
+ */
+export function windowPercent(name: WindowName, anchor: Anchor, now: number): number {
 	const w = anchor[name];
 	if (!w) throw new Error(`spend pace: anchor has no ${name} window`);
-	if (now < w.resetsAtMs) return (w.percent * CAPS[name]) / 100 + sumBetween(anchor.at, now);
-	return sumBetween(w.resetsAtMs, now);
+	return now < w.resetsAtMs ? w.percent : 0;
 }
 
+/** Everything `admit` reads, in percent. */
 export interface PaceState {
+	/** The day's allowance, percent of the month. */
 	allowance: number;
-	ledgerToday: number;
+	/** Monthly percent used today: now less the day's opening. */
+	todayUse: number;
 	usedRolling: number;
 	usedWeekly: number;
 	/** Set while an owner lift is in force. */
@@ -87,8 +92,8 @@ export type Verdict = { go: true } | { go: false; why: "day" | "rolling" | "week
 export function admit(state: PaceState, cls: ClassName, now: number): Verdict {
 	if (state.liftedUntil !== undefined && now < state.liftedUntil) return { go: true };
 	const c = CLASSES[cls];
-	if (state.ledgerToday >= state.allowance * c.dayFactor) return { go: false, why: "day" };
-	if (state.usedRolling >= CAPS.rolling * c.capFraction) return { go: false, why: "rolling" };
-	if (state.usedWeekly >= CAPS.weekly * c.capFraction) return { go: false, why: "weekly" };
+	if (state.todayUse >= state.allowance * c.dayFactor) return { go: false, why: "day" };
+	if (state.usedRolling >= WINDOW_PERCENT * c.capFraction) return { go: false, why: "rolling" };
+	if (state.usedWeekly >= WINDOW_PERCENT * c.capFraction) return { go: false, why: "weekly" };
 	return { go: true };
 }

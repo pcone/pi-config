@@ -20,10 +20,11 @@ import {
 	type PaceState,
 	recordSpend,
 	readAnchor,
-	readLiftedUntil,
+	readLift,
 	refreshAnchor,
 	openDay,
-	windowUsed,
+	windowPercent,
+	writeLift,
 } from "../extensions/lib/spend-pace/index.ts";
 
 const LEDGER_MODULE = new URL("../extensions/lib/spend-pace/ledger.ts", import.meta.url).pathname;
@@ -43,39 +44,43 @@ const DAY0 = Date.parse("2026-12-04T00:00:00Z");
 const RESETS = Date.parse("2026-12-16T21:19:11Z");
 const NOW = Date.parse("2026-12-04T10:00:00Z");
 
-describe("row 1: allowance", () => {
-	it("surplus case: the worked example, 2026-12-04, is $8.00", () => {
-		// B=200, spent 104 so R=96, d=13 days left, L=30 real days.
-		const got = dayAllowance({ budget: 200, periodDays: periodDays(RESETS), daysLeft: daysLeft(NOW, RESETS), remaining: 96 });
+describe("row 1: allowance, in percent of the month", () => {
+	it("surplus case: the worked example, 2026-12-04, is 4.0 percent", () => {
+		// 52 percent used so R=48, d=13 days left, L=30 real days.
+		const got = dayAllowance({ periodDays: periodDays(RESETS), daysLeft: daysLeft(NOW, RESETS), remaining: 48 });
 		expect(periodDays(RESETS)).toBe(30);
 		expect(daysLeft(NOW, RESETS)).toBe(13);
-		expect(got).toBeCloseTo(8.0, 6);
+		expect(got).toBeCloseTo(4.0, 6);
 	});
 
-	it("no-surplus case: remaining over days left (R=80, d=13, L=30 gives 6.1538)", () => {
-		expect(dayAllowance({ budget: 200, periodDays: 30, daysLeft: 13, remaining: 80 })).toBeCloseTo(6.1538, 4);
+	it("no-surplus case: remaining over days left (R=40, d=13, L=30 gives 3.0769)", () => {
+		expect(dayAllowance({ periodDays: 30, daysLeft: 13, remaining: 40 })).toBeCloseTo(3.0769, 4);
 	});
 
-	it("continuity at surplus 0: R = B*d/L gives B/L", () => {
-		const R = (200 * 13) / 30;
-		expect(dayAllowance({ budget: 200, periodDays: 30, daysLeft: 13, remaining: R })).toBeCloseTo(6.6667, 4);
+	it("continuity at surplus 0: R = 100*d/L gives 100/L", () => {
+		const R = (100 * 13) / 30;
+		expect(dayAllowance({ periodDays: 30, daysLeft: 13, remaining: R })).toBeCloseTo(3.3333, 4);
 	});
 
 	it("last day of the period (d=1) pays what is left", () => {
-		expect(dayAllowance({ budget: 200, periodDays: 30, daysLeft: 1, remaining: 5 })).toBeCloseTo(5, 9);
+		expect(dayAllowance({ periodDays: 30, daysLeft: 1, remaining: 2.5 })).toBeCloseTo(2.5, 9);
 	});
 
-	it("first day of the period (d=L, R=B) is B/L", () => {
-		expect(dayAllowance({ budget: 200, periodDays: 30, daysLeft: 30, remaining: 200 })).toBeCloseTo(6.6667, 4);
+	it("first day of the period (d=L, R=100) is 100/L", () => {
+		expect(dayAllowance({ periodDays: 30, daysLeft: 30, remaining: 100 })).toBeCloseTo(3.3333, 4);
 	});
 
 	it("L=28 and L=31 come from the renewal instant, not a literal 30", () => {
 		expect(periodDays(Date.parse("2027-03-01T00:00:00Z"))).toBe(28);
 		expect(periodDays(Date.parse("2026-08-01T00:00:00Z"))).toBe(31);
-		// L=28, d=14, R=110: even 100, surplus 10: 200/28 + 10/7 = 8.5714
-		expect(dayAllowance({ budget: 200, periodDays: 28, daysLeft: 14, remaining: 110 })).toBeCloseTo(8.5714, 4);
-		// L=31, d=15, R=120: even 96.774, surplus 23.226: 200/31 + 23.226/7 = 9.7696
-		expect(dayAllowance({ budget: 200, periodDays: 31, daysLeft: 15, remaining: 120 })).toBeCloseTo(9.7696, 4);
+		// L=28, d=14, R=55: even 50, surplus 5: 100/28 + 5/7 = 4.2857
+		expect(dayAllowance({ periodDays: 28, daysLeft: 14, remaining: 55 })).toBeCloseTo(4.2857, 4);
+		// L=31, d=15, R=60: even 48.387, surplus 11.613: 100/31 + 11.613/7 = 4.8848
+		expect(dayAllowance({ periodDays: 31, daysLeft: 15, remaining: 60 })).toBeCloseTo(4.8848, 4);
+	});
+
+	it("a period with no day left is an error, not an allowance", () => {
+		expect(() => dayAllowance({ periodDays: 30, daysLeft: 0, remaining: 5 })).toThrow("0 days left");
 	});
 });
 
@@ -85,30 +90,28 @@ const FULL_USAGE = {
 	monthly: { percent: 52, resetsAtMs: RESETS },
 };
 
-describe("row 2: windowUsed", () => {
+describe("row 2: windowPercent and the anchor", () => {
 	const T = NOW;
-	const anchor: Anchor = { at: T, monthly: { percent: 52, resetsAtMs: RESETS } };
-	// Rows at T-1 (before the reading), T, T+1000, and the reset instant.
-	const rows = [
-		{ t: T - 1, cost: 5 },
-		{ t: T, cost: 2 },
-		{ t: T + 1000, cost: 3 },
-		{ t: RESETS, cost: 7 },
-	];
-	const sumBetween = (from: number, to: number) =>
-		rows.filter((r) => r.t >= from && r.t < to).reduce((a, r) => a + r.cost, 0);
+	const anchor: Anchor = {
+		at: T,
+		rolling: { percent: 12, resetsAtMs: T + 3_600_000 },
+		weekly: { percent: 17, resetsAtMs: T + 86_400_000 },
+		monthly: { percent: 52, resetsAtMs: RESETS },
+	};
 
-	it("before reset: endpoint percent of $200 plus the ledger since the reading only", () => {
-		expect(windowUsed("monthly", anchor, T + 1000, sumBetween)).toBeCloseTo(106, 9);
-		expect(windowUsed("monthly", anchor, T + 2000, sumBetween)).toBeCloseTo(109, 9);
+	it("while the window runs it is the endpoint's percent, unchanged by the passing of time", () => {
+		expect(windowPercent("monthly", anchor, T)).toBe(52);
+		expect(windowPercent("monthly", anchor, T + 120_000)).toBe(52);
+		expect(windowPercent("rolling", anchor, T + 3_599_999)).toBe(12);
 	});
 
-	it("at exactly the reset instant the new period has begun: only the ledger since it", () => {
-		expect(windowUsed("monthly", anchor, RESETS, sumBetween)).toBeCloseTo(0, 9);
+	it("at and after the window's reset the reading predates it: nothing used since", () => {
+		expect(windowPercent("rolling", anchor, T + 3_600_000)).toBe(0);
+		expect(windowPercent("weekly", anchor, T + 86_400_001)).toBe(0);
 	});
 
-	it("after reset: the ledger since resetsAt", () => {
-		expect(windowUsed("monthly", anchor, RESETS + 1000, sumBetween)).toBeCloseTo(7, 9);
+	it("a window the anchor lacks is an error", () => {
+		expect(() => windowPercent("weekly", { at: T, monthly: anchor.monthly }, T)).toThrow("no weekly window");
 	});
 
 	it("an anchor is refreshed only past 60 s: exactly 60 s is served without a fetch", async () => {
@@ -162,34 +165,102 @@ describe("row 2: windowUsed", () => {
 	});
 });
 
-describe("row 3: admit", () => {
-	const base: PaceState = { allowance: 8, ledgerToday: 0, usedRolling: 0, usedWeekly: 0 };
+describe("row 2b: one fetch across processes", () => {
+	const ANCHOR_MODULE = new URL("../extensions/lib/spend-pace/anchor.ts", import.meta.url).pathname;
+
+	/** A child that reads the anchor through `refreshAnchor` with a fetch that takes 400 ms and counts itself. */
+	function child(dir: string, countFile: string, now: number, usageJson: string) {
+		const code = `
+			const { refreshAnchor } = await import(${JSON.stringify(ANCHOR_MODULE)});
+			const { appendFileSync } = await import("node:fs");
+			const read = await refreshAnchor(${JSON.stringify(dir)}, ${now}, async () => {
+				appendFileSync(${JSON.stringify(countFile)}, "x\\n");
+				await new Promise((r) => setTimeout(r, 400));
+				return ${usageJson};
+			});
+			console.log(JSON.stringify(read));`;
+		return Bun.spawn([process.execPath, "-e", code], { env: process.env, stdout: "pipe", stderr: "pipe" });
+	}
+
+	it("four processes that find the anchor stale make one fetch between them, and all arm on it", async () => {
+		const dir = tempDir();
+		const countFile = join(dir, "fetches");
+		const kids = Array.from({ length: 4 }, () => child(dir, countFile, NOW, JSON.stringify(FULL_USAGE)));
+		const reads = await Promise.all(
+			kids.map(async (p) => {
+				const err = await new Response(p.stderr).text();
+				expect(await p.exited).toBe(0);
+				expect(err).toBe("");
+				return JSON.parse(await new Response(p.stdout).text());
+			}),
+		);
+		expect(readFileSync(countFile, "utf8").split("\n").filter(Boolean).length).toBe(1);
+		for (const r of reads) expect(r).toEqual({ armed: true, anchor: { ...FULL_USAGE, at: NOW } });
+		expect(existsSync(join(dir, "fetch.lock"))).toBe(false);
+		expect(readFileSync(join(dir, "anchor-history.jsonl"), "utf8").split("\n").filter(Boolean).length).toBe(1);
+	});
+
+	it("a lock left by a dead process is broken, and the fetch goes ahead", async () => {
+		const dir = tempDir();
+		const dead = Bun.spawn([process.execPath, "-e", "0"], { env: process.env });
+		await dead.exited;
+		writeFileSync(join(dir, "fetch.lock"), String(dead.pid));
+		let fetches = 0;
+		const read = await refreshAnchor(dir, NOW, async () => {
+			fetches += 1;
+			return { ...FULL_USAGE };
+		});
+		expect(fetches).toBe(1);
+		expect(read).toEqual({ armed: true, anchor: { ...FULL_USAGE, at: NOW } });
+		expect(existsSync(join(dir, "fetch.lock"))).toBe(false);
+	});
+});
+
+describe("row 3: admit, in percent", () => {
+	const base: PaceState = { allowance: 4, todayUse: 0, usedRolling: 0, usedWeekly: 0 };
 
 	it("each condition alone holds the request at its own threshold", () => {
 		expect(admit(base, "subagent", NOW)).toEqual({ go: true });
-		expect(admit({ ...base, ledgerToday: 8 }, "subagent", NOW)).toEqual({ go: false, why: "day" });
-		expect(admit({ ...base, ledgerToday: 7.99 }, "subagent", NOW)).toEqual({ go: true });
-		expect(admit({ ...base, usedRolling: 32 }, "subagent", NOW)).toEqual({ go: false, why: "rolling" });
-		expect(admit({ ...base, usedRolling: 31.99 }, "subagent", NOW)).toEqual({ go: true });
+		expect(admit({ ...base, todayUse: 4 }, "subagent", NOW)).toEqual({ go: false, why: "day" });
+		expect(admit({ ...base, todayUse: 3 }, "subagent", NOW)).toEqual({ go: true });
+		expect(admit({ ...base, usedRolling: 80 }, "subagent", NOW)).toEqual({ go: false, why: "rolling" });
+		expect(admit({ ...base, usedRolling: 79 }, "subagent", NOW)).toEqual({ go: true });
 		expect(admit({ ...base, usedWeekly: 80 }, "subagent", NOW)).toEqual({ go: false, why: "weekly" });
-		expect(admit({ ...base, usedWeekly: 79.99 }, "subagent", NOW)).toEqual({ go: true });
+		expect(admit({ ...base, usedWeekly: 79 }, "subagent", NOW)).toEqual({ go: true });
 	});
 
-	it("at a spend between two classes' thresholds the lower class waits and the higher goes", () => {
-		// day thresholds: subagent 8, seat 10, owner 12
-		expect(admit({ ...base, ledgerToday: 9 }, "subagent", NOW).go).toBe(false);
-		expect(admit({ ...base, ledgerToday: 9 }, "seat", NOW).go).toBe(true);
-		expect(admit({ ...base, ledgerToday: 11 }, "seat", NOW).go).toBe(false);
-		expect(admit({ ...base, ledgerToday: 11 }, "owner", NOW).go).toBe(true);
-		expect(admit({ ...base, ledgerToday: 12.5 }, "owner", NOW).go).toBe(false);
+	it("at a use between two classes' day thresholds the lower class waits and the higher goes", () => {
+		// day thresholds at allowance 4: subagent 4, seat 5, owner 6
+		expect(admit({ ...base, todayUse: 4 }, "subagent", NOW).go).toBe(false);
+		expect(admit({ ...base, todayUse: 4 }, "seat", NOW).go).toBe(true);
+		expect(admit({ ...base, todayUse: 5 }, "seat", NOW).go).toBe(false);
+		expect(admit({ ...base, todayUse: 5 }, "owner", NOW).go).toBe(true);
+		expect(admit({ ...base, todayUse: 6 }, "owner", NOW).go).toBe(false);
+	});
+
+	it("each class holds at its own fraction of the rolling and the weekly window", () => {
+		// 80, 90 and 97 percent of 100
+		for (const [cls, at] of [["subagent", 80], ["seat", 90], ["owner", 97]] as const) {
+			expect(admit({ ...base, usedRolling: at - 1 }, cls, NOW).go).toBe(true);
+			expect(admit({ ...base, usedRolling: at }, cls, NOW)).toEqual({ go: false, why: "rolling" });
+			expect(admit({ ...base, usedWeekly: at - 1 }, cls, NOW).go).toBe(true);
+			expect(admit({ ...base, usedWeekly: at }, cls, NOW)).toEqual({ go: false, why: "weekly" });
+		}
+	});
+
+	it("a fractional allowance gates on the whole percent the page reports", () => {
+		// 3.6 percent a day: 3 used is under it, 4 is over it
+		const frac = { ...base, allowance: 3.6 };
+		expect(admit({ ...frac, todayUse: 3 }, "subagent", NOW).go).toBe(true);
+		expect(admit({ ...frac, todayUse: 4 }, "subagent", NOW).go).toBe(false);
 	});
 
 	it("an override lifts every class until its expiry", () => {
 		const dir = tempDir();
-		const lifted = { ...base, ledgerToday: 100, usedRolling: 100, usedWeekly: 200 };
+		const lifted = { ...base, todayUse: 100, usedRolling: 100, usedWeekly: 200 };
 		const until = NOW + 3_600_000;
-		recordOverride(dir, until);
-		const liftedUntil = readLiftedUntil(dir);
+		writeLift(dir, { until, ownerEvent: "$test", at: NOW });
+		const liftedUntil = readLift(dir)?.until;
 		for (const cls of ["subagent", "seat", "owner"] as const) {
 			expect(admit({ ...lifted, liftedUntil }, cls, NOW)).toEqual({ go: true });
 		}
@@ -197,11 +268,6 @@ describe("row 3: admit", () => {
 		expect(admit({ ...lifted, liftedUntil }, "owner", until)).toEqual({ go: false, why: "day" });
 	});
 });
-
-function recordOverride(dir: string, until: number): void {
-	mkdirSync(dir, { recursive: true });
-	writeFileSync(join(dir, "override.json"), JSON.stringify({ until, ownerEvent: "test", at: NOW }));
-}
 
 describe("row 4: ledger under concurrency", () => {
 	const PROCS = 50;
@@ -293,7 +359,7 @@ describe("row 5: day-open", () => {
 		const children = Array.from({ length: N }, (_, idx) => {
 			const code = `
 				const { openDay } = await import(${JSON.stringify(STATE_MODULE)});
-				const r = openDay(${JSON.stringify(dir)}, "2026-12-04", () => ({ spentBefore: ${idx}, allowance: ${idx} + 0.5 }));
+				const r = openDay(${JSON.stringify(dir)}, "2026-12-04", () => ({ openPercent: ${idx}, allowance: ${idx} + 0.5 }));
 				console.log(JSON.stringify({ idx: ${idx}, ...r }));`;
 			return Bun.spawn([process.execPath, "-e", code], { env: process.env, stdout: "pipe", stderr: "pipe" });
 		});
@@ -303,20 +369,20 @@ describe("row 5: day-open", () => {
 				return JSON.parse(await new Response(p.stdout).text()) as {
 					idx: number;
 					won: boolean;
-					value: { spentBefore: number; allowance: number };
+					value: { openPercent: number; allowance: number };
 				};
 			}),
 		);
 		expect(results.filter((r) => r.won).length).toBe(1);
 		const onDisk = JSON.parse(readFileSync(join(dir, "day-open", "2026-12-04.json"), "utf8")) as {
-			spentBefore: number;
+			openPercent: number;
 			allowance: number;
 		};
 		for (const r of results) expect(r.value).toEqual(onDisk);
 		const winner = results.find((r) => r.won)!;
-		expect(winner.value).toEqual({ spentBefore: winner.idx, allowance: winner.idx + 0.5 });
+		expect(winner.value).toEqual({ openPercent: winner.idx, allowance: winner.idx + 0.5 });
 		// A later evaluation reads the same value and does not win.
-		expect(openDay(dir, "2026-12-04", () => ({ spentBefore: 99, allowance: 99 }))).toEqual({
+		expect(openDay(dir, "2026-12-04", () => ({ openPercent: 99, allowance: 99 }))).toEqual({
 			value: onDisk,
 			won: false,
 		});

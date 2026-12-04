@@ -18,7 +18,7 @@ import {
 	refreshGoAnchor,
 	statusText,
 	unarmedEpisode,
-	writeAnchor,
+	writeLift,
 } from "../extensions/lib/spend-pace/index.ts";
 
 const roots: string[] = [];
@@ -75,8 +75,8 @@ describe("S2 unarmed: each cause names itself and holds nothing", () => {
 		const dir = tempDir();
 		const f = stubFetch({ status: 200, body: payload(52) });
 		try {
-			const pace = composePace(dir, NOW, new Ledger(dir), await refreshGoAnchor(dir, NOW, undefined));
-			expect(statusText(pace, 0)).toBe("pace: unarmed (no API key)");
+			const pace = composePace(dir, NOW, await refreshGoAnchor(dir, NOW, undefined));
+			expect(statusText(pace)).toBe("pace: unarmed (no API key)");
 			expect(f.calls()).toBe(0);
 		} finally {
 			f.restore();
@@ -87,8 +87,8 @@ describe("S2 unarmed: each cause names itself and holds nothing", () => {
 		const dir = tempDir();
 		const f = stubFetch({ status: 500 });
 		try {
-			const pace = composePace(dir, NOW, new Ledger(dir), await refreshGoAnchor(dir, NOW, "key"));
-			expect(statusText(pace, 0)).toBe("pace: unarmed (never fetched)");
+			const pace = composePace(dir, NOW, await refreshGoAnchor(dir, NOW, "key"));
+			expect(statusText(pace)).toBe("pace: unarmed (never fetched)");
 		} finally {
 			f.restore();
 		}
@@ -99,8 +99,8 @@ describe("S2 unarmed: each cause names itself and holds nothing", () => {
 		await refreshAnchor(dir, NOW, async () => usage(52));
 		const f = stubFetch({ status: 500 });
 		try {
-			const pace = composePace(dir, NOW + ANCHOR_MAX_AGE_MS + 1, new Ledger(dir), await refreshGoAnchor(dir, NOW + ANCHOR_MAX_AGE_MS + 1, "key"));
-			expect(statusText(pace, 0)).toBe("pace: unarmed (no reading within 5 min)");
+			const pace = composePace(dir, NOW + ANCHOR_MAX_AGE_MS + 1, await refreshGoAnchor(dir, NOW + ANCHOR_MAX_AGE_MS + 1, "key"));
+			expect(statusText(pace)).toBe("pace: unarmed (no reading within 5 min)");
 		} finally {
 			f.restore();
 		}
@@ -110,39 +110,107 @@ describe("S2 unarmed: each cause names itself and holds nothing", () => {
 		const dir = tempDir();
 		const f = stubFetch({ status: 200, body: { usage: { monthly: { status: "ok", percent: 52, resetsAt: new Date(RESETS).toISOString() } } } });
 		try {
-			const pace = composePace(dir, NOW, new Ledger(dir), await refreshGoAnchor(dir, NOW, "key"));
-			expect(statusText(pace, 0)).toBe("pace: unarmed (incomplete reading)");
+			const pace = composePace(dir, NOW, await refreshGoAnchor(dir, NOW, "key"));
+			expect(statusText(pace)).toBe("pace: unarmed (incomplete reading)");
 		} finally {
 			f.restore();
 		}
 	});
 });
 
-describe("S2 composition: the armed state and the day's opening record", () => {
-	it("2026-12-04 with 104 spent gives $8.00, written once for the day", async () => {
+describe("S3 composition: percent units, and the day's opening record", () => {
+	it("2026-12-04 at 52 percent gives a 4.0 percent allowance, written once for the day", async () => {
 		const dir = tempDir();
-		// The reading is 30 s old: spend after it counts on top of the endpoint's percent,
-		// and the day's spent-before is the period's spend less today's ledger.
 		const read = await refreshAnchor(dir, NOW - 30_000, async () => usage(52));
-		recordSpend(dir, { t: NOW - 20_000, sid: "s", cls: "seat", model: "m", cost: 1.5, kind: "turn" });
-		const pace = composePace(dir, NOW, new Ledger(dir), read);
+		const pace = composePace(dir, NOW, read);
 		expect(pace.armed).toBe(true);
 		if (!pace.armed) return;
-		expect(pace.monthlyUsed).toBeCloseTo(105.5, 9);
-		expect(pace.day.spentBefore).toBeCloseTo(104, 9);
-		expect(pace.day.allowance).toBeCloseTo(8.0, 6);
-		// Each window is its reading plus the 1.5 spent since: 0.4 of 40 and 17 of 100 before it.
-		expect(pace.state.usedRolling).toBeCloseTo(1.9, 9);
-		expect(pace.state.usedWeekly).toBeCloseTo(18.5, 9);
-		expect(statusText(pace, 1.5)).toBe("day $1.50/$8.00 · 5h 5% · 7d 19%");
-		const onDisk = JSON.parse(readFileSync(join(dir, "day-open", "2026-12-04.json"), "utf8"));
-		expect(onDisk.spentBefore).toBeCloseTo(104, 9);
+		// The day opened at the first reading: 52 percent used, 48 left, 13 days.
+		expect(pace.day.openPercent).toBe(52);
+		expect(pace.day.allowance).toBeCloseTo(4.0, 6);
+		expect(pace.state.todayUse).toBe(0);
+		expect(pace.state.usedRolling).toBe(1);
+		expect(pace.state.usedWeekly).toBe(17);
+		expect(statusText(pace)).toBe("day 0%/4.0% · 5h 1% · 7d 17%");
+		const onDisk = JSON.parse(readFileSync(join(dir, "day-open", `2026-12-04-${RESETS}.json`), "utf8"));
+		expect(onDisk.openPercent).toBe(52);
 
-		// Later the same day the ledger moves on; the opening record does not.
-		recordSpend(dir, { t: NOW - 10_000, sid: "s", cls: "seat", model: "m", cost: 1.0, kind: "turn" });
-		const later = composePace(dir, NOW, new Ledger(dir), read);
-		expect(later.armed && later.day.allowance).toBeCloseTo(8.0, 6);
-		expect(later.armed && later.state.ledgerToday).toBeCloseTo(2.5, 9);
+		// Later the same day the page reads 54: the use moves, the opening record does not.
+		const next = await refreshAnchor(dir, NOW + 61_000, async () => usage(54));
+		const later = composePace(dir, NOW + 61_000, next);
+		expect(later.armed && later.day.allowance).toBeCloseTo(4.0, 6);
+		expect(later.armed && later.state.todayUse).toBe(2);
+	});
+
+	it("the ledger plays no part: spend recorded after the reading moves nothing", async () => {
+		const dir = tempDir();
+		const read = await refreshAnchor(dir, NOW - 30_000, async () => usage(52));
+		recordSpend(dir, { t: NOW - 20_000, sid: "s", cls: "seat", model: "m", cost: 50, kind: "turn" });
+		const pace = composePace(dir, NOW, read);
+		expect(pace.armed && pace.state.todayUse).toBe(0);
+	});
+
+	it("the day opens at the last reading in the hour before midnight, not at the first evaluation", async () => {
+		const dir = tempDir();
+		const midnight = Date.parse("2026-12-04T00:00:00Z");
+		await refreshAnchor(dir, midnight - 600_000, async () => usage(48));
+		await refreshAnchor(dir, midnight + 600_000, async () => usage(50));
+		const read = await refreshAnchor(dir, NOW, async () => usage(53));
+		const pace = composePace(dir, NOW, read);
+		expect(pace.armed && pace.day.openPercent).toBe(48);
+		expect(pace.armed && pace.state.todayUse).toBe(5);
+	});
+
+	it("with no reading in the hour before midnight the first one after it opens the day", async () => {
+		const dir = tempDir();
+		const midnight = Date.parse("2026-12-04T00:00:00Z");
+		await refreshAnchor(dir, midnight - 2 * 3_600_000, async () => usage(40));
+		await refreshAnchor(dir, midnight + 600_000, async () => usage(50));
+		const read = await refreshAnchor(dir, NOW, async () => usage(53));
+		const pace = composePace(dir, NOW, read);
+		expect(pace.armed && pace.day.openPercent).toBe(50);
+	});
+
+	it("a reading of another billing period is not an opening", async () => {
+		const dir = tempDir();
+		const midnight = Date.parse("2026-12-04T00:00:00Z");
+		await refreshAnchor(dir, midnight - 600_000, async () => ({
+			...usage(99),
+			monthly: { percent: 99, resetsAtMs: RESETS - 2_592_000_000 },
+		}));
+		const read = await refreshAnchor(dir, NOW, async () => usage(53));
+		const pace = composePace(dir, NOW, read);
+		expect(pace.armed && pace.day.openPercent).toBe(53);
+	});
+
+	it("a reading at or past the renewal is unarmed until the next reading", async () => {
+		const dir = tempDir();
+		const read = await refreshAnchor(dir, RESETS - 30_000, async () => usage(98));
+		expect(composePace(dir, RESETS - 1, read).armed).toBe(true);
+		const pace = composePace(dir, RESETS, read);
+		expect(statusText(pace)).toBe("pace: unarmed (reading predates the renewal)");
+	});
+
+	it("after the renewal the day opens again in the new period, at that period's own allowance", async () => {
+		const dir = tempDir();
+		const NEXT = RESETS + 30 * 86_400_000;
+		const before = await refreshAnchor(dir, RESETS - 60_000, async () => usage(98));
+		composePace(dir, RESETS - 30_000, before);
+		const after = await refreshAnchor(dir, RESETS + 30_000, async () => ({
+			...usage(1),
+			monthly: { percent: 1, resetsAtMs: NEXT },
+		}));
+		const pace = composePace(dir, RESETS + 30_000, after);
+		expect(pace.armed && pace.day.openPercent).toBe(1);
+		expect(pace.armed && pace.state.todayUse).toBe(0);
+		expect(readFileSync(join(dir, "day-open", `2026-12-16-${NEXT}.json`), "utf8")).toContain('"openPercent":1');
+	});
+
+	it("an owner lift on record shows in the state", async () => {
+		const dir = tempDir();
+		writeLift(dir, { until: NOW + 1000, ownerEvent: "$e", at: NOW });
+		const pace = composePace(dir, NOW, await refreshAnchor(dir, NOW, async () => usage(52)));
+		expect(pace.armed && pace.state.liftedUntil).toBe(NOW + 1000);
 	});
 });
 
@@ -155,7 +223,7 @@ describe("S2 unarmed episodes: one notice per cause, not per read", () => {
 		expect(again.notice).toBeUndefined();
 		const changed = unarmedEpisode(again.remember, unarmed("incomplete reading"));
 		expect(changed.notice).toContain("incomplete reading");
-		const armed = unarmedEpisode(changed.remember, { armed: true, anchor: { at: NOW, ...usage(52) }, state: {} as any, day: {} as any, monthlyUsed: 0 });
+		const armed = unarmedEpisode(changed.remember, { armed: true, anchor: { at: NOW, ...usage(52) }, state: {} as any, day: {} as any });
 		expect(armed).toEqual({ remember: undefined });
 		expect(unarmedEpisode(armed.remember, unarmed("never fetched")).notice).toContain("never fetched");
 	});

@@ -439,7 +439,7 @@ describe("S2 row 7b: the status line follows the model", () => {
 			}
 			const lastGo = go.statuses.filter((s) => s.key === "spend-pace").at(-1);
 			expect(typeof lastGo?.text).toBe("string");
-			expect(lastGo?.text?.startsWith("day $")).toBe(true);
+			expect(lastGo?.text?.startsWith("day ")).toBe(true);
 		} finally {
 			await other.dispose();
 			await go.dispose();

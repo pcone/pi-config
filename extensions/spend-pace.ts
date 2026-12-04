@@ -21,13 +21,11 @@ import {
 	ANCHOR_REFRESH_MS,
 	type ClassName,
 	composePace,
-	Ledger,
 	recordSpend,
 	spendPaceDir,
 	statusText,
 	type UnarmedWhy,
 	unarmedEpisode,
-	utcDayStart,
 } from "./lib/spend-pace/index.ts";
 import { refreshGoAnchor } from "./lib/spend-pace/source.ts";
 
@@ -44,17 +42,6 @@ export default function (pi: ExtensionAPI) {
 	let live: ExtensionContext | undefined;
 	let closed = false;
 	let timer: ReturnType<typeof setInterval> | undefined;
-	let ledgerDir: string | undefined;
-	let ledger: Ledger | undefined;
-
-	/** One Ledger per process: its tail reader keeps offsets across calls. */
-	const ledgerAt = (dir: string): Ledger => {
-		if (!ledger || ledgerDir !== dir) {
-			ledger = new Ledger(dir);
-			ledgerDir = dir;
-		}
-		return ledger;
-	};
 
 	const currentClass = (): ClassName => (subagentDepth() >= 1 ? "subagent" : cls);
 
@@ -81,10 +68,9 @@ export default function (pi: ExtensionAPI) {
 		const now = Date.now();
 		const key = await ctx.modelRegistry.getApiKeyForProvider(GO_PROVIDER);
 		if (closed) return;
-		const led = ledgerAt(dir);
-		const pace = composePace(dir, now, led, await refreshGoAnchor(dir, now, key));
+		const pace = composePace(dir, now, await refreshGoAnchor(dir, now, key));
 		if (closed) return;
-		ui.setStatus(STATUS, statusText(pace, led.sumBetween(utcDayStart(now), now)));
+		ui.setStatus(STATUS, statusText(pace));
 		const next = unarmedEpisode(episode, pace);
 		episode = next.remember;
 		if (next.notice) notify(ui, hasUI, next.notice, "warning");

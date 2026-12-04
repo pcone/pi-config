@@ -1,15 +1,18 @@
 /**
  * The spend pace's one table of numbers (WO-rate-gate § Spend pace, owner
- * 2026-12-04: O1 to O7 as recommended). Dollars are the value of 100% of each
- * window; the endpoint's percent converts through them.
+ * 2026-12-04: O1 to O7 as recommended, and the hold gating on the provider's
+ * percentages). The gate works in the usage page's percent: a window is 100.
  */
 
-/** The plan's monthly budget: dollars per 100% of the month, verified on opencode.ai/go 2026-12-03. */
-export const BUDGET = 200;
+/** The size of every window in the gate's unit: 100 percent. */
+export const WINDOW_PERCENT = 100;
 
-/** Dollars per 100% of each window. The monthly cap is the budget. */
-export const CAPS = { rolling: 40, weekly: 100, monthly: BUDGET } as const;
-export type WindowName = keyof typeof CAPS;
+/**
+ * Dollars per 100% of each window, verified on opencode.ai/go 2026-12-03. Used by
+ * calibration only (`impliedRates`); the gate never converts to dollars.
+ */
+export const PLAN_DOLLARS = { rolling: 40, weekly: 100, monthly: 200 } as const;
+export type WindowName = keyof typeof PLAN_DOLLARS;
 
 /** The surplus is paid out over this many days (owner 2026-12-03). */
 export const SURPLUS_DAYS = 7;
@@ -20,8 +23,21 @@ export const ANCHOR_REFRESH_MS = 60_000;
 /** A stored anchor older than this is no anchor: the gate fails open (owner O3). Five refresh cycles. */
 export const ANCHOR_MAX_AGE_MS = 5 * ANCHOR_REFRESH_MS;
 
-/** The hold loop's re-evaluation interval. */
+/** The hold loop's re-evaluation interval, and the cadence of its heartbeat. */
 export const HOLD_POLL_MS = 5_000;
+
+/** A release waits its class's delay plus up to this fraction of it, at random. */
+export const RELEASE_JITTER = 0.5;
+
+/** A hold episode ends when no holder has touched it for this long. */
+export const EPISODE_GAP_MS = 3 * HOLD_POLL_MS;
+
+/** The day's opening percent comes from a reading at most this long before the day began. */
+export const OPENING_LOOKBACK_MS = 3_600_000;
+
+/** A process waits for a peer's fetch this many polls of LOCK_POLL_MS, then gives up. */
+export const LOCK_WAIT_POLLS = 100;
+export const LOCK_POLL_MS = 100;
 
 export type ClassName = "subagent" | "seat" | "owner";
 
