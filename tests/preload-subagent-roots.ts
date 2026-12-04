@@ -48,6 +48,8 @@ const roots = {
 	[PI_SUBAGENT_WT_ROOT_ENV]: realpathSync(mkdtempSync(join(tmpdir(), "pi-subagent-wt-run-"))),
 	[PI_SUBAGENT_META_DIR_ENV]: realpathSync(mkdtempSync(join(tmpdir(), "pi-subagent-meta-run-"))),
 	[PI_SUBAGENT_CARGO_HOME_ENV]: realpathSync(mkdtempSync(join(tmpdir(), "pi-subagent-cargo-run-"))),
+	// The spend pace's state dir (extensions/lib/spend-pace/index.ts): a test never writes ~/.cache.
+	SPEND_PACE_DIR: realpathSync(mkdtempSync(join(tmpdir(), "spend-pace-run-"))),
 };
 for (const [name, dir] of Object.entries(roots)) process.env[name] = dir;
 
