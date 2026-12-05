@@ -122,7 +122,7 @@ Explanation: the lift goes through a session because the owner is on chat and on
 
 **Rule.** `bin/spend-pace` runs the commands of `extensions/lib/spend-pace/cli.ts` over the same core as the gate.
 
-- `status` prints the stored anchor and its age, the three windows, whether the pace is armed, the day's opening, use and allowance, each class's limits, the lift, the latest hold episode, and the implied dollars per percent next to the plan's.
+- `status` prints the stored anchor and its age, the three windows, whether the pace is armed, the day's opening, use and allowance, each class's limits, the lift, the latest hold episode, and the implied dollars per percent next to the plan's. It also shows the Claude subscription limits that agent-chat's statusline writes to `~/.cache/claude-code/rate-limits.json` (display only; the gate does not read them).
 - `lift <duration> --owner-event <event id>` writes `override.json`. A duration is whole minutes, hours or days: `30m`, `6h`, `1d`. The event id is required and starts with `$`: it is the owner's chat event that asked for the lift. No agent lifts on its own say-so, and a dispatcher's message is not the owner's.
 - `restore` removes the lift.
 

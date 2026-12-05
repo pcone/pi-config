@@ -3,10 +3,11 @@
  * script passes the environment's. Every number comes from the same functions the
  * gate calls, so the CLI and the gate cannot disagree.
  *
- *   status                                    the pace as the gate reads it
+ *   status                                    the pace as the gate reads it, and the Claude limits reading
  *   lift <duration> --owner-event <event id>  hold nothing until then (30m, 6h, 1d; at most 7d)
  *   restore                                   remove the lift
  */
+import * as fs from "node:fs";
 import { CLASSES, MAX_LIFT_MS, type ClassName } from "./config.ts";
 import { readAnchorHistory, storedAnchor } from "./anchor.ts";
 import { composePace } from "./compose.ts";
@@ -18,6 +19,8 @@ import { clearLift, readLift, writeLift } from "./state.ts";
 
 export interface CliIo {
 	dir: string;
+	/** agent-chat's statusline limits file (bin/sibling-couplings); read by `status` only. */
+	claudeLimits: string;
 	now: number;
 	out(line: string): void;
 	err(line: string): void;
@@ -36,6 +39,38 @@ export function parseDuration(text: string): number {
 }
 
 const iso = (ms: number) => new Date(ms).toISOString();
+
+/** One subscription window as agent-chat's statusline records it; `resets_at` is Unix seconds. */
+interface ClaudeWindow {
+	used_percentage: number;
+	resets_at: number;
+}
+
+/** The statusline's reading, or null when the file is missing or unparseable. */
+function readClaudeLimits(file: string): { at: number; five_hour?: ClaudeWindow; seven_day?: ClaudeWindow } | null {
+	let raw: { at?: unknown; five_hour?: ClaudeWindow; seven_day?: ClaudeWindow };
+	try {
+		raw = JSON.parse(fs.readFileSync(file, "utf8"));
+	} catch {
+		return null;
+	}
+	if (typeof raw?.at !== "number") return null;
+	return { at: raw.at, five_hour: raw.five_hour, seven_day: raw.seven_day };
+}
+
+/** The Claude limits lines of `status`. A window whose reset has passed is marked, since its percentage is from before the reset. */
+function claudeLines(file: string, now: number): string[] {
+	const reading = readClaudeLimits(file);
+	if (!reading) return ["claude: no reading"];
+	const lines = [`claude: read ${iso(reading.at)}, ${Math.round((now - reading.at) / 1000)}s ago`];
+	for (const [name, label] of [["five_hour", "claude 5h"], ["seven_day", "claude 7d"]] as const) {
+		const w = reading[name];
+		if (!w) continue;
+		const passed = w.resets_at * 1000 <= now ? " (reset since)" : "";
+		lines.push(`${label}: ${w.used_percentage}% used, resets ${iso(w.resets_at * 1000)}${passed}`);
+	}
+	return lines;
+}
 
 function lift(argv: string[], io: CliIo): number {
 	const i = argv.indexOf("--owner-event");
@@ -71,6 +106,7 @@ function status(io: CliIo): number {
 	} else {
 		out("anchor: none usable");
 	}
+	for (const line of claudeLines(io.claudeLimits, now)) out(line);
 	if (pace.armed) {
 		out("armed: yes");
 		out(`day: opened at ${pace.day.openPercent}%, ${pace.state.todayUse}% used today of ${pace.day.allowance.toFixed(2)}% allowed`);

@@ -4,7 +4,7 @@
  * real script to pin the entry. No network, no pi.
  */
 import { afterAll, describe, expect, it } from "bun:test";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -36,7 +36,8 @@ const BIN = join(import.meta.dir, "..", "bin", "spend-pace");
 function run(dir: string, argv: string[], now = NOW) {
 	const out: string[] = [];
 	const err: string[] = [];
-	const code = runCli(argv, { dir, now, out: (l) => out.push(l), err: (l) => err.push(l) });
+	const claudeLimits = join(dir, "rate-limits.json");
+	const code = runCli(argv, { dir, claudeLimits, now, out: (l) => out.push(l), err: (l) => err.push(l) });
 	return { code, out, err };
 }
 
@@ -156,6 +157,7 @@ describe("S4 status", () => {
 			"monthly",
 			"rolling",
 			"weekly",
+			"claude",
 			"armed",
 			"day",
 			"limit subagent",
@@ -202,6 +204,38 @@ describe("S4 status", () => {
 	it("with no anchor it says nothing is held and why", () => {
 		const r = run(tempDir(), ["status"]);
 		expect(r.out).toContain("armed: no (never fetched); nothing is held");
+	});
+
+	it("shows the Claude limits reading the statusline wrote, with each window", () => {
+		const dir = tempDir();
+		writeFileSync(join(dir, "rate-limits.json"), JSON.stringify({
+			at: NOW - 90_000,
+			five_hour: { used_percentage: 42, resets_at: NOW / 1000 + 3600 },
+			seven_day: { used_percentage: 7, resets_at: NOW / 1000 + 3 * 86_400 },
+		}));
+		const r = run(dir, ["status"]);
+		expect(r.out).toContain("claude: read 2026-12-04T09:58:30.000Z, 90s ago");
+		expect(r.out).toContain("claude 5h: 42% used, resets 2026-12-04T11:00:00.000Z");
+		expect(r.out).toContain("claude 7d: 7% used, resets 2026-12-07T10:00:00.000Z");
+	});
+
+	it("says no reading when the statusline has not written the file, or it does not parse", () => {
+		const dir = tempDir();
+		expect(run(dir, ["status"]).out).toContain("claude: no reading");
+		writeFileSync(join(dir, "rate-limits.json"), "{not json");
+		expect(run(dir, ["status"]).out).toContain("claude: no reading");
+	});
+
+	it("marks a window whose reset has passed as (reset since), and keeps the other as read", () => {
+		const dir = tempDir();
+		writeFileSync(join(dir, "rate-limits.json"), JSON.stringify({
+			at: NOW - 60_000,
+			five_hour: { used_percentage: 88, resets_at: NOW / 1000 - 1 },
+			seven_day: { used_percentage: 7, resets_at: NOW / 1000 + 86_400 },
+		}));
+		const r = run(dir, ["status"]);
+		expect(r.out).toContain("claude 5h: 88% used, resets 2026-12-04T09:59:59.000Z (reset since)");
+		expect(r.out).toContain("claude 7d: 7% used, resets 2026-12-05T10:00:00.000Z");
 	});
 });
 
