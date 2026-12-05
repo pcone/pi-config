@@ -59,6 +59,22 @@ export function triageRoomFor(repo: string): TriageTarget {
 	return { kind: "owner-dm", repo };
 }
 
+/**
+ * Each repo's integrator: the session that records the owner's answer to a question whose asker has
+ * ended (WO-owner-asks-room Q2 A; owner 2026-12-05). Keyed by the repo name a registry row carries.
+ */
+export const INTEGRATORS: Readonly<Record<string, string>> = {
+	tfd: "charlie",
+	"agent-chat": "vps-setup",
+	"pi-config": "vps-setup",
+};
+
+/** The integrator of `repo`. A repo with none throws naming it, and the mirror fails that repo's pass. */
+export function integratorOf(repo: string): string {
+	if (!Object.hasOwn(INTEGRATORS, repo)) throw new Error(`no integrator for repo ${repo}: add it to INTEGRATORS in extensions/lib/triage-seats.ts`);
+	return INTEGRATORS[repo];
+}
+
 type SeatTable = Readonly<Record<string, { readonly repos: Readonly<Record<string, unknown>> }>>;
 
 /** "a", "a and b", "a, b and c". */
