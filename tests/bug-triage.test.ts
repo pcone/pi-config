@@ -12,7 +12,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import bugTriageExt from "../extensions/bug-triage";
-import { handoffRooms, TRIAGE_SEATS, triageRoomFor, triageSeatOf } from "../extensions/lib/triage-seats";
+import { handoffRooms, integratorOf, TRIAGE_SEATS, triageRoomFor, triageSeatOf } from "../extensions/lib/triage-seats";
 import { scrubSubagentEnv } from "./helpers/subagent-env.ts";
 
 const TFD = "bug-triage-tfd";
@@ -140,6 +140,22 @@ describe("TRIAGE_SEATS", () => {
 		const line = text.split("\n").find((l) => l.includes("post the hand-off with `chat_send` to the triage room"));
 		expect(line).toBeDefined();
 		expect(line?.replaceAll("`", "")).toContain(handoffRooms());
+	});
+});
+
+describe("integratorOf", () => {
+	it("names each repo's integrator: charlie for tfd, vps-setup for agent-chat and pi-config", () => {
+		expect(integratorOf("tfd")).toBe("charlie");
+		expect(integratorOf("agent-chat")).toBe("vps-setup");
+		expect(integratorOf("pi-config")).toBe("vps-setup");
+	});
+
+	it("throws naming a repo it lacks", () => {
+		expect(() => integratorOf("infra")).toThrow("no integrator for repo infra");
+	});
+
+	it("covers every repo a triage seat covers", () => {
+		for (const seat of Object.values(TRIAGE_SEATS)) for (const repo of Object.keys(seat.repos)) expect(() => integratorOf(repo)).not.toThrow();
 	});
 });
 
