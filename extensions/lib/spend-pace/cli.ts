@@ -3,11 +3,11 @@
  * script passes the environment's. Every number comes from the same functions the
  * gate calls, so the CLI and the gate cannot disagree.
  *
- *   status                                    the pace as the gate reads it, and the Claude limits reading
+ *   status                                    the pace as the gate reads it, the Claude limits reading, and the lean
+ *   lean                                      the lean in one line, from stored state only
  *   lift <duration> --owner-event <event id>  hold nothing until then (30m, 6h, 1d; at most 7d)
  *   restore                                   remove the lift
  */
-import * as fs from "node:fs";
 import { CLASSES, MAX_LIFT_MS, type ClassName } from "./config.ts";
 import { readAnchorHistory, storedAnchor } from "./anchor.ts";
 import { composePace } from "./compose.ts";
@@ -15,6 +15,7 @@ import { impliedRates, planDollarsPerPercent } from "./calibrate.ts";
 import { Ledger } from "./ledger.ts";
 import { limitsFor } from "./pace.ts";
 import { latestEpisode } from "./notice.ts";
+import { type ClaudeReading, leanLine, leanOf, piInputOf, readClaudeLimits } from "./lean.ts";
 import { clearLift, readLift, writeLift } from "./state.ts";
 
 export interface CliIo {
@@ -40,27 +41,8 @@ export function parseDuration(text: string): number {
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
-/** One subscription window as agent-chat's statusline records it; `resets_at` is Unix seconds. */
-interface ClaudeWindow {
-	used_percentage: number;
-	resets_at: number;
-}
-
-/** The statusline's reading, or null when the file is missing or unparseable. */
-function readClaudeLimits(file: string): { at: number; five_hour?: ClaudeWindow; seven_day?: ClaudeWindow } | null {
-	let raw: { at?: unknown; five_hour?: ClaudeWindow; seven_day?: ClaudeWindow };
-	try {
-		raw = JSON.parse(fs.readFileSync(file, "utf8"));
-	} catch {
-		return null;
-	}
-	if (typeof raw?.at !== "number") return null;
-	return { at: raw.at, five_hour: raw.five_hour, seven_day: raw.seven_day };
-}
-
 /** The Claude limits lines of `status`. A window whose reset has passed is marked, since its percentage is from before the reset. */
-function claudeLines(file: string, now: number): string[] {
-	const reading = readClaudeLimits(file);
+function claudeLines(reading: ClaudeReading | null, now: number): string[] {
 	if (!reading) return ["claude: no reading"];
 	const lines = [`claude: read ${iso(reading.at)}, ${Math.round((now - reading.at) / 1000)}s ago`];
 	for (const [name, label] of [["five_hour", "claude 5h"], ["seven_day", "claude 7d"]] as const) {
@@ -106,7 +88,8 @@ function status(io: CliIo): number {
 	} else {
 		out("anchor: none usable");
 	}
-	for (const line of claudeLines(io.claudeLimits, now)) out(line);
+	const claude = readClaudeLimits(io.claudeLimits);
+	for (const line of claudeLines(claude, now)) out(line);
 	if (pace.armed) {
 		out("armed: yes");
 		out(`day: opened at ${pace.day.openPercent}%, ${pace.state.todayUse}% used today of ${pace.day.allowance.toFixed(2)}% allowed`);
@@ -117,6 +100,8 @@ function status(io: CliIo): number {
 	} else {
 		out(`armed: no (${pace.why}); nothing is held`);
 	}
+	const verdict = leanOf({ pi: piInputOf(pace), claude }, now);
+	out(`lean: ${verdict.lean} (opus ${verdict.opusAllowed ? "allowed" : "off"}) — ${verdict.why}`);
 	const l = readLift(dir);
 	out(l ? `lift: until ${iso(l.until)}${l.until <= now ? " (expired)" : ""}, owner event ${l.ownerEvent}, set ${iso(l.at)}` : "lift: none");
 	out(`episode: ${lastEpisode(dir, now)}`);
@@ -138,17 +123,24 @@ function lastEpisode(dir: string, now: number): string {
 	return `#${n} began ${iso(episode.startedAt)}, last held ${Math.round((now - episode.lastSeen) / 1000)}s ago`;
 }
 
+/** `lean`: one line, exit 0 always (a failure is `unknown` inside the line). */
+function leanCmd(io: CliIo): number {
+	io.out(leanLine(io.dir, io.claudeLimits, io.now));
+	return 0;
+}
+
 /** Run one command. Returns the exit code. */
 export function runCli(argv: string[], io: CliIo): number {
 	const [cmd, ...rest] = argv;
 	try {
 		if (cmd === "status" && rest.length === 0) return status(io);
+		if (cmd === "lean" && rest.length === 0) return leanCmd(io);
 		if (cmd === "lift") return lift(rest, io);
 		if (cmd === "restore" && rest.length === 0) {
 			io.out(clearLift(io.dir) ? "lift removed" : "no lift on record");
 			return 0;
 		}
-		io.err("usage: spend-pace status | lift <duration> --owner-event <event id> | restore");
+		io.err("usage: spend-pace status | lean | lift <duration> --owner-event <event id> | restore");
 		return 2;
 	} catch (err) {
 		io.err(`spend-pace: ${err instanceof Error ? err.message : String(err)}`);

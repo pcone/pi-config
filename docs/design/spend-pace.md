@@ -122,13 +122,36 @@ Explanation: the lift goes through a session because the owner is on chat and on
 
 **Rule.** `bin/spend-pace` runs the commands of `extensions/lib/spend-pace/cli.ts` over the same core as the gate.
 
-- `status` prints the stored anchor and its age, the three windows, whether the pace is armed, the day's opening, use and allowance, each class's limits, the lift, the latest hold episode, and the implied dollars per percent next to the plan's. It also shows the Claude subscription limits that agent-chat's statusline writes to `~/.cache/claude-code/rate-limits.json` (display only; the gate does not read them).
+- `status` prints the stored anchor and its age, the three windows, whether the pace is armed, the day's opening, use and allowance, each class's limits, the lean, the lift, the latest hold episode, and the implied dollars per percent next to the plan's. It also shows the Claude subscription limits that agent-chat's statusline writes to `~/.cache/claude-code/rate-limits.json` (display only; the gate does not read them).
+- `lean` prints the lean in one line (§ Lean). It reads stored state only, exits 0, and prints `pace lean: unknown (<error>)` when it cannot compute.
 - `lift <duration> --owner-event <event id>` writes `override.json`. A duration is whole minutes, hours or days: `30m`, `6h`, `1d`. The event id is required and starts with `$`: it is the owner's chat event that asked for the lift. No agent lifts on its own say-so, and a dispatcher's message is not the owner's.
 - `restore` removes the lift.
 
 A lift ends at its `until`: the gate compares it, and the file may stay. A lift is at most `MAX_LIFT_MS` (7d). A longer duration is refused before anything is written, so no lift disables the gate for good.
 
 **Rule.** `status` writes nothing. It evaluates with `composePace(…, peek = true)`: a day's opening that is not on record is computed and not stored, and only the gate's evaluation stores it.
+
+## Lean
+
+**Rule.** `leanOf` (`extensions/lib/spend-pace/lean.ts`) is pure: it takes the pi pace and the Claude reading and returns `lean` (`claude`, `even` or `pi`), `opusAllowed`, and `why` with its numbers. `leanNow` gathers the two inputs from stored state only: `storedAnchor` with `composePace(…, peek)`, and the statusline's file. It makes no network call.
+
+**Rule.** The ratios compare each plan's use with the share of its period gone:
+
+- pi: `share = todayUse / allowance`, `piRatio = share / max(dayElapsed, 0.05)`, where `dayElapsed` is the fraction of the UTC day gone. An allowance of 0 gives `piRatio = ∞`.
+- Claude: `weekUse = seven_day.used_percentage / 100`, `claudeRatio = weekUse / max(weekElapsed, 0.05)`, where `weekElapsed` is the fraction of `resets_at − 7d … resets_at` gone.
+
+**Rule.** The lean is the first of these that holds, with `BAND = 0.15` and the 5-hour stop at 80 (`config.ts`):
+
+1. No Claude reading, or one older than 30 min, or one with no 7-day window, or whose 7-day reset has passed: `even`.
+2. pi unarmed: `even`.
+3. Claude 5-hour at or over 80%: `pi`.
+4. `claudeRatio ≥ 1 + BAND`: `pi`.
+5. `claudeRatio ≤ piRatio − BAND` and `claudeRatio < 1`: `claude`.
+6. Otherwise `even`.
+
+**Rule.** `opusAllowed` holds iff `claudeRatio < 1` and the Claude 5-hour use is under 80. It does not depend on the pi pace. A 5-hour window whose reset has passed, or one absent from the file, is no 5-hour reading.
+
+**Explanation.** The lean lets Claude seats weigh the two plans: a Claude plan over its even pace sends work to pi, and pi over its pace sends work to Claude (owner 2026-12-05, $hYO-2LqCXGiXsJ0LM8qIkkt0uaYdIxDrsZkxnCCSAU4). The Opus gate is the owner's ruling of the same date ($9q2NVQGbbFbPfHRirXev8emxDYwmaCd6qnvVF2EVWqc: Opus only while Claude's weekly use is under its even pace). Model choice stays per task; the lean does not downgrade a task to a smaller Claude model (owner 2026-12-05, $Tb2HVUKKbApMgy2N9c3OmaBPJQ94bSL5t-KZ1Epx3Kw).
 
 ## Unarmed
 

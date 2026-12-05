@@ -57,6 +57,18 @@ export const EPISODE_GAP_MS = 3 * HOLD_POLL_MS;
 /** The day's opening percent comes from a reading at most this long before the day began. */
 export const OPENING_LOOKBACK_MS = 3_600_000;
 
+/** A Claude reading older than this is no reading for the lean. */
+export const LEAN_READING_MAX_AGE_MS = 30 * 60_000;
+
+/** At or above this Claude 5-hour percent, the lean is pi and Opus is off. */
+export const LEAN_FIVE_HOUR_STOP = 80;
+
+/** Pace ratios within this distance of each other, or of 1 for Claude, are even. */
+export const LEAN_BAND = 0.15;
+
+/** A window's elapsed fraction is read as at least this, so the start of a window cannot inflate a ratio. */
+export const LEAN_ELAPSED_FLOOR = 0.05;
+
 /** A process waits for a peer's fetch this many polls of LOCK_POLL_MS, then gives up. */
 export const LOCK_WAIT_POLLS = 100;
 export const LOCK_POLL_MS = 100;
