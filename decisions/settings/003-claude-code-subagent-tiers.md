@@ -58,3 +58,5 @@ over-verification.
 **Reopening triggers:** Haiku runs needing Opus escalation for routine tasks → raise `worker`'s
 default effort, or re-tier. Explore gains a model override that honours the env var → drop the deny
 and `scout`.
+
+**Amended 2026-12-05 (owner, decision `settings/010`):** the tiers still pick the model a task needs, and the pace lean then routes it: no Opus while the lean says `opus off`, with Opus-grade work going to pi instead of a smaller Claude model.

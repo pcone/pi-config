@@ -1,0 +1,23 @@
+---
+title: "Claude Code seats route work by the pace lean; Opus only while Claude is under its weekly pace"
+type: decision
+status: done
+date: 2026-12-05
+---
+
+# Claude Code seats route work by the pace lean
+
+**What:** Each Claude Code prompt carries `pace lean: <claude|even|pi>; opus <allowed|off>` (`docs/design/spend-pace.md` § Lean). The seat picks the model a task needs by the tiers of decision 003, then routes by the line: no Opus while it is off, and work that needs Opus then goes to a pi seat; lean `claude` keeps more work on Claude workers after a deeper spike; lean `pi` sends pinned work to pi seats. Stated in `~/.claude/CLAUDE.md` § Route by the pace lean.
+
+**Rulings (owner, 2026-12-05, in chat):**
+- $hYO-2LqCXGiXsJ0LM8qIkkt0uaYdIxDrsZkxnCCSAU4: "I would like claude worker utilization to go up/down depending on how much pi usage is remaining and how much Claude usage is remaining - we should try to balance utilization, spiking work out more deeply in Claude before dispatching to pi when there is lots of Claude remaining, and potentially doing really complex work on opus workers when it's sensible cost wise"
+- $9q2NVQGbbFbPfHRirXev8emxDYwmaCd6qnvVF2EVWqc: "Agree on recommended" (Opus only while Claude's weekly use is under its even pace; the lean is one line at each prompt via the chat hook).
+- $54sBiyRaL5hOe-U2R3kDCjsfYHEmU9SpIi-CXQSIGTk: "Actually opus only is probably a little too strong - we should still use haiku when it's appropriate for the work being done"
+- $Tb2HVUKKbApMgy2N9c3OmaBPJQ94bSL5t-KZ1Epx3Kw: "we shouldn't be dispatching work in appropriately to haiku when opus isn't allowed though, it should just be going to pi instead"
+- $x93J8RKtfPMFX96_aTEqTJfnCLLn5hUN51S0vFZlLIE: "Actually, our fable sweep skill is probably the appropriate thing for that right?" (for Opus-grade review of what pi landed during a lean-pi stretch).
+
+**Recorder's reading:** "Opus only" meant "Opus is allowed only while under even pace", not "only Opus"; model choice stays per task in every lean.
+
+**Rejected:** downgrading Opus-grade work to Sonnet or Haiku while Opus is off (owner, above). A second Claude-side budget counter: the lean reads the statusline's own limits file.
+
+**Reopening triggers:** the lean flaps between prompts in practice (widen `LEAN_BAND`); Claude stops sending `rate_limits` in the statusline input.
