@@ -68,7 +68,14 @@ export function heavyEntry(here: string, io: HeavyEntryIO = realHeavyEntryIO): n
 
 	const cmdline = io.readProc("/proc/self/cmdline");
 	if (cmdline === null) throw new Error("heavy: /proc/self/cgroup exists but /proc/self/cmdline does not");
-	const child = io.spawn([heavyBinPath(here, io.exists), "--", ...parseCmdline(cmdline)]);
+	const argv = parseCmdline(cmdline);
+	// A `bun test --parallel` worker must not re-enter: it would take a second slot, and its
+	// IPC fd does not survive the bin/heavy hop. The coordinator runs no preload, so bin/test
+	// starts the run under bin/heavy and the workers inherit HEAVY_SLOT_HELD.
+	if (argv.includes("--test-worker")) {
+		throw new Error(`heavy: a --parallel worker has no ${ENV_HELD}; start the run with bin/test, not bun test --parallel`);
+	}
+	const child = io.spawn([heavyBinPath(here, io.exists), "--", ...argv]);
 	if (child.exitCode !== null) return child.exitCode;
 	const signal = child.signalCode;
 	if (!signal) throw new Error("heavy: child ended with neither an exit code nor a signal");

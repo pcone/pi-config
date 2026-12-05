@@ -60,6 +60,18 @@ describe("heavyEntry", () => {
 		expect(io.calls).toEqual([]);
 	});
 
+	it("a --parallel worker with no HEAVY_SLOT_HELD refuses, naming bin/test, and never re-enters", () => {
+		const io = fakeIO({ cmdline: "bun\0test\0--test-worker\0--isolate\0" });
+		expect(() => heavyEntry(PI, io)).toThrow("start the run with bin/test");
+		expect(io.calls).toEqual([]);
+	});
+
+	it("a --parallel worker under a held slot continues without spawning", () => {
+		const io = fakeIO({ held: "0", cmdline: "bun\0test\0--test-worker\0--isolate\0" });
+		expect(heavyEntry(PI, io)).toBeUndefined();
+		expect(io.calls).toEqual([]);
+	});
+
 	it("no /proc/self/cgroup (macOS): continues without spawning", () => {
 		const io = fakeIO({ cgroup: null });
 		expect(heavyEntry(PI, io)).toBeUndefined();
