@@ -17,6 +17,7 @@ export * from "./source.ts";
 export * from "./hold.ts";
 export * from "./notice.ts";
 export * from "./files.ts";
+export * from "./lean.ts";
 export * from "./cli.ts";
 
 /** `$SPEND_PACE_DIR`, else `~/.cache/spend-pace`. */

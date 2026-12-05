@@ -163,6 +163,7 @@ describe("S4 status", () => {
 			"limit subagent",
 			"limit seat",
 			"limit owner",
+			"lean",
 			"lift",
 			"episode",
 			"implied monthly",
