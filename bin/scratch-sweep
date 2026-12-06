@@ -1,33 +1,60 @@
 #!/usr/bin/env -S python3 -I
-"""Remove the top-level entries of the heavy scratch dir untouched for 24 h.
+"""Remove the top-level entries of each sweep target untouched past its max age.
 
-Run daily by systemd/scratch-sweep.timer. Rule: README.md § heavy.slice.
+Run daily by systemd/scratch-sweep.timer. Table and rule: README.md § heavy.slice.
 """
 import os
 import shutil
 import sys
 import time
+from typing import Callable, NamedTuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I omits the script dir
 from heavy_slot import scratch_path  # noqa: E402
 
-MAX_AGE_SECONDS = 24 * 3600
+DAY = 24 * 3600
 
 
-def main():
-    scratch = scratch_path()
-    if not os.path.isdir(scratch):
-        print(f"scratch-sweep: {scratch} does not exist; nothing to sweep")
-        return 0
-    now = time.time()
-    for name in os.listdir(scratch):
-        path = os.path.join(scratch, name)
-        if now - os.lstat(path).st_mtime <= MAX_AGE_SECONDS:
+class Target(NamedTuple):
+    path: Callable[[], str]  # the dir to sweep
+    max_age: int  # seconds
+    depth: int  # levels below an entry whose mtime counts; 0 is the entry's own mtime
+
+
+# The loop reads only this table.
+TARGETS = [
+    Target(path=scratch_path, max_age=DAY, depth=0),
+]
+
+
+def newest_mtime(path, depth):
+    """The newest mtime of path and of what lies within `depth` levels below it. Symlinks are not followed."""
+    newest = os.lstat(path).st_mtime
+    if depth and os.path.isdir(path) and not os.path.islink(path):
+        for child in os.scandir(path):
+            newest = max(newest, newest_mtime(child.path, depth - 1))
+    return newest
+
+
+def sweep(target, now):
+    root = target.path()
+    if not os.path.isdir(root):
+        print(f"scratch-sweep: {root} does not exist; nothing to sweep")
+        return
+    for name in os.listdir(root):
+        path = os.path.join(root, name)
+        if now - newest_mtime(path, target.depth) <= target.max_age:
             continue
         if os.path.isdir(path) and not os.path.islink(path):
             shutil.rmtree(path)
         else:
             os.unlink(path)
+
+
+def main():
+    now = time.time()
+    for target in TARGETS:
+        sweep(target, now)
     return 0
 
 
