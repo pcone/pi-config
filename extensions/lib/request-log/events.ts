@@ -64,9 +64,8 @@ export function pacedHosts(models: readonly { provider: string; id: string; base
 }
 
 export const startEvent = (a: { t: number; pid: number; id: string; host: string; path: string; model?: string }): StartEvent => {
-	const e: StartEvent = { ev: "start", t: a.t, pid: a.pid, id: a.id, host: a.host, path: a.path };
-	if (a.model !== undefined) e.model = a.model;
-	return e;
+	// An undefined model is left out of the JSON line.
+	return { ev: "start", t: a.t, pid: a.pid, id: a.id, host: a.host, path: a.path, model: a.model };
 };
 
 /** A head line. A 429 adds the body's error `type` and `message` and any `retry-after` header. */

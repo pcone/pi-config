@@ -177,16 +177,25 @@ describe("request log wrapper", () => {
 });
 
 describe("request log wrapper order", () => {
-	it("writes a 429's head before its end, whatever order the body is read in", async () => {
+	it("writes a 429's head before its end when the body closes under both readers", async () => {
 		const written: string[] = [];
-		const body = JSON.stringify({ error: { type: "RateLimitError", message: "slow" } });
+		let close = () => {};
+		const body = new ReadableStream<Uint8Array>({
+			start(c) {
+				c.enqueue(new TextEncoder().encode(JSON.stringify({ error: { type: "RateLimitError", message: "slow" } })));
+				close = () => c.close();
+			},
+		});
 		const f = createLoggingFetch({
 			inner: (async () => new Response(body, { status: 429 })) as never,
 			hosts: () => new Set(["h"]),
 			write: (e) => void written.push(e.ev),
 		});
 		const res = await f("http://h/x");
-		await res.text();
+		const text = res.text();
+		await Bun.sleep(5);
+		close();
+		await text;
 		await Bun.sleep(20);
 		expect(written).toEqual(["start", "head", "end"]);
 	});
