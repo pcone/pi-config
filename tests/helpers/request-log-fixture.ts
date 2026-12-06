@@ -21,7 +21,7 @@ export const FIXTURE: LogEvent[] = [
 	start("r4", 3000, "A"), head("r4", 3100, 200), end("r4", 4000),
 	start("r6", 4000, "B"),
 	end("r1", 5000),
-	start("r5", LATE, "A"), head("r5", LATE + 100, 429, { type: "RateLimitError", message: "slow down" }), end("r5", LATE + 150),
+	start("r5", LATE, "A"), head("r5", LATE + 100, 429, { type: "RateLimitError", message: "slow down" }), end("r5", LATE + 100),
 ];
 
 /** The fixture as two files, split at the r4 line, so a report reads more than one day. */
