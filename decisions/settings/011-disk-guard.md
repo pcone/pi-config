@@ -19,6 +19,10 @@ date: 2026-12-06
 
 **Rejected:** an alarm inside a session. A session's background jobs can be stopped by its harness, and the session can end.
 
+**Superseded in part (owner, 2026-12-07, chat `$wnI1OmmmD3KCTu9fyD1nLTNls0clNFHx3oUqRxhQDb0`):** "80/90 is fine". No new timer is built. The alarm is chatd's existing disk watch (`agent-chat:docs/design/chat.md` § Disk alerts): it posts to `#ops` at 80% and @mentions the owner at 90%, independent of any session. Holding now: the existing watch at 80/90, plus the sccache cap, the cargo-target sweep and the Fable sweep cleanup.
+
+Recorder's correction: the Why above is wrong on one point. chatd's disk watch did warn on 2026-12-06 (99.3% at 12:21, 91.4% at 16:31, with an @owner). The alarm proposal was made without finding it.
+
 ## Daily review
 
 **Ruling (owner, 2026-12-06, chat `$6bMiYNGpjbQ7wlGWAqEkXziVbiw4SRZRCSdo8ir1w4o`):** "Can you set up a daily pi session to scan disk space and identify whether there's anything creeping in that we're not cleaning up".
