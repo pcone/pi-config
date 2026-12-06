@@ -8,7 +8,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { join } from "node:path";
 import { completeSimple, getModels } from "@earendil-works/pi-ai/compat";
-import { pacedHosts } from "../extensions/lib/request-log/index.ts";
+import { createLoggingFetch, pacedHosts } from "../extensions/lib/request-log/index.ts";
 import type { EndEvent, HeadEvent, StartEvent } from "../extensions/lib/request-log/index.ts";
 import { BODY, loadExtension, type Notice, readLog, startUpstream, tempLogDir, waitFor } from "./helpers/request-log-harness.ts";
 
@@ -103,6 +103,15 @@ describe("request log wrapper", () => {
 		expect(ofKind(readLog(logDir.dir), "end")).toHaveLength(1);
 	});
 
+	it("logs aborted when the signal was already aborted before the request", async () => {
+		ext = loadExtension(up.host, notices);
+		const ac = new AbortController();
+		ac.abort();
+		await expect(fetch(up.url("/ok"), { signal: ac.signal })).rejects.toBeDefined();
+		const end = await waitFor(() => readLog(logDir.dir).find((e) => e.ev === "end")) as EndEvent;
+		expect(end.outcome).toBe("aborted");
+	});
+
 	it("logs aborted when the reader cancels", async () => {
 		ext = loadExtension(up.host, notices);
 		const res = await fetch(up.url("/stall"));
@@ -164,6 +173,22 @@ describe("request log wrapper", () => {
 		await (await fetch(up.url("/ok"))).arrayBuffer();
 		await waitFor(() => readLog(logDir.dir).some((e) => e.ev === "end"));
 		expect(ofKind(readLog(logDir.dir), "start")).toHaveLength(1);
+	});
+});
+
+describe("request log wrapper order", () => {
+	it("writes a 429's head before its end, whatever order the body is read in", async () => {
+		const written: string[] = [];
+		const body = JSON.stringify({ error: { type: "RateLimitError", message: "slow" } });
+		const f = createLoggingFetch({
+			inner: (async () => new Response(body, { status: 429 })) as never,
+			hosts: () => new Set(["h"]),
+			write: (e) => void written.push(e.ev),
+		});
+		const res = await f("http://h/x");
+		await res.text();
+		await Bun.sleep(20);
+		expect(written).toEqual(["start", "head", "end"]);
 	});
 });
 
