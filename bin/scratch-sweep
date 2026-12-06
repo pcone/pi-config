@@ -1,33 +1,87 @@
 #!/usr/bin/env -S python3 -I
-"""Remove the top-level entries of the heavy scratch dir untouched for 24 h.
+"""Remove the top-level entries of each sweep target untouched past its max age.
 
-Run daily by systemd/scratch-sweep.timer. Rule: README.md § heavy.slice.
+Run daily by systemd/scratch-sweep.timer. Table and rule: README.md § heavy.slice.
 """
 import os
 import shutil
 import sys
 import time
+from typing import Callable, NamedTuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I omits the script dir
 from heavy_slot import scratch_path  # noqa: E402
 
-MAX_AGE_SECONDS = 24 * 3600
+DAY = 24 * 3600
 
 
-def main():
-    scratch = scratch_path()
-    if not os.path.isdir(scratch):
-        print(f"scratch-sweep: {scratch} does not exist; nothing to sweep")
-        return 0
-    now = time.time()
-    for name in os.listdir(scratch):
-        path = os.path.join(scratch, name)
-        if now - os.lstat(path).st_mtime <= MAX_AGE_SECONDS:
+class Target(NamedTuple):
+    path: Callable[[], str]  # the dir to sweep
+    match: Callable[[str], bool]  # which entries (full paths) are swept
+    max_age: int  # seconds
+    depth: int  # levels below an entry whose mtime counts; 0 is the entry's own mtime
+
+
+def env_path(var, default):
+    return os.environ.get(var) or os.path.expanduser(default)
+
+
+def any_entry(path):
+    return True
+
+
+def cache_dir(path):
+    return os.path.isdir(path) and not os.path.islink(path)
+
+
+def jsonl_file(path):
+    return path.endswith(".jsonl") and os.path.isfile(path) and not os.path.islink(path)
+
+
+# The loop reads only this table.
+TARGETS = [
+    Target(path=scratch_path, match=any_entry, max_age=DAY, depth=0),
+    Target(path=lambda: env_path("SWEEP_CARGO_TARGET", "~/.cache/cargo-target"),
+           match=cache_dir, max_age=3 * DAY, depth=2),
+    Target(path=lambda: env_path("SWEEP_PI_REQUESTS", "~/.cache/pi-requests"),
+           match=jsonl_file, max_age=14 * DAY, depth=0),
+]
+
+
+def newest_mtime(path, depth):
+    """The newest mtime of path and of what lies within `depth` levels below it. Symlinks are not followed.
+    A child a running build removes during the walk has no age and is not counted (README.md § heavy.slice)."""
+    newest = os.lstat(path).st_mtime
+    if depth and os.path.isdir(path) and not os.path.islink(path):
+        for child in os.scandir(path):
+            try:
+                newest = max(newest, newest_mtime(child.path, depth - 1))
+            except FileNotFoundError:
+                continue
+    return newest
+
+
+def sweep(target, now):
+    root = target.path()
+    if not os.path.isdir(root):
+        print(f"scratch-sweep: {root} does not exist; nothing to sweep")
+        return
+    for name in os.listdir(root):
+        path = os.path.join(root, name)
+        if not target.match(path):
+            continue
+        if now - newest_mtime(path, target.depth) <= target.max_age:
             continue
         if os.path.isdir(path) and not os.path.islink(path):
             shutil.rmtree(path)
         else:
             os.unlink(path)
+
+
+def main():
+    now = time.time()
+    for target in TARGETS:
+        sweep(target, now)
     return 0
 
 

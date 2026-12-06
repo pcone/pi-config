@@ -1,6 +1,6 @@
 /**
- * bin/scratch-sweep: removes the top-level entries of the heavy scratch dir whose
- * mtime is over 24 h old. Design: README.md § heavy.slice.
+ * bin/scratch-sweep: removes entries past their target's max age (the TARGETS table).
+ * Design: README.md § heavy.slice.
  */
 
 import { afterAll, describe, expect, it } from "bun:test";
@@ -24,6 +24,15 @@ function ageHours(path: string, hours: number): void {
 	utimesSync(path, t, t);
 }
 
+/** Every target points under root, so a spawn never reads the real caches in $HOME. */
+function sweepEnv(root: string, scratch: string) {
+	return childEnv({
+		HEAVY_SCRATCH: scratch,
+		SWEEP_CARGO_TARGET: join(root, "cargo-target"),
+		SWEEP_PI_REQUESTS: join(root, "pi-requests"),
+	});
+}
+
 describe("bin/scratch-sweep — age rule", () => {
 	it("removes an entry 25 h old and keeps one 1 h old", () => {
 		const root = realpathSync(mkdtempSync(join(tmpdir(), "sweep-test-")));
@@ -38,7 +47,7 @@ describe("bin/scratch-sweep — age rule", () => {
 		ageHours(join(scratch, "old-file"), 25);
 		ageHours(join(scratch, "new-dir"), 1);
 		ageHours(join(scratch, "new-file"), 1);
-		const r = spawnSync(SWEEP, [], { encoding: "utf-8", env: childEnv({ HEAVY_SCRATCH: scratch }) });
+		const r = spawnSync(SWEEP, [], { encoding: "utf-8", env: sweepEnv(root, scratch) });
 		expect(r.status).toBe(0);
 		expect(existsSync(join(scratch, "old-dir"))).toBe(false);
 		expect(existsSync(join(scratch, "old-file"))).toBe(false);
@@ -50,8 +59,102 @@ describe("bin/scratch-sweep — age rule", () => {
 		const root = realpathSync(mkdtempSync(join(tmpdir(), "sweep-test-")));
 		roots.push(root);
 		const scratch = join(root, "absent");
-		const r = spawnSync(SWEEP, [], { encoding: "utf-8", env: childEnv({ HEAVY_SCRATCH: scratch }) });
+		const r = spawnSync(SWEEP, [], { encoding: "utf-8", env: sweepEnv(root, scratch) });
 		expect(r.status).toBe(0);
 		expect(r.stdout).toContain(`${scratch} does not exist; nothing to sweep`);
+	}, 20_000);
+});
+
+describe("bin/scratch-sweep — cache targets", () => {
+	function fixture() {
+		const root = realpathSync(mkdtempSync(join(tmpdir(), "sweep-test-")));
+		roots.push(root);
+		const scratch = join(root, "scratch");
+		mkdirSync(scratch);
+		return { root, scratch, cargo: join(root, "cargo-target"), pi: join(root, "pi-requests") };
+	}
+	function sweep(f: ReturnType<typeof fixture>) {
+		return spawnSync(SWEEP, [], { encoding: "utf-8", env: sweepEnv(f.root, f.scratch) });
+	}
+
+	it("keeps a cargo checkout whose grandchild is fresh, though its own mtime is old", () => {
+		const f = fixture();
+		mkdirSync(join(f.cargo, "active", "debug"), { recursive: true });
+		writeFileSync(join(f.cargo, "active", "debug", "fresh"), "x");
+		ageHours(join(f.cargo, "active", "debug", "fresh"), 1);
+		ageHours(join(f.cargo, "active", "debug"), 100);
+		ageHours(join(f.cargo, "active"), 100);
+		expect(sweep(f).status).toBe(0);
+		expect(existsSync(join(f.cargo, "active", "debug", "fresh"))).toBe(true);
+	}, 20_000);
+
+	it("removes a cargo checkout untouched for 4 days", () => {
+		const f = fixture();
+		mkdirSync(join(f.cargo, "old", "debug"), { recursive: true });
+		writeFileSync(join(f.cargo, "old", "debug", "x"), "x");
+		ageHours(join(f.cargo, "old", "debug", "x"), 100);
+		ageHours(join(f.cargo, "old", "debug"), 100);
+		ageHours(join(f.cargo, "old"), 100);
+		expect(sweep(f).status).toBe(0);
+		expect(existsSync(join(f.cargo, "old"))).toBe(false);
+	}, 20_000);
+
+	it("does not count a great-grandchild toward a cargo checkout's age", () => {
+		const f = fixture();
+		mkdirSync(join(f.cargo, "deep", "a", "b"), { recursive: true });
+		writeFileSync(join(f.cargo, "deep", "a", "b", "fresh"), "x");
+		ageHours(join(f.cargo, "deep", "a", "b", "fresh"), 1);
+		ageHours(join(f.cargo, "deep", "a", "b"), 100);
+		ageHours(join(f.cargo, "deep", "a"), 100);
+		ageHours(join(f.cargo, "deep"), 100);
+		expect(sweep(f).status).toBe(0);
+		expect(existsSync(join(f.cargo, "deep"))).toBe(false);
+	}, 20_000);
+
+	it("keeps a top-level file in cargo-target, though it is old", () => {
+		const f = fixture();
+		mkdirSync(f.cargo, { recursive: true });
+		writeFileSync(join(f.cargo, ".rustc_info.json"), "x");
+		ageHours(join(f.cargo, ".rustc_info.json"), 100);
+		expect(sweep(f).status).toBe(0);
+		expect(existsSync(join(f.cargo, ".rustc_info.json"))).toBe(true);
+	}, 20_000);
+
+	it("removes a pi-requests jsonl 15 days old", () => {
+		const f = fixture();
+		mkdirSync(f.pi, { recursive: true });
+		writeFileSync(join(f.pi, "2026-11-21.jsonl"), "{}\n");
+		ageHours(join(f.pi, "2026-11-21.jsonl"), 15 * 24);
+		expect(sweep(f).status).toBe(0);
+		expect(existsSync(join(f.pi, "2026-11-21.jsonl"))).toBe(false);
+	}, 20_000);
+
+	it("keeps a pi-requests jsonl 13 days old", () => {
+		const f = fixture();
+		mkdirSync(f.pi, { recursive: true });
+		writeFileSync(join(f.pi, "2026-11-23.jsonl"), "{}\n");
+		ageHours(join(f.pi, "2026-11-23.jsonl"), 13 * 24);
+		expect(sweep(f).status).toBe(0);
+		expect(existsSync(join(f.pi, "2026-11-23.jsonl"))).toBe(true);
+	}, 20_000);
+
+	it("keeps a non-jsonl file in pi-requests, though it is 30 days old", () => {
+		const f = fixture();
+		mkdirSync(f.pi, { recursive: true });
+		writeFileSync(join(f.pi, "notes.txt"), "x");
+		ageHours(join(f.pi, "notes.txt"), 30 * 24);
+		expect(sweep(f).status).toBe(0);
+		expect(existsSync(join(f.pi, "notes.txt"))).toBe(true);
+	}, 20_000);
+
+	it("says so for a missing cache dir and still sweeps the others", () => {
+		const f = fixture();
+		mkdirSync(f.pi, { recursive: true });
+		writeFileSync(join(f.pi, "old.jsonl"), "{}\n");
+		ageHours(join(f.pi, "old.jsonl"), 15 * 24);
+		const r = sweep(f);
+		expect(r.status).toBe(0);
+		expect(r.stdout).toContain(`${f.cargo} does not exist; nothing to sweep`);
+		expect(existsSync(join(f.pi, "old.jsonl"))).toBe(false);
 	}, 20_000);
 });

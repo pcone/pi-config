@@ -89,7 +89,19 @@ fetch-url and kagi-search save large pages / search responses under `~/.pi/tmp/<
 
 On Linux, `bin/heavy` runs its command in `heavy.slice` (`systemd-run --user --scope --slice=heavy.slice`), and a command already in the slice runs as is. Without `systemd-run` on the machine, `bin/heavy` exits 2 and runs nothing. The slice caps the work: `MemoryHigh=16G`, `MemoryMax=18G`, `CPUWeight=20`, `IOWeight=20`.
 
-`TMPDIR` is `~/Developer/scratch/tmp` (`$HEAVY_SCRATCH` overrides it), on disk rather than the RAM-backed `/tmp`. `bin/scratch-sweep`, run daily by `scratch-sweep.timer`, removes its top-level entries untouched for 24 h. Unit files live in `systemd/`; `bin/setup` installs them from the main checkout only (`$SYSTEMD_USER_DIR` redirects the write and enables nothing).
+`TMPDIR` is `~/Developer/scratch/tmp` (`$HEAVY_SCRATCH` overrides it), on disk rather than the RAM-backed `/tmp`.
+
+`bin/scratch-sweep`, run daily by `scratch-sweep.timer`, removes entries past their target's max age. Its `TARGETS` table is the rule:
+
+| target | entries | max age | age of an entry |
+|---|---|---|---|
+| `$HEAVY_SCRATCH`, default `~/Developer/scratch/tmp` | top-level entries | 24 h | its own mtime |
+| `$SWEEP_CARGO_TARGET`, default `~/.cache/cargo-target` | top-level dirs | 72 h | newest mtime of it, its children and grandchildren |
+| `$SWEEP_PI_REQUESTS`, default `~/.cache/pi-requests` | `*.jsonl` files | 14 days | its mtime |
+
+A missing target dir prints one line and is skipped. A child that a running build removes during the age walk is not counted.
+
+Unit files live in `systemd/`; `bin/setup` installs them from the main checkout only (`$SYSTEMD_USER_DIR` redirects the write and enables nothing).
 
 Hand-run heavy cargo subcommands take a slot through the `bin/cargo` stand-in (`~/bin/cargo`, ahead of `~/.cargo/bin` on PATH).
 
