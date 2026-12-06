@@ -42,6 +42,8 @@ interface Row {
 	inputs: LeanInputs;
 	lean: string;
 	opus: boolean;
+	/** Whether new Claude workers may start; true unless the row says otherwise. */
+	workers?: boolean;
 	why?: string;
 }
 
@@ -51,6 +53,7 @@ const rows: Row[] = [
 		inputs: { pi: pi(4, 1), claude: claude(10, 0.5, { five_hour: { used_percentage: 85, resets_at: NOW / 1000 + 3600 } }) },
 		lean: "pi",
 		opus: false,
+		workers: false,
 		why: "Claude 5h at 85% (stop 80%)",
 	},
 	{
@@ -58,6 +61,14 @@ const rows: Row[] = [
 		inputs: { pi: pi(4, 1), claude: claude(10, 0.5, { five_hour: { used_percentage: 80, resets_at: NOW / 1000 + 3600 } }) },
 		lean: "pi",
 		opus: false,
+		workers: false,
+	},
+	{
+		name: "5h at the stop pauses Claude workers while pi is unarmed too",
+		inputs: { pi: { armed: false, why: "never fetched" }, claude: claude(10, 0.5, { five_hour: { used_percentage: 90, resets_at: NOW / 1000 + 3600 } }) },
+		lean: "even",
+		opus: false,
+		workers: false,
 	},
 	{
 		name: "5h just under 80 does not stop; Claude under pi by more than the band is claude",
@@ -172,6 +183,7 @@ describe("leanOf: one row per branch and the Opus rule", () => {
 			const v = leanOf(row.inputs, NOW);
 			expect(v.lean).toBe(row.lean as "claude" | "even" | "pi");
 			expect(v.opusAllowed).toBe(row.opus);
+			expect(v.claudeWorkers).toBe(row.workers ?? true);
 			if (row.why !== undefined) expect(v.why).toContain(row.why);
 		});
 	}
@@ -218,6 +230,18 @@ describe("the lean line", () => {
 		expect(r.code).toBe(0);
 		expect(r.out).toHaveLength(1);
 		expect(r.out[0]).toMatch(/^pace lean: (claude|even|pi); opus (allowed|off) \(.+\)$/);
+	});
+
+	it("`lean` says claude workers paused when the 5-hour use is at the stop", () => {
+		const dir = tempDir();
+		seedArmed(dir);
+		const file = join(dir, "rate-limits.json");
+		writeFileSync(
+			file,
+			JSON.stringify({ at: NOW - 60_000, five_hour: { used_percentage: 85, resets_at: NOW / 1000 + 3600 }, seven_day: { used_percentage: 20, resets_at: NOW / 1000 + 302_400 } }),
+		);
+		const r = run(dir, ["lean"], file);
+		expect(r.out[0]).toMatch(/^pace lean: pi; opus off; claude workers paused \(Claude 5h at 85%/);
 	});
 
 	it("`lean` prints unknown and exits 0 when the stored pace cannot be computed", () => {

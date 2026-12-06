@@ -39,6 +39,8 @@ export type Lean = "claude" | "even" | "pi";
 export interface LeanVerdict {
 	lean: Lean;
 	opusAllowed: boolean;
+	/** False while Claude's 5-hour use is at or over the stop: seats start no new Claude workers (docs/design/spend-pace.md § Lean). */
+	claudeWorkers: boolean;
 	why: string;
 }
 
@@ -101,27 +103,28 @@ function piRatio(pi: { allowance: number; todayUse: number }, now: number): { ra
 
 /**
  * The lean. Opus is allowed iff Claude's weekly ratio is under 1 and its 5-hour use is under
- * the stop; it does not depend on pi. Without a usable Claude reading the lean is even and Opus off.
+ * the stop; it does not depend on pi. Claude workers pause iff the 5-hour use is at or over the stop. Without a usable Claude reading the lean is even and Opus off.
  */
 export function leanOf(inputs: LeanInputs, now: number): LeanVerdict {
 	const claude = claudeSide(inputs.claude, now);
-	if (!claude.usable) return { lean: "even", opusAllowed: false, why: claude.why };
+	if (!claude.usable) return { lean: "even", opusAllowed: false, claudeWorkers: true, why: claude.why };
 	const hot = claude.fiveHour !== undefined && claude.fiveHour >= LEAN_FIVE_HOUR_STOP;
 	const opusAllowed = claude.ratio < 1 && !hot;
+	const claudeWorkers = !hot;
 	const { pi } = inputs;
-	if (!pi.armed) return { lean: "even", opusAllowed, why: `pi pace unarmed (${pi.why}); ${claude.text}` };
+	if (!pi.armed) return { lean: "even", opusAllowed, claudeWorkers, why: `pi pace unarmed (${pi.why}); ${claude.text}` };
 	const p = piRatio(pi, now);
 	const numbers = `${p.text}; ${claude.text}`;
 	if (hot) {
-		return { lean: "pi", opusAllowed, why: `Claude 5h at ${claude.fiveHour}% (stop ${LEAN_FIVE_HOUR_STOP}%); ${numbers}` };
+		return { lean: "pi", opusAllowed, claudeWorkers, why: `Claude 5h at ${claude.fiveHour}% (stop ${LEAN_FIVE_HOUR_STOP}%); ${numbers}` };
 	}
 	if (claude.ratio >= 1 + LEAN_BAND) {
-		return { lean: "pi", opusAllowed, why: `Claude over its even pace by more than ${LEAN_BAND}; ${numbers}` };
+		return { lean: "pi", opusAllowed, claudeWorkers, why: `Claude over its even pace by more than ${LEAN_BAND}; ${numbers}` };
 	}
 	if (claude.ratio <= p.ratio - LEAN_BAND && claude.ratio < 1) {
-		return { lean: "claude", opusAllowed, why: `Claude under pi's pace by more than ${LEAN_BAND}; ${numbers}` };
+		return { lean: "claude", opusAllowed, claudeWorkers, why: `Claude under pi's pace by more than ${LEAN_BAND}; ${numbers}` };
 	}
-	return { lean: "even", opusAllowed, why: `within ${LEAN_BAND} of each other; ${numbers}` };
+	return { lean: "even", opusAllowed, claudeWorkers, why: `within ${LEAN_BAND} of each other; ${numbers}` };
 }
 
 /** The lean now, from the stored pace and the statusline's file. Reads no network. */
@@ -134,7 +137,7 @@ export function leanNow(dir: string, claudeFile: string, now: number): LeanVerdi
 export function leanLine(dir: string, claudeFile: string, now: number): string {
 	try {
 		const v = leanNow(dir, claudeFile, now);
-		return `pace lean: ${v.lean}; opus ${v.opusAllowed ? "allowed" : "off"} (${v.why})`;
+		return `pace lean: ${v.lean}; opus ${v.opusAllowed ? "allowed" : "off"}${v.claudeWorkers ? "" : "; claude workers paused"} (${v.why})`;
 	} catch (err) {
 		return `pace lean: unknown (${err instanceof Error ? err.message : String(err)})`;
 	}
