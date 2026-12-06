@@ -49,11 +49,15 @@ TARGETS = [
 
 
 def newest_mtime(path, depth):
-    """The newest mtime of path and of what lies within `depth` levels below it. Symlinks are not followed."""
+    """The newest mtime of path and of what lies within `depth` levels below it. Symlinks are not followed.
+    A child a running build removes during the walk has no age and is not counted (README.md § heavy.slice)."""
     newest = os.lstat(path).st_mtime
     if depth and os.path.isdir(path) and not os.path.islink(path):
         for child in os.scandir(path):
-            newest = max(newest, newest_mtime(child.path, depth - 1))
+            try:
+                newest = max(newest, newest_mtime(child.path, depth - 1))
+            except FileNotFoundError:
+                continue
     return newest
 
 

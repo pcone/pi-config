@@ -99,7 +99,7 @@ On Linux, `bin/heavy` runs its command in `heavy.slice` (`systemd-run --user --s
 | `$SWEEP_CARGO_TARGET`, default `~/.cache/cargo-target` | top-level dirs | 72 h | newest mtime of it, its children and grandchildren |
 | `$SWEEP_PI_REQUESTS`, default `~/.cache/pi-requests` | `*.jsonl` files | 14 days | its mtime |
 
-A missing target dir prints one line and is skipped.
+A missing target dir prints one line and is skipped. A child that a running build removes during the age walk is not counted.
 
 Unit files live in `systemd/`; `bin/setup` installs them from the main checkout only (`$SYSTEMD_USER_DIR` redirects the write and enables nothing).
 
