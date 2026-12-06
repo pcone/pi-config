@@ -7,6 +7,10 @@ date: 2026-12-06
 
 # A local proxy paces every pi provider
 
+**Superseded in part (owner 2026-12-06, at the terminal):** "go with recommended for the proxy". After a plan review (`~/Developer/notes/model-proxy/plan-review-2026-12-06.md`) he was offered (a) the proxy with its fixes or (b) a fetch wrapper in a pi extension plus a permit service on a Unix socket, recommended (b); and (a) log first, then confirm what the provider limits, recommended, or (b) enforce 4/s now. Holding now: a fetch wrapper, no proxy, no `baseUrl` rewrite; stage 1 logs every request, and enforcement is designed from a week of the log (`docs/design/model-proxy.md`). AIMD, the bounds, the retry and the pinned alert wait for stage 2.
+
+Why: the review found the proxy would treat quota 429s as rate 429s, hang on an hours-long `Retry-After`, halve to the floor on one burst, refuse OpenRouter's catalog request, cut streams on restart and expose keys on a local port. pi's traffic averages about 0.09 requests a second, so a 4/s limit would rarely bind: the limited variable may be concurrency or tokens.
+
 **What:** pi's model requests go through one local proxy (`docs/design/model-proxy.md`). Each provider has its own queue and a limit per second that adjusts by AIMD, bounded 1 to 20 and starting at 4. The proxy retries rate-limit errors for up to a minute. A limit pinned at either bound for an hour alerts the owner.
 
 **Why:** on 2026-12-05 opencode-go returned "Rate limit exceeded" across about seven sessions at once while every quota window was far from full. Bursts of parallel subagents, not spend, hit the limit.

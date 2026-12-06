@@ -86,7 +86,7 @@ The page reports whole percents, so today's use moves in steps of 1 and a fracti
 
 ## The hold
 
-**Rule.** The extension holds in `before_provider_request`, for requests whose `ctx.model.provider` is `opencode-go`. Other providers pass untouched. Compaction does not go through this hook and is not held: a session at its context limit that cannot compact is stuck. Rate, as distinct from budget, is paced for every request, compaction included, by the model proxy (`docs/design/model-proxy.md`).
+**Rule.** The extension holds in `before_provider_request`, for requests whose `ctx.model.provider` is `opencode-go`. Other providers pass untouched. Compaction does not go through this hook and is not held: a session at its context limit that cannot compact is stuck. Rate, as distinct from budget, is logged and to be paced for every request, compaction included, by a fetch wrapper (`docs/design/model-proxy.md`).
 
 **Rule.** The hook reads the pace from the stored anchor (`storedAnchor`) and never awaits the network. A missing or stale anchor starts a refresh beside the read. The refresh shares one fetch across processes (§ Readings and the anchor).
 
