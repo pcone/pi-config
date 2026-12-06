@@ -97,7 +97,7 @@ describe("request log wrapper", () => {
 		const reader = (res.body as ReadableStream<Uint8Array>).getReader();
 		expect((await reader.read()).done).toBe(false);
 		ac.abort();
-		await reader.read().catch(() => {});
+		// The caller reads nothing more: the end follows the signal, not a read.
 		const end = await waitFor(() => readLog(logDir.dir).find((e) => e.ev === "end")) as EndEvent;
 		expect(end.outcome).toBe("aborted");
 		expect(ofKind(readLog(logDir.dir), "end")).toHaveLength(1);
