@@ -112,14 +112,14 @@ describe("request log wrapper", () => {
 		expect(end.outcome).toBe("aborted");
 	});
 
-	it("logs aborted when the reader cancels", async () => {
+	it("logs cancelled when the reader stops early", async () => {
 		ext = loadExtension(up.host, notices);
 		const res = await fetch(up.url("/stall"));
 		const reader = (res.body as ReadableStream<Uint8Array>).getReader();
 		await reader.read();
 		await reader.cancel();
 		const end = await waitFor(() => readLog(logDir.dir).find((e) => e.ev === "end")) as EndEvent;
-		expect(end.outcome).toBe("aborted");
+		expect(end.outcome).toBe("cancelled");
 	});
 
 	it("logs failed with the message when the connection fails before a head", async () => {

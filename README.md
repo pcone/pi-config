@@ -99,7 +99,7 @@ On Linux, `bin/heavy` runs its command in `heavy.slice` (`systemd-run --user --s
 |---|---|---|---|
 | `$HEAVY_SCRATCH`, default `~/Developer/scratch/tmp` | top-level entries | 24 h | its own mtime |
 | `$SWEEP_CARGO_TARGET`, default `~/.cache/cargo-target` | top-level dirs | 72 h | newest mtime of it, its children and grandchildren |
-| `$SWEEP_PI_REQUESTS`, default `~/.cache/pi-requests` | `*.jsonl` files | 14 days | its mtime |
+| `$PI_REQUEST_LOG_DIR`, default `~/.cache/pi-requests` | `*.jsonl` files | 14 days | its mtime |
 
 A missing target dir prints one line and is skipped. A child that a running build removes during the age walk is not counted.
 

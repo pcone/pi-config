@@ -29,7 +29,7 @@ function sweepEnv(root: string, scratch: string) {
 	return childEnv({
 		HEAVY_SCRATCH: scratch,
 		SWEEP_CARGO_TARGET: join(root, "cargo-target"),
-		SWEEP_PI_REQUESTS: join(root, "pi-requests"),
+		PI_REQUEST_LOG_DIR: join(root, "pi-requests"),
 	});
 }
 

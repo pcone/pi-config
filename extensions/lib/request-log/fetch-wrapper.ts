@@ -136,7 +136,7 @@ export function createLoggingFetch(deps: WrapperDeps): Fetch {
 					}
 				},
 				cancel(reason) {
-					finish("aborted");
+					finish("cancelled");
 					return reader.cancel(reason);
 				},
 			},

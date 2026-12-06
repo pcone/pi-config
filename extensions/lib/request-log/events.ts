@@ -39,7 +39,7 @@ export type HeadEvent = {
 	message?: string;
 	retryAfter?: string;
 };
-export type EndOutcome = "done" | "aborted" | "failed";
+export type EndOutcome = "done" | "cancelled" | "aborted" | "failed";
 export type EndEvent = { ev: "end"; id: string; t: number; outcome: EndOutcome; error?: string };
 export type LogEvent = StartEvent | HeadEvent | EndEvent;
 
