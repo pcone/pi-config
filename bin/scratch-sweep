@@ -17,13 +17,34 @@ DAY = 24 * 3600
 
 class Target(NamedTuple):
     path: Callable[[], str]  # the dir to sweep
+    match: Callable[[str], bool]  # which entries (full paths) are swept
     max_age: int  # seconds
     depth: int  # levels below an entry whose mtime counts; 0 is the entry's own mtime
 
 
+def env_path(var, default):
+    return os.environ.get(var) or os.path.expanduser(default)
+
+
+def any_entry(path):
+    return True
+
+
+def cache_dir(path):
+    return os.path.isdir(path) and not os.path.islink(path)
+
+
+def jsonl_file(path):
+    return path.endswith(".jsonl") and os.path.isfile(path) and not os.path.islink(path)
+
+
 # The loop reads only this table.
 TARGETS = [
-    Target(path=scratch_path, max_age=DAY, depth=0),
+    Target(path=scratch_path, match=any_entry, max_age=DAY, depth=0),
+    Target(path=lambda: env_path("SWEEP_CARGO_TARGET", "~/.cache/cargo-target"),
+           match=cache_dir, max_age=3 * DAY, depth=2),
+    Target(path=lambda: env_path("SWEEP_PI_REQUESTS", "~/.cache/pi-requests"),
+           match=jsonl_file, max_age=14 * DAY, depth=0),
 ]
 
 
@@ -43,6 +64,8 @@ def sweep(target, now):
         return
     for name in os.listdir(root):
         path = os.path.join(root, name)
+        if not target.match(path):
+            continue
         if now - newest_mtime(path, target.depth) <= target.max_age:
             continue
         if os.path.isdir(path) and not os.path.islink(path):
