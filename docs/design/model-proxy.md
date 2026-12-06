@@ -16,8 +16,8 @@ Explanation: a local HTTP proxy in front of the providers was designed and dropp
 
 **Rule.** The wrapper appends one JSON line per event to `~/.cache/pi-requests/<UTC date>.jsonl`, in one `appendFileSync` call per line:
 - `start`: `t`, `pid`, `id` (unique per request), `host`, `path`, `model` (the request body's `model` field, absent when there is none).
-- `head`: `id`, `t`, `status`. On a 429 it adds the body's error `type` and `message`, cut to 200 characters, and any `retry-after` header.
-- `end`: `id`, `t`, `outcome` (`done`, `aborted`, or `failed` with the error's message).
+- `head`: `id`, `t`, `status`. On a 429 it adds the body's error `type` and `message`, cut to 200 characters, and any `retry-after` header as `retryAfter`.
+- `end`: `id`, `t`, `outcome`: `done` when the body is read to its end, `cancelled` when the reader stops early (pi-ai's SDKs do so after a stream's final event), `aborted` when the request's signal aborts, or `failed`, which adds the error's message as `error`.
 
 **Rule.** The wrapper never changes a request or a response, and never waits. A failure to write the log is reported once per process as an error notice, and the request goes on.
 

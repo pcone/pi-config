@@ -5,6 +5,7 @@ bin/*
 !bin/heavy_slot.py
 !bin/scratch-sweep
 !bin/spend-pace
+!bin/request-log
 !bin/pre-push
 !bin/setup
 !bin/test

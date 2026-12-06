@@ -1,0 +1,16 @@
+#!/usr/bin/env bun
+// Report on the request log: bin/request-log [--dir <log dir>]. Rules: docs/design/model-proxy.md § Stage 1.
+import { requestLogDir } from "../extensions/lib/request-log/events.ts";
+import { buildReport, formatReport, readEvents } from "../extensions/lib/request-log/report.ts";
+
+const args = process.argv.slice(2);
+let dir = requestLogDir();
+if (args.length === 2 && args[0] === "--dir") dir = args[1] as string;
+else if (args.length > 0) {
+	console.error("usage: request-log [--dir <log dir>]");
+	process.exit(2);
+}
+
+const events = readEvents(dir);
+if (events.length === 0) console.log(`request-log: no events in ${dir}`);
+else for (const line of formatReport(buildReport(events))) console.log(line);
