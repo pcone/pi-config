@@ -14,7 +14,7 @@
 #
 # Env:
 #   CROSS_TEST_DIR  clone root (default: $HOME/Developer/notes/cross-test)
-#   TEST_WITH_CMD   replaces the `bun test` step; the fixture rows use it to skip a suite
+#   TEST_WITH_CMD   replaces the `bin/test` step; the fixture rows use it to skip a suite
 #
 # Exit: 2 on bad usage, 1 when the dir lacks registry/, this checkout lacks node_modules
 # or a setup step fails, else the test status.
@@ -73,7 +73,7 @@ run_suites() {
   if [ -n "${TEST_WITH_CMD:-}" ]; then
     bash -c "$TEST_WITH_CMD" || status=$?
   else
-    bun test || status=$?
+    bin/test || status=$?
   fi
   return "$status"
 }

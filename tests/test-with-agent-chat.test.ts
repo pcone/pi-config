@@ -1,7 +1,7 @@
 /**
  * bin/test-with-agent-chat, on fixtures. A temp origin repo stands in for pi-config, a
  * temp work clone of it stands in for the running checkout, and a temp dir stands in
- * for an agent-chat worktree. TEST_WITH_CMD replaces `bun test`, so no suite runs; it
+ * for an agent-chat worktree. TEST_WITH_CMD replaces `bin/test`, so no suite runs; it
  * records the clone's link targets outside the clone.
  */
 
