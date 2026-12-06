@@ -18,3 +18,9 @@ date: 2026-12-06
 **Ruling (owner, 2026-12-06, at the terminal):** "all", to the proposal of the three measures above, each recommended.
 
 **Rejected:** an alarm inside a session. A session's background jobs can be stopped by its harness, and the session can end.
+
+## Daily review
+
+**Ruling (owner, 2026-12-06, chat `$6bMiYNGpjbQ7wlGWAqEkXziVbiw4SRZRCSdo8ir1w4o`):** "Can you set up a daily pi session to scan disk space and identify whether there's anything creeping in that we're not cleaning up".
+
+Recorder's reading: a headless pi run on a timer, built on chat-review's runner. A script measures growth by directory; the run matches it against the cleanups this record and the sweep table name, and DMs the owner only when something grows uncovered. The mechanism: `agent-chat:work-orders/WO-disk-review.md`.
