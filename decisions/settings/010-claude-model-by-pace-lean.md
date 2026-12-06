@@ -21,3 +21,7 @@ date: 2026-12-05
 **Rejected:** downgrading Opus-grade work to Sonnet or Haiku while Opus is off (owner, above). A second Claude-side budget counter: the lean reads the statusline's own limits file.
 
 **Reopening triggers:** the lean flaps between prompts in practice (widen `LEAN_BAND`); Claude stops sending `rate_limits` in the statusline input.
+
+**Amended (owner, 2026-12-07, chat):** at 80% of Claude's 5-hour window, seats start no new Claude workers, even while pi is held. Asked: "what should happen at 80% of the 5-hour window? Pause new Claude workers (recommended) … or as now: only Opus stops". Answers: "Agree on recommended" ($m7g-FXBGzT4uyaTtim7L-ENGhRNne_5s_LSHypDlsgE), then "For both" ($VfRLRCK7Lief1DO0nVN9nksb0J1dOMI4O74H-jBRMx4) when asked whether it covered this question. The line adds `claude workers paused` (`docs/design/spend-pace.md` § Lean).
+
+**Holding now:** route by the lean and the Opus gate as above. At or over 80% of the 5-hour window, start no new Claude workers.

@@ -151,6 +151,10 @@ A lift ends at its `until`: the gate compares it, and the file may stay. A lift 
 
 **Rule.** `opusAllowed` holds iff `claudeRatio < 1` and the Claude 5-hour use is under 80. It does not depend on the pi pace. A 5-hour window whose reset has passed, or one absent from the file, is no 5-hour reading.
 
+**Rule.** `claudeWorkers` is false iff the Claude 5-hour use is at or over 80, whatever the pi pace or hold; the line then adds `claude workers paused`. Seats start no new Claude workers until it clears. Running workers finish (owner 2026-12-07, $m7g-FXBGzT4uyaTtim7L-ENGhRNne_5s_LSHypDlsgE, $VfRLRCK7Lief1DO0nVN9nksb0J1dOMI4O74H-jBRMx4). Without a usable Claude reading the workers are not paused: a seat's own turn refreshes the reading.
+
+Explanation: at the stop the lean points work at pi, but a held pi only parks it, and Haiku and Sonnet workers would carry Claude to its 5-hour limit. The last 20% keeps the seats able to answer the owner.
+
 **Explanation.** The lean lets Claude seats weigh the two plans: a Claude plan over its even pace sends work to pi, and pi over its pace sends work to Claude (owner 2026-12-05, $hYO-2LqCXGiXsJ0LM8qIkkt0uaYdIxDrsZkxnCCSAU4). The Opus gate is the owner's ruling of the same date ($9q2NVQGbbFbPfHRirXev8emxDYwmaCd6qnvVF2EVWqc: Opus only while Claude's weekly use is under its even pace). Model choice stays per task; the lean does not downgrade a task to a smaller Claude model (owner 2026-12-05, $Tb2HVUKKbApMgy2N9c3OmaBPJQ94bSL5t-KZ1Epx3Kw).
 
 **Rule.** Claude Code seats route by the line (`~/.claude/CLAUDE.md` § Route by the pace lean, decision `settings/010`). With `opus off`, work that needs Opus goes to a pi seat, never to a smaller Claude model. Lean `claude` keeps more work on Claude workers after a deeper spike; lean `pi` sends pinned work to pi seats. When Opus returns after a stretch of lean `pi`, the seat suggests the owner run tfd's Fable sweep over what pi landed in that stretch (owner 2026-12-05, $x93J8RKtfPMFX96_aTEqTJfnCLLn5hUN51S0vFZlLIE).
