@@ -353,6 +353,13 @@ export interface ReaperRow {
 	checkedAt: string;
 }
 
+/** A cargo target dir under `~/Developer/notes` that the pass removed, with the size
+ *  `du` measured before the removal (`null` when it could not be read). */
+export interface NotesBuildOutputDrop {
+	path: string;
+	bytes: number | null;
+}
+
 export interface ReaperReport {
 	generatedAt: string;
 	/** The pass's wall-time bound, and what it actually took. */
@@ -361,6 +368,9 @@ export interface ReaperReport {
 	removed: ReaperRow[];
 	kept: ReaperRow[];
 	deferred: ReaperRow[];
+	/** Set by the pass's notes step (`dropIdleNotesBuildOutput`); absent when the
+	 *  general pass ran alone. */
+	notesDropped?: NotesBuildOutputDrop[];
 	/** Failures outside any one row. */
 	problems: string[];
 }
@@ -416,7 +426,8 @@ export function summarizeReport(report: ReaperReport): string {
  *  dropped, or null when it did neither. */
 export function describePassRemovals(report: ReaperReport): string | null {
 	const dropped = report.kept.filter((row) => row.targetDropped);
-	if (report.removed.length === 0 && dropped.length === 0) return null;
+	const notes = report.notesDropped ?? [];
+	if (report.removed.length === 0 && dropped.length === 0 && notes.length === 0) return null;
 	const parts: string[] = [];
 	if (report.removed.length > 0) {
 		const lines = report.removed.map((row) => `${row.path}${row.removed?.orphaned ? " (orphaned)" : ""}`);
@@ -426,6 +437,12 @@ export function describePassRemovals(report: ReaperReport): string | null {
 		const freed = dropped.reduce((sum, row) => sum + (row.targetDropped?.bytes ?? 0), 0);
 		const floor = dropped.some((row) => row.targetDropped?.bytes === null) ? "+" : "";
 		parts.push(`dropped target/ of ${dropped.length} (${formatBytes(freed)}${floor})`);
+	}
+	if (notes.length > 0) {
+		const freed = notes.reduce((sum, drop) => sum + (drop.bytes ?? 0), 0);
+		const floor = notes.some((drop) => drop.bytes === null) ? "+" : "";
+		const named = notes.map((drop) => `${drop.path} (${drop.bytes === null ? "size?" : formatBytes(drop.bytes)})`);
+		parts.push(`removed build output of ${notes.length} notes dir(s) (${formatBytes(freed)}${floor}): ${named.join(", ")}`);
 	}
 	return `[Reaper] ${parts.join("; ")} — /reaper`;
 }
