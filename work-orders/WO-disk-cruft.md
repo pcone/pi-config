@@ -1,6 +1,6 @@
 # WO: the reaper removes build output nothing will use again
 
-Slug-only until dispatch. Status: **plan**, 2026-12-04. Evidence: `~/Developer/notes/disk-cruft/report.md` (inventory, producers, R1–R9).
+Slug-only until dispatch. Status: **plan**, 2026-12-04; D4 ruled 2026-12-07. Evidence: `~/Developer/notes/disk-cruft/report.md` (inventory, producers, R1–R9).
 
 ## Rulings carried
 
@@ -20,3 +20,26 @@ Slug-only until dispatch. Status: **plan**, 2026-12-04. Evidence: `~/Developer/n
 
 - **(a)** (owner 2026-12-04, `$Np2MA0pGzePvio3mEnhzMZuYSxByEBEiI8Pjb7JGo28` in `!DtywOykrzRpm3-JXac5oZARMGb1y_vGreMV9VE_xTs8`: "Agree on a"), after he asked "Finished worktree dirs should just be completely cleaned out, no? Assuming their work is merged in with mainline on completion?" (`$JGbTXSo2ZsOlkpo_r0aa2uZqujUVQ5dx4lM8UvnX_JI`), to vps-setup's options: (a) remove the whole tree once its work is merged into mainline, it is clean, and nothing has touched it for a day; the existing no-process and nothing-unpushed gates still apply; one "is it in mainline" git check per tree (recommended); (b) the same with no idle wait; (c) keep the 7-day rule.
   - Recorder's reading (vps-setup): "merged into mainline" = the tree's HEAD is an ancestor of the remote mainline (`origin/<default branch>`); the 1-day idle reuses `TARGET_IDLE_DAYS`'s file-mtime rule. Supersedes decision 051's 7-day idle for merged trees; an unmerged tree keeps the 7-day rule.
+
+## D4: hourly passes, a 4-hour wait, notes build output, action at 80% (ruled 2026-12-07)
+
+- **Ruling** (owner 2026-12-07, `$H0QRe6eJ3-MZ7Hkz5-Q16je-z4Ut1IT9y2eVpG4X3BU`: "This sounds good to me"), after he asked "Our disk space issues are getting pretty dire, please prioritize long term solutions" (`$j5uPE568tl205OFeCriDRW5KPyoFHPx9eSPPQb4OQVE`). It answers vps-setup's plan, which asked "OK to build 1–4, with 4 hours as the wait in 2 and 3?":
+  1. The reaper runs every hour, not only at a pi session start, with the same gates.
+  2. A landed checkout (every commit pushed, R2) idle 4 hours loses its `target/`, and a merged one is removed whole (D3). This supersedes R2's and D3's 1 day.
+  3. Build output under `notes/` goes after 4 hours idle; text notes stay. This supersedes R7's "never auto-deleted" for build output only. A notes folder itself is still never deleted.
+  4. When chatd's disk watch crosses 80%, the box runs the reaper at once, then DMs whoever owns the largest remaining checkouts. The 80/90 alarm itself stays (decision `settings/011`).
+  5. R3 (cargo's incremental cache off) still waits on a measurement. vps-setup brings numbers, with charlie.
+  6. A bigger disk only if 1–4 are not enough.
+- **Holding now:** D4 1–4 ruled, not built. R3 unmeasured.
+- **Evidence** (vps-setup, 2026-12-07): the disk reached 100% at about 17:40 NZDT. Each tfd worktree carries its own 5–8 GB `target/`, about 3 GB of it `debug/incremental`. Mutation copies under `notes/` added 35 GB in one afternoon. Seats cleared 60 GB by hand.
+
+### D4 stages
+
+1. **S1 (pi-config: one pass, two triggers).**
+   - Preparatory refactor: `reapFinishedWorktrees` takes its `selfSessionId` in `deps` and no `pi`/`ctx`.
+   - Extract the session-start chain (`reapFinishedWorktrees` then `reapCheckouts`) from `extensions/subagent-async/index.ts` into one exported pass function.
+   - The session start and a new `bin/reap` both call that function. A pass lock means a second concurrent pass skips and says so.
+   - `systemd/reaper.{service,timer}`: hourly, installed by `bin/setup`.
+2. **S2 (pi-config: 4 hours).** `TARGET_IDLE_DAYS` (1) becomes a 4-hour window that both the `target/` drop and the D3 merged removal read. The 7-day rule for unmerged trees is unchanged.
+3. **S3 (pi-config: notes build output).** The pass removes a cargo `target/` under `~/Developer/notes`, found by its `CACHEDIR.TAG`. It needs the newest file 4 hours old or more and no process cwd inside. Nothing else under `notes/` is touched, and the report row names the bytes.
+4. **S4 (agent-chat: act at 80%).** DiskWatch's 80% crossing starts `reaper.service`, re-measures, and DMs the owners of the largest remaining checkouts. Owner mapping: to be designed before dispatch.
