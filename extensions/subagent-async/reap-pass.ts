@@ -6,7 +6,15 @@
  */
 
 import path from "node:path";
-import { type ReaperReport, reapCheckouts, reaperHome, wtRoots } from "../lib/checkout-reaper.ts";
+import {
+	type ReaperReport,
+	reapCheckouts,
+	reaperHome,
+	reportPath,
+	wtRoots,
+	writeReaperReport,
+} from "../lib/checkout-reaper.ts";
+import { dropIdleNotesBuildOutput } from "../lib/notes-build-output.ts";
 import { acquireLock } from "../lib/run-lock.ts";
 import { debugLog } from "./index.ts";
 import { reapFinishedWorktrees } from "./recovery.ts";
@@ -89,5 +97,15 @@ async function chain(selfSessionId: string): Promise<ReaperReport> {
 		subagentScopeDetail: scopeDetail(),
 		removeWorktree: (deps, rs, policy) => removeWorktreeTree(deps, rs, policy),
 	});
+	// The notes step runs under the same lock, after the checkouts. It adds its
+	// result to the report, so the file is written again with it.
+	const notes = await dropIdleNotesBuildOutput();
+	report.notesDropped = notes.dropped;
+	report.problems.push(...notes.problems);
+	try {
+		writeReaperReport(wt.root, report);
+	} catch (e) {
+		report.problems.push(`${reportPath(wt.root)} not written: ${e instanceof Error ? e.message : String(e)}`);
+	}
 	return report;
 }
