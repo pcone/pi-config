@@ -5,6 +5,5 @@ Description=One checkout-reaper pass over ~/Developer/wt
 
 [Service]
 Type=oneshot
-Slice=heavy.slice
 Environment=PATH=%h/bin:%h/.bun/bin:%h/.local/opt/node/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=@REPO@/bin/reap

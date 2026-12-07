@@ -311,6 +311,8 @@ function makeEntryFor(
 		parentCwd?: string;
 		/** Give the tree a `target/` dir with a file in it. */
 		target?: boolean;
+		/** The spawning session the meta records (adoption by session, not by pid). */
+		parentSessionId?: string;
 	},
 ): { dir: string; worktreePath: string } {
 	const worktreePath = opts.worktreePath ?? join(tempDir("pi-reap-wt-"), "tree");
@@ -334,6 +336,7 @@ function makeEntryFor(
 		ownerPid: opts.ownerPid === undefined ? process.pid : opts.ownerPid,
 		ownerStartToken: opts.ownerStartToken ?? null,
 		sessionFile: opts.sessionFile,
+		...(opts.parentSessionId ? { parentSessionId: opts.parentSessionId } : {}),
 	});
 	// writeMetaJson writes to /tmp; relocate the fixture into the injected dir.
 	const tmpMeta = metaPath(sid);
@@ -768,6 +771,31 @@ describe("reapFinishedWorktrees (real git, injected registry)", () => {
 			_testSetReaperHome(undefined);
 		}
 		// Two reaps and a report write on a loaded box.
+	}, 30_000);
+
+	it("the handler passes the live session's id to the reap (wiring)", async () => {
+		// Owner pid foreign and dead: only the recorded parent session adopts the tree.
+		const repo = makeRepo();
+		const { dir, worktreePath } = makeEntryFor(repo, "wiring-sid", {
+			logLastLine: "── Completed (1 turns, exit 0) ──\n",
+			ownerPid: 999999,
+			parentSessionId: "sess-handler-id",
+		});
+		const home = tempDir("pi-wiring-home-");
+		mkdirSync(join(home, "Developer", "wt"), { recursive: true });
+		_testSetReaperHome(home);
+		const handlers = registerHandler();
+		const restore = setEnvForRow(PI_SUBAGENT_META_DIR_ENV, dir);
+		try {
+			await handlers.get("session_start")!(
+				{ type: "session_start", reason: "reload" },
+				{ cwd: repo, sessionManager: { getSessionId: () => "sess-handler-id" }, ui: {} },
+			);
+			expect(await waitFor(() => !existsSync(worktreePath), 20_000)).toBe(true);
+		} finally {
+			restore();
+			_testSetReaperHome(undefined);
+		}
 	}, 30_000);
 
 	// ── The general pass, driven through the same handler ──────────────────

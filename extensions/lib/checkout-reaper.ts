@@ -795,7 +795,7 @@ async function gateAndReap(entry: CheckoutEntry, ctx: ReapContext): Promise<Reap
 	}
 	// gate 5 — idle. No metadata read at all is not an age.
 	if (entry.ageDays === null) return keep("age-unknown", { detail: "no readable git metadata" });
-	if (entry.ageDays * MS_PER_DAY < TARGET_IDLE_MS) return keep("active");
+	if (entry.ageDays < TARGET_IDLE_HOURS / 24) return keep("active");
 	// Short of IDLE_DAYS the tree stays unless its work is merged (D3); the gates
 	// then decide its `target/` (R2) or its removal. Failing any gate keeps both,
 	// and a young tree's row stays the "active" it always was.
