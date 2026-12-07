@@ -926,7 +926,7 @@ describe("the metas dir is process-wide (WO-2026-099)", () => {
 		const restore = setEnvForRow(PI_SUBAGENT_META_DIR_ENV, missing);
 		try {
 			const causes: string[] = [];
-			const results = await reapFinishedWorktrees({} as any, makeCtx(), {
+			const results = await reapFinishedWorktrees({
 				selfPid: -1,
 				selfSessionId: "wo-099-no-such-session",
 				home: cargoHome,

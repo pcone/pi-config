@@ -1187,7 +1187,8 @@ export default function (pi: ExtensionAPI) {
 					: scopeCauses.length === 1
 						? scopeCauses[0]
 						: `${scopeCauses[0]}; ${scopeCauses.length - 1} more`;
-			reapFinishedWorktrees(pi, ctx, {
+			reapFinishedWorktrees({
+				selfSessionId: ctx.sessionManager.getSessionId(),
 				subagentMetaPaths,
 				onScopeFailed: ({ error }) => {
 					scopeCauses.push(error);

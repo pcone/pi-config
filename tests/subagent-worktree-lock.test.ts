@@ -213,10 +213,8 @@ afterEach(async () => {
 
 // ── Lock lifecycle ─────────────────────────────────────────────────────────
 
-/** The scan reads the live session id off ctx; a bare `{}` cannot answer it. */
-function scanCtx(): any {
-	return { sessionManager: { getSessionId: () => "session-under-test" } };
-}
+/** The reap takes the live session's id as a value; no meta carries this one. */
+const SESSION_UNDER_TEST = "session-under-test";
 
 describe("worktree lock lifecycle (real git)", () => {
 	it("locks after `worktree add`, refuses force-remove while the child lives, and removes after completion", async () => {
@@ -352,7 +350,7 @@ describe("reapFinishedWorktrees (real git, injected registry)", () => {
 			logLastLine: "── Completed (3 turns, exit 0) ──\n",
 		});
 
-		const results = await reapFinishedWorktrees({} as any, scanCtx(), { dir, selfPid: process.pid });
+		const results = await reapFinishedWorktrees({ selfSessionId: SESSION_UNDER_TEST, dir, selfPid: process.pid });
 		expect(results.map((r) => r.outcome)).toEqual(["removed"]);
 		expect(existsSync(worktreePath)).toBe(false);
 		expect(worktreeEntry(repo, worktreePath)).toBeNull();
@@ -365,7 +363,7 @@ describe("reapFinishedWorktrees (real git, injected registry)", () => {
 			dirty: true,
 		});
 
-		const results = await reapFinishedWorktrees({} as any, scanCtx(), { dir, selfPid: process.pid });
+		const results = await reapFinishedWorktrees({ selfSessionId: SESSION_UNDER_TEST, dir, selfPid: process.pid });
 		expect(results.map((r) => r.outcome)).toEqual(["kept-uncommitted"]);
 		expect(existsSync(join(worktreePath, "uncommitted.txt"))).toBe(true);
 		const meta = JSON.parse(readFileSync(join(dir, "pi-subagent-dirty-1.meta.json"), "utf8"));
@@ -376,7 +374,7 @@ describe("reapFinishedWorktrees (real git, injected registry)", () => {
 		const repo = makeRepo();
 		const { dir, worktreePath } = makeEntryFor(repo, "unfinished-1", { logLastLine: "── Turn 1 ──\nworking…\n" });
 
-		const results = await reapFinishedWorktrees({} as any, scanCtx(), { dir, selfPid: process.pid });
+		const results = await reapFinishedWorktrees({ selfSessionId: SESSION_UNDER_TEST, dir, selfPid: process.pid });
 		expect(results).toEqual([]);
 		expect(existsSync(worktreePath)).toBe(true);
 		expect(worktreeEntry(repo, worktreePath)).not.toBeNull();
@@ -400,7 +398,7 @@ describe("reapFinishedWorktrees (real git, injected registry)", () => {
 		// Probe stub: every recorded pid is alive with an unknown token.
 		const probe = { exists: () => true, startToken: () => null, isZombie: () => false };
 
-		const results = await reapFinishedWorktrees({} as any, scanCtx(), { dir: foreign.dir, selfPid: -1, probe });
+		const results = await reapFinishedWorktrees({ selfSessionId: SESSION_UNDER_TEST, dir: foreign.dir, selfPid: -1, probe });
 		expect(results).toEqual([]);
 		expect(existsSync(foreign.worktreePath)).toBe(true);
 		expect(existsSync(legacy.worktreePath)).toBe(true);
@@ -415,7 +413,7 @@ describe("reapFinishedWorktrees (real git, injected registry)", () => {
 		const { _testRunning } = await import("../extensions/subagent-async/index.ts");
 		_testRunning.set("tracked-1", { sessionId: "tracked-1" } as any);
 		try {
-			const results = await reapFinishedWorktrees({} as any, scanCtx(), { dir, selfPid: process.pid });
+			const results = await reapFinishedWorktrees({ selfSessionId: SESSION_UNDER_TEST, dir, selfPid: process.pid });
 			expect(results).toEqual([]);
 			expect(existsSync(worktreePath)).toBe(true);
 			expect(existsSync(join(worktreePath, "target", "debug", "artifact"))).toBe(true);
@@ -442,7 +440,7 @@ describe("reapFinishedWorktrees (real git, injected registry)", () => {
 		git(worktreePath, ["-c", "protocol.file.allow=always", "submodule", "update", "--init", "-q"]);
 		expect(git(worktreePath, ["status", "--porcelain", "-uall"]).out.trim()).toBe("");
 
-		const results = await reapFinishedWorktrees({} as any, scanCtx(), { dir, selfPid: process.pid });
+		const results = await reapFinishedWorktrees({ selfSessionId: SESSION_UNDER_TEST, dir, selfPid: process.pid });
 		expect(results.map((r) => r.outcome)).toEqual(["kept-remove-failed"]);
 		expect(existsSync(worktreePath)).toBe(true);
 
@@ -527,7 +525,7 @@ describe("reapFinishedWorktrees (real git, injected registry)", () => {
 		const metaPaths = new Set<string>();
 		let scopeFailed = false;
 
-		const results = await reapFinishedWorktrees({} as any, scanCtx(), {
+		const results = await reapFinishedWorktrees({ selfSessionId: SESSION_UNDER_TEST,
 			dir: f.registry,
 			selfPid: process.pid,
 			subagentMetaPaths: metaPaths,
@@ -600,7 +598,7 @@ describe("reapFinishedWorktrees (real git, injected registry)", () => {
 		writeFileSync(noTreeMeta, JSON.stringify(meta));
 
 		const causes: string[] = [];
-		const results = await reapFinishedWorktrees({} as any, scanCtx(), {
+		const results = await reapFinishedWorktrees({ selfSessionId: SESSION_UNDER_TEST,
 			dir: registry,
 			selfPid: process.pid,
 			onScopeFailed: ({ error }) => {
@@ -629,7 +627,7 @@ describe("reapFinishedWorktrees (real git, injected registry)", () => {
 		writeFileSync(metaFile, JSON.stringify(meta));
 
 		const causes: string[] = [];
-		await reapFinishedWorktrees({} as any, scanCtx(), {
+		await reapFinishedWorktrees({ selfSessionId: SESSION_UNDER_TEST,
 			dir: registry,
 			selfPid: process.pid,
 			onScopeFailed: ({ error }) => {
@@ -682,7 +680,7 @@ describe("reapFinishedWorktrees (real git, injected registry)", () => {
 		const metaPaths = new Set<string>();
 		let scopeFailed = false;
 		let cause: string | undefined;
-		const results = await reapFinishedWorktrees({} as any, scanCtx(), {
+		const results = await reapFinishedWorktrees({ selfSessionId: SESSION_UNDER_TEST,
 			dir: registry,
 			selfPid: process.pid,
 			subagentMetaPaths: metaPaths,
@@ -917,7 +915,7 @@ describe("reapFinishedWorktrees (real git, injected registry)", () => {
 		const missing = join(tempDir("pi-nodir-parent-"), "not-there");
 
 		const causes: string[] = [];
-		const results = await reapFinishedWorktrees({} as any, scanCtx(), {
+		const results = await reapFinishedWorktrees({ selfSessionId: SESSION_UNDER_TEST,
 			dir: missing,
 			selfPid: process.pid,
 			onScopeFailed: ({ error }) => {
@@ -1024,7 +1022,7 @@ describe("reap build output (real git, injected registry)", () => {
 		const restoreWtRoot = setEnvForRow(PI_SUBAGENT_WT_ROOT_ENV, join(home, "Developer/wt/subagents"));
 		const restore = setEnvForRow(PI_SUBAGENT_CARGO_HOME_ENV, home);
 		try {
-			const results = await reapFinishedWorktrees({} as any, scanCtx(), { dir, selfPid: process.pid });
+			const results = await reapFinishedWorktrees({ selfSessionId: SESSION_UNDER_TEST, dir, selfPid: process.pid });
 
 			expect(results.map((r) => r.outcome)).toEqual(["removed"]);
 			// R1: neither the tree nor its target survives. These two lines cannot
@@ -1057,7 +1055,7 @@ describe("reap build output (real git, injected registry)", () => {
 			logLastLine: "── Turn 1 ──\nworking…\n",
 		});
 
-		const results = await reapFinishedWorktrees({} as any, scanCtx(), { dir, selfPid: process.pid });
+		const results = await reapFinishedWorktrees({ selfSessionId: SESSION_UNDER_TEST, dir, selfPid: process.pid });
 
 		expect(results).toEqual([]);
 		expect(existsSync(join(worktreePath, "target", "debug", "artifact"))).toBe(true);
@@ -1087,7 +1085,7 @@ describe("reap build output (real git, injected registry)", () => {
 		const restoreWtRoot = setEnvForRow(PI_SUBAGENT_WT_ROOT_ENV, join(home, "Developer/wt/subagents"));
 		const restore = setEnvForRow(PI_SUBAGENT_CARGO_HOME_ENV, home);
 		try {
-			const results = await reapFinishedWorktrees({} as any, scanCtx(), { dir, selfPid: process.pid });
+			const results = await reapFinishedWorktrees({ selfSessionId: SESSION_UNDER_TEST, dir, selfPid: process.pid });
 
 			expect(results.map((r) => r.outcome)).toEqual(["removed"]);
 			expect(results[0].detail).toContain("problems:");
@@ -1130,7 +1128,7 @@ describe("reap build output (real git, injected registry)", () => {
 		const restoreWtRoot = setEnvForRow(PI_SUBAGENT_WT_ROOT_ENV, join(home, "Developer/wt/subagents"));
 		const restore = setEnvForRow(PI_SUBAGENT_CARGO_HOME_ENV, home);
 		try {
-			const results = await reapFinishedWorktrees({} as any, scanCtx(), {
+			const results = await reapFinishedWorktrees({ selfSessionId: SESSION_UNDER_TEST,
 				dir: entry.dir,
 				selfPid: -1,
 				probe: { exists: () => false, startToken: () => null, isZombie: () => false },
@@ -1156,7 +1154,7 @@ describe("reap build output (real git, injected registry)", () => {
 			logLastLine: "── Exited (1 turns, exit 1) ──\n",
 		});
 
-		const results = await reapFinishedWorktrees({} as any, scanCtx(), { dir, selfPid: process.pid });
+		const results = await reapFinishedWorktrees({ selfSessionId: SESSION_UNDER_TEST, dir, selfPid: process.pid });
 
 		expect(results.map((r) => r.outcome)).toEqual(["kept-uncommitted"]);
 		// The tree stays (resume and inspection still work); only the build output
@@ -1180,7 +1178,7 @@ describe("reap build output (real git, injected registry)", () => {
 		const inner = join(worktreePath, "target", "debug");
 		chmodSync(inner, 0o500);
 		try {
-			const results = await reapFinishedWorktrees({} as any, scanCtx(), { dir, selfPid: process.pid });
+			const results = await reapFinishedWorktrees({ selfSessionId: SESSION_UNDER_TEST, dir, selfPid: process.pid });
 
 			expect(results.map((r) => r.outcome)).toEqual(["kept-uncommitted"]);
 			expect(results[0].detail ?? "").toContain("not removed");
@@ -1205,7 +1203,7 @@ describe("reap build output (real git, injected registry)", () => {
 		git(worktreePath, ["commit", "-q", "-m", "the work"]);
 		writeFileSync(join(worktreePath, "uncommitted.txt"), "bytes\n");
 
-		const results = await reapFinishedWorktrees({} as any, scanCtx(), { dir, selfPid: process.pid });
+		const results = await reapFinishedWorktrees({ selfSessionId: SESSION_UNDER_TEST, dir, selfPid: process.pid });
 
 		expect(results.map((r) => r.outcome)).toEqual(["kept-uncommitted"]);
 		expect(existsSync(join(worktreePath, "target", "debug", "artifact"))).toBe(true);
@@ -1221,7 +1219,7 @@ describe("reap build output (real git, injected registry)", () => {
 			logLastLine: "── Exited (1 turns, exit 1) ──\n",
 		});
 
-		const results = await reapFinishedWorktrees({} as any, scanCtx(), { dir, selfPid: process.pid });
+		const results = await reapFinishedWorktrees({ selfSessionId: SESSION_UNDER_TEST, dir, selfPid: process.pid });
 
 		expect(results.map((r) => r.outcome)).toEqual(["kept-uncommitted"]);
 		expect(existsSync(worktreePath)).toBe(true);
@@ -1275,7 +1273,7 @@ describe("the worktree base and the cargo home are separate roots (WO-2026-099)"
 		const restore = setEnvForRow(PI_SUBAGENT_WT_ROOT_ENV, "relative/wt");
 		try {
 			await expect(
-				reapFinishedWorktrees({} as any, scanCtx(), {
+				reapFinishedWorktrees({ selfSessionId: SESSION_UNDER_TEST,
 					dir,
 					selfPid: process.pid,
 					home: cargoHome,
@@ -1302,7 +1300,7 @@ describe("the worktree base and the cargo home are separate roots (WO-2026-099)"
 
 		const restore = pointAt(r.base, r.cargoHome);
 		try {
-			const results = await reapFinishedWorktrees({} as any, scanCtx(), { dir, selfPid: process.pid });
+			const results = await reapFinishedWorktrees({ selfSessionId: SESSION_UNDER_TEST, dir, selfPid: process.pid });
 
 			expect(results.map((x) => x.outcome)).toEqual(["removed"]);
 			expect(existsSync(r.worktreePath)).toBe(false);
@@ -1335,7 +1333,7 @@ describe("the worktree base and the cargo home are separate roots (WO-2026-099)"
 
 		const restore = pointAt(r.base, r.cargoHome);
 		try {
-			const results = await reapFinishedWorktrees({} as any, scanCtx(), {
+			const results = await reapFinishedWorktrees({ selfSessionId: SESSION_UNDER_TEST,
 				dir: entry.dir,
 				selfPid: -1,
 				probe: { exists: () => false, startToken: () => null, isZombie: () => false },
@@ -1365,7 +1363,7 @@ describe("the worktree base and the cargo home are separate roots (WO-2026-099)"
 		// one the row's fixture uses, and the row is red if the override wins.
 		const restore = pointAt(r.base, overrideHome);
 		try {
-			const results = await reapFinishedWorktrees({} as any, scanCtx(), {
+			const results = await reapFinishedWorktrees({ selfSessionId: SESSION_UNDER_TEST,
 				dir,
 				selfPid: process.pid,
 				home: r.cargoHome,
@@ -1411,7 +1409,7 @@ describe("the reap's cargo home is process-wide, not a per-file setter (WO-2026-
 			// No `deps.home`: the reap's own resolution is what must refuse, and the
 			// rejection must reach the caller instead of becoming an ungoverned scan.
 			await expect(
-				reapFinishedWorktrees({} as any, scanCtx(), { dir, selfPid: process.pid }),
+				reapFinishedWorktrees({ selfSessionId: SESSION_UNDER_TEST, dir, selfPid: process.pid }),
 			).rejects.toThrow(`${PI_SUBAGENT_CARGO_HOME_ENV} must be an absolute path`);
 		} finally {
 			restore();
