@@ -45,10 +45,12 @@ before its `message_start`), or an invite, whose label has no event id before ag
 label fix.
 
 A bad session-log line (unparseable, or not a JSON object) damages only the turn it falls in.
-A bad line while a turn is open in its file adds 1 to that turn's `lost_lines`. `build` leaves
+A bad line adds 1 to the `lost_lines` of the turn open in its file and of the next turn to start
+there: it cannot be placed within or between turns, and between turns it may be the next turn's
+chat injection, whose loss would count that turn as kind none. `build` leaves
 a turn in the window with `lost_lines` above 0 out of `turns`, every total and `owner_messages`,
-and lists it under `incomplete_turns` as `{session, start, lost_lines}`. A bad line before a
-file's first turn counts in `lost_outside_turns`, a corpus-wide count.
+and lists it under `incomplete_turns` as `{session, start, lost_lines}`. A bad line with no
+open turn and no later turn in its file counts in `lost_outside_turns`, a corpus-wide count.
 
 Fixtures under `testdata/chat_turns/`: `sessions/` (the selftest window is
 2026-05-01 to 2026-05-02), `bad-usage/` (one usage object without `cacheRead`),
@@ -198,11 +200,15 @@ def read_turns(sessions_dir):
     unclaimed = []        # entries that ended their file unclaimed
     prev_error = False    # the last assistant message stopped with an error
     cur_path = None
-    lost_outside = 0      # bad lines with no turn open in their file
+    lost_outside = 0      # bad lines with no turn open and no later turn in their file
+    carry = 0             # bad lines since the last turn start, owed to the next turn in the file
+    orphan = 0            # of those, the ones no open turn took
     counters = Counter()
     counters["entries_by_type"] = Counter()
     for ent in session_log.iter_entries(sessions_dir, counters):
         if ent.path != cur_path:
+            lost_outside += orphan
+            carry = orphan = 0
             unclaimed.extend(pending)
             pending.clear()
             if cur is not None:
@@ -210,10 +216,13 @@ def read_turns(sessions_dir):
                 cur = None
             cur_path, prev_error = ent.path, False
         if ent.entry is None:
+            # A bad line cannot be placed within or between turns, so it marks both the open turn
+            # and the next turn in its file: it may be the next turn's injection or user message.
             if cur is None:
-                lost_outside += 1
+                orphan += 1
             else:
                 cur["lost_lines"] += 1
+            carry += 1
             continue
         e = ent.entry
         if e.get("type") == "custom" and e.get("customType") == CHAT_INJECTION:
@@ -230,6 +239,8 @@ def read_turns(sessions_dir):
             text = _user_text(ent, msg)
             claimed = _claim(ent.path, pending, text)
             cur = _new_turn(ent.sid, start if claimed is None else claimed["start"], text, claimed)
+            cur["lost_lines"] += carry
+            carry = orphan = 0
             continue
         if role != "assistant":
             continue
@@ -237,6 +248,8 @@ def read_turns(sessions_dir):
             # Four real files open with assistant messages and no user message in the log.
             # Their turn has no prompt, so it is kind none and starts at its first reply.
             cur = _new_turn(ent.sid, _timestamp(ent, e, "assistant message"), "", None)
+            cur["lost_lines"] += carry
+            carry = orphan = 0
         usage = msg.get("usage")
         if not isinstance(usage, dict):
             raise DataError(f"{ent.path}: assistant message has no usage object")
@@ -272,6 +285,7 @@ def read_turns(sessions_dir):
     # An unreadable file would leave its turns short of their tokens, so the run stops.
     if counters["files_unreadable"]:
         raise DataError(f"{sessions_dir}: {counters['files_unreadable']} unreadable session file(s)")
+    lost_outside += orphan
     return [_finish(t) for t in turns], unclaimed, lost_outside
 
 
@@ -570,49 +584,59 @@ def selftest():
     case("R18 a turn with events from two senders and two rooms counts once under each; a repeated sender counts once", r18)
 
     def r19():
-        # The incomplete turn is listed and left out of by_kind and turns; the turn after it still counts.
+        # A bad line inside turn A marks A and the next turn B; turn C after them still counts.
         lost = build(os.path.join(FIXTURES, "lost"), *SELFTEST_WINDOW)
-        want = [{"session": LOST_IN, "start": "2026-05-01T10:01:00.000Z", "lost_lines": 1}]
+        want = [{"session": LOST_IN, "start": "2026-05-01T10:01:00.000Z", "lost_lines": 2},
+                {"session": LOST_IN, "start": "2026-05-01T10:05:00.000Z", "lost_lines": 1}]
         assert lost["incomplete_turns"] == want, lost["incomplete_turns"]
         assert lost["by_kind"]["direct"]["turns"] == 0, "the incomplete direct turn is in by_kind"
-        assert [t["kind"] for t in lost["turns"]] == ["thread"], [t["kind"] for t in lost["turns"]]
+        assert [t["start"] for t in lost["turns"]] == ["2026-05-01T10:09:00.000Z"], [t["start"] for t in lost["turns"]]
         t = lost["by_kind"]["thread"]
         got = (t["turns"], t["requests"], t["input"], t["cache_read"], t["output"], t["no_action"])
         assert got == (1, 1, 7, 40, 3, 1), f"thread turn sums {got}, want (1, 1, 7, 40, 3, 1)"
-        # The incomplete turn is owner-sent, so it is left out of owner_messages and the owner keys too.
+        # The incomplete turns are owner-sent, so they are left out of owner_messages and the owner keys too.
         owner = [m["time"] for m in lost["owner_messages"]]
-        assert owner == ["2026-05-01T10:05:00.000Z"], f"owner_messages times {owner}, want only the thread turn"
+        assert owner == ["2026-05-01T10:09:00.000Z"], f"owner_messages times {owner}, want only the complete turn"
         assert lost["by_sender"]["owner"]["turns"] == 1, lost["by_sender"]["owner"]
         assert lost["by_room"]["owner"]["turns"] == 1, lost["by_room"]["owner"]
 
     def r20():
-        # The bad line before the file's first turn is counted there and attached to no turn:
-        # the incomplete turn above has lost_lines 1, not 2. The count is corpus-wide, not windowed.
-        assert build(os.path.join(FIXTURES, "lost"))["lost_outside_turns"] == 2
+        # A bad line before a file's first turn marks that turn (it may be its injection); only a bad line
+        # with no open turn and no later turn in its file counts outside. The count is corpus-wide.
+        assert build(os.path.join(FIXTURES, "lost"))["lost_outside_turns"] == 1
         lost = build(os.path.join(FIXTURES, "lost"), *SELFTEST_WINDOW)
-        assert lost["lost_outside_turns"] == 2, lost["lost_outside_turns"]
-        assert lost["incomplete_turns"][0]["lost_lines"] == 1, lost["incomplete_turns"]
+        assert lost["lost_outside_turns"] == 1, lost["lost_outside_turns"]
+        assert lost["incomplete_turns"][0]["lost_lines"] == 2, lost["incomplete_turns"]
 
     def r21():
         # A turn before the window with a lost line is not listed; the list is in file order.
         whole = build(os.path.join(FIXTURES, "lost"))
-        assert [x["session"] for x in whole["incomplete_turns"]] == [LOST_OLD, LOST_IN], whole["incomplete_turns"]
+        assert [x["session"] for x in whole["incomplete_turns"]] == [LOST_OLD, LOST_IN, LOST_IN], whole["incomplete_turns"]
         windowed = build(os.path.join(FIXTURES, "lost"), *SELFTEST_WINDOW)
-        assert [x["session"] for x in windowed["incomplete_turns"]] == [LOST_IN], windowed["incomplete_turns"]
+        assert [x["session"] for x in windowed["incomplete_turns"]] == [LOST_IN, LOST_IN], windowed["incomplete_turns"]
 
-    case("R19 a bad line inside a turn makes that turn incomplete and leaves it out of by_kind and turns", r19)
-    case("R20 a bad line before a file's first turn counts in lost_outside_turns and in no turn", r20)
+    case("R19 a bad line inside a turn makes that turn and the next incomplete; a later turn still counts", r19)
+    case("R20 a bad line before a file's first turn marks it; one with no turn after it counts in lost_outside_turns", r20)
     case("R21 an incomplete turn outside the window is not listed; incomplete_turns is in file order", r21)
 
     def r22():
-        # Two bad lines in one turn count twice; a non-object JSON line inside a turn is a bad line too.
+        # Two bad lines in one turn count twice there, and the next turn carries them too;
+        # a non-object JSON line inside a turn is a bad line.
         doc = build(os.path.join(FIXTURES, "lost-inner"))
         want = [{"session": N1, "start": "2026-05-01T12:01:00.000Z", "lost_lines": 2},
-                {"session": N1, "start": "2026-05-01T12:05:00.000Z", "lost_lines": 1}]
+                {"session": N1, "start": "2026-05-01T12:05:00.000Z", "lost_lines": 3}]
         assert doc["incomplete_turns"] == want, doc["incomplete_turns"]
         assert doc["turns"] == [] and doc["by_kind"]["direct"]["turns"] == 0, doc["by_kind"]["direct"]
 
     case("R22 two bad lines in one turn give lost_lines 2; a non-object JSON line inside a turn is a bad line", r22)
+
+    def r23():
+        # A lost injection between turns: the next turn is listed incomplete, never counted as kind none.
+        doc = build(os.path.join(FIXTURES, "lost-between"))
+        assert [x["start"] for x in doc["incomplete_turns"]] == ["2026-05-01T13:01:00.000Z", "2026-05-01T13:05:00.000Z"], doc["incomplete_turns"]
+        assert doc["by_kind"]["none"]["turns"] == 0, doc["by_kind"]["none"]
+
+    case("R23 a bad line between turns marks the next turn, so a lost injection never counts as kind none", r23)
     if failures:
         print(f"SELFTEST FAILED: {len(failures)} of {len(rows)} rows")
         return 1
