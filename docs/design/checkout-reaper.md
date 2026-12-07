@@ -11,7 +11,7 @@ every session start and every hour (owner 2026-12-07, `work-orders/WO-disk-cruft
 
 | where | what |
 |---|---|
-| `runReapPass({selfSessionId})` (`extensions/subagent-async/reap-pass.ts`) | The one pass: takes the lock, runs 027's reap (`reapFinishedWorktrees`), hands its verdicts and the worktree paths its metas name to `reapCheckouts`, which gates everything else and reports 027's rows. Returns `{ran: false}` when the lock is held, else `{ran: true, report}`. Both triggers call it and nothing else chains the two reaps. |
+| `runReapPass({selfSessionId})` (`extensions/subagent-async/reap-pass.ts`) | The one pass: takes the lock, runs 027's reap (`reapFinishedWorktrees`), hands its verdicts and the worktree paths its metas name to `reapCheckouts`, which gates everything else and reports 027's rows. Then the notes step (§ Notes build output), and the report is written again with its `notesDropped`. Returns `{ran: false}` when the lock is held, else `{ran: true, report}`. Both triggers call it and nothing else chains the reaps. |
 | `extensions/subagent-async/index.ts` `session_start` | A trigger. Passes the live session's id. Fire-and-forget, and skipped when `PI_SUBAGENT_DEPTH` is set: a spawned child starts no pass, because N children would pay N passes and each would overwrite the report the parent announced. Announces the last report, then the pass's removals. |
 | `bin/reap`, run hourly by `systemd/reaper.timer` (`reaper.service`, `Persistent=true`) | A trigger with no live session. Prints `describePassRemovals`, or `reap: nothing removed`, or `reap: another pass is running`. Installed by `bin/setup` from the main checkout. |
 | `/reaper` | prints the last report. |
@@ -191,6 +191,30 @@ superseding R2's 1 day), and no process is inside it:
 The 7-day rule for an unmerged tree is unchanged: the tree and its shared-dir
 share go at `IDLE_DAYS`.
 
+## Notes build output
+
+`extensions/lib/notes-build-output.ts`. The pass removes a cargo target dir under
+`~/Developer/notes` when every rule holds (owner 2026-12-07, `work-orders/WO-disk-cruft.md`
+§ D4). This supersedes R7's "never auto-deleted" for build output only. Text notes
+and topic folders are never removed.
+
+- The dir holds a `CACHEDIR.TAG` regular file whose first line is
+  `Signature: 8a477f597d28d172789f06886806bc55` and whose content names cargo.
+- The dir is at depth 2 or deeper (`notes/<topic>/…`). A topic folder is never a
+  target, even when tagged.
+- The dir is outermost. The walk does not enter a tagged dir, so a tag nested in a
+  target is not a second target.
+- The newest file in the dir is `TARGET_IDLE_HOURS` old (`treeNewestWithin`).
+- No process has its cwd inside the dir (`processInside`). A probe that cannot
+  answer keeps it and says so in `problems`.
+
+The walk skips `.git` and never follows a symlink. A failed removal is a `problems`
+entry, and the dir stays. The removal is `rmSync` recursive, and the report row
+carries the bytes `du -sk` measured before it (`null` when unreadable).
+
+The walk reads every directory under `notes/` once per pass: 330 ms over 26,915
+directories on 2026-12-07.
+
 ## Shared cargo dirs
 
 The bound pass (`createReapBuildOutput().enforceBound`, run by
@@ -228,6 +252,9 @@ want to lose the shared cargo cache").
 `scratch`, `other`, `budget`. `unsaved` is the thing that would be lost:
 `dirtyFiles`, `unpushedCommits` with `unpushedBranches`, `stashes`,
 `ignoredBytes`, `pid`, or `newestFileDays`.
+
+`notesDropped` lists the notes step's removals (§ Notes build output), each with
+its `path` and `bytes`. It is absent when `reapCheckouts` runs alone.
 
 `unpushedBranches` names the refs git's `%S` reports for the commits no remote
 holds: a branch by its short name, `HEAD` for a detached HEAD, a tag by its tag
