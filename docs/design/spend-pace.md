@@ -66,7 +66,7 @@ allowance = R/d                     if max(0, R - even) = 0
 
 The even-pace term and the day term both divide by the same `L`. On 2026-12-04, with 52 used, d is 13 and L is 30, so R is 48, even is 43.3 and the allowance is 4.0.
 
-The page reports whole percents, so today's use moves in steps of 1 and a fractional allowance gates on the next whole step.
+The page reports whole percents, so today's use moves in steps of 1 and a fractional allowance gates on the next whole step. A day can overshoot its allowance by up to a point; the next days' allowances repay it, so the period stays on pace (owner 2026-12-08, `$JJofDjM1vqC7Pe3N_ajTgVn6599ARDUtJXn2kKwy4HY`: "Agree", to keeping this over holding at the last whole step under). The hold text says `(whole steps)` so a reading like `4% of 3.4%` reads as intended.
 
 **Rule.** The shared state directory and the clock are arguments. Only `extensions/lib/spend-pace/index.ts` reads the environment or the home directory.
 

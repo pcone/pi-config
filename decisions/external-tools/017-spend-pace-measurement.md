@@ -36,3 +36,9 @@ What it replaces here:
 - The hold's thresholds in dollars ($40 rolling, $100 weekly, the allowance in dollars) are percents: 80, 90 and 97 of each window by class, and the allowance in percent of the month with the same formula.
 
 Unchanged: the unarmed rule, the rejected ledger-only sum, proxy and daemon. The shared fetch across processes (a lock naming its holder's pid) answers the same rejection of a daemon. Recorder's reading, not the owner's words: the formula keeps its shape in percent units.
+
+## Whole-step gating kept (owner 2026-12-08)
+
+The owner asked why the hold says "4% used" while the day's limit keeps falling (`$_th8CDphLBe-9VHs49QuHAeavJ0NdngMztQEV4vx-Fc`: "Bug? Rounding at display?"). He agreed (`$JJofDjM1vqC7Pe3N_ajTgVn6599ARDUtJXn2kKwy4HY`: "Agree") to vps-setup's recommendation over the alternative:
+- **Keep (recommended):** the hold trips at the first whole step over the allowance. The usage page reports whole percents, so a day overshoots by up to a point, and later allowances repay it. The hold text says "(whole steps)".
+- **Hold at the last whole step under the allowance:** rejected. No day overshoots, but up to a point a day goes unused.

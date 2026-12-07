@@ -526,7 +526,7 @@ describe("S3 what a held session shows", () => {
 			const held = statusTexts(s.h).filter((t): t is string => typeof t === "string");
 			expect(held.length).toBeGreaterThanOrEqual(3);
 			expect(new Set(held).size).toBe(held.length);
-			expect(held[0]).toContain("held (seat): day 5% of 5.0%");
+			expect(held[0]).toContain("held (seat): day 5% (whole steps) of 5.0%");
 			// The lift hint points at the owner's reply to the #peers notice and names the command a session then runs, by the checkout's own path.
 			expect(held[0]).toContain('the owner replies "lift 6h" to the #peers notice');
 			expect(held[0]).toContain(`runs: ${join(import.meta.dir, "..", "bin", "spend-pace")} lift 6h --owner-event`);
@@ -590,7 +590,7 @@ describe("S3 one notice per hold episode", () => {
 			await s.clock.tick();
 			await s.clock.tick();
 			expect(s.posts.length).toBe(1);
-			expect(s.posts[0]).toStartWith("#peers: spend pace: seat requests are held (day 5% of 5.0%)");
+			expect(s.posts[0]).toStartWith("#peers: spend pace: seat requests are held (day 5% (whole steps) of 5.0%)");
 			expect(s.posts[0]).toContain('reply "lift 6h"');
 			expect(s.posts[0]).toContain(`${spendPaceBin()} lift 6h --owner-event`);
 			s.reading({ monthly: OPEN });

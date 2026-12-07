@@ -81,7 +81,7 @@ function reason(t: HoldTick): { what: string; resumes: string } {
 	const limit = limitsFor(t.cls, state.allowance);
 	switch (t.why) {
 		case "day":
-			return { what: `day ${state.todayUse}% of ${limit.day.toFixed(1)}%`, resumes: hhmm(utcDayStart(t.now) + DAY_MS) };
+			return { what: `day ${state.todayUse}% (whole steps) of ${limit.day.toFixed(1)}%`, resumes: hhmm(utcDayStart(t.now) + DAY_MS) };
 		case "rolling":
 			return { what: `5h ${state.usedRolling}% of ${limit.rolling}%`, resumes: hhmm(windowResetsAt("rolling", anchor)) };
 		case "weekly":
