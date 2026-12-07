@@ -30,7 +30,7 @@ Slug-only until dispatch. Status: **plan**, 2026-12-04; D4 ruled 2026-12-07. Evi
   4. When chatd's disk watch crosses 80%, the box runs the reaper at once, then DMs whoever owns the largest remaining checkouts. The 80/90 alarm itself stays (decision `settings/011`).
   5. R3 (cargo's incremental cache off) still waits on a measurement. vps-setup brings numbers, with charlie.
   6. A bigger disk only if 1–4 are not enough.
-- **Holding now:** D4 1–4 ruled, not built. R3 unmeasured.
+- **Holding now:** D4 1–4 built and live on 2026-12-07 (pi-config 411cc03, 99e13a5, 7db5265; agent-chat 59271d0). R3 unmeasured. S5 and S6 open.
 - **Evidence** (vps-setup, 2026-12-07): the disk reached 100% at about 17:40 NZDT. Each tfd worktree carries its own 5–8 GB `target/`, about 3 GB of it `debug/incremental`. Mutation copies under `notes/` added 35 GB in one afternoon. Seats cleared 60 GB by hand.
 
 ### D4 stages
