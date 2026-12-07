@@ -415,7 +415,9 @@ def scan_sessions(sessions_dir, since, until, q):
     spellings = defaultdict(set)   # canonical -> recorded spellings (whole scan)
     routes = defaultdict(set)      # canonical -> providers (whole scan)
     cur_path = None
-    for path, sid, entry in session_log.iter_entries(sessions_dir, q):
+    for path, sid, entry, _line in session_log.iter_entries(sessions_dir, q):
+        if entry is None:  # a bad line, counted in q["bad_lines"]
+            continue
         if path != cur_path:
             # Per-file state: a new session file starts with no model, level or seat.
             cur_path = path

@@ -10,7 +10,7 @@ import { describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { appendFileSync, cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 import { childEnv } from "./helpers/subagent-env.ts";
 
@@ -92,7 +92,8 @@ describe("scan_sessions counters (R5)", () => {
 	});
 });
 
-type Iter = { entries: [string, string, string, string | null][]; counters: Record<string, unknown> };
+/** `[sid, file, entry type, entry id, line]`; type and id are null for a bad line. */
+type Iter = { entries: [string, string, string | null, string | null, number][]; counters: Record<string, unknown> };
 
 function iterate(dir: string): Iter {
 	const r = spawnSync("python3", [ITER_DRIVER, dir], {
@@ -136,15 +137,21 @@ describe("iter_entries (R5)", () => {
 		expect(it1.entries.some((e) => e[1].includes(".pre-"))).toBe(false);
 	});
 
-	it("a bad line is counted as bad and yields no entry", () => {
+	it("a bad line is counted as bad and yields an entry with no type or id, at its line number", () => {
 		const dir = mkdtempSync(join(tmpdir(), "session-log-"));
 		try {
 			cpSync(join(LOGS, "case08"), dir, { recursive: true });
-			appendFileSync(join(dir, "2026-05-01T14-00-00-000Z_aaaa0008-0000-0000-0000-000000000008.jsonl"), "{not json\n[1,2]\n");
+			const file = join(dir, "2026-05-01T14-00-00-000Z_aaaa0008-0000-0000-0000-000000000008.jsonl");
+			const before = readFileSync(file, "utf8").split("\n").length - 1;
+			appendFileSync(file, "{not json\n[1,2]\n");
 			const withBad = iterate(dir);
 			const clean = iterate(join(LOGS, "case08"));
 			expect(withBad.counters).toEqual({ ...clean.counters, bad_lines: 2 });
-			expect(withBad.entries).toEqual(clean.entries);
+			expect(withBad.entries.filter((e) => e[2] !== null)).toEqual(clean.entries);
+			expect(withBad.entries.filter((e) => e[2] === null).map((e) => [e[1], e[3], e[4]])).toEqual([
+				[basename(file), null, before + 1],
+				[basename(file), null, before + 2],
+			]);
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}

@@ -20,7 +20,10 @@ def main(argv):
     counters = Counter()
     counters["entries_by_type"] = Counter()
     entries = [
-        [e.sid, os.path.basename(e.path), str(e.entry.get("type")), e.entry.get("id")]
+        [e.sid, os.path.basename(e.path),
+         None if e.entry is None else str(e.entry.get("type")),
+         None if e.entry is None else e.entry.get("id"),
+         e.line]
         for e in session_log.iter_entries(sessions_dir, counters)
     ]
     out = {

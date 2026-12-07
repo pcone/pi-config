@@ -1,0 +1,9 @@
+{"type":"session","id":"h-l1","timestamp":"2026-05-01T10:00:00.000Z"}
+{not json
+{"type":"custom","customType":"chat-injection","id":"ci-l1","timestamp":"2026-05-01T10:01:00.000Z","data":{"events":[{"id":"ev-l1","from":"owner","room":"owner","kind":"direct","dm":true}],"delivery":"direct"},"parentId":"h-l1"}
+{"type":"message","id":"u-l1","timestamp":"2026-05-01T10:01:00.000Z","message":{"role":"user","content":[{"type":"text","text":"[owner, ev-l1] first"}]},"parentId":"ci-l1"}
+{"type":"message","id":"al1","timestamp":"2026-05-01T10:01:05.000Z","message":{"role":"assistant","content":[{"type":"toolCall","id":"c1","name":"chat_send","arguments":{}}],"usage":{"input":100,"output":10,"cacheRead":1000,"cacheWrite":0,"totalTokens":1110,"cost":{"total":0}},"stopReason":"toolUse"},"parentId":"u-l1"}
+{"type":"message","id":"al2
+{"type":"custom","customType":"chat-injection","id":"ci-l2","timestamp":"2026-05-01T10:05:00.000Z","data":{"events":[{"id":"ev-l2","from":"owner","room":"owner","kind":"thread","dm":false}],"delivery":"thread"},"parentId":"al1"}
+{"type":"message","id":"u-l2","timestamp":"2026-05-01T10:05:00.000Z","message":{"role":"user","content":[{"type":"text","text":"[owner, ev-l2] second"}]},"parentId":"ci-l2"}
+{"type":"message","id":"al3","timestamp":"2026-05-01T10:05:05.000Z","message":{"role":"assistant","content":[{"type":"text","text":"ok"}],"usage":{"input":7,"output":3,"cacheRead":40,"cacheWrite":0,"totalTokens":50,"cost":{"total":0}},"stopReason":"stop"},"parentId":"u-l2"}

@@ -10,8 +10,9 @@ from collections import namedtuple
 
 DEFAULT_SESSIONS = os.path.join(os.path.expanduser("~"), ".pi", "agent", "sessions")
 
-# One parsed entry: the file it came from, the session id, the entry dict.
-Entry = namedtuple("Entry", "path sid entry")
+# One entry: the file it came from, the session id, the entry dict, and its 1-based line.
+# `entry` is None for a bad line (unparseable, or a JSON value that is not an object).
+Entry = namedtuple("Entry", "path sid entry line")
 
 
 def entry_day(timestamp):
@@ -31,13 +32,14 @@ def session_id_from_filename(filename):
 
 
 def iter_entries(sessions_dir, counters):
-    """Yield an `Entry` for each parsed entry of each session file under `sessions_dir`.
+    """Yield an `Entry` for each line of each session file under `sessions_dir`.
 
     Tolerates the whole real corpus shape: `*.pre-*` backups (skipped), unknown
-    entry types (yielded; the caller decides), and unparseable lines (counted,
-    never fatal). A replayed assistant message id is yielded once, its first copy
-    only; the rest count as `dup_ids_dropped`. `counters` is the caller's Counter,
-    with an `entries_by_type` Counter.
+    entry types (yielded; the caller decides), and bad lines. A bad line is counted
+    in `bad_lines` and yielded with `entry` None, so the caller sees where it fell.
+    A replayed assistant message id is yielded once, its first copy only; the rest
+    count as `dup_ids_dropped`. `counters` is the caller's Counter, with an
+    `entries_by_type` Counter.
     """
     for dirpath, dirnames, filenames in os.walk(sessions_dir):
         dirnames.sort()
@@ -57,17 +59,17 @@ def iter_entries(sessions_dir, counters):
                 continue
             seen_ids = set()
             with fh:
-                for line in fh:
+                for lineno, line in enumerate(fh, 1):
                     line = line.strip()
                     if not line:
                         continue
                     try:
                         entry = json.loads(line)
                     except ValueError:
-                        counters["bad_lines"] += 1
-                        continue
+                        entry = None
                     if not isinstance(entry, dict):
                         counters["bad_lines"] += 1
+                        yield Entry(path, sid, None, lineno)
                         continue
                     etype = entry.get("type")
                     counters["entries_by_type"][str(etype)] += 1
@@ -81,4 +83,4 @@ def iter_entries(sessions_dir, counters):
                                 counters["dup_ids_dropped"] += 1
                                 continue
                             seen_ids.add(entry_id)
-                    yield Entry(path, sid, entry)
+                    yield Entry(path, sid, entry, lineno)
