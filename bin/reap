@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 // One checkout-reaper pass with no live session. Run hourly by systemd/reaper.timer.
 // Rules: docs/design/checkout-reaper.md § Entry points.
-import { describePassRemovals } from "../extensions/lib/checkout-reaper.ts";
+import { describePassRemovals, reaperHome } from "../extensions/lib/checkout-reaper.ts";
+import { appendReapUsage } from "../extensions/lib/reap-usage.ts";
 import { recoveryRoots } from "../extensions/subagent-async/recovery.ts";
 import { REAP_SKIPPED_LINE, runReapPass } from "../extensions/subagent-async/reap-pass.ts";
 
@@ -11,3 +12,9 @@ const NO_SESSION = "bin/reap: no session";
 recoveryRoots(); // a bad override refuses here, as at a session start
 const outcome = await runReapPass({ selfSessionId: NO_SESSION });
 console.log(outcome.ran ? (describePassRemovals(outcome.report) ?? "reap: nothing removed") : REAP_SKIPPED_LINE);
+try {
+	appendReapUsage({ home: reaperHome() });
+} catch (err) {
+	console.error(`reap: ${(err as Error).message}`);
+	process.exitCode = 1;
+}
