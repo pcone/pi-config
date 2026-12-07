@@ -1,0 +1,10 @@
+# A template: bin/setup writes it to ~/.config/systemd/user/reaper.service
+# with @REPO@ filled in. The timer starts it. Rule: docs/design/checkout-reaper.md § Entry points.
+[Unit]
+Description=One checkout-reaper pass over ~/Developer/wt
+
+[Service]
+Type=oneshot
+Slice=heavy.slice
+Environment=PATH=%h/bin:%h/.bun/bin:%h/.local/opt/node/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=@REPO@/bin/reap

@@ -1,19 +1,34 @@
 # The `wt/` checkout reaper
 
-`extensions/lib/checkout-reaper.ts`. One pass per session start over
-`~/Developer/wt`: classify every checkout, decide which are no longer needed,
-remove those, and write what it kept to `~/Developer/wt/.reaper-report.json`.
-`/reaper` prints that report on demand. Decision:
-`decisions/subagents/051-wt-checkout-reaper.md`.
+`extensions/lib/checkout-reaper.ts`. One pass over `~/Developer/wt`: classify
+every checkout, decide which are no longer needed, remove those, and write what it
+kept to `~/Developer/wt/.reaper-report.json`. `/reaper` prints that report on
+demand. Decision: `decisions/subagents/051-wt-checkout-reaper.md`. A pass runs at
+every session start and every hour (owner 2026-12-07, `work-orders/WO-disk-cruft.md`
+§ D4).
 
 ## Entry points
 
 | where | what |
 |---|---|
-| `extensions/subagent-async/index.ts` `session_start` | 027's reap (`reapFinishedWorktrees`) runs first; its verdicts and the worktree paths its metas name are handed to `reapCheckouts`, which gates everything else and reports 027's rows. Fire-and-forget, and skipped when `PI_SUBAGENT_DEPTH` is set: a spawned child starts no pass, because N children would pay N passes and each would overwrite the report the parent announced. |
+| `runReapPass({selfSessionId})` (`extensions/subagent-async/reap-pass.ts`) | The one pass: takes the lock, runs 027's reap (`reapFinishedWorktrees`), hands its verdicts and the worktree paths its metas name to `reapCheckouts`, which gates everything else and reports 027's rows. Returns `{ran: false}` when the lock is held, else `{ran: true, report}`. Both triggers call it and nothing else chains the two reaps. |
+| `extensions/subagent-async/index.ts` `session_start` | A trigger. Passes the live session's id. Fire-and-forget, and skipped when `PI_SUBAGENT_DEPTH` is set: a spawned child starts no pass, because N children would pay N passes and each would overwrite the report the parent announced. Announces the last report, then the pass's removals. |
+| `bin/reap`, run hourly by `systemd/reaper.timer` (`reaper.service`, `Persistent=true`) | A trigger with no live session. Prints `describePassRemovals`, or `reap: nothing removed`, or `reap: another pass is running`. Installed by `bin/setup` from the main checkout. |
 | `/reaper` | prints the last report. |
 | `walkCheckouts({root, subagentBase})` | classification only, no spawns. |
-| `reapCheckouts(opts)` | one full pass, report written. `dryRun` gates without removing. |
+| `reapCheckouts(opts)` | the general pass alone, report written. `dryRun` gates without removing. |
+
+The pass lock is `~/.cache/pi-config/reaper.lock` (`extensions/lib/run-lock.ts`: pid
+plus `/proc` start time, replaced under a claim file). A trigger that finds a live
+holder skips and never waits. On macOS, which has no `/proc`, the lock excludes
+nothing: every holder reads as dead, so passes overlap as they did before the lock.
+
+`bin/reap` passes a `selfSessionId` no meta carries. 027's adoption gate
+(`decideRecoveryAdoption`) then adopts only a meta whose owner pid is the running
+process's, so a headless pass removes no subagent tree, and the general pass reports
+each meta-named tree as 027's without judging it. A session start removes only its
+own session's finished subagent trees the same way. Trees no meta names are gated
+like any other checkout.
 
 The report file is written on every pass, empty or not, so "nothing held" is
 distinguishable from a report nobody wrote.
@@ -126,7 +141,7 @@ tree outside the subagent namespace is not attributed by 091's namespace rule,
 so the reaper runs 091's exact route (route 1) for the directory names that tree
 is known by. The coarse route (route 2) is not run per removal: the bound
 (091 M3) owns it, and a `cargo clean -p` per removal rebuilds other trees'
-crates inside a session-start pass.
+crates inside a pass.
 
 ## Merged trees
 
@@ -177,8 +192,8 @@ share go at `IDLE_DAYS`.
 
 ## Shared cargo dirs
 
-The bound pass (`createReapBuildOutput().enforceBound`, run at session start by
-027's reap) does two things to `~/.cache/cargo-target`:
+The bound pass (`createReapBuildOutput().enforceBound`, run by
+027's reap in each pass) does two things to `~/.cache/cargo-target`:
 
 1. **Gone clones.** A dir `<name>` with no `~/Developer/<name>` and no
    `~/Developer/wt/<name>` is removed whole (`removeGoneCloneDirs`; owner
@@ -255,7 +270,7 @@ candidate has passed every other gate, so a pass that removes nothing does not
 pay for it — and on Linux it spawns nothing at all.
 
 Over budget (1800 ms) the gates stop and the candidates they did not reach are
-written as `deferred`, not as keeps: the next session start continues from the
+written as `deferred`, not as keeps: the next pass continues from the
 same oldest-first order.
 
 The bound is checked **between candidates**, before a candidate's gates start.

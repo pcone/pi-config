@@ -117,7 +117,7 @@ export function _testSetReaperHome(home: string | undefined): void {
 	homeOverride = home;
 }
 
-function reaperHome(): string {
+export function reaperHome(): string {
 	return homeOverride ?? homedir();
 }
 

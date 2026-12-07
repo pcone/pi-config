@@ -1,0 +1,10 @@
+# Written and enabled by bin/setup. Starts reaper.service hourly.
+[Unit]
+Description=Hourly checkout-reaper pass
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+
+[Install]
+WantedBy=timers.target
