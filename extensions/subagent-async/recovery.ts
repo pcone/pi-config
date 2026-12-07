@@ -609,6 +609,12 @@ export function recoverOrphanedSubagents(
 	}
 }
 
+/** The reap's deps: a scan's, with the session id required. The caller names
+ *  whose trees count as its own; a headless pass names an id no meta carries. */
+export interface ReapDeps extends RecoveryScanDeps {
+	selfSessionId: string;
+}
+
 /** Outcome of one finished-worktree reap decision. */
 export interface ReapResult {
 	sid: string;
@@ -673,11 +679,7 @@ export interface ReapResult {
  * `PI_SUBAGENT_META_DIR` in its environment, and an unusable one must refuse
  * here rather than be papered over by the argument.
  */
-export async function reapFinishedWorktrees(
-	pi: ExtensionAPI,
-	ctx: any,
-	deps: RecoveryScanDeps = {},
-): Promise<ReapResult[]> {
+export async function reapFinishedWorktrees(deps: ReapDeps): Promise<ReapResult[]> {
 	const roots = recoveryRoots();
 	const dir = deps.dir ?? roots.metaDir;
 	const cargoHome = deps.home ?? roots.cargoHome;
@@ -710,7 +712,7 @@ export async function reapFinishedWorktrees(
 		if (
 			decideRecoveryAdoption(meta, {
 				selfPid: deps.selfPid,
-				selfSessionId: deps.selfSessionId ?? ctx.sessionManager.getSessionId(),
+				selfSessionId: deps.selfSessionId,
 				probe: deps.probe,
 			}) !== "adopt"
 		)

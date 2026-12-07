@@ -37,7 +37,6 @@ import {
 	describePassRemovals,
 	formatReport as formatReaperReport,
 	readReaperReport,
-	reapCheckouts,
 	summarizeReport as summarizeReaperReport,
 	wtRoots,
 } from "../lib/checkout-reaper.ts";
@@ -126,6 +125,7 @@ import {
 	turnCapTurn,
 	turnsUsed,
 } from "./turn-cap.ts";
+import { REAP_SKIPPED_LINE, runReapPass } from "./reap-pass.ts";
 import {
 	buildSpawnMeta,
 	describeUnknownSession,
@@ -1166,58 +1166,20 @@ export default function (pi: ExtensionAPI) {
 			// because `wtRoots` below takes an explicit home and never reads the
 			// override (WO-2026-099 rounds 3-4).
 			recoveryRoots();
-			// The reaper (WO-2026-092): every checkout under `~/Developer/wt`. 027's
-			// subtree goes first — its gates are its own — and the general pass takes
-			// its verdicts and the worktree paths its metas named, so the same tree is
-			// never decided twice. The last pass's report is announced now; this one
-			// replaces it and speaks up only when it removed something.
-			const wt = wtRoots();
-			const previous = readReaperReport(wt.root);
+			// The reaper (WO-2026-092): `runReapPass` chains 027's reap and the general
+			// pass over `~/Developer/wt`. The last pass's report is announced now; this
+			// one replaces it and speaks up only when it removed something.
+			const previous = readReaperReport(wtRoots().root);
 			if (previous) {
 				pi.events.emit(STARTUP_SUMMARY_EVENT, { key: "reaper", order: 25, text: summarizeReaperReport(previous) });
 			}
-			const subagentMetaPaths = new Set<string>();
-			let subagentScopeFailed = false;
-			const scopeCauses: string[] = [];
-			/** The first cause, plus how many others there were: a torn file must not
-			 *  hide the processing throw behind it. */
-			const scopeDetail = (): string | undefined =>
-				scopeCauses.length === 0
-					? undefined
-					: scopeCauses.length === 1
-						? scopeCauses[0]
-						: `${scopeCauses[0]}; ${scopeCauses.length - 1} more`;
-			reapFinishedWorktrees(pi, ctx, {
-				subagentMetaPaths,
-				onScopeFailed: ({ error }) => {
-					scopeCauses.push(error);
-					// One meta's processing threw, or the list could not be read: those
-					// trees are ungoverned, so the general pass reports them and judges
-					// none of them (WO-2026-092, R10; decision 051).
-					subagentScopeFailed = true;
-				},
-			})
-				.catch((e) => {
-					// The reap failed outside any meta's turn (its bound pass, say): no
-					// verdicts at all, so the whole subtree is ungoverned.
-					subagentScopeFailed = true;
-					scopeCauses.push(e instanceof Error ? e.message : String(e));
-					debugLog(`reap: unhandled: ${e instanceof Error ? e.message : String(e)}`);
-					return [];
-				})
-				.then((subagentResults) =>
-					reapCheckouts({
-						root: wt.root,
-						subagentBase: wt.subagentBase,
-						subagentResults,
-						subagentMetaPaths,
-						subagentScopeFailed,
-						subagentScopeDetail: scopeDetail(),
-						removeWorktree: (deps, rs, policy) => removeWorktreeTree(deps, rs, policy),
-					}),
-				)
-				.then(({ report }) => {
-					const text = describePassRemovals(report);
+			runReapPass({ selfSessionId: ctx.sessionManager.getSessionId() })
+				.then((outcome) => {
+					if (!outcome.ran) {
+						debugLog(REAP_SKIPPED_LINE);
+						return;
+					}
+					const text = describePassRemovals(outcome.report);
 					if (text === null) return;
 					debugLog(text);
 					if (ctx.hasUI) ctx.ui.notify(text, "info");

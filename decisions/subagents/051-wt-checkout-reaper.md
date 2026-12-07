@@ -210,3 +210,11 @@ no longer applies to a worktree whose HEAD is an ancestor of `origin/HEAD`. That
 is removed whole through `removeWorktreeTree` once the gates hold and it has been idle
 1 day (`TARGET_IDLE_DAYS`); an unmerged tree keeps the 7-day rule and the `target/`
 drop above. Current behaviour: `docs/design/checkout-reaper.md` § Merged trees.
+
+## Note — passes run hourly, and the idle window is 4 hours (2026-12-07)
+
+Owner 2026-12-07, "This sounds good to me" (`work-orders/WO-disk-cruft.md` § D4): the
+reaper runs every hour as well as at a session start, and the 1-day wait of the two notes
+above becomes 4 hours (`TARGET_IDLE_HOURS`) for both the `target/` drop and a merged tree's
+removal. The 7-day rule for an unmerged tree is unchanged. Current behaviour:
+`docs/design/checkout-reaper.md` § Entry points, § Merged trees, § Idle build output.

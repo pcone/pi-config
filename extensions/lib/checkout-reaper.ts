@@ -54,11 +54,11 @@ import { cargoTargetDirFor, cargoTargetRoot, repoNameFromWorktreePath, subagentW
 export const IDLE_DAYS = 7;
 
 /** A checkout that passes every gate except the 7-day idle ones loses its own
- *  `target/` once it has been idle this long (owner 2026-12-04, WO-disk-cruft R2:
- *  "agree on recommended"), and the whole tree when it is also merged into the
- *  remote mainline (D3, "Agree on a"). Build output is the bulk of a landed tree's
- *  bytes and is rebuilt on demand; the tree is not. */
-export const TARGET_IDLE_DAYS = 1;
+ *  `target/` once it has been idle this long, and the whole tree when it is also
+ *  merged into the remote mainline (owner 2026-12-07, WO-disk-cruft § D4: 4 hours,
+ *  superseding 1 day, R2 and D3). Build output is the bulk of a landed tree's bytes
+ *  and is rebuilt on demand; the tree is not. */
+export const TARGET_IDLE_HOURS = 4;
 
 /** Wall-time bound on one pass, gates included. Measured, not asserted:
  *  `docs/design/checkout-reaper.md` §Cost carries the numbers behind it. */
@@ -71,6 +71,7 @@ export const REAPER_REPORT_FILE = ".reaper-report.json";
 const TREE_WALK_CAP = 2_000;
 
 const MS_PER_DAY = 86_400_000;
+const TARGET_IDLE_MS = TARGET_IDLE_HOURS * 3_600_000;
 
 // ── The walk ───────────────────────────────────────────────────────────────
 
@@ -117,7 +118,7 @@ export function _testSetReaperHome(home: string | undefined): void {
 	homeOverride = home;
 }
 
-function reaperHome(): string {
+export function reaperHome(): string {
 	return homeOverride ?? homedir();
 }
 
@@ -794,7 +795,7 @@ async function gateAndReap(entry: CheckoutEntry, ctx: ReapContext): Promise<Reap
 	}
 	// gate 5 — idle. No metadata read at all is not an age.
 	if (entry.ageDays === null) return keep("age-unknown", { detail: "no readable git metadata" });
-	if (entry.ageDays < TARGET_IDLE_DAYS) return keep("active");
+	if (entry.ageDays < TARGET_IDLE_HOURS / 24) return keep("active");
 	// Short of IDLE_DAYS the tree stays unless its work is merged (D3); the gates
 	// then decide its `target/` (R2) or its removal. Failing any gate keeps both,
 	// and a young tree's row stays the "active" it always was.
@@ -835,7 +836,7 @@ async function gateAndReap(entry: CheckoutEntry, ctx: ReapContext): Promise<Reap
 		const busy = await unusedCheck(entry, ctx);
 		if (busy) return keep(busy.gate, { unsaved: busy.unsaved, detail: busy.detail });
 	} else {
-		// The tree stays unless it is merged and has been idle `TARGET_IDLE_DAYS`
+		// The tree stays unless it is merged and has been idle `TARGET_IDLE_HOURS`
 		// (D3); its `target/` can still go (R2).
 		const stays =
 			fresh === null
@@ -844,7 +845,7 @@ async function gateAndReap(entry: CheckoutEntry, ctx: ReapContext): Promise<Reap
 						unsaved: { ...unsaved, newestFileDays: (ctx.now - fresh) / MS_PER_DAY },
 						detail: "a file in the tree changed inside the idle window",
 					});
-		if (treeNewestWithin(entry.path, ctx.now - TARGET_IDLE_DAYS * MS_PER_DAY, status.ignoredPaths) !== null) return stays;
+		if (treeNewestWithin(entry.path, ctx.now - TARGET_IDLE_MS, status.ignoredPaths) !== null) return stays;
 		merged = (await mergedIntoMainline(entry, ctx)) === "merged";
 		if (!merged) return dropIdleTarget(entry, ctx, target, stays);
 		if (await unusedCheck(entry, ctx)) return stays;
@@ -877,7 +878,7 @@ async function unusedCheck(entry: CheckoutEntry, ctx: ReapContext): Promise<Reap
 }
 
 /** R2: a tree that stays (`stays` is its row) loses its own `target/` when every
- *  gate has held, the caller has found the tree idle `TARGET_IDLE_DAYS`, and it is unused.
+ *  gate has held, the caller has found the tree idle `TARGET_IDLE_HOURS`, and it is unused.
  *  The removal is 091's `removeWorktreeTarget`; any other outcome returns `stays`
  *  unchanged. */
 async function dropIdleTarget(

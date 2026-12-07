@@ -23,12 +23,14 @@ const SETUP = join(import.meta.dir, "..", "bin", "setup");
 const HOOK = join(import.meta.dir, "..", "bin", "pre-push");
 const INSTALL_SH = join(import.meta.dir, "..", "bin", "lib", "install.sh");
 const SYSTEMD_DIR = join(import.meta.dir, "..", "systemd");
-const SYSTEMD_FILES = ["heavy.slice", "scratch-sweep.service", "scratch-sweep.timer"];
+const SYSTEMD_FILES = ["heavy.slice", "scratch-sweep.service", "scratch-sweep.timer", "reaper.service", "reaper.timer"];
 const SWEEP = join(import.meta.dir, "..", "bin", "scratch-sweep");
+const REAP = join(import.meta.dir, "..", "bin", "reap");
 const HEAVY_SLOT = join(import.meta.dir, "..", "bin", "heavy_slot.py");
 const CARGO = join(import.meta.dir, "..", "bin", "cargo");
 /** The calls a main-checkout run makes for the units: the timer's enable, after the reload. */
-const TIMER_ENABLE = "--user daemon-reload\n--user enable scratch-sweep.timer\n";
+const TIMER_ENABLE =
+	"--user daemon-reload\n--user enable scratch-sweep.timer\n--user daemon-reload\n--user enable reaper.timer\n";
 /** name in `~/.pi/agent` -> the repo path it links to. */
 const AGENT_LINKS: Record<string, string> = {
 	agents: "agents",
@@ -156,6 +158,7 @@ async function skeleton(opts: {
 	await mkdir(join(repo, "systemd"), { recursive: true });
 	for (const f of SYSTEMD_FILES) writeFileSync(join(repo, "systemd", f), readFileSync(join(SYSTEMD_DIR, f)));
 	writeFileSync(join(repo, "bin", "scratch-sweep"), readFileSync(SWEEP), { mode: 0o755 });
+	writeFileSync(join(repo, "bin", "reap"), readFileSync(REAP), { mode: 0o755 });
 	writeFileSync(join(repo, "bin", "heavy_slot.py"), readFileSync(HEAVY_SLOT));
 	// setup links ~/bin/cargo to this file.
 	writeFileSync(join(repo, "bin", "cargo"), readFileSync(CARGO), { mode: 0o755 });
@@ -410,7 +413,7 @@ describe("bin/setup — pre-push hook and pi.mainline", () => {
 	}, 20_000);
 });
 
-describe("bin/setup — systemd units: heavy.slice and the scratch sweep", () => {
+describe("bin/setup — systemd units: heavy.slice, the scratch sweep and the reaper", () => {
 	const calls = (env: Skeleton) => readFileSync(join(env.root, "systemctl-calls"), "utf8");
 	const unitDir = (env: Skeleton) => join(env.home, ".config", "systemd", "user");
 
@@ -427,7 +430,19 @@ describe("bin/setup — systemd units: heavy.slice and the scratch sweep", () =>
 		expect(timer).toContain("\nPersistent=true\n");
 	}, 20_000);
 
-	it("enables only scratch-sweep.timer, after the reload", async () => {
+	it("writes the reaper's service and an hourly timer", async () => {
+		const env = await skeleton({ baba: "repo" });
+		expect((await run(env)).code).toBe(0);
+		const service = readFileSync(join(unitDir(env), "reaper.service"), "utf8");
+		expect(service).toContain(`\nExecStart=${env.repo}/bin/reap\n`);
+		expect(service).toContain("\nType=oneshot\n");
+		expect(service).not.toContain("@");
+		const timer = readFileSync(join(unitDir(env), "reaper.timer"), "utf8");
+		expect(timer).toContain("\nOnCalendar=hourly\n");
+		expect(timer).toContain("\nPersistent=true\n");
+	}, 20_000);
+
+	it("enables only the two timers, each after a reload", async () => {
 		const env = await skeleton({ baba: "repo" });
 		expect((await run(env)).code).toBe(0);
 		expect(calls(env)).toBe(TIMER_ENABLE);

@@ -228,8 +228,10 @@ else
   UNIT_DIR="${SYSTEMD_USER_DIR:-$HOME/.config/systemd/user}"
   install_unit "$REPO/systemd/heavy.slice" write-only
   install_unit "$REPO/systemd/scratch-sweep.service" write-only
-  # The timer goes last: its enable reloads systemd, which must see the service.
+  install_unit "$REPO/systemd/reaper.service" write-only
+  # A timer goes after its service: its enable reloads systemd, which must see the service.
   install_unit "$REPO/systemd/scratch-sweep.timer" enable
+  install_unit "$REPO/systemd/reaper.timer" enable
 fi
 
 # ── ~/bin/cargo: the heavy-job stand-in (README.md § heavy.slice) ───────────

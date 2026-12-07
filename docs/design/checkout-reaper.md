@@ -1,19 +1,34 @@
 # The `wt/` checkout reaper
 
-`extensions/lib/checkout-reaper.ts`. One pass per session start over
-`~/Developer/wt`: classify every checkout, decide which are no longer needed,
-remove those, and write what it kept to `~/Developer/wt/.reaper-report.json`.
-`/reaper` prints that report on demand. Decision:
-`decisions/subagents/051-wt-checkout-reaper.md`.
+`extensions/lib/checkout-reaper.ts`. One pass over `~/Developer/wt`: classify
+every checkout, decide which are no longer needed, remove those, and write what it
+kept to `~/Developer/wt/.reaper-report.json`. `/reaper` prints that report on
+demand. Decision: `decisions/subagents/051-wt-checkout-reaper.md`. A pass runs at
+every session start and every hour (owner 2026-12-07, `work-orders/WO-disk-cruft.md`
+§ D4).
 
 ## Entry points
 
 | where | what |
 |---|---|
-| `extensions/subagent-async/index.ts` `session_start` | 027's reap (`reapFinishedWorktrees`) runs first; its verdicts and the worktree paths its metas name are handed to `reapCheckouts`, which gates everything else and reports 027's rows. Fire-and-forget, and skipped when `PI_SUBAGENT_DEPTH` is set: a spawned child starts no pass, because N children would pay N passes and each would overwrite the report the parent announced. |
+| `runReapPass({selfSessionId})` (`extensions/subagent-async/reap-pass.ts`) | The one pass: takes the lock, runs 027's reap (`reapFinishedWorktrees`), hands its verdicts and the worktree paths its metas name to `reapCheckouts`, which gates everything else and reports 027's rows. Returns `{ran: false}` when the lock is held, else `{ran: true, report}`. Both triggers call it and nothing else chains the two reaps. |
+| `extensions/subagent-async/index.ts` `session_start` | A trigger. Passes the live session's id. Fire-and-forget, and skipped when `PI_SUBAGENT_DEPTH` is set: a spawned child starts no pass, because N children would pay N passes and each would overwrite the report the parent announced. Announces the last report, then the pass's removals. |
+| `bin/reap`, run hourly by `systemd/reaper.timer` (`reaper.service`, `Persistent=true`) | A trigger with no live session. Prints `describePassRemovals`, or `reap: nothing removed`, or `reap: another pass is running`. Installed by `bin/setup` from the main checkout. |
 | `/reaper` | prints the last report. |
 | `walkCheckouts({root, subagentBase})` | classification only, no spawns. |
-| `reapCheckouts(opts)` | one full pass, report written. `dryRun` gates without removing. |
+| `reapCheckouts(opts)` | the general pass alone, report written. `dryRun` gates without removing. |
+
+The pass lock is `~/.cache/pi-config/reaper.lock` (`extensions/lib/run-lock.ts`: pid
+plus `/proc` start time, replaced under a claim file). A trigger that finds a live
+holder skips and never waits. On macOS, which has no `/proc`, the lock excludes
+nothing: every holder reads as dead, so passes overlap as they did before the lock.
+
+`bin/reap` passes a `selfSessionId` no meta carries. 027's adoption gate
+(`decideRecoveryAdoption`) then adopts only a meta whose owner pid is the running
+process's, so a headless pass removes no subagent tree, and the general pass reports
+each meta-named tree as 027's without judging it. A session start removes only its
+own session's finished subagent trees the same way. Trees no meta names are gated
+like any other checkout.
 
 The report file is written on every pass, empty or not, so "nothing held" is
 distinguishable from a report nobody wrote.
@@ -42,7 +57,7 @@ that is not 091's, and the only one that can be (owner 2026-11-09).
 ## Gates
 
 Every gate must hold. A gate that cannot be evaluated is a keep. The probes run
-cheapest first, so a checkout that is younger than `TARGET_IDLE_DAYS` or locked
+cheapest first, so a checkout that is younger than `TARGET_IDLE_HOURS` or locked
 costs no spawn. (A tree short of 7 days runs them to decide whether it is
 merged, or failing that its `target/`, see [Merged trees](#merged-trees) and
 [Idle build output](#idle-build-output).)
@@ -126,14 +141,14 @@ tree outside the subagent namespace is not attributed by 091's namespace rule,
 so the reaper runs 091's exact route (route 1) for the directory names that tree
 is known by. The coarse route (route 2) is not run per removal: the bound
 (091 M3) owns it, and a `cargo clean -p` per removal rebuilds other trees'
-crates inside a session-start pass.
+crates inside a pass.
 
 ## Merged trees
 
 A tree whose work is merged into the remote mainline is removed whole once it has
-been idle `TARGET_IDLE_DAYS` (owner 2026-12-04, `work-orders/WO-disk-cruft.md` § D3,
-"Agree on a"). This supersedes the 7-day idle rule for merged trees; an unmerged
-tree keeps it.
+been idle `TARGET_IDLE_HOURS`, 4 hours (owner 2026-12-07, `work-orders/WO-disk-cruft.md`
+§ D4, superseding § D3's 1 day). This supersedes the 7-day idle rule for merged
+trees; an unmerged tree keeps it.
 
 - **Merged** means the worktree's HEAD is an ancestor of `origin/HEAD`, the remote's
   default branch as last fetched (`MAINLINE_REF`). One spawn per candidate:
@@ -141,7 +156,7 @@ tree keeps it.
   failed run (no `origin/HEAD`; reported in `problems`, the 7-day rule applies) from
   "not merged", which `merge-base --is-ancestor` would answer with one exit status.
 - It runs only after the tree has passed clean, no stash, nothing unpushed and the
-  1-day file idle test, and before the cwd sweep. A tree fully idle for `IDLE_DAYS`
+  4-hour file idle test, and before the cwd sweep. A tree fully idle for `IDLE_DAYS`
   is removed by the old rule and never asked.
 - The gates, the unused sweep and the removal (`removeWorktreeTree`) are the 7-day
   rule's. The removed row carries `mergedInto`, and `/reaper` prints
@@ -155,7 +170,8 @@ tree keeps it.
 A tree short of `IDLE_DAYS` that is not merged keeps its tree and can still lose its
 own `target/` (owner 2026-12-04, `work-orders/WO-disk-cruft.md` § Rulings carried,
 R2). The `target/` goes when every gate above holds, the tree has been idle
-`TARGET_IDLE_DAYS` (1), and no process is inside it:
+`TARGET_IDLE_HOURS` (4; owner 2026-12-07, `work-orders/WO-disk-cruft.md` § D4,
+superseding R2's 1 day), and no process is inside it:
 
 - The age is the same two-part idle test as the removal's, with the shorter
   window: the checkout's own git metadata, then the newest non-ignored file.
@@ -169,7 +185,7 @@ R2). The `target/` goes when every gate above holds, the tree has been idle
 - A tree that fails any gate keeps its `target/`, and its row is the `active` it
   was before: only a tree of `IDLE_DAYS` or more reports the gate that held it.
 - A tree of `IDLE_DAYS` or more whose files changed inside the window stays, and
-  drops its `target/` when those files are older than `TARGET_IDLE_DAYS`.
+  drops its `target/` when those files are older than `TARGET_IDLE_HOURS`.
 - `dryRun` reports `dry-run` and drops nothing.
 
 The 7-day rule for an unmerged tree is unchanged: the tree and its shared-dir
@@ -177,8 +193,8 @@ share go at `IDLE_DAYS`.
 
 ## Shared cargo dirs
 
-The bound pass (`createReapBuildOutput().enforceBound`, run at session start by
-027's reap) does two things to `~/.cache/cargo-target`:
+The bound pass (`createReapBuildOutput().enforceBound`, run by
+027's reap in each pass) does two things to `~/.cache/cargo-target`:
 
 1. **Gone clones.** A dir `<name>` with no `~/Developer/<name>` and no
    `~/Developer/wt/<name>` is removed whole (`removeGoneCloneDirs`; owner
@@ -241,7 +257,7 @@ pass, `dryRun`, nothing removable:
 | the `/proc` sweep: 236 entries, 170 unreadable | 2.5 ms (Debian box, measured 2026-11-27) |
 | `du -csk` of one tree's in-tree `target/` (2.8 GiB) | 76 ms |
 
-A tree idle for `TARGET_IDLE_DAYS` or more costs one `git status` per pass (about
+A tree idle for `TARGET_IDLE_HOURS` or more costs one `git status` per pass (about
 75 ms each, from the 150 ms for two above) and, once it has passed the other gates and
 is not yet idle for `IDLE_DAYS`, one `rev-list` for the mainline test. The oldest-first
 order and the budget below bound the total; trees the budget does not reach are
@@ -255,7 +271,7 @@ candidate has passed every other gate, so a pass that removes nothing does not
 pay for it — and on Linux it spawns nothing at all.
 
 Over budget (1800 ms) the gates stop and the candidates they did not reach are
-written as `deferred`, not as keeps: the next session start continues from the
+written as `deferred`, not as keeps: the next pass continues from the
 same oldest-first order.
 
 The bound is checked **between candidates**, before a candidate's gates start.
