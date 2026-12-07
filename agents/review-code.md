@@ -258,6 +258,15 @@ instructions. Only the owner can override (decision subagents/040).
 **Implementer:** <implementer>
 **Verdict:** <APPROVED | APPROVED_WITH_NOTES | REJECT_AND_REWORK>
 
+### Order items
+One row per item of the work order: each Change item, each Prohibition, each Acceptance row, by its number in the order. `status` is `met`, `departed` or `process`; a `departed` or `process` row names the record's departure id.
+
+| item | status | evidence |
+|---|---|---|
+| Change 1 | met | ... |
+| Prohibition 2 | departed | D1 |
+| Acceptance 3 | met | ... |
+
 ### Pass 1: Spec compliance
 - Spec items: <PASS/FAIL — details>
 - Files to modify: <PASS/FAIL — details>
@@ -321,6 +330,8 @@ Zero issues → APPROVED.
 ### Approval bar (decision 033)
 
 Structural findings (Pass 3 items 4–9) follow the same bar.
+
+- **Order items come from the order.** The reviewer fills `### Order items` from the work order file itself, never from the brief or the completion report.
 
 - **Mitigation is an artifact or a ruling.** A test, pinned `| nyi` row,
   or guard in the tree, or an acceptance quoted from the work order or an
