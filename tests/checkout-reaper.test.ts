@@ -23,7 +23,7 @@ import {
 	describePassRemovals,
 	formatReport,
 	IDLE_DAYS,
-	TARGET_IDLE_DAYS,
+	TARGET_IDLE_HOURS,
 	parseStatus,
 	readReaperReport,
 	reapCheckouts,
@@ -48,6 +48,9 @@ import { scrubSubagentEnv } from "./helpers/subagent-env.ts";
 // Real git fixtures on a loaded box: clone, worktree add, push and a walk
 // that back-dates every mtime all cost more than the 5 s default.
 setDefaultTimeout(30_000);
+
+/** `backdate` and the report's ages are in days; the target window is in hours. */
+const hoursAsDays = (hours: number): number => hours / 24;
 
 const restoreEnv = scrubSubagentEnv();
 afterAll(() => restoreEnv());
@@ -900,7 +903,7 @@ describe("the probes", () => {
 
 // ── WO-disk-cruft D1 / R2: an idle landed tree loses its target/, not its tree ──
 
-describe("D1 R2 — target/ of a clean, pushed, unused tree idle TARGET_IDLE_DAYS", () => {
+describe("D1 R2 — target/ of a clean, pushed, unused tree idle TARGET_IDLE_HOURS", () => {
 	/** A tree on a pushed branch carrying a 4 KiB `target/`, its git metadata and
 	 *  files all `days` old. */
 	function treeWithTarget(f: ReapFixture, name: string, days: number, opts: { push?: boolean } = {}) {
@@ -938,10 +941,34 @@ describe("D1 R2 — target/ of a clean, pushed, unused tree idle TARGET_IDLE_DAY
 		expect(describePassRemovals(report)).toMatch(/^\[Reaper\] dropped target\/ of 1 \(.+\) — \/reaper$/);
 	});
 
-	it("keeps target/ of a tree idle less than TARGET_IDLE_DAYS", async () => {
+	it("keeps target/ of a tree idle less than TARGET_IDLE_HOURS", async () => {
 		const f = fixture();
 		const t = treeWithTarget(f, "d1young0000", 0.5);
-		t.age(TARGET_IDLE_DAYS / 2);
+		t.age(hoursAsDays(TARGET_IDLE_HOURS / 2));
+
+		const { report } = await reap(f);
+
+		expect(verdictOf(rowFor(report, t.tree))).toBe("kept:active");
+		expect(rowFor(report, t.tree)?.targetDropped).toBeUndefined();
+		expect(existsSync(t.target)).toBe(true);
+	});
+
+	it("drops target/ of a tree idle 5 h, a fraction of a day past the window", async () => {
+		const f = fixture();
+		const t = treeWithTarget(f, "d1fiveh0000", 3);
+		t.age(hoursAsDays(5));
+
+		const { report } = await reap(f);
+
+		expect(rowFor(report, t.tree)?.targetDropped).toBeDefined();
+		expect(existsSync(t.target)).toBe(false);
+		expect(existsSync(t.tree)).toBe(true);
+	});
+
+	it("keeps target/ of a tree idle 3 h, inside the window", async () => {
+		const f = fixture();
+		const t = treeWithTarget(f, "d1threeh000", 3);
+		t.age(hoursAsDays(3));
 
 		const { report } = await reap(f);
 
@@ -1004,7 +1031,7 @@ describe("D1 R2 — target/ of a clean, pushed, unused tree idle TARGET_IDLE_DAY
 		expect(existsSync(t.target)).toBe(true);
 	});
 
-	it("keeps target/ of a tree with a file changed inside TARGET_IDLE_DAYS while its git metadata is older", async () => {
+	it("keeps target/ of a tree with a file changed inside TARGET_IDLE_HOURS while its git metadata is older", async () => {
 		const f = fixture();
 		const t = treeWithTarget(f, "d1freshfile", 3);
 		backdate(t.tree, 3);
@@ -1022,7 +1049,7 @@ describe("D1 R2 — target/ of a clean, pushed, unused tree idle TARGET_IDLE_DAY
 		expect(existsSync(t.target)).toBe(true);
 	});
 
-	it("drops target/ of a tree whose files changed inside IDLE_DAYS but not inside TARGET_IDLE_DAYS", async () => {
+	it("drops target/ of a tree whose files changed inside IDLE_DAYS but not inside TARGET_IDLE_HOURS", async () => {
 		const f = fixture();
 		const t = treeWithTarget(f, "d1midfiles0", 3);
 		backdate(gitDirOf(t.tree), IDLE_DAYS + 3); // metadata old enough to be a removal candidate
@@ -1065,7 +1092,7 @@ describe("D1 R2 — target/ of a clean, pushed, unused tree idle TARGET_IDLE_DAY
 
 // ── WO-disk-cruft D3: a merged, idle tree is removed whole ─────────────────
 
-describe("D3 — a clean, pushed, unused tree merged into the remote mainline, idle TARGET_IDLE_DAYS", () => {
+describe("D3 — a clean, pushed, unused tree merged into the remote mainline, idle TARGET_IDLE_HOURS", () => {
 	/** One repo whose `origin/HEAD` names `origin/main`, as a clone's does. */
 	function mainlineRepo(f: ReapFixture): string {
 		const { repo } = makeRepo(f.home);
@@ -1108,7 +1135,7 @@ describe("D3 — a clean, pushed, unused tree merged into the remote mainline, i
 		expect(describePassRemovals(report)).toContain(path);
 	});
 
-	it("removes a merged tree whose files changed inside IDLE_DAYS but not inside TARGET_IDLE_DAYS", async () => {
+	it("removes a merged tree whose files changed inside IDLE_DAYS but not inside TARGET_IDLE_HOURS", async () => {
 		const f = fixture();
 		const repo = mainlineRepo(f);
 		const path = join(f.subagentBase, "myrepo-d3midfiles0");
@@ -1122,10 +1149,21 @@ describe("D3 — a clean, pushed, unused tree merged into the remote mainline, i
 		expect(existsSync(path)).toBe(false);
 	});
 
-	it("keeps a merged tree idle less than TARGET_IDLE_DAYS", async () => {
+	it("removes a merged tree idle 5 h, a fraction of a day past the window", async () => {
 		const f = fixture();
 		const repo = mainlineRepo(f);
-		const path = tree(f, repo, "d3young0000", TARGET_IDLE_DAYS / 2);
+		const path = tree(f, repo, "d3fiveh0000", hoursAsDays(5));
+
+		const { report } = await reap(f);
+
+		expect(rowFor(report, path)?.state).toBe("removed");
+		expect(existsSync(path)).toBe(false);
+	});
+
+	it("keeps a merged tree idle 3 h, inside the window", async () => {
+		const f = fixture();
+		const repo = mainlineRepo(f);
+		const path = tree(f, repo, "d3threeh000", hoursAsDays(3));
 
 		const { report } = await reap(f);
 
@@ -1134,7 +1172,19 @@ describe("D3 — a clean, pushed, unused tree merged into the remote mainline, i
 		expect(existsSync(join(path, "target"))).toBe(true);
 	});
 
-	it("keeps a merged tree with a file changed inside TARGET_IDLE_DAYS while its git metadata is older", async () => {
+	it("keeps a merged tree idle less than TARGET_IDLE_HOURS", async () => {
+		const f = fixture();
+		const repo = mainlineRepo(f);
+		const path = tree(f, repo, "d3young0000", hoursAsDays(TARGET_IDLE_HOURS / 2));
+
+		const { report } = await reap(f);
+
+		expect(verdictOf(rowFor(report, path))).toBe("kept:active");
+		expect(existsSync(path)).toBe(true);
+		expect(existsSync(join(path, "target"))).toBe(true);
+	});
+
+	it("keeps a merged tree with a file changed inside TARGET_IDLE_HOURS while its git metadata is older", async () => {
 		const f = fixture();
 		const repo = mainlineRepo(f);
 		const path = tree(f, repo, "d3freshfile", 3);
@@ -1234,7 +1284,7 @@ describe("D3 — a clean, pushed, unused tree merged into the remote mainline, i
 		writeFileSync(join(dirty, "untracked.txt"), "work\n");
 		backdate(gitDirOf(dirty), 3);
 		backdate(dirty, 3); // old mtimes: only the clean gate can keep it
-		tree(f, repo, "d3spawn0002", TARGET_IDLE_DAYS / 2);
+		tree(f, repo, "d3spawn0002", hoursAsDays(TARGET_IDLE_HOURS / 2));
 		const unmerged = tree(f, repo, "d3spawn0003", 3);
 		pushUnmerged(unmerged, "d3spawn0003");
 		backdate(gitDirOf(unmerged), 3);

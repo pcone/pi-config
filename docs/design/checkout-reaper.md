@@ -57,7 +57,7 @@ that is not 091's, and the only one that can be (owner 2026-11-09).
 ## Gates
 
 Every gate must hold. A gate that cannot be evaluated is a keep. The probes run
-cheapest first, so a checkout that is younger than `TARGET_IDLE_DAYS` or locked
+cheapest first, so a checkout that is younger than `TARGET_IDLE_HOURS` or locked
 costs no spawn. (A tree short of 7 days runs them to decide whether it is
 merged, or failing that its `target/`, see [Merged trees](#merged-trees) and
 [Idle build output](#idle-build-output).)
@@ -146,9 +146,9 @@ crates inside a pass.
 ## Merged trees
 
 A tree whose work is merged into the remote mainline is removed whole once it has
-been idle `TARGET_IDLE_DAYS` (owner 2026-12-04, `work-orders/WO-disk-cruft.md` § D3,
-"Agree on a"). This supersedes the 7-day idle rule for merged trees; an unmerged
-tree keeps it.
+been idle `TARGET_IDLE_HOURS`, 4 hours (owner 2026-12-07, `work-orders/WO-disk-cruft.md`
+§ D4, superseding § D3's 1 day). This supersedes the 7-day idle rule for merged
+trees; an unmerged tree keeps it.
 
 - **Merged** means the worktree's HEAD is an ancestor of `origin/HEAD`, the remote's
   default branch as last fetched (`MAINLINE_REF`). One spawn per candidate:
@@ -156,7 +156,7 @@ tree keeps it.
   failed run (no `origin/HEAD`; reported in `problems`, the 7-day rule applies) from
   "not merged", which `merge-base --is-ancestor` would answer with one exit status.
 - It runs only after the tree has passed clean, no stash, nothing unpushed and the
-  1-day file idle test, and before the cwd sweep. A tree fully idle for `IDLE_DAYS`
+  4-hour file idle test, and before the cwd sweep. A tree fully idle for `IDLE_DAYS`
   is removed by the old rule and never asked.
 - The gates, the unused sweep and the removal (`removeWorktreeTree`) are the 7-day
   rule's. The removed row carries `mergedInto`, and `/reaper` prints
@@ -170,7 +170,8 @@ tree keeps it.
 A tree short of `IDLE_DAYS` that is not merged keeps its tree and can still lose its
 own `target/` (owner 2026-12-04, `work-orders/WO-disk-cruft.md` § Rulings carried,
 R2). The `target/` goes when every gate above holds, the tree has been idle
-`TARGET_IDLE_DAYS` (1), and no process is inside it:
+`TARGET_IDLE_HOURS` (4; owner 2026-12-07, `work-orders/WO-disk-cruft.md` § D4,
+superseding R2's 1 day), and no process is inside it:
 
 - The age is the same two-part idle test as the removal's, with the shorter
   window: the checkout's own git metadata, then the newest non-ignored file.
@@ -184,7 +185,7 @@ R2). The `target/` goes when every gate above holds, the tree has been idle
 - A tree that fails any gate keeps its `target/`, and its row is the `active` it
   was before: only a tree of `IDLE_DAYS` or more reports the gate that held it.
 - A tree of `IDLE_DAYS` or more whose files changed inside the window stays, and
-  drops its `target/` when those files are older than `TARGET_IDLE_DAYS`.
+  drops its `target/` when those files are older than `TARGET_IDLE_HOURS`.
 - `dryRun` reports `dry-run` and drops nothing.
 
 The 7-day rule for an unmerged tree is unchanged: the tree and its shared-dir
@@ -256,7 +257,7 @@ pass, `dryRun`, nothing removable:
 | the `/proc` sweep: 236 entries, 170 unreadable | 2.5 ms (Debian box, measured 2026-11-27) |
 | `du -csk` of one tree's in-tree `target/` (2.8 GiB) | 76 ms |
 
-A tree idle for `TARGET_IDLE_DAYS` or more costs one `git status` per pass (about
+A tree idle for `TARGET_IDLE_HOURS` or more costs one `git status` per pass (about
 75 ms each, from the 150 ms for two above) and, once it has passed the other gates and
 is not yet idle for `IDLE_DAYS`, one `rev-list` for the mainline test. The oldest-first
 order and the budget below bound the total; trees the budget does not reach are
