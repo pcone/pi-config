@@ -54,6 +54,7 @@ Fixtures under `testdata/chat_turns/`: `sessions/` (the selftest window is
 2026-05-01 to 2026-05-02), `bad-usage/` (one usage object without `cacheRead`),
 `corrupt/` (one unparseable line inside a turn), `lost/` (bad lines before a
 file's first turn, inside a turn in the window, and inside a turn before it),
+`lost-inner/` (two bad lines in one turn, and a non-object line in another),
 `queued/` (two queued entries), `interleaved/` (a human prompt between an entry and its user message), `ambiguous/` (one user
 message holding two entries' ids), `unclaimed/` (one entry no
 message claims), `multi/` (one entry with three events from two senders and
@@ -402,6 +403,7 @@ def selftest():
     A, B = "c0a00001-0000-0000-0000-000000000001", "c0a00002-0000-0000-0000-000000000002"
     C = "c0a00003-0000-0000-0000-000000000003"
     C1 = "c0c00001-0000-0000-0000-000000000001"
+    N1 = "c0n00001-0000-0000-0000-000000000001"
     LOST_IN = "c0l00001-0000-0000-0000-000000000001"   # 2026-05-01, in the selftest window
     LOST_OLD = "c0l00002-0000-0000-0000-000000000002"  # 2026-04-30, before it
 
@@ -601,6 +603,16 @@ def selftest():
     case("R19 a bad line inside a turn makes that turn incomplete and leaves it out of by_kind and turns", r19)
     case("R20 a bad line before a file's first turn counts in lost_outside_turns and in no turn", r20)
     case("R21 an incomplete turn outside the window is not listed; incomplete_turns is in file order", r21)
+
+    def r22():
+        # Two bad lines in one turn count twice; a non-object JSON line inside a turn is a bad line too.
+        doc = build(os.path.join(FIXTURES, "lost-inner"))
+        want = [{"session": N1, "start": "2026-05-01T12:01:00.000Z", "lost_lines": 2},
+                {"session": N1, "start": "2026-05-01T12:05:00.000Z", "lost_lines": 1}]
+        assert doc["incomplete_turns"] == want, doc["incomplete_turns"]
+        assert doc["turns"] == [] and doc["by_kind"]["direct"]["turns"] == 0, doc["by_kind"]["direct"]
+
+    case("R22 two bad lines in one turn give lost_lines 2; a non-object JSON line inside a turn is a bad line", r22)
     if failures:
         print(f"SELFTEST FAILED: {len(failures)} of {len(rows)} rows")
         return 1
