@@ -42,6 +42,12 @@ Slug-only until dispatch. Status: **plan**, 2026-12-04; D4 ruled 2026-12-07. Evi
    - `systemd/reaper.{service,timer}`: hourly, installed by `bin/setup`.
 2. **S2 (pi-config: 4 hours).** `TARGET_IDLE_DAYS` (1) becomes a 4-hour window that both the `target/` drop and the D3 merged removal read. The 7-day rule for unmerged trees is unchanged.
 3. **S3 (pi-config: notes build output).** The pass removes a cargo `target/` under `~/Developer/notes`, found by its `CACHEDIR.TAG`. It needs the newest file 4 hours old or more and no process cwd inside. Nothing else under `notes/` is touched, and the report row names the bytes.
-4. **S4 (agent-chat: act at 80%).** DiskWatch's 80% crossing starts `reaper.service`, re-measures, and DMs the owners of the largest remaining checkouts. Owner mapping: to be designed before dispatch.
+4. **S4 (agent-chat: act at 80%).** When a path rises into `warn` or `critical` (`apps/chatd/disk.ts` `observe`), chatd does the following after the `#ops` post:
+   - **Clean:** runs one reaper pass (`systemctl --user start reaper.service`, which waits for the oneshot; a configured timeout), then re-reads the path's usage.
+   - **Measure:** sizes the entries of `~/Developer/wt`, `~/Developer/wt/subagents` and `~/Developer/notes` with one batched `du -xsk`, and keeps the 8 largest at 1 GiB or more.
+   - **Attribute:** an entry belongs to the registered peer whose `cwd` is the entry or lies inside it. Failing that, for a worktree, it belongs to the peer whose `cwd` is the worktree's main clone, read from the `gitdir` its `.git` file names. Anything else is unowned.
+   - **Tell:** DMs each owning peer its entries with sizes, asking it to remove what is finished. Then one DM to the owner: the level, what the pass freed, the list with each entry's peer or "unowned", and who was asked.
+   - **Seams:** the paths, the unit name and the commands are config or `core.deps` seams, so tests run with no systemd and no real tree. A failed step is reported in the owner DM, not swallowed.
+   - Recorder's reading (vps-setup): the owner DM is added to "DMs whoever owns the largest remaining checkouts" because the `warn` post to `#ops` mentions nobody, so a seat-only message would leave him unaware.
 5. **S5 (agent-chat: one lock).** agent-chat's `apps/headless-run/lock.ts` is replaced by an import of pi-config `extensions/lib/run-lock.ts`, which S1 moved there. Carries S1's copy.
 6. **S6 (pi-config: subagent trees in the hourly pass).** `bin/reap` runs as no session, so 027's reap adopts no finished subagent tree. Those trees still go only at their parent's next session start. Design before dispatch: whether D3's merged-and-idle gates may judge a meta-named tree whose owner process is gone.
