@@ -1,0 +1,7 @@
+{"type":"session","id":"h-b1","timestamp":"2026-05-01T13:00:00.000Z"}
+{"type":"custom","customType":"chat-injection","id":"ci-b1","timestamp":"2026-05-01T13:01:00.000Z","data":{"events":[{"id":"ev-b1","from":"owner","room":"owner","kind":"direct","dm":true}],"delivery":"direct"},"parentId":"h-l1"}
+{"type":"message","id":"u-b1","timestamp":"2026-05-01T13:01:00.000Z","message":{"role":"user","content":[{"type":"text","text":"[owner, ev-b1] first"}]},"parentId":"ci-b1"}
+{"type":"message","id":"ab1","timestamp":"2026-05-01T13:01:05.000Z","message":{"role":"assistant","content":[{"type":"toolCall","id":"c1","name":"chat_send","arguments":{}}],"usage":{"input":100,"output":10,"cacheRead":1000,"cacheWrite":0,"totalTokens":1110,"cost":{"total":0}},"stopReason":"toolUse"},"parentId":"u-b1"}
+{"type":"custom","customType":"chat-inj
+{"type":"message","id":"u-b2","timestamp":"2026-05-01T13:05:00.000Z","message":{"role":"user","content":[{"type":"text","text":"[owner, ev-b2] second"}]},"parentId":"ci-b2"}
+{"type":"message","id":"ab2","timestamp":"2026-05-01T13:05:05.000Z","message":{"role":"assistant","content":[{"type":"text","text":"ok"}],"usage":{"input":7,"output":3,"cacheRead":40,"cacheWrite":0,"totalTokens":50,"cost":{"total":0}},"stopReason":"stop"},"parentId":"u-b2"}

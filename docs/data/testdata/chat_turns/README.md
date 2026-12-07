@@ -1,13 +1,16 @@
 # chat_turns selftest fixtures
 
 `python3 docs/data/chat_turns.py --selftest` runs `build()` over these directories and
-checks rows R6 to R18 (R11b is a corrupt line; R12 to R15 and R18 use their own fixture dirs; R16 and R17 read `sessions/`). `bun test tests/session-log.test.ts` runs the selftest. No network.
+checks rows R6 to R22 (R11b is a corrupt line; R12 to R15, R18, R19 to R21 and R22 use their own fixture dirs; R16 and R17 read `sessions/`). `bun test tests/session-log.test.ts` runs the selftest. No network.
 
 | dir | row | pins |
 |---|---|---|
 | `sessions/` | R6 to R10, R16, R17 | Read with the window 2026-05-01 to 2026-05-02. Three files, eight turns, six of them in the window (below). |
 | `bad-usage/` | R11 | An assistant usage object without `cacheRead` is an error naming the key. |
-| `corrupt/` | R11b | One unparseable line is an error naming the count. |
+| `corrupt/` | R11b | One unparseable line after a turn's user message: that turn is in `incomplete_turns` with `lost_lines` 1. |
+| `lost-inner/` | R22 | One turn with two unparseable lines (`lost_lines` 2), then a turn with a `[1,2]` line after its user message (`lost_lines` 3: its own line and the two it carries). Built with no window. |
+| `lost/` | R19 to R21 | `2026-05-01T10`: an unparseable line before the first turn, then that turn with an unparseable line after its assistant message (`lost_lines` 2), then a `thread` turn that carries the line (`lost_lines` 1), then a complete `thread` turn (1 request, 7 input, 40 cache read, 3 output). `2026-05-01T11`: a header and an unparseable line, no turn (`lost_outside_turns` 1). `2026-04-30`: a turn with lost lines, outside the window. |
+| `lost-between/` | R23 | A complete turn, then the next turn's chat injection unparseable: both turns are incomplete, and no turn counts as kind none. |
 | `golden.json` | R11 | `build()` over `sessions/` in the window. |
 | `queued/` | R12 | Two queued entries, an assistant message, then their user messages: each claims its own message by event id, and the message between stays in the running turn. |
 | `interleaved/` | R13 | A human prompt between an entry and its user message is kind `none`; the entry's turn starts at its own message. |

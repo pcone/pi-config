@@ -170,6 +170,8 @@
    "thread": 0
   }
  },
+ "incomplete_turns": [],
+ "lost_outside_turns": 0,
  "owner_messages": [
   {
    "session": "c0a00001-0000-0000-0000-000000000001",
