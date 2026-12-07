@@ -201,8 +201,9 @@ UNIT_DIR=
 
 # install_unit <template> <enable|write-only>
 # Writes the template into the unit directory under its own name, with @REPO@
-# filled in. `enable` also reloads systemd and enables the unit, which makes the
-# reload see every unit written before it; `write-only` never calls systemctl.
+# filled in. `enable` also reloads systemd, then enables and starts the unit: the
+# reload sees every unit written before it, and a timer installed into a running
+# session fires without waiting for the next login. `write-only` never calls systemctl.
 install_unit() {
   local template="$1" mode="$2" name
   name="$(basename "$template")"
@@ -215,8 +216,8 @@ install_unit() {
     echo "$name: written to $UNIT_DIR (SYSTEMD_USER_DIR set: not enabled)"
   elif command -v systemctl >/dev/null 2>&1; then
     systemctl --user daemon-reload || fail "systemctl --user daemon-reload failed"
-    systemctl --user enable "$name" || fail "systemctl --user enable $name failed"
-    echo "$name: installed and enabled in $UNIT_DIR"
+    systemctl --user enable --now "$name" || fail "systemctl --user enable --now $name failed"
+    echo "$name: installed, enabled and started in $UNIT_DIR"
   else
     echo "$name: written to $UNIT_DIR; no systemctl here, so it is not enabled"
   fi
