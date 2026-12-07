@@ -8,10 +8,11 @@
  * Run: bun test tests/reap-pass.test.ts
  */
 import { afterEach, describe, expect, it, setDefaultTimeout } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { _testSetReaperHome } from "../extensions/lib/checkout-reaper.ts";
+import { reapUsageFile } from "../extensions/lib/reap-usage.ts";
 import { acquireLock } from "../extensions/lib/run-lock.ts";
 import { PI_SUBAGENT_META_DIR_ENV } from "../extensions/lib/subagent-state.ts";
 import { REAP_SKIPPED_LINE, reapLockFile, runReapPass } from "../extensions/subagent-async/reap-pass.ts";
@@ -32,6 +33,8 @@ afterEach(() => {
 	for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 const reportOf = (home: string): string => join(home, "Developer", "wt", ".reaper-report.json");
+const usageLines = (home: string): string[] =>
+	readFileSync(reapUsageFile(home), "utf8").split("\n").filter((line) => line !== "");
 const linuxOnly = it.skipIf(!existsSync("/proc/self/stat"));
 
 describe("runReapPass lock", () => {
@@ -141,6 +144,26 @@ describe("bin/reap", () => {
 		expect(existsSync(reportOf(home))).toBe(true);
 	});
 
+	it("appends one disk-use line to reap-usage.tsv", () => {
+		const home = tempHome();
+		run(home);
+		expect(usageLines(home)).toHaveLength(1);
+	});
+
+	it("exits 1 and names the usage file when it cannot be written", () => {
+		const home = tempHome();
+		mkdirSync(reapUsageFile(home), { recursive: true }); // a directory where the file goes: rename fails
+		const registry = mkdtempSync(join(tmpdir(), "reap-bin-meta-"));
+		dirs.push(registry);
+		const p = Bun.spawnSync(["bun", join(import.meta.dir, "..", "bin", "reap")], {
+			env: { ...childEnv(), HOME: home, [PI_SUBAGENT_META_DIR_ENV]: registry },
+			stdout: "pipe",
+			stderr: "pipe",
+		});
+		expect(p.exitCode).toBe(1);
+		expect(p.stderr.toString()).toContain(reapUsageFile(home));
+	});
+
 	it("prints what it removed", () => {
 		const home = tempHome();
 		const { repo } = makeRepo(home);
@@ -160,6 +183,7 @@ describe("bin/reap", () => {
 		try {
 			expect(run(home)).toEqual({ code: 0, out: REAP_SKIPPED_LINE });
 			expect(existsSync(reportOf(home))).toBe(false);
+			expect(usageLines(home)).toHaveLength(1);
 		} finally {
 			held();
 		}

@@ -33,6 +33,14 @@ like any other checkout.
 The report file is written on every pass, empty or not, so "nothing held" is
 distinguishable from a report nobody wrote.
 
+`bin/reap` then appends one disk-use line to `~/.cache/pi-config/reap-usage.tsv`
+(`extensions/lib/reap-usage.ts`), whether the pass ran or the lock skipped it (owner
+2026-12-07, `work-orders/WO-disk-cruft.md` § D4 S7). The line is
+`<ISO time>\t<used KiB>\t<size KiB>`, tab-separated, one per hour. The time is UTC `toISOString()`. The values are
+`statfs` of `~/Developer`: used = (blocks − bfree) × bsize, size = used + bavail × bsize,
+rounded up to KiB. Lines older than 30 days are dropped on each write. A session-start
+pass writes no line. A statfs or write failure prints `reap: …` and exits 1.
+
 ## Kinds
 
 | kind | shape | removed by |
