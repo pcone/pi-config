@@ -57,6 +57,8 @@ Owner questions on what the bug-triage seat takes next. The item table is the li
 
 **Answer** 2026-12-08: mid-run steering is not worth having; mail that arrives while the run is under way stays unacked and comes to that peer's next registration (`$GmKtODyEo8kdp-RYqSAx8WkX1_dXKOEORvRldjtRfBQ`, "Yeah that sounds good", with a request to sanity-check the flow). Mail waiting at the start still goes in, as BT2 ruled. The recorder's correction: the rule as first put to him ("deliver everything when idle") would re-break #19, because the pre-run idle window is where a delivery starts a competing turn. The landed predicate is therefore: a `nextTurn` group is delivered only while idle (it rides `_prepareRun`), every other group only in the release pass at `agent_start`, and nothing while the run is under way.
 
+Recorder's reading, 2026-12-08, on the settle window round 2b found: `agent_settled` fires with `busy` false while the process is about to exit, so an `!busy` arm alone admits a `nextTurn` push at the settle boundary — queued for a run that never comes, then acked. That is the case BT3 ruled out ("stays unacked and replays"), so a `nextTurn` push is delivered only before the session's first run has started and never after it (`!busy && !ranOnce`). Not a new choice: it is the ruling applied to the last window the process has.
+
 ## BT1
 
 **Question** Two known bugs are unfixed and either could be the next fix: one can run another checkout's build output, the other can end a chat wait on the wrong message. Which comes first?
