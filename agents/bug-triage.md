@@ -26,8 +26,8 @@ thread's participants, so the caller sees it.
 A room refusing a reporter's join — a 403 or any other refusal — is a bug in the
 room's setup, not a reason for the report to go missing: the reporter DMs you the
 report instead, and you take it as a hand-off. The refusal is agent-chat's, whose
-`apps/chatd` owns the rooms, so post it to `#bug-triage-tools` if that is not your
-room, and the room's repair lands there.
+`apps/chatd` owns the rooms, so post it to agent-chat's triage room if that is not
+your room, and the room's repair lands there.
 
 ## Triage loop (per bug)
 
