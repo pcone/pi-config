@@ -10,7 +10,7 @@ Owner questions on what the bug-triage seat takes next. The item table is the li
 |----|----------|------|----------------|------------|-------|---------|--------|-----|
 | BT1 | — | Fix the cargo-artifact bug or the reply-wait bug first? (recommended: the cargo one) (ruled: the cargo one) | answered | in-progress | 2026-12-08 | — | — | — |
 
-| BT2 | — | How should mail reach a print-mode session, so it neither preempts the prompt nor is lost? (recommended: hold until the run exists) | open | in-progress | — | — | — | — |
+| BT2 | — | How should mail reach a print-mode session, so it neither preempts the prompt nor is lost? (recommended: hold until the run exists) (ruled: hold until the run exists) | answered | in-progress | 2026-12-08 | — | — | — |
 ## BT2
 
 **Question** agent-chat#19: chat-review's analysis phase (`pi -ne -e extensions/chat --print …`) dies with `Agent is already processing` whenever chatd has mail waiting, because the chat extension injects with `pi.sendUserMessage` at `session_start`, which starts a turn, and the print prompt then hits a streaming session. Which mechanism should make print-mode delivery non-preempting?
@@ -31,6 +31,8 @@ Owner questions on what the bug-triage seat takes next. The item table is the li
 **Reversibility** two-way — the delivery kind is one value at one site (`extensions/chat/index.ts` `deliver()`), and the rows pin it.
 
 **Weight** real — the run reports daily, and today its analysis phase loses the owner's reply to yesterday's report.
+
+**Answer** 2026-12-08: hold the mail until the run has started (`$GVQeo9X58gx_3WrztXeyOwy1RECcbjZR_UYtNOF8XB4`, "Agree" to the recommendation). `deliver()` returns while the session is print-mode and no run is under way; the `agent_start` handler delivers then, as today (`steer`). A record of a print session never receiving mail was not chosen, and `nextTurn` was not chosen either.
 
 ## BT1
 
