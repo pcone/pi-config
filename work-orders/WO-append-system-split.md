@@ -2,7 +2,7 @@
 
 **Ruling** (owner 2026-12-08, `$aWFy8Zx2HP9W6xZbZV4PO2kGVPke42ZH-g9z29mfTgQ`: "Yeah agree on all three", to vps-setup's proposal `(a) split by who needs it, (b) a wording trim pass, (c) a size ceiling`).
 
-**Holding now:** stage 1 done on branch append-split; stages 2–3 open.
+**Holding now:** stage 1 landed; stage 2 trim on branch append-trim took 1.0% (38,347 → 37,955 bytes), not the expected 15–20%: the files already meet the house style, and further cuts would drop why-sentences or examples. Stage 3 open.
 
 ## Why
 
