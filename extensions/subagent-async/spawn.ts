@@ -153,7 +153,7 @@ export async function spawnSubagent(
 	}
 	const appendSystemPrompts = appendSystemPromptsFor(agent.name, {
 		global: globalAppendPath,
-		orchestrate: orchestrateAppendPath(),
+		orchestrate: agent.name === "orchestrator" ? orchestrateAppendPath() : undefined,
 		body: tmpPath ?? undefined,
 	});
 
