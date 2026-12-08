@@ -6,11 +6,11 @@
  */
 import { type ClassName, OPENING_LOOKBACK_MS, WINDOW_PERCENT } from "./config.ts";
 import { type Anchor, type AnchorRead, readAnchorHistory, type UnarmedWhy } from "./anchor.ts";
-import { admit, dayAllowance, daysLeft, periodDays, type PaceState, utcDay, utcDayStart, type Verdict, windowPercent, windowResetsAt } from "./pace.ts";
+import { admit, dayAllowance, daysLeft, paceDayStart, periodDays, type PaceState, utcDay, type Verdict, windowPercent, windowResetsAt } from "./pace.ts";
 import { type DayOpen, openDay, peekDay, readLift } from "./state.ts";
 
 export type Pace =
-	| { armed: true; anchor: Anchor; state: PaceState; day: DayOpen }
+	| { armed: true; anchor: Anchor; state: PaceState; day: DayOpen; dayStart: number }
 	| { armed: false; why: UnarmedWhy };
 
 /**
@@ -42,7 +42,7 @@ export function composePace(dir: string, now: number, read: AnchorRead, peek = f
 	const renewal = windowResetsAt("monthly", anchor);
 	// A reading from before the renewal says nothing of the new period; the next refresh does.
 	if (now >= renewal) return { armed: false, why: "reading predates the renewal" };
-	const dayStart = utcDayStart(now);
+	const dayStart = paceDayStart(now, renewal);
 	const monthly = windowPercent("monthly", anchor, now);
 	const opening = (): DayOpen => {
 		const openPercent = openingPercent(readAnchorHistory(dir), dayStart, renewal, anchor);
@@ -62,7 +62,7 @@ export function composePace(dir: string, now: number, read: AnchorRead, peek = f
 		usedWeekly: windowPercent("weekly", anchor, now),
 		liftedUntil: readLift(dir)?.until,
 	};
-	return { armed: true, anchor, state, day };
+	return { armed: true, anchor, state, day, dayStart };
 }
 
 export type ArmedPace = Extract<Pace, { armed: true }>;

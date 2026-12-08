@@ -5,7 +5,7 @@
  */
 import { CLASSES, HOLD_POLL_MS, RELEASE_SPREAD_MS, type ClassName } from "./config.ts";
 import { type ArmedPace, type Gate, gateFor, type Pace } from "./compose.ts";
-import { DAY_MS, limitsFor, utcDayStart, windowResetsAt } from "./pace.ts";
+import { DAY_MS, limitsFor, windowResetsAt } from "./pace.ts";
 
 export interface HoldIo {
 	now(): number;
@@ -81,7 +81,7 @@ function reason(t: HoldTick): { what: string; resumes: string } {
 	const limit = limitsFor(t.cls, state.allowance);
 	switch (t.why) {
 		case "day":
-			return { what: `day ${state.todayUse}% (whole steps) of ${limit.day.toFixed(1)}%`, resumes: hhmm(utcDayStart(t.now) + DAY_MS) };
+			return { what: `day ${state.todayUse}% (whole steps) of ${limit.day.toFixed(1)}%`, resumes: hhmm(t.pace.dayStart + DAY_MS) };
 		case "rolling":
 			return { what: `5h ${state.usedRolling}% of ${limit.rolling}%`, resumes: hhmm(windowResetsAt("rolling", anchor)) };
 		case "weekly":

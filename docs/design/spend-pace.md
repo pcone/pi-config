@@ -51,7 +51,7 @@ Known limit: a live process that reuses a dead holder's pid keeps the lock, beca
 
 **Rule.** A window's use at `now` is the endpoint's percent while the window runs. Once `now` reaches the window's reset the reading predates it and the use is 0. For the monthly window a reset means a new period, and the pace is unarmed (`reading predates the renewal`) until the next reading.
 
-**Rule.** The day's opening record is written once per UTC day and billing period, at the first evaluation (`day-open/<day>-<renewal ms>.json`). The opening percent is the monthly percent of the last stored reading in the hour before the day began (`OPENING_LOOKBACK_MS`), else of the first reading after it, else of the current reading. Only readings of the same period count. Today's use is the monthly percent now less the opening percent.
+**Rule.** The pace day starts at the monthly renewal's time of day, so the period is whole pace days and the day roll is our own subscription instant (`paceDayStart`). The day's opening record is written once per pace day and billing period, at the first evaluation (`day-open/<day>-<renewal ms>.json`). The opening percent is the monthly percent of the last stored reading in the hour before the day began (`OPENING_LOOKBACK_MS`), else of the first reading after it, else of the current reading. Only readings of the same period count. Today's use is the monthly percent now less the opening percent.
 
 **Rule.** The day's allowance, in percent of the month, is:
 
@@ -139,7 +139,7 @@ A lift ends at its `until`: the gate compares it, and the file may stay. A lift 
 
 **Rule.** The ratios compare each plan's use with the share of its period gone:
 
-- pi: `share = todayUse / allowance`, `piRatio = share / max(dayElapsed, 0.05)`, where `dayElapsed` is the fraction of the UTC day gone. An allowance of 0 gives `piRatio = ∞`.
+- pi: `share = todayUse / allowance`, `piRatio = share / max(dayElapsed, 0.05)`, where `dayElapsed` is the fraction of the pace day gone. An allowance of 0 gives `piRatio = ∞`.
 - Claude: `weekUse = seven_day.used_percentage / 100`, `claudeRatio = weekUse / max(weekElapsed, 0.05)`, where `weekElapsed` is the fraction of `resets_at − 7d … resets_at` gone.
 
 **Rule.** The lean is the first of these that holds, with `BAND = 0.15` and the 5-hour stop at 80 (`config.ts`):

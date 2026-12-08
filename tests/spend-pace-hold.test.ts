@@ -21,7 +21,7 @@ import {
 	type HoldIo,
 	openDay,
 	touchEpisode,
-	utcDayStart,
+	paceDayStart,
 	writeAnchor,
 	writeLift,
 } from "../extensions/lib/spend-pace/index.ts";
@@ -116,13 +116,14 @@ async function scene(opts: {
 	noKey?: boolean;
 	listen?: boolean;
 	usagePayload?: () => unknown;
+	renewal?: number;
 }): Promise<Scene> {
 	const dir = tempDir("spend-pace-hold-");
 	const restoreDir = setEnvForRow("SPEND_PACE_DIR", dir);
 	const restoreDepth = setEnvForRow("PI_SUBAGENT_DEPTH", opts.depth);
 	const base = opts.start ?? Date.now();
 	const clock = fakeIo(base);
-	const renewal = base + 10 * DAY;
+	const renewal = opts.renewal ?? base + 10 * DAY;
 	const reading = (p: { monthly: number; rolling?: number; weekly?: number }) =>
 		writeAnchor(dir, {
 			at: clock.now(),
@@ -132,7 +133,7 @@ async function scene(opts: {
 		});
 	if (opts.seed !== false) {
 		reading({ monthly: opts.monthly ?? OPEN, rolling: opts.rolling, weekly: opts.weekly });
-		openDay(dir, dayKey(utcDayStart(base), renewal), () => ({ openPercent: OPEN, allowance: 4 }));
+		openDay(dir, dayKey(paceDayStart(base, renewal), renewal), () => ({ openPercent: OPEN, allowance: 4 }));
 	}
 	(globalThis as Record<string, unknown>)[HOLD_IO_KEY] = clock.io;
 	const [provider, model] = opts.provider ?? [GO, GO_MODEL];
@@ -364,13 +365,13 @@ describe("S3 the hold waits, and releases", () => {
 		}
 	});
 
-	row("the UTC day rolling over opens a new day and releases the hold", async () => {
-		const midnight = utcDayStart(Date.now()) + DAY;
-		const s = await scene({ start: midnight - 3_000, monthly: OPEN + 5 });
+	row("the pace day rolling over at 21:19 UTC opens a new day and releases the hold", async () => {
+		const rollover = Date.parse("2026-12-05T21:19:00Z");
+		const s = await scene({ start: rollover - 3_000, renewal: Date.parse("2026-12-16T21:19:00Z"), monthly: OPEN + 5 });
 		try {
 			const run = s.h.session.prompt("go", { source: "rpc" });
 			await s.clock.asleep();
-			// the reading is unchanged at 55 percent; the next tick is past midnight
+			// the reading is unchanged at 55 percent; the next tick is past the roll
 			await s.clock.tick();
 			expect(await s.clock.asleep()).toBe(15_000);
 			await s.clock.tick();
@@ -532,6 +533,22 @@ describe("S3 a fault in the gate admits the request and says so once", () => {
 });
 
 describe("S3 what a held session shows", () => {
+	row("a day hold says it resumes at 21:19 UTC, the next pace day", async () => {
+		const s = await scene({ start: Date.parse("2026-12-04T10:00:00Z"), renewal: Date.parse("2026-12-16T21:19:00Z"), monthly: OPEN + 5 });
+		try {
+			const run = s.h.session.prompt("go", { source: "rpc" });
+			await s.clock.tick();
+			const [held] = statusTexts(s.h).filter((t): t is string => typeof t === "string");
+			expect(held).toContain("resumes ~21:19 UTC ·");
+			s.reading({ monthly: OPEN });
+			await s.clock.tick();
+			await s.clock.tick();
+			await run;
+		} finally {
+			await s.end();
+		}
+	});
+
 	row("every tick sets the hold's status to a different held text, with the reason and the command that lifts", async () => {
 		const s = await scene({ monthly: OPEN + 5 });
 		try {

@@ -20,6 +20,16 @@ export function utcDayStart(ms: number): number {
 	return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
 }
 
+/**
+ * The start of the pace day that contains `ms`: the latest instant <= ms that is a whole number
+ * of days before `renewalMs`. The pace day starts at the renewal's time of day, so the period is
+ * whole pace days and the day roll falls at our own subscription instant, not a shared midnight
+ * (owner 2026-12-08).
+ */
+export function paceDayStart(ms: number, renewalMs: number): number {
+	return renewalMs - Math.ceil((renewalMs - ms) / DAY_MS) * DAY_MS;
+}
+
 /** The renewal instant one calendar month earlier, clamped to that month's last day. */
 export function periodStart(resetsAtMs: number): number {
 	const r = new Date(resetsAtMs);
@@ -42,9 +52,12 @@ export function periodDays(resetsAtMs: number): number {
 	return Math.round((resetsAtMs - periodStart(resetsAtMs)) / DAY_MS);
 }
 
-/** Days left in the period, today included. */
+/**
+ * Pace days left in the period, today included. Exact: the pace day and the renewal are both
+ * whole days apart, so the division has no remainder.
+ */
 export function daysLeft(now: number, resetsAtMs: number): number {
-	return Math.ceil((resetsAtMs - utcDayStart(now)) / DAY_MS);
+	return Math.round((resetsAtMs - paceDayStart(now, resetsAtMs)) / DAY_MS);
 }
 
 export interface AllowanceInput {
