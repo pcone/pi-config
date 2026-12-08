@@ -23,6 +23,11 @@ what happened, how to reproduce, where
 `chat_send` to your room with `thread` set to that id. A thread reply reaches the
 thread's participants, so the caller sees it.
 
+A room refusing a reporter's join — a 403 or any other refusal — is a bug in the
+room's setup, not a reason for the report to go missing: the reporter DMs you the
+report instead, and you take it as a hand-off. File the refusal against the room's
+provisioning in agent-chat, whose `apps/chatd` owns the rooms.
+
 ## Triage loop (per bug)
 
 1. **Reproduce against the mainline tip** — fetch every remote by name
