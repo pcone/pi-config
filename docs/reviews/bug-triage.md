@@ -11,7 +11,7 @@ Owner questions on what the bug-triage seat takes next. The item table is the li
 | BT1 | — | Fix the cargo-artifact bug or the reply-wait bug first? (recommended: the cargo one) (ruled: the cargo one) | answered | in-progress | 2026-12-08 | — | — | — |
 
 | BT2 | — | How should mail reach a print-mode session, so it neither preempts the prompt nor is lost? (recommended: hold until the run exists) (ruled: hold until the run exists) | answered | in-progress | 2026-12-08 | — | — | — |
-| BT3 | — | In a one-turn print session, may every delivery kind go in as `steer`, and a mid-run `nextTurn` be left unacked to replay? (recommended: yes) | open | blocked | — | — | — | — |
+| BT3 | — | In a one-turn print session, may every delivery kind go in as `steer`, and a mid-run `nextTurn` be left unacked to replay? (recommended: yes) (ruled: no steering mid-run; mid-run mail replays) | answered | in-progress | 2026-12-08 | — | — | — |
 ## BT2
 
 **Question** agent-chat#19: chat-review's analysis phase (`pi -ne -e extensions/chat --print …`) dies with `Agent is already processing` whenever chatd has mail waiting, because the chat extension injects with `pi.sendUserMessage` at `session_start`, which starts a turn, and the print prompt then hits a streaming session. Which mechanism should make print-mode delivery non-preempting?
@@ -54,6 +54,8 @@ Owner questions on what the bug-triage seat takes next. The item table is the li
 **Reversibility** two-way — one predicate in `deliver()`, rows either way.
 
 **Weight** real — the analysis phase is the only print-mode client, and its whole job is reading what it missed.
+
+**Answer** 2026-12-08: mid-run steering is not worth having; mail that arrives while the run is under way stays unacked and comes to that peer's next registration (`$GmKtODyEo8kdp-RYqSAx8WkX1_dXKOEORvRldjtRfBQ`, "Yeah that sounds good", with a request to sanity-check the flow). Mail waiting at the start still goes in, as BT2 ruled. The recorder's correction: the rule as first put to him ("deliver everything when idle") would re-break #19, because the pre-run idle window is where a delivery starts a competing turn. The landed predicate is therefore: a `nextTurn` group is delivered only while idle (it rides `_prepareRun`), every other group only in the release pass at `agent_start`, and nothing while the run is under way.
 
 ## BT1
 
