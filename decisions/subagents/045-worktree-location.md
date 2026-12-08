@@ -68,7 +68,7 @@ the repo name from the path.
   shared one. Asked with options (a) a separate dir for test and gate runs
   (recommended), (b) a per-worktree dir for everything, (c) one dir per commit.
   Scott: "Agree on recommended for 18 and 27". Carried by
-  `work-orders/WO-cargo-test-target.md`.*
+  `work-orders/WO-2026-113-test-runs-own-target-dir.md`.*
 - The first build in a clone after this change is still cold; the shared dir
   warms on the first build and then serves every worktree of that clone.
 - `~/.cache/cargo-target/` grows to the size of a full build per clone, and is
