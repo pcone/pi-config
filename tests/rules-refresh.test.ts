@@ -106,7 +106,7 @@ describe("manual paths", () => {
 		expect(await readThrough(handlers, target())).toContain("RESTORED");
 	});
 
-	it("/rules reports current line counts and cap markers", async () => {
+	it("/rules shows the fresh line count with no cap marker", async () => {
 		writeRule("a", "short");
 		const { handlers, commands } = createStub();
 		await sessionStart(handlers);
@@ -114,26 +114,28 @@ describe("manual paths", () => {
 		writeRule("a", "x\n".repeat(160));
 		await commands.get("rules").handler("", ctx());
 
-		expect(notices.join("; ")).toContain("near cap");
-		// Fresh count, not the snapshot's single-line body.
-		expect(notices.join("; ")).toMatch(/\d{3} lines \(near cap\)/);
+		// Fresh count, not the snapshot's single-line body; the suffix is empty.
+		const out = notices.join("; ");
+		const count = out.match(/(\d+) lines\)/);
+		expect(count).not.toBeNull();
+		expect(Number(count![1])).toBeGreaterThan(150);
+		expect(out).not.toContain("near cap");
 	});
 
-	it("/rules marks a rule truncated past the cap, with its true line count", async () => {
+	it("/rules shows a 260-line rule's true line count with no marker", async () => {
 		writeRule("a", "short");
 		const { handlers, commands } = createStub();
 		await sessionStart(handlers);
 
-		// Past MAX_RULE_LINES: the marker must be reachable and the count must be
-		// the file's real size, not the clamp.
+		// Loads whole, so the listing shows the file's real size with no marker.
 		writeRule("a", "x\n".repeat(260));
 		await commands.get("rules").handler("", ctx());
 
 		const out = notices.join("; ");
-		const marker = out.match(/(\d+) lines \(truncated\)/);
-		expect(marker).not.toBeNull();
-		// The real file size, not the cap the body was truncated to (200).
-		expect(Number(marker![1])).toBeGreaterThan(200);
+		const count = out.match(/(\d+) lines\)/);
+		expect(count).not.toBeNull();
+		expect(Number(count![1])).toBeGreaterThan(260);
+		expect(out).not.toContain("truncated");
 		expect(out).not.toContain("near cap");
 	});
 
