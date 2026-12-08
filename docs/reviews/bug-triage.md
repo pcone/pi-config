@@ -8,7 +8,7 @@ Owner questions on what the bug-triage seat takes next. The item table is the li
 
 | id | priority | item | question-state | impl-state | ruled | revisit | asked-by | group |
 |----|----------|------|----------------|------------|-------|---------|--------|-----|
-| BT1 | soon | Fix the cargo-artifact bug or the reply-wait bug first? (recommended: the cargo one) | open | not-started | — | — | bug-triage-tools | — |
+| BT1 | — | Fix the cargo-artifact bug or the reply-wait bug first? (recommended: the cargo one) (ruled: the cargo one) | answered | in-progress | 2026-12-08 | — | — | — |
 
 ## BT1
 
