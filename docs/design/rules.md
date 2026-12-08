@@ -78,7 +78,7 @@ Unknown fields are ignored. Two known foreign fields are recognized only to emit
 
 ### `allow-large` escape hatch
 
-Rules load whole: the extension never truncates a rule body. A rule over 200 lines fails the repo's suite unless it opts out. To let a rule exceed 200 lines, put the directive `<!-- allow-large -->` as the first non-empty line of the body, immediately after the closing `---` of the frontmatter:
+Rules load whole: the extension never truncates a rule body. A rule over 200 lines fails the repo's suite unless it opts out (owner 2026-12-08, `$EuvtJaMA19C7jXIpDQwE2K-CpIe3ccQdzK-1qKkm5Sw`: "Yeah sounds good", to vps-setup's proposal that pi load a rule whole and each repo's suite fail a rule past 200 lines without allow-large). To let a rule exceed 200 lines, put the directive `<!-- allow-large -->` as the first non-empty line of the body, immediately after the closing `---` of the frontmatter:
 
 ```markdown
 ---
