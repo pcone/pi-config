@@ -21,11 +21,9 @@ import picomatch from "picomatch";
 
 const STARTUP_SUMMARY_EVENT = "pi-config:startup-summary-item";
 
-// Rules inject on first touch of a matching path; the caps keep one rule from crowding out the
-// task. Warn at WARN so the squeeze is visible while writing, truncate at MAX so a rule that grew
-// unchecked still loads. Prefer trimming to `<!-- allow-large -->`, which lifts both.
-const WARN_RULE_LINES = 150;
-const MAX_RULE_LINES = 200;
+// Rules load whole. The size limit is checked at write time by ruleSizeProblems, not at load.
+// Design: docs/design/rules.md § allow-large escape hatch.
+export const MAX_RULE_LINES = 200;
 
 // ---------------------------------------------------------------------------
 // Types
@@ -40,8 +38,6 @@ interface Rule {
   disableModelInvocation: boolean;
   body: string;
   lineCount: number;
-  /** Body was longer than the cap and got truncated (allow-large not set). */
-  truncated: boolean;
   allowLarge: boolean;
 }
 
@@ -173,34 +169,7 @@ export function loadRule(filePath: string, warnings: string[]): Rule | null {
 
     const bodyLines = body.split("\n");
     const firstNonEmpty = bodyLines.find((l) => l.trim());
-    const allowLarge =
-      firstNonEmpty?.trim() === "<!-- allow-large -->";
-
-    let effectiveBody = body;
-    // Full line count before any truncation: what /rules reports, so a
-    // truncated rule shows its real size and the (truncated) marker is
-    // reachable (lineCount used to be clamped to the cap, hiding both).
-    const totalLineCount = bodyLines.length;
-    let truncated = false;
-
-    if (
-      !allowLarge &&
-      totalLineCount > WARN_RULE_LINES &&
-      totalLineCount <= MAX_RULE_LINES
-    ) {
-      warnings.push(
-        `Rule "${path.basename(filePath, ".md")}" is ${totalLineCount} lines; trim it before ${MAX_RULE_LINES}`,
-      );
-    }
-
-    if (totalLineCount > MAX_RULE_LINES && !allowLarge) {
-      warnings.push(
-        `Rule "${path.basename(filePath, ".md")}" (${totalLineCount} lines) truncated to ${MAX_RULE_LINES}. Add <!-- allow-large --> to override.`,
-      );
-      effectiveBody = bodyLines.slice(0, MAX_RULE_LINES).join("\n");
-      effectiveBody += `\n\n...(content truncated at ${MAX_RULE_LINES} lines; full rule is ${totalLineCount} lines. Read the file directly to see the full rule.)`;
-      truncated = true;
-    }
+    const allowLarge = firstNonEmpty?.trim() === "<!-- allow-large -->";
 
     const name = path.basename(filePath, ".md");
 
@@ -240,15 +209,31 @@ export function loadRule(filePath: string, warnings: string[]): Rule | null {
       paths: fm?.paths,
       description,
       disableModelInvocation,
-      body: effectiveBody,
-      lineCount: totalLineCount,
-      truncated,
+      body,
+      lineCount: bodyLines.length,
       allowLarge,
     };
   } catch (err) {
     warnings.push(`Error loading rule from ${filePath}: ${err}`);
     return null;
   }
+}
+
+/**
+ * Write-time size check: one message per rule in `dir` over MAX_RULE_LINES without
+ * `<!-- allow-large -->`. Counts through loadRule, so it matches the count `/rules` shows.
+ */
+export function ruleSizeProblems(dir: string): string[] {
+  const problems: string[] = [];
+  for (const filePath of findMarkdownFiles(dir)) {
+    const rule = loadRule(filePath, []);
+    if (rule && rule.lineCount > MAX_RULE_LINES && !rule.allowLarge) {
+      problems.push(
+        `${filePath}: ${rule.lineCount} lines (over ${MAX_RULE_LINES}); trim it or add <!-- allow-large -->`,
+      );
+    }
+  }
+  return problems;
 }
 
 // ---------------------------------------------------------------------------
@@ -528,13 +513,7 @@ export default function rulesExtension(pi: ExtensionAPI) {
         const r = fresh ?? snapshot;
         const status = inScope.has(r.name) ? " [active]" : "";
         const manual = r.disableModelInvocation ? " [manual]" : "";
-        const suffix = fresh === null
-          ? " (no longer loads)"
-          : r.truncated
-            ? " (truncated)"
-            : r.lineCount > WARN_RULE_LINES
-              ? " (near cap)"
-              : "";
+        const suffix = fresh === null ? " (no longer loads)" : "";
         const desc = r.description ? ` - ${r.description}` : "";
         const paths = r.paths?.length ? `  paths: ${r.paths.join(", ")}` : "";
         lines.push(

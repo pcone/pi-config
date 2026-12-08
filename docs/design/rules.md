@@ -78,7 +78,7 @@ Unknown fields are ignored. Two known foreign fields are recognized only to emit
 
 ### `allow-large` escape hatch
 
-Rules have a strict per-rule line cap (200 lines by default, warned at 150) to keep the working set from growing unboundedly. A rule can opt out by including the directive `<!-- allow-large -->` as the first non-empty line of the body, immediately after the closing `---` of the frontmatter:
+Rules load whole: the extension never truncates a rule body. A rule over 200 lines fails the repo's suite unless it opts out (owner 2026-12-08, `$EuvtJaMA19C7jXIpDQwE2K-CpIe3ccQdzK-1qKkm5Sw`: "Yeah sounds good", to vps-setup's proposal that pi load a rule whole and each repo's suite fail a rule past 200 lines without allow-large). To let a rule exceed 200 lines, put the directive `<!-- allow-large -->` as the first non-empty line of the body, immediately after the closing `---` of the frontmatter:
 
 ```markdown
 ---
@@ -92,7 +92,9 @@ paths:
 (… a long, intentionally detailed reference …)
 ```
 
-The directive is the first thing checked, so the rule body can be arbitrarily long without warning. Rules without the directive that pass 150 lines are loaded with a warning; past 200 they are truncated. Both are surfaced to the user via `/rules`. The on-disk file is never modified.
+The size check is `ruleSizeProblems(dir)` in `extensions/rules.ts`. It counts lines as `loadRule` does, and `tests/rules-size.test.ts` runs it over the repo's `rules/` directory, so a push with an oversize rule fails. The directive lifts the check with no upper bound.
+
+Why: a load-time truncation at 200 lines dropped the tail of the tfd-syntax rule in October, and the rule still looked present.
 
 ### Symlinks
 
@@ -133,7 +135,7 @@ need to be explicitly requested.
 7. **Refresh**: discovery is a snapshot of *which* rules exist, not of what they say. A rule is re-read from disk at the moment it is injected, so an edit reaches the next injection instead of the next process start; the discovered set is rebuilt on compact, so files added or removed mid-session appear at the segment boundary. A rule whose file no longer loads injects nothing — stale text is never injected. Rationale and rejected alternatives: `decisions/rules/001-rule-refresh-semantics.md`.
 
 8. **Limits**:
-   - **Per-rule line cap**: warn at 150, truncate at 200, both lifted by `<!-- allow-large -->`. No upper bound once the escape hatch is set.
+   - **Per-rule line cap**: 200 lines, checked by the repo's suite through `ruleSizeProblems`, lifted by `<!-- allow-large -->`. Rules load whole at any length.
    - **No pattern cap**: rules can have as many `paths` entries as the author wants. We trust the author; rules are project-local config, not a hostile input vector.
    - **No eviction**: once a rule is in the conversation, it stays. Eviction would invalidate the prompt cache for every subsequent turn and is forbidden. If the user wants to free context, they compact — which clears the in-scope set and lets the next round of file touches re-inject only the rules that are still relevant.
 
@@ -242,7 +244,7 @@ loop. The in-scope `Set` is accessed synchronously — no race condition exists.
 - [x] Triggering semantics — all 8 decisions locked
 - [x] Injection point (per-message append at trigger)
 - [x] Composition with skills (stacking, no prompt-prompt displacement)
-- [x] `allow-large` escape hatch
+- [x] `allow-large` escape hatch and write-time size check (`ruleSizeProblems`)
 - [x] `.pi/rules` vs `.claude/rules` precedence (`.pi/rules` wins at same level)
 - [x] Negation — stripped with warning in v1
 - [x] Multiple-rule injection order — alphabetical by filename
