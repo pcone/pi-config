@@ -13,6 +13,7 @@ import { existsSync } from "node:fs";
 import * as fs from "node:fs";
 import * as net from "node:net";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { orchestrateAppendPath } from "../lib/append-orchestrate.ts";
 import { MAX_TURNS_HARD } from "../lib/subagent-state.ts";
 import { validateOwnerAsks } from "../lib/owner-row.ts";
 import type { AgentConfig } from "./agents.ts";
@@ -23,6 +24,7 @@ import {
 import {
 	buildSubagentArgs,
 	buildSubagentProcessEnv,
+	appendSystemPromptsFor,
 	bumpActivity,
 	resolveGlobalAppendPrompt,
 	rpcSend,
@@ -149,8 +151,11 @@ export async function spawnSubagent(
 		tmpDir = tmp.dir;
 		tmpPath = tmp.filePath;
 	}
-	const appendSystemPrompts = [globalAppendPath, tmpPath ?? undefined]
-		.filter((p): p is string => typeof p === "string" && p.length > 0);
+	const appendSystemPrompts = appendSystemPromptsFor(agent.name, {
+		global: globalAppendPath,
+		orchestrate: agent.name === "orchestrator" ? orchestrateAppendPath() : undefined,
+		body: tmpPath ?? undefined,
+	});
 
 	// Build spawn args via shared helper (also used by tests).
 	// Fresh spawn: pass the tracking id as --session-id so the child's pi

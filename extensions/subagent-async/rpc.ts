@@ -196,6 +196,22 @@ export function resolveGlobalAppendPrompt(
 }
 
 /**
+ * The ordered --append-system-prompt sources for a spawn: the global
+ * APPEND_SYSTEM.md, then APPEND_ORCHESTRATE.md for the `orchestrator` role only,
+ * then the agent body, so the role prompt wins on conflict. Absent sources are
+ * skipped. See decisions/subagents/025-global-append-for-subagents.md.
+ */
+export function appendSystemPromptsFor(
+	role: string,
+	sources: { global?: string; orchestrate?: string; body?: string },
+): string[] {
+	const orchestrate = role === "orchestrator" ? sources.orchestrate : undefined;
+	return [sources.global, orchestrate, sources.body].filter(
+		(p): p is string => typeof p === "string" && p.length > 0,
+	);
+}
+
+/**
  * Decision 028: refuse an `orchestrator` spawn from a process already at
  * the nesting cap. Returns the error text, or null when the dispatch is
  * allowed. Only orchestrators can spawn orchestrators, so no other agent
