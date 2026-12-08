@@ -2,8 +2,8 @@
 """cargo stand-in: heavy cargo subcommands take a heavy-job slot (README.md § heavy.slice).
 
 Linked as ~/bin/cargo by bin/setup from the main checkout, so it is first on PATH.
-Routed subcommands run as `bin/heavy -- <real cargo> <args>`; the rest, and any call
-under a held slot (HEAVY_SLOT_HELD), exec the real cargo unchanged.
+A routed subcommand runs as `bin/heavy -- <real cargo> <args>`; anything else, and any
+call under a held slot (HEAVY_SLOT_HELD), execs the real cargo unchanged.
 A test or gate run also drops CARGO_TARGET_DIR, so it builds in this checkout's own
 `target/` instead of the clone's shared dir (WO-2026-113).
 
@@ -12,22 +12,24 @@ Usage: cargo [+toolchain] <subcommand> [args…]
 import os
 import sys
 
-# Every routed subcommand, and whether it refuses the inherited target dir.
-# Cargo keys a workspace artifact by package, version, features, profile and
-# target, not by checkout path, so a shared dir lets one worktree run another
-# worktree's build. A verdict may only describe the code its own checkout
-# compiled, so test and gate runs get their own `target/`; a build may keep the
-# shared dir, which is what makes its registry artifacts accumulate once per
-# clone (decision subagents/045).
-ROUTED = {
+# One row per subcommand the stand-in routes, which is the set that takes a heavy
+# slot; the value says whether the run also owns its target dir. A name outside
+# the table is not routed: the real cargo runs as is, with the dir it inherited.
+SUBCOMMANDS = {
+    # A build keeps the clone's shared dir, which is what makes its registry
+    # artifacts accumulate once per clone (decision subagents/045).
     "build": False,
+    "run": False,
+    "rustc": False,
+    "doc": False,
+    # Cargo keys a workspace artifact by package, version, features, profile and
+    # target, not by checkout path, so the shared dir hands one worktree another
+    # worktree's build. A verdict may only describe the code its own checkout
+    # compiled, so a test or gate run builds in it.
     "test": True,
     "check": True,
     "clippy": True,
     "bench": True,
-    "run": False,
-    "rustc": False,
-    "doc": False,
 }
 HERE = os.path.dirname(os.path.realpath(__file__))  # this checkout's bin/
 
@@ -56,11 +58,11 @@ def main(args):
         print(f"cargo: no cargo on PATH besides {self_path}; PATH={os.environ.get('PATH', '')}", file=sys.stderr)
         return 127
     sub = subcommand(args)
-    if ROUTED.get(sub):
-        # Before the exec branch, so a held slot drops it too: os.execv carries
-        # this environment to whichever cargo runs.
+    if SUBCOMMANDS.get(sub):
+        # Before the exec branch, so a held slot drops it too: execv carries this
+        # environment into whichever cargo runs.
         os.environ.pop("CARGO_TARGET_DIR", None)
-    if "HEAVY_SLOT_HELD" in os.environ or sub not in ROUTED:
+    if "HEAVY_SLOT_HELD" in os.environ or sub not in SUBCOMMANDS:
         os.execv(real, [real, *args])
     heavy = os.path.join(HERE, "heavy")
     os.execv(heavy, [heavy, "--", real, *args])
