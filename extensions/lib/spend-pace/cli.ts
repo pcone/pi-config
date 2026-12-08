@@ -8,7 +8,7 @@
  *   lift <duration> --owner-event <event id>  hold nothing until then (30m, 6h, 1d; at most 7d)
  *   restore                                   remove the lift
  */
-import { CLASSES, MAX_LIFT_MS, type ClassName } from "./config.ts";
+import { CLASSES, MAX_LIFT_MS, RELEASE_SPREAD_MS, type ClassName } from "./config.ts";
 import { readAnchorHistory, storedAnchor } from "./anchor.ts";
 import { composePace } from "./compose.ts";
 import { impliedRates, planDollarsPerPercent } from "./calibrate.ts";
@@ -95,7 +95,9 @@ function status(io: CliIo): number {
 		out(`day: opened at ${pace.day.openPercent}%, ${pace.state.todayUse}% used today of ${pace.day.allowance.toFixed(2)}% allowed`);
 		for (const cls of Object.keys(CLASSES) as ClassName[]) {
 			const limit = limitsFor(cls, pace.day.allowance);
-			out(`limit ${cls}: day ${limit.day.toFixed(2)}%, 5h ${limit.rolling}%, 7d ${limit.weekly}%, release delay ${CLASSES[cls].releaseDelayMs / 1000}s`);
+			const { releaseDelayMs } = CLASSES[cls];
+			const release = releaseDelayMs > 0 ? `${releaseDelayMs / 1000}s plus up to ${RELEASE_SPREAD_MS / 1000}s spread` : "0s";
+			out(`limit ${cls}: day ${limit.day.toFixed(2)}%, 5h ${limit.rolling}%, 7d ${limit.weekly}%, release delay ${release}`);
 		}
 	} else {
 		out(`armed: no (${pace.why}); nothing is held`);

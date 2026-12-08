@@ -48,8 +48,11 @@ export const ANCHOR_MAX_AGE_MS = 5 * ANCHOR_REFRESH_MS;
 /** The hold loop's re-evaluation interval, and the cadence of its heartbeat. */
 export const HOLD_POLL_MS = 5_000;
 
-/** A release waits its class's delay plus up to this fraction of it, at random. */
-export const RELEASE_JITTER = 0.5;
+/**
+ * A release waits its class's delay plus a uniform random part of this spread, so a day roll
+ * or a lift does not send every held session at once.
+ */
+export const RELEASE_SPREAD_MS = 600_000;
 
 /** A hold episode ends when no holder has touched it for this long. */
 export const EPISODE_GAP_MS = 3 * HOLD_POLL_MS;

@@ -3,7 +3,7 @@
  * after its class's release delay. Time, sleep and randomness are injected; the
  * pace is read through `pace`, which never touches the network.
  */
-import { CLASSES, HOLD_POLL_MS, RELEASE_JITTER, type ClassName } from "./config.ts";
+import { CLASSES, HOLD_POLL_MS, RELEASE_SPREAD_MS, type ClassName } from "./config.ts";
 import { type ArmedPace, type Gate, gateFor, type Pace } from "./compose.ts";
 import { DAY_MS, limitsFor, utcDayStart, windowResetsAt } from "./pace.ts";
 
@@ -64,10 +64,10 @@ export async function awaitAdmission(args: {
 		if (signal?.aborted) return "aborted";
 		gate = evaluate(io.now());
 	}
-	// A release is spread by class so a day roll or a lift does not send every session at once.
+	// The owner class (base 0) goes at once. Other classes spread their release over RELEASE_SPREAD_MS.
 	const base = CLASSES[cls].releaseDelayMs;
 	if (base > 0) {
-		await io.sleep(base * (1 + RELEASE_JITTER * io.random()), signal);
+		await io.sleep(base + RELEASE_SPREAD_MS * io.random(), signal);
 		if (signal?.aborted) return "aborted";
 	}
 	return "admitted";
