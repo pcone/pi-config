@@ -13,15 +13,39 @@
 
 ### Task Summary
 
-**One-sentence description**: make every test, check and clippy run build into the checkout it runs in, so a verdict cannot describe another worktree's code, while `build`, `run`, `rustc` and `doc` keep the shared dir.
+**One-sentence description**: make every test, check, clippy and bench run build into the checkout it runs in, so a verdict cannot describe another worktree's code, while `build`, `run`, `rustc` and `doc` keep the shared dir.
 
-**Goal**: with `CARGO_TARGET_DIR=~/.cache/cargo-target/<repo>` inherited from the subagent spawn, `cargo test`/`check`/`clippy` from any checkout leave that shared directory untouched and build into `<checkout>/target`; `cargo build` still uses the shared directory.
+**Goal**: with `CARGO_TARGET_DIR=~/.cache/cargo-target/<repo>` inherited from the subagent spawn, `cargo test`/`check`/`clippy`/`bench` from any checkout leave that shared directory untouched and build into `<checkout>/target`; `cargo build` still uses the shared directory.
+
+The subcommand table `bin/cargo` gets (one row per routed name, the default for anything else is "exec real cargo, shared dir"):
+
+| subcommand | takes a heavy slot | own target dir |
+|---|---|---|
+| `build` | yes | no |
+| `test`, `check`, `clippy`, `bench` | yes | yes |
+| `run`, `rustc`, `doc` | yes | no |
 
 ### Premise
 
-The only writer of the *inherited* value is the subagent spawn (`extensions/subagent-async/rpc.ts:267`, `cargoTargetDirFor` at `extensions/lib/subagent-worktree.ts:95-98`). Every producer in both repos invokes `cargo` by PATH name — counted below — so the stand-in at `~/bin/cargo` (`bin/setup:236-249`) sees each routed invocation, held slot or not.
+The only writer of the *inherited* value is the subagent spawn (`extensions/subagent-async/rpc.ts:267`, `cargoTargetDirFor` at `extensions/lib/subagent-worktree.ts:95-98`). Every producer in both repos invokes `cargo` by PATH name — counted below — so the stand-in at `~/bin/cargo` (`bin/setup:238-250`) sees each routed invocation, held slot or not.
 
-Probe that falsifies it: `rg -n "CARGO_TARGET_DIR" extensions/ docs/design/` must return only `rpc.ts:267` and `build-output-reaper.ts:419` (the latter for `cargo clean`, not a test-like run). If a second spawn-time setter exists, stop and report `PREMISE FALSIFIED` with the line.
+**Census** (three classes; `rg -n "CARGO_TARGET_DIR" extensions/ docs/design/ scripts/ bin/`, 2026-12-08 at `23e427c`):
+
+| class | site | what it is |
+|---|---|---|
+| (a) writer of the inherited value | `extensions/subagent-async/rpc.ts:267` | the spawn's env, one per child; `cargoTargetDirFor` (`extensions/lib/subagent-worktree.ts:95-97`) gives `~/.cache/cargo-target/<repo>` |
+| (b) writer for one child, not inherited | `extensions/lib/build-output-reaper.ts:419` | `cargo clean -p` against the clone dir; not a test-like run, unaffected |
+| (c) prose | `docs/design/subagent-worktree-root.md:136` | states the spawn's dir is not redirected; still true, and restated below |
+
+No other writer of (a) exists in either repo. The class-(a) probe:
+
+```
+rg -n "CARGO_TARGET_DIR" extensions/ | rg -v "test|spec"
+→ extensions/subagent-async/rpc.ts:267
+→ extensions/lib/build-output-reaper.ts:419   (class (b): clean, not a run)
+```
+
+If a second writer of class (a) turns up, stop and report `PREMISE FALSIFIED` with the line.
 
 ### Preparatory refactor
 
@@ -38,7 +62,7 @@ Probe that falsifies it: `rg -n "CARGO_TARGET_DIR" extensions/ docs/design/` mus
 ### Scope
 
 **Invariants** (the blast radius — what must not change):
-- `build`, `run`, `rustc` and `doc` keep the inherited value, so the shared dir and its lock stay as 045 has them.
+- `build`, `run`, `rustc` and `doc` keep the inherited value, so the shared dir and its lock stay as 045 has them. The runs that move out of that lock are already serialised by the heavy slot (`README.md` § heavy.slice, `HEAVY_SLOTS`), so the memory envelope 045 bought is unchanged.
 - The heavy-slot routing is untouched: a routed run still takes a slot, and under `HEAVY_SLOT_HELD` it still execs real cargo. The variable is popped **once**, before the branch, not in each branch.
 - The reaper is not modified: `<checkout>/target` is already its M1 shape (`build-output-reaper.ts:64-85`) and the cache bound is unchanged.
 - `bin/test` (bun) is untouched.
@@ -77,5 +101,7 @@ Each row fails without the change and passes with it; run alone, then the file.
 ### Notes for the implementer
 
 - The `clippy` probe that puts `check`/`clippy` in the set, run on 2026-12-08 from `~/Developer/notes/cargo-share-probe`: with `shared/` warm from `a`, `b`'s `cargo clippy --lib` printed `src/lib.rs:1:25` (a's warning line; b's is line 5) and `Finished in 0.02s`, so the family alias is the defect.
+- **Layering once both orders land**: the funnel owns the *default*; a producer that must agree with a reader passes the explicit `--target-dir` value it derives, so there is never a second copy of the rule (see tfd `WO-2026-588` § Cross-repo).
+- **A manual check from a worktree exercises the wrong file**: `~/bin/cargo` links the main checkout (`bin/setup:238-250`), so typing `cargo test` in the implementer's tree runs the main checkout's table. The rows are safe, because they invoke the checkout's own `bin/cargo`; a manual run is not.
 - Report the cold/warm cost for one pi-config checkout if cheap; not an acceptance row.
 - If a `test`-like run starts failing because a lane depended on the shared dir being warm, stop with `PREMISE FALSIFIED`, naming the lane — the remedy is a named exception in this order, not a second rule.
