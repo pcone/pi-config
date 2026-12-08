@@ -11,6 +11,7 @@ Owner questions on what the bug-triage seat takes next. The item table is the li
 | BT1 | — | Fix the cargo-artifact bug or the reply-wait bug first? (recommended: the cargo one) (ruled: the cargo one) | answered | in-progress | 2026-12-08 | — | — | — |
 
 | BT2 | — | How should mail reach a print-mode session, so it neither preempts the prompt nor is lost? (recommended: hold until the run exists) (ruled: hold until the run exists) | answered | in-progress | 2026-12-08 | — | — | — |
+| BT3 | — | In a one-turn print session, may every delivery kind go in as `steer`, and a mid-run `nextTurn` be left unacked to replay? (recommended: yes) | open | blocked | — | — | — | — |
 ## BT2
 
 **Question** agent-chat#19: chat-review's analysis phase (`pi -ne -e extensions/chat --print …`) dies with `Agent is already processing` whenever chatd has mail waiting, because the chat extension injects with `pi.sendUserMessage` at `session_start`, which starts a turn, and the print prompt then hits a streaming session. Which mechanism should make print-mode delivery non-preempting?
@@ -32,7 +33,27 @@ Owner questions on what the bug-triage seat takes next. The item table is the li
 
 **Weight** real — the run reports daily, and today its analysis phase loses the owner's reply to yesterday's report.
 
-**Answer** 2026-12-08: hold the mail until the run has started (`$GVQeo9X58gx_3WrztXeyOwy1RECcbjZR_UYtNOF8XB4`, "Agree" to the recommendation). `deliver()` returns while the session is print-mode and no run is under way; the `agent_start` handler delivers then, as today (`steer`). A record of a print session never receiving mail was not chosen, and `nextTurn` was not chosen either.
+**Answer** 2026-12-08: hold the mail until the run has started (`$GVQeo9X58gx_3WrztXeyOwy1RECcbjZR_UYtNOF8XB4`, "Agree" to the recommendation). `deliver()` returns while the session is print-mode and no run is under way; the `agent_start` handler delivers then, as today (`steer`). A record of a print session never receiving mail was not chosen, and `nextTurn` was not chosen either. Scope as landed (round 2a, order's reading): a `nextTurn` push is outside the hold, because pi drains the pending next-turn queue before the run emits `agent_start` (`dist/core/agent-session.js:1585`), so holding it would ack mail the one-prompt process never shows.
+
+## BT3
+
+**Question** agent-chat#19's fix holds print-mode mail until the run starts and then delivers each group as its own kind. Two cases do not land in the one turn a `--print` process runs: a broadcast waiting at the start is skipped by the run-boundary rule (`busy && broadcast`, `extensions/chat/index.ts:292`) and re-held at settle, and a broadcast arriving mid-run is queued as `followUp` for a turn that never comes. May print mode deliver every group as `steer`, and leave a mid-run `nextTurn` unacked so chatd replays it to that name's next process?
+
+**Terms**
+  - **print session** — one `pi --print` run: one prompt, one turn, then exit, with no later run.
+  - **broadcast** — a room or thread message, delivered `followUp` so it waits out a running turn.
+
+**Gap** No design doc states what a print session does with mail that cannot fit its one turn; `docs/design/chat.md` § Group discussion's broadcast rule carries no owner citation.
+
+**Settled by** nothing found — `rg -ln 'broadcast|nextTurn' docs/design/chat.md` leaves the delivery timing table and model-error mail, neither about a one-turn session.
+
+**Options**
+- **Every kind as `steer`, `nextTurn` replayed** (recommended): the two arms become `busy ? (nextTurn ? skip : steer) : (nextTurn ? deliver : skip)`. A broadcast reaches the turn; a mid-run `nextTurn` stays unacked and comes back at the name's next hello. Measured today: the broadcast is lost for that run, and a mid-run `nextTurn` is acked and dropped with the process.
+- **Document the non-delivery**: a print session never receives a waiting broadcast or a mid-run `nextTurn`; pinned by a row so it is a decision rather than a gap. Costs chat-review's analysis phase every thread answer that arrived while it was down.
+
+**Reversibility** two-way — one predicate in `deliver()`, rows either way.
+
+**Weight** real — the analysis phase is the only print-mode client, and its whole job is reading what it missed.
 
 ## BT1
 
