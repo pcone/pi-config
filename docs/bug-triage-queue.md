@@ -36,7 +36,7 @@ One row per bug; status is intake / repro / root-caused / filed / fixed.
 | Report | Disposition | Notes |
 |---|---|---|
 | delta — tfd's docs gate red tree-wide on the registry's 8th column | fixed by vps-setup, no agent-chat defect | agent-chat `c66fc26` (WO-owner-asks-routing Stage 2) made `asked-by` the 8th table column; tfd's registries had 7 and tfd reads agent-chat's live checkout. vps-setup's backfill landed on tfd `41f8d5cb3` minutes later — the red window was push order (grammar first, tables second), not a mechanism gap. Pinning tfd to an agent-chat revision was proposed and declined: the cross-repo rule already runs tfd's suite against a change that touches files it imports; the gap was ordering. |
-| delta — a ruling citation in tfd's template | tfd doc fix handed off | `docs/reviews/README.md:243` templates `!<room>:chat.sjmcd.me`, which names no room on this homeserver (ids are bare, federation off); rulings at `concurrency.md:4862`, `:4968` use the bare form. `WO-chat-sourced-rulings`' `!…:chat.sjmcd.me` shape is the same error. Both tfd files. |
+| delta — a ruling citation in tfd's template | closed: fixed on tfd `hamster` (WO-2026-561), verified at `8ee0fb997` | `docs/reviews/README.md` now states the room id is written exactly as the homeserver issued it, and `WO-2026-561`'s step 1 records its own `!…:chat.sjmcd.me` example as superseded (delta, 2026-12-08). Re-run grep at `origin/hamster`: the only `chat.sjmcd.me` hits left are the sender id `@scott:chat.sjmcd.me`, test fixtures, and append-only records — nothing to fix. |
 
 ## Closed
 
