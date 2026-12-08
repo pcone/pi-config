@@ -11,7 +11,7 @@ import {
 	LEAN_FIVE_HOUR_STOP,
 	LEAN_READING_MAX_AGE_MS,
 } from "./config.ts";
-import { DAY_MS, utcDayStart } from "./pace.ts";
+import { DAY_MS } from "./pace.ts";
 
 /** One subscription window as agent-chat's statusline records it; `resets_at` is Unix seconds. */
 export interface ClaudeWindow {
@@ -27,7 +27,7 @@ export interface ClaudeReading {
 }
 
 /** The pi pace as the lean reads it: today's allowance and use, in percent of the month. */
-export type PiInput = { armed: true; allowance: number; todayUse: number } | { armed: false; why: string };
+export type PiInput = { armed: true; allowance: number; todayUse: number; dayStart: number } | { armed: false; why: string };
 
 export interface LeanInputs {
 	pi: PiInput;
@@ -60,7 +60,7 @@ export function readClaudeLimits(file: string): ClaudeReading | null {
 
 export function piInputOf(pace: Pace): PiInput {
 	return pace.armed
-		? { armed: true, allowance: pace.day.allowance, todayUse: pace.state.todayUse }
+		? { armed: true, allowance: pace.day.allowance, todayUse: pace.state.todayUse, dayStart: pace.dayStart }
 		: { armed: false, why: pace.why };
 }
 
@@ -89,11 +89,11 @@ function claudeSide(reading: ClaudeReading | null, now: number): ClaudeSide {
 	return { usable: true, ratio, fiveHour, text };
 }
 
-/** The pi side's ratio: share of today's allowance used over share of the UTC day gone. An allowance of 0 leaves pi no headroom: an infinite ratio. */
-function piRatio(pi: { allowance: number; todayUse: number }, now: number): { ratio: number; text: string } {
+/** The pi side's ratio: share of today's allowance used over share of the pace day gone. An allowance of 0 leaves pi no headroom: an infinite ratio. */
+function piRatio(pi: { allowance: number; todayUse: number; dayStart: number }, now: number): { ratio: number; text: string } {
 	if (!(pi.allowance > 0)) return { ratio: Infinity, text: "pi has no allowance today (ratio ∞)" };
 	const share = pi.todayUse / pi.allowance;
-	const elapsed = (now - utcDayStart(now)) / DAY_MS;
+	const elapsed = (now - pi.dayStart) / DAY_MS;
 	const ratio = share / Math.max(elapsed, LEAN_ELAPSED_FLOOR);
 	return {
 		ratio,

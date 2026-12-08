@@ -44,3 +44,9 @@ The owner asked why the hold says "4% used" while the day's limit keeps falling 
 - **Hold at the last whole step under the allowance:** rejected. No day overshoots, but up to a point a day goes unused.
 
 Simulated 2026-12-08 at the owner's request (`docs/investigations/spend-pace-rounding-2026-12.md`): whole-step gating matches an exact reading on the month total; holding at the last step under leaves about 4% unspent; a local estimate and a carried-error rule do no better. The owner kept it (`$v30tUxETbON6_gSQFRTmQUNfOY7dn8DjOAHBxhA-n9g`: "Yeah let's keep the current approach").
+
+## Release spread and the pace day's start (owner 2026-12-08)
+
+Every 429 in the request log fell in the minutes after 00:00 UTC (108 on 2026-12-07, 62 on 2026-12-08): the day roll released every held session at once, about 80 requests a minute. The owner chose to fix it then rather than wait for stage 2 (`$yq0eHQjieP4dIyc7Gv3KNIzz5UKmz-_Rs_9xBwM3C8s`: "Yeah fix now, we should also move the reset time off of 0:00 utc to something less likely to be shared with other users").
+- A release waits its class's delay plus a uniform random part of 10 minutes (`RELEASE_SPREAD_MS`). The owner class still goes at once.
+- The pace day starts at the monthly renewal's time of day. Recorder's reading, not the owner's words: the renewal is our own subscription instant, so other users do not share it. It also keeps the period whole pace days; a fixed off-midnight start leaves a stub day at the period's end, which lowers every day's allowance (4.0% to 3.52% on the worked example).

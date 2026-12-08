@@ -7,7 +7,7 @@ import { afterAll, describe, expect, it } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { leanOf, type LeanInputs, type PiInput, runCli, writeAnchor } from "../extensions/lib/spend-pace/index.ts";
+import { leanOf, type LeanInputs, paceDayStart, type PiInput, runCli, writeAnchor } from "../extensions/lib/spend-pace/index.ts";
 import { childEnv } from "./helpers/subagent-env.ts";
 
 const roots: string[] = [];
@@ -35,7 +35,7 @@ function claude(used: number, elapsed: number, extra: { five_hour?: { used_perce
 }
 
 /** The pi pace: allowance and today's use, in percent of the month. NOW is half through the UTC day. */
-const pi = (allowance: number, todayUse: number): PiInput => ({ armed: true, allowance, todayUse });
+const pi = (allowance: number, todayUse: number): PiInput => ({ armed: true, allowance, todayUse, dayStart: Date.parse("2026-12-04T00:00:00Z") });
 
 interface Row {
 	name: string;
@@ -194,6 +194,23 @@ describe("leanOf: one row per branch and the Opus rule", () => {
 			"Claude under pi's pace by more than 0.15; pi 100% of today's allowance used at 50% of the day (ratio 2.00); Claude 7d 20% used at 50% of the week (ratio 0.40)",
 		);
 	});
+});
+
+describe("the lean's day runs from the renewal's time of day", () => {
+	const RENEWAL = Date.parse("2026-12-17T21:19:00Z");
+	/** A fresh Claude reading at `now`, its 7-day window half through. */
+	const freshClaude = (now: number) => ({ at: now - 60_000, seven_day: { used_percentage: 20, resets_at: now / 1000 + WEEK_S / 2 } });
+
+	for (const [at, text] of [
+		["2026-12-16T21:19:00Z", "pi 100% of today's allowance used at 0% of the day"],
+		["2026-12-17T09:19:00Z", "pi 100% of today's allowance used at 50% of the day"],
+	] as const) {
+		it(`reads the pace day's elapsed at ${at}`, () => {
+			const now = Date.parse(at);
+			const dayStart = paceDayStart(now, RENEWAL);
+			expect(leanOf({ pi: { armed: true, allowance: 4, todayUse: 4, dayStart }, claude: freshClaude(now) }, now).why).toContain(text);
+		});
+	}
 });
 
 describe("the lean line", () => {

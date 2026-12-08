@@ -16,6 +16,7 @@ import {
 	limitsFor,
 	DAY_MS,
 	Ledger,
+	paceDayStart,
 	periodDays,
 	type Anchor,
 	type PaceState,
@@ -93,6 +94,26 @@ const FULL_USAGE = {
 	weekly: { percent: 17, resetsAtMs: Date.parse("2026-12-10T00:00:00Z") },
 	monthly: { percent: 52, resetsAtMs: RESETS },
 };
+
+describe("the pace day starts at the renewal's time of day", () => {
+	const R = Date.parse("2026-12-16T21:19:00Z");
+	it("21:18:59.999 belongs to the pace day that began the day before at 21:19", () => {
+		expect(paceDayStart(Date.parse("2026-12-15T21:18:59.999Z"), R)).toBe(Date.parse("2026-12-14T21:19:00.000Z"));
+	});
+
+	it("21:19:00.000 starts a pace day", () => {
+		expect(paceDayStart(Date.parse("2026-12-15T21:19:00.000Z"), R)).toBe(Date.parse("2026-12-15T21:19:00.000Z"));
+	});
+
+	it("03:00 belongs to the pace day that began at 21:19 on the previous date", () => {
+		expect(paceDayStart(Date.parse("2026-12-15T03:00:00Z"), R)).toBe(Date.parse("2026-12-14T21:19:00.000Z"));
+	});
+
+	it("daysLeft is exact across the day roll", () => {
+		expect(daysLeft(Date.parse("2026-12-15T21:18:59.999Z"), R)).toBe(2);
+		expect(daysLeft(Date.parse("2026-12-15T21:19:00Z"), R)).toBe(1);
+	});
+});
 
 describe("row 2: windowPercent and the anchor", () => {
 	const T = NOW;

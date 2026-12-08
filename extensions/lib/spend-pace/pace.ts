@@ -10,7 +10,7 @@ export const DAY_MS = 86_400_000;
 /** Spend recorded in the half-open interval [from, to), in dollars. Measurement only. */
 export type SumBetween = (from: number, to: number) => number;
 
-/** UTC calendar day, `YYYY-MM-DD`: the key for ledger segments and day-open. */
+/** UTC calendar day, `YYYY-MM-DD`: the key for ledger segments. */
 export function utcDay(ms: number): string {
 	return new Date(ms).toISOString().slice(0, 10);
 }
@@ -18,6 +18,16 @@ export function utcDay(ms: number): string {
 export function utcDayStart(ms: number): number {
 	const d = new Date(ms);
 	return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+}
+
+/**
+ * The start of the pace day that contains `ms`: the latest instant <= ms that is a whole number
+ * of days before `renewalMs`. The pace day starts at the renewal's time of day, so the period is
+ * whole pace days and the day roll falls at our own subscription instant, not a shared midnight
+ * (owner 2026-12-08).
+ */
+export function paceDayStart(ms: number, renewalMs: number): number {
+	return renewalMs - Math.ceil((renewalMs - ms) / DAY_MS) * DAY_MS;
 }
 
 /** The renewal instant one calendar month earlier, clamped to that month's last day. */
@@ -42,9 +52,12 @@ export function periodDays(resetsAtMs: number): number {
 	return Math.round((resetsAtMs - periodStart(resetsAtMs)) / DAY_MS);
 }
 
-/** Days left in the period, today included. */
+/**
+ * Pace days left in the period, today included. Exact: the pace day and the renewal are both
+ * whole days apart, so the division has no remainder.
+ */
 export function daysLeft(now: number, resetsAtMs: number): number {
-	return Math.ceil((resetsAtMs - utcDayStart(now)) / DAY_MS);
+	return Math.round((resetsAtMs - paceDayStart(now, resetsAtMs)) / DAY_MS);
 }
 
 export interface AllowanceInput {
