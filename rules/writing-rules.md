@@ -35,8 +35,8 @@ Fields:
 
 Rules get injected into the model's context window.
 
-- **Keep under 150 lines.** The extension warns past 150 and truncates past
-  200. Use `<!-- allow-large -->` as the first non-empty line only when the rule
+- **Keep under 200 lines.** The repo's suite fails a rule over 200 lines. Use
+  `<!-- allow-large -->` as the first non-empty line only when the rule
   genuinely cannot be split.
 - **State the non-obvious only.** Don't restate what the code already shows.
 - **Reference external docs** (`see docs/foo.md` for details) rather than
