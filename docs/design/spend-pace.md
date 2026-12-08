@@ -94,7 +94,9 @@ The page reports whole percents, so today's use moves in steps of 1 and a fracti
 
 **Rule.** A held request waits and re-evaluates every `HOLD_POLL_MS` (5 s). It waits on `ctx.signal`: a cancelled turn ends the hold at once and the request fails as aborted through the provider's own path. A held request completes no turn and records no spend.
 
-**Rule.** When the hold ends the request waits the class's `releaseDelayMs` plus up to `RELEASE_JITTER` (50%) of it at random, then goes. A request that was never held has no delay.
+**Rule.** When the hold ends the request waits the class's `releaseDelayMs` plus a uniform random part of `RELEASE_SPREAD_MS` (600 s), then goes. The owner class has no delay and no spread. A request that was never held has no delay.
+
+**Why.** A day roll or a lift ends every hold at once. The spread keeps the held sessions from resuming together and meeting the provider's 429 burst (owner 2026-12-08).
 
 **Rule.** While held, the status key `spend-pace-hold` (`HOLD_STATUS_KEY`) reads `held (<class>): <what is over> · resumes ~<time> · <seconds held>s · the owner replies "lift 6h" to the #peers notice; a session then runs: <bin/spend-pace> lift 6h --owner-event <the owner's event id>`. It changes on every tick, and it is cleared when the last held request of the process ends. The pace refresh writes its own key, `spend-pace`, and never this one.
 

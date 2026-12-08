@@ -171,7 +171,8 @@ describe("S4 status", () => {
 		]);
 		expect(r.out[0]).toContain("30s ago");
 		expect(r.out.find((l) => l.startsWith("day:"))).toBe("day: opened at 52%, 0% used today of 4.00% allowed");
-		expect(r.out.find((l) => l.startsWith("limit seat"))).toBe("limit seat: day 5.00%, 5h 90%, 7d 90%, release delay 15s");
+		expect(r.out.find((l) => l.startsWith("limit seat"))).toBe("limit seat: day 5.00%, 5h 90%, 7d 90%, release delay 15s plus up to 600s spread");
+		expect(r.out.find((l) => l.startsWith("limit owner"))).toMatch(/, release delay 0s$/);
 		expect(r.out.find((l) => l.startsWith("lift"))).toBe("lift: none");
 	});
 

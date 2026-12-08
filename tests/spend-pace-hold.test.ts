@@ -15,6 +15,7 @@ import {
 	HOLD_POLL_MS,
 	HOLD_STATUS_KEY,
 	latestEpisode,
+	RELEASE_SPREAD_MS,
 	spendPaceBin,
 	STATUS_KEY,
 	type HoldIo,
@@ -309,27 +310,42 @@ describe("S3 the hold waits, and releases", () => {
 		}
 	});
 
-	row("the release delay is the class's, plus jitter up to 50 percent", async () => {
+	row("the release delay is the class's, plus a random part of the release spread", async () => {
 		const table: { depth?: string; source: "rpc" | "interactive"; use: number; delay: number }[] = [
 			{ depth: "1", source: "rpc", use: 4, delay: 60_000 },
 			{ source: "rpc", use: 5, delay: 15_000 },
 		];
 		for (const c of table) {
-			for (const [jitter, factor] of [[0, 1], [1, 1.5]] as const) {
+			for (const [random, spread] of [[0, 0], [0.5, RELEASE_SPREAD_MS / 2]] as const) {
 				const s = await scene({ depth: c.depth, monthly: OPEN + c.use });
 				try {
-					s.clock.setJitter(jitter);
+					s.clock.setJitter(random);
 					const run = s.h.session.prompt("go", { source: c.source });
 					await s.clock.asleep();
 					s.reading({ monthly: OPEN });
 					await s.clock.tick();
-					expect(await s.clock.asleep()).toBe(c.delay * factor);
+					expect(await s.clock.asleep()).toBe(c.delay + spread);
 					await s.clock.tick();
 					await run;
 				} finally {
 					await s.end();
 				}
 			}
+		}
+	});
+
+	row("the owner class has no release sleep even at random 0.5", async () => {
+		const s = await scene({ monthly: OPEN + 6 });
+		try {
+			s.clock.setJitter(0.5);
+			const run = s.h.session.prompt("go", { source: "interactive" });
+			await s.clock.asleep();
+			s.reading({ monthly: OPEN });
+			await s.clock.tick();
+			await run;
+			expect(s.clock.sleeps).toEqual([HOLD_POLL_MS]);
+		} finally {
+			await s.end();
 		}
 	});
 
