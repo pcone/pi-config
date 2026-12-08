@@ -2,7 +2,9 @@
 
 **Ruling** (owner 2026-12-08, `$aWFy8Zx2HP9W6xZbZV4PO2kGVPke42ZH-g9z29mfTgQ`: "Yeah agree on all three", to vps-setup's proposal `(a) split by who needs it, (b) a wording trim pass, (c) a size ceiling`).
 
-**Holding now:** stage 1 landed; stage 2 trim on branch append-trim took 1.0% (38,347 → 37,955 bytes), not the expected 15–20%: the files already meet the house style, and further cuts would drop why-sentences or examples. Stage 3 open.
+**Holding now:** done. Stage 1 split the files; stage 2 trimmed 1.0% (38,347 → 37,955 bytes), not the expected 15–20%, because the files already meet the house style; stage 3 caps each file at its post-trim size plus 10% (`tests/append-size.test.ts`).
+
+**Stage 2 scope** (owner 2026-12-08, `$-RyeMEdwK252tTx-zFe_qBGKU8Bl3wVStRNILC-YkDA`: "Recommended sounds good", to the recommendation to keep the light trim rather than cut each rule's one-line reason and the example lists for about 15% more).
 
 ## Why
 
