@@ -10,7 +10,7 @@ export const DAY_MS = 86_400_000;
 /** Spend recorded in the half-open interval [from, to), in dollars. Measurement only. */
 export type SumBetween = (from: number, to: number) => number;
 
-/** UTC calendar day, `YYYY-MM-DD`: the key for ledger segments and day-open. */
+/** UTC calendar day, `YYYY-MM-DD`: the key for ledger segments. */
 export function utcDay(ms: number): string {
 	return new Date(ms).toISOString().slice(0, 10);
 }

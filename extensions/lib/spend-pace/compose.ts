@@ -6,7 +6,7 @@
  */
 import { type ClassName, OPENING_LOOKBACK_MS, WINDOW_PERCENT } from "./config.ts";
 import { type Anchor, type AnchorRead, readAnchorHistory, type UnarmedWhy } from "./anchor.ts";
-import { admit, dayAllowance, daysLeft, paceDayStart, periodDays, type PaceState, utcDay, type Verdict, windowPercent, windowResetsAt } from "./pace.ts";
+import { admit, dayAllowance, daysLeft, paceDayStart, periodDays, type PaceState, type Verdict, windowPercent, windowResetsAt } from "./pace.ts";
 import { type DayOpen, openDay, peekDay, readLift } from "./state.ts";
 
 export type Pace =
@@ -26,9 +26,13 @@ function openingPercent(history: Anchor[], dayStart: number, renewal: number, cu
 	return chosen.monthly.percent;
 }
 
-/** The key of a day's opening record: the UTC day and the billing period it falls in. */
+/**
+ * The key of a day's opening record: the pace day's start, to the minute, and the billing
+ * period it falls in. The minute keeps a day from reading a record a midnight-day
+ * process wrote under the same date.
+ */
 export function dayKey(dayStart: number, renewal: number): string {
-	return `${utcDay(dayStart)}-${renewal}`;
+	return `${new Date(dayStart).toISOString().slice(0, 16).replace(":", "")}-${renewal}`;
 }
 
 /**

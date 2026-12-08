@@ -4,7 +4,7 @@
  * calibration print. No network: the global fetch is stubbed per row.
  */
 import { afterAll, describe, expect, it } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -134,7 +134,7 @@ describe("S3 composition: percent units, and the day's opening record", () => {
 		expect(pace.state.usedRolling).toBe(1);
 		expect(pace.state.usedWeekly).toBe(17);
 		expect(statusText(pace)).toBe("day 0%/4.0% · 5h 1% · 7d 17%");
-		const onDisk = JSON.parse(readFileSync(join(dir, "day-open", `2026-12-03-${RESETS}.json`), "utf8"));
+		const onDisk = JSON.parse(readFileSync(join(dir, "day-open", `2026-12-03T2119-${RESETS}.json`), "utf8"));
 		expect(onDisk.openPercent).toBe(52);
 
 		// Later the same day the page reads 54: the use moves, the opening record does not.
@@ -144,6 +144,15 @@ describe("S3 composition: percent units, and the day's opening record", () => {
 		expect(later.armed && later.state.todayUse).toBe(2);
 	});
 
+	it("a day does not read a record a midnight-day process wrote under the same date", async () => {
+		const dir = tempDir();
+		mkdirSync(join(dir, "day-open"), { recursive: true });
+		writeFileSync(join(dir, "day-open", `2026-12-03-${RESETS}.json`), JSON.stringify({ openPercent: 40, allowance: 9 }));
+		const read = await refreshAnchor(dir, NOW - 30_000, async () => usage(52));
+		const pace = composePace(dir, NOW, read);
+		expect(pace.armed && pace.day.openPercent).toBe(52);
+	});
+
 	it("a peek computes the day's opening and stores nothing; the gate's evaluation then stores it", async () => {
 		const dir = tempDir();
 		const read = await refreshAnchor(dir, NOW - 30_000, async () => usage(52));
@@ -151,7 +160,7 @@ describe("S3 composition: percent units, and the day's opening record", () => {
 		expect(peeked.armed && peeked.day).toEqual({ openPercent: 52, allowance: expect.closeTo(4.0, 6) });
 		expect(existsSync(join(dir, "day-open"))).toBe(false);
 		composePace(dir, NOW, read);
-		expect(existsSync(join(dir, "day-open", `2026-12-03-${RESETS}.json`))).toBe(true);
+		expect(existsSync(join(dir, "day-open", `2026-12-03T2119-${RESETS}.json`))).toBe(true);
 	});
 
 	it("the ledger plays no part: spend recorded after the reading moves nothing", async () => {
@@ -212,7 +221,7 @@ describe("S3 composition: percent units, and the day's opening record", () => {
 		const pace = composePace(dir, RESETS + 30_000, after);
 		expect(pace.armed && pace.day.openPercent).toBe(1);
 		expect(pace.armed && pace.state.todayUse).toBe(0);
-		expect(readFileSync(join(dir, "day-open", `2026-12-16-${NEXT}.json`), "utf8")).toContain('"openPercent":1');
+		expect(readFileSync(join(dir, "day-open", `2026-12-16T2119-${NEXT}.json`), "utf8")).toContain('"openPercent":1');
 	});
 
 	it("an owner lift on record shows in the state", async () => {
