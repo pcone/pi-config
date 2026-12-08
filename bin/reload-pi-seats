@@ -1,0 +1,38 @@
+#!/usr/bin/env bun
+// Send /reload to every pi session in tmux once it is between turns: bin/reload-pi-seats [--wait <minutes>] (default 30).
+// Rules: extensions/lib/reload-seats/reload.ts.
+import { execFileSync } from "node:child_process";
+import { reloadSeats, type TmuxIo } from "../extensions/lib/reload-seats/reload.ts";
+
+const args = process.argv.slice(2);
+let waitMin = 30;
+if (args.length === 2 && args[0] === "--wait" && /^\d+$/.test(args[1] as string)) waitMin = Number(args[1]);
+else if (args.length > 0) {
+	console.error("usage: reload-pi-seats [--wait <minutes>]");
+	process.exit(2);
+}
+
+const tmux = (...a: string[]) => execFileSync("tmux", a, { encoding: "utf8" });
+const io: TmuxIo = {
+	piPanes: () =>
+		tmux("list-panes", "-a", "-F", "#{pane_id}\t#{pane_current_command}")
+			.trim()
+			.split("\n")
+			.map((l) => l.split("\t") as [string, string])
+			.filter(([, cmd]) => cmd === "pi")
+			.map(([id]) => {
+				const name = tmux("capture-pane", "-p", "-t", id).match(/• ([A-Za-z0-9._-]+)\s*$/m)?.[1];
+				return { id, label: name ? `${name} (${id})` : id };
+			}),
+	capture: (id) => tmux("capture-pane", "-p", "-t", id),
+	sendReload: (id) => {
+		tmux("send-keys", "-t", id, "-l", "/reload");
+		tmux("send-keys", "-t", id, "Enter");
+	},
+	sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+	now: () => Date.now(),
+};
+
+const out = await reloadSeats(io, { waitMs: waitMin * 60_000, pollMs: 10_000 });
+for (const l of out.reloaded) console.log(`reloaded ${l}`);
+for (const s of out.skipped) console.log(`skipped ${s.label}: ${s.why}`);
