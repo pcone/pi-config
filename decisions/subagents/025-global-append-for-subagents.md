@@ -58,3 +58,5 @@ Children observed following parent-only bullets → revisit ordering / splitting
 **Test coverage:** `buildSubagentArgs` global-before-agent ordering and
 undefined/empty filtering; `resolveGlobalAppendPrompt` path derivation from
 `getAgentDir()` and the absent-file case.
+
+**Extended 2026-12-08** (`work-orders/WO-append-system-split.md`, owner ruling `$aWFy8Zx2HP9W6xZbZV4PO2kGVPke42ZH-g9z29mfTgQ`: split by who needs it). The global prompt is now `APPEND_SYSTEM.md` (core) plus `APPEND_ORCHESTRATE.md`. `orchestrator` children get the second file as a second `--append-system-prompt`, right after this one. Other roles get the core only. The rest of this decision stands.
