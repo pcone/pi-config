@@ -133,8 +133,10 @@ One field for both was the bug: whenever the two roots disagree, attribution
 looked for the tree under the cargo home's base, found nothing, and the shared
 dir's share was never pruned — silently, on the production path.
 
-`CARGO_TARGET_DIR` is not redirected (`cargoTargetDirFor` derives from a home),
-so a test spawn leaves a `~/.cache/cargo-target/<temp-repo>` behind: a separate
-leak, owned by `decisions/subagents/048-build-output-reaper.md`. And a row
-asserting on the guard must derive its paths from the same base the guard
-resolved — the run's temp root, not `homedir()`.
+`CARGO_TARGET_DIR` is not redirected at spawn (`cargoTargetDirFor` derives from
+a home), so a test spawn's builds leave a `~/.cache/cargo-target/<temp-repo>`
+behind: a separate leak, owned by `decisions/subagents/048-build-output-reaper.md`.
+A test or gate run in that child drops the variable and builds in its own
+worktree's `target/` instead (`bin/cargo`, `WO-2026-113`). And a row asserting
+on the guard must derive its paths from the same base the guard resolved — the
+run's temp root, not `homedir()`.

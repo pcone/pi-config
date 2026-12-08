@@ -3,8 +3,8 @@
 
 Linked as ~/bin/cargo by bin/setup from the main checkout, so it is first on PATH.
 A routed subcommand runs as `bin/heavy -- <real cargo> <args>`; anything else, and any
-call under a held slot (HEAVY_SLOT_HELD), execs the real cargo unchanged.
-A test or gate run also drops CARGO_TARGET_DIR, so it builds in this checkout's own
+call under a held slot (HEAVY_SLOT_HELD), execs the real cargo directly.
+A test or gate run drops CARGO_TARGET_DIR first, so it builds in this checkout's own
 `target/` instead of the clone's shared dir (WO-2026-113).
 
 Usage: cargo [+toolchain] <subcommand> [args…]

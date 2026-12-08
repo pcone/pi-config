@@ -43,14 +43,14 @@ function tempRoot(): string {
 	return root;
 }
 
-/** A dir holding a fake real cargo: one `ARG=` line per argument, then the slot var, target dir and cgroup. */
+/** A dir holding a fake real cargo: one `ARG=` line per argument, then the slot var, target dir, cwd and cgroup. */
 function fakeCargoDir(): string {
 	const dir = join(tempRoot(), "fake");
 	mkdirSync(dir);
 	const file = join(dir, "cargo");
 	writeFileSync(
 		file,
-		'#!/bin/sh\nprintf "ARG=%s\\n" "$@"\necho "HELD=${HEAVY_SLOT_HELD-unset}"\necho "TARGET_DIR=${CARGO_TARGET_DIR-unset}"\ncat /proc/self/cgroup\n',
+		'#!/bin/sh\nprintf "ARG=%s\\n" "$@"\necho "HELD=${HEAVY_SLOT_HELD-unset}"\necho "TARGET_DIR=${CARGO_TARGET_DIR-unset}"\necho "PWD=$(pwd)"\ncat /proc/self/cgroup\n',
 	);
 	chmodSync(file, 0o755);
 	return dir;
@@ -80,6 +80,7 @@ function seen(stdout: string) {
 		args: lines.filter((l) => l.startsWith("ARG=")).map((l) => l.slice(4)),
 		held: lines.find((l) => l.startsWith("HELD="))?.slice(5),
 		targetDir: lines.find((l) => l.startsWith("TARGET_DIR="))?.slice("TARGET_DIR=".length),
+		pwd: lines.find((l) => l.startsWith("PWD="))?.slice(4),
 		inHeavySlice: stdout.includes("/heavy.slice/"),
 		inCallerSlice: stdout.includes("/heavytest.slice/"),
 	};
@@ -132,6 +133,9 @@ describe("bin/cargo — the set's target dir", () => {
 			const s = seen(r.stdout);
 			expect([sub, s.targetDir]).toEqual([sub, "unset"]);
 			expect([sub, s.inHeavySlice]).toEqual([sub, true]);
+			// cargo's default target dir is <cwd>/target, so the routed path must
+			// keep the caller's cwd: bin/heavy's systemd-run scope must not move it.
+			expect([sub, s.pwd]).toEqual([sub, process.cwd()]);
 		}
 	}, 60_000);
 
@@ -154,6 +158,7 @@ describe("bin/cargo — the set's target dir", () => {
 			const s = seen(r.stdout);
 			expect([sub, s.targetDir]).toEqual([sub, SHARED]);
 			expect([sub, s.inHeavySlice]).toEqual([sub, true]);
+			expect([sub, s.pwd]).toEqual([sub, process.cwd()]);
 		}
 	}, 60_000);
 
@@ -170,14 +175,15 @@ describe("bin/cargo — the set's target dir", () => {
 });
 
 /**
- * A real toolchain: every checkout's bin/cargo is a copy of this stand-in (or a
- * symlink to one), so PATH order does not tell them apart — the script's own
- * docstring does. `~/bin/cargo` links the *main* checkout, which would run the
- * wrong table here.
+ * A real toolchain: every checkout's bin/cargo is this python script (or a
+ * symlink to one), and a real cargo is a binary, so the first line tells them
+ * apart where PATH order cannot. `~/bin/cargo` links the *main* checkout, which
+ * would run the wrong table here. The shebang is load-bearing and the prose is
+ * not, so it is the marker.
  */
 function isStandIn(candidate: string): boolean {
 	try {
-		return readFileSync(candidate, "utf-8").includes("cargo stand-in: heavy cargo subcommands");
+		return readFileSync(candidate, "utf-8").startsWith("#!/usr/bin/env -S python3");
 	} catch {
 		return false;
 	}

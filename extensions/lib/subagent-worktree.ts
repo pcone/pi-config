@@ -92,9 +92,10 @@ export function subagentWorktreePath(repoName: string, suffix: string, home?: st
  *
  * Cargo keys a workspace artifact by package, version, features, profile and
  * target, not by checkout path, so this one dir hands one worktree another
- * worktree's build. It is the dir for `build` only: `bin/cargo` drops the
- * variable for test and gate runs, which then build in their own checkout's
- * `target/` (`work-orders/WO-2026-113-test-runs-own-target-dir.md`).
+ * worktree's build. It is the dir `build`, `run`, `rustc` and `doc` keep:
+ * `bin/cargo` drops the variable for test and gate runs, which then build in
+ * their own checkout's `target/`
+ * (`work-orders/WO-2026-113-test-runs-own-target-dir.md`).
  */
 export function cargoTargetDirFor(repoName: string, home: string = homedir()): string {
 	return join(home, ".cache", "cargo-target", repoName);
