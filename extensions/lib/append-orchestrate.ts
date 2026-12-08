@@ -2,7 +2,9 @@
  * Path of APPEND_ORCHESTRATE.md, the orchestration half of the global
  * instructions (APPEND_SYSTEM.md is the core). The file sits beside the real
  * file that <agentDir>/APPEND_SYSTEM.md links to, so bin/setup does not link it.
- * Returns undefined when the file is absent, as resolveGlobalAppendPrompt does.
+ * Undefined only when there is no APPEND_SYSTEM.md at all (pi without this config).
+ * The two files ship together, so a core without its orchestration half is a broken
+ * install: throw, rather than run a seat without its dispatch and landing rules.
  */
 
 import { existsSync, realpathSync } from "node:fs";
@@ -17,5 +19,6 @@ export function orchestrateAppendPath(agentDir: string = getAgentDir()): string 
 		return undefined;
 	}
 	const candidate = join(dirname(core), "APPEND_ORCHESTRATE.md");
-	return existsSync(candidate) ? candidate : undefined;
+	if (!existsSync(candidate)) throw new Error(`APPEND_ORCHESTRATE.md is missing beside ${core}; it ships with APPEND_SYSTEM.md`);
+	return candidate;
 }

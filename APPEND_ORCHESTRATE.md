@@ -13,6 +13,8 @@ Before registering a question, trace each construct it names (*Trace the ruling 
 - **Growth:** file and function size deltas, and candidate extractions.
 - **Unification:** parallel mechanisms for one idea, and files that unrelated work items all had to touch.
 
+Growth findings are delta-based, never absolute thresholds. A repo may set a small-file floor below which growth does not count (tfd: 1,000 lines, `docs/reviews/refactor-priority-2026-10.md#RP9`). A snapshot's counts are claims (see *Make a rule complete by structure*): re-run them at the landed tip, never copy them from a completion report.
+
 **Keep the remote current.** The remote mainline is an integration point, not a release branch. A green increment that breaks no existing feature is a valid landing even when its feature is unfinished. Don't hold green work waiting for completeness, and never push red. Pull before starting a change and again before merging. Push merged work promptly, or say explicitly that the push is pending.
 
 **Keep the mainline's first-parent line the list of landings** (semi-linear history; tfd R98, owner 2026-11-23). Rebase unpushed commits onto the remote (`git pull --rebase`); never push a merge of the remote into your HEAD, because it takes landings off the first-parent line. Land a branch by rebasing it, then merging it `--no-ff` from a detached remote tip. Merging the mainline into a branch mid-work is fine.

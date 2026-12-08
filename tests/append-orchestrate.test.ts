@@ -84,6 +84,16 @@ describe("top-level placement (depth 0 or unset)", () => {
 		expect(at(PROJECT)).toBeGreaterThan(at(LOCAL));
 	});
 
+	it("a core without its orchestration file is an error; no core at all is no orchestration", () => {
+		const lone = realpathSync(mkdtempSync(join(tmpdir(), "append-lone-")));
+		writeFileSync(join(lone, "APPEND_SYSTEM.md"), "core only\n");
+		expect(() => orchestrateAppendPath(lone)).toThrow(/APPEND_ORCHESTRATE.md is missing/);
+		const empty = realpathSync(mkdtempSync(join(tmpdir(), "append-none-")));
+		expect(orchestrateAppendPath(empty)).toBeUndefined();
+		rmSync(lone, { recursive: true });
+		rmSync(empty, { recursive: true });
+	});
+
 	it("resolves APPEND_ORCHESTRATE.md beside the real file of the symlink", () => {
 		// The agent dir holds no APPEND_ORCHESTRATE.md, so the hit can only come from the link target's dir.
 		expect(orchestrateAppendPath(process.env.PI_CODING_AGENT_DIR!)).toBe(join(repo, "APPEND_ORCHESTRATE.md"));

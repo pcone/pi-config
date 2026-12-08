@@ -170,9 +170,7 @@ To answer a stop-report inside the stage, first compare the dates of the rulings
 
 Give the evidence: sites and sizes. Propose the preparatory refactor. A refusal is a successful outcome, not a failure to deliver. Only the owner can override one.
 
-An area flagged by two landings, or by one `REFACTOR FIRST` refusal, goes on the register as **closed**. No feature work lands there until its refactor does. The orchestrator schedules that refactor next.
-
-Growth findings are delta-based, never absolute thresholds. A repo may set a small-file floor below which growth does not count (tfd: 1,000 lines, `docs/reviews/refactor-priority-2026-10.md#RP9`). A snapshot's counts are claims (see *Make a rule complete by structure*): re-run them at the landed tip, never copy them from a completion report.
+An area flagged by two landings, or by one `REFACTOR FIRST` refusal, goes on the repo's refactor-needed register (`docs/investigations/structure-trend.md`) as **closed**. No feature work lands there until its refactor does. The orchestrator schedules that refactor next.
 
 ## PDFs
 
