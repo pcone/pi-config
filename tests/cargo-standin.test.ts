@@ -278,15 +278,16 @@ describe("bin/cargo — a test run builds in its own checkout", () => {
 
 describe("bin/cargo — pass-through", () => {
 	for (const sub of ["fmt", "metadata"]) {
-		it(`passes \`cargo ${sub}\` straight to the real cargo, in the caller's scope, with no slot`, () => {
+		it(`passes \`cargo ${sub}\` straight to the real cargo, in the caller's scope, with no slot, target dir kept`, () => {
 			const fake = fakeCargoDir();
-			const r = cargo([sub], [BIN, fake, ...SYSTEM_DIRS]);
+			const r = cargo([sub], [BIN, fake, ...SYSTEM_DIRS], { CARGO_TARGET_DIR: SHARED });
 			expect(r.status).toBe(0);
 			const s = seen(r.stdout);
 			expect(s.args).toEqual([sub]);
 			expect(s.held).toBe("unset");
 			expect(s.inHeavySlice).toBe(false);
 			expect(s.inCallerSlice).toBe(true);
+			expect(s.targetDir).toBe(SHARED);
 		}, 30_000);
 	}
 
