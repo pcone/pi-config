@@ -89,8 +89,12 @@ export function subagentWorktreePath(repoName: string, suffix: string, home?: st
  * rebuildable. The point is that registry-crate artifacts (most of a cold
  * build's 3.5 GB) compile once per clone instead of once per worktree, and
  * cargo's own target-dir lock serialises the rustc runs that pin memory.
- * Workspace-crate artifacts still rebuild per worktree — cargo fingerprints
- * them by source path, and each worktree's copy is a different path.
+ *
+ * Cargo keys a workspace artifact by package, version, features, profile and
+ * target, not by checkout path, so this one dir hands one worktree another
+ * worktree's build. It is the dir for `build` only: `bin/cargo` drops the
+ * variable for test and gate runs, which then build in their own checkout's
+ * `target/` (`work-orders/WO-2026-113-test-runs-own-target-dir.md`).
  */
 export function cargoTargetDirFor(repoName: string, home: string = homedir()): string {
 	return join(home, ".cache", "cargo-target", repoName);
