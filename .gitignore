@@ -6,6 +6,7 @@ bin/*
 !bin/scratch-sweep
 !bin/spend-pace
 !bin/request-log
+!bin/reload-pi-seats
 !bin/pre-push
 !bin/reap
 !bin/setup
