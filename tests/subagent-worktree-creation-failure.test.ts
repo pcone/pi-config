@@ -173,7 +173,7 @@ describe("C2 — a directory that is not a git repo still resolves null", () => 
  *  passes straight through. */
 function gitShimWithTakenBranch(): string {
 	const shimDir = tempDir("pi-wt-create-fail-shim-");
-	const realGit = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+	const realGit = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8", env: childEnv() }).trim();
 	const shim = join(shimDir, "git");
 	writeFileSync(
 		shim,
