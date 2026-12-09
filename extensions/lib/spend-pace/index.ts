@@ -21,9 +21,19 @@ export * from "./lean.ts";
 export * from "./sweep-due.ts";
 export * from "./cli.ts";
 
-/** `$SPEND_PACE_DIR`, else `~/.cache/spend-pace`. */
+/**
+ * `$SPEND_PACE_DIR`, else `~/.cache/spend-pace`.
+ *
+ * A variable set but blank is an error, never an empty path: `""` names the cwd, so
+ * the ledger, its reader and `bin/spend-pace status` would look somewhere nobody
+ * chose. `bin/scratch-sweep`'s `env_path` is the other producer of the rule.
+ * Rule: docs/design/spend-pace.md § Ledger.
+ */
 export function spendPaceDir(): string {
-	return process.env.SPEND_PACE_DIR ?? join(homedir(), ".cache", "spend-pace");
+	const dir = process.env.SPEND_PACE_DIR;
+	if (dir === undefined) return join(homedir(), ".cache", "spend-pace");
+	if (dir.trim() === "") throw new Error("spend-pace: SPEND_PACE_DIR is set but empty");
+	return dir;
 }
 
 /** The `bin/spend-pace` of the checkout this module is loaded from. */

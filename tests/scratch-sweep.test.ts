@@ -179,3 +179,35 @@ describe("bin/scratch-sweep — cache targets", () => {
 		expect(existsSync(join(f.pi, "old.jsonl"))).toBe(false);
 	}, 20_000);
 });
+
+describe("bin/scratch-sweep — a blank override is an error", () => {
+	/**
+	 * HOME is a temp root, so the default a blank override used to fall back to
+	 * resolves under it: the row cannot reach the box's real caches.
+	 */
+	function blankEnv(overrides: Record<string, string>) {
+		const root = realpathSync(mkdtempSync(join(tmpdir(), "sweep-test-")));
+		roots.push(root);
+		const scratch = join(root, "scratch");
+		mkdirSync(scratch);
+		return childEnv({
+			HOME: root,
+			HEAVY_SCRATCH: scratch,
+			SWEEP_CARGO_TARGET: join(root, "cargo-target"),
+			PI_REQUEST_LOG_DIR: join(root, "pi-requests"),
+			...overrides,
+		});
+	}
+
+	it("exits non-zero naming PI_REQUEST_LOG_DIR when it is empty", () => {
+		const r = spawnSync(SWEEP, [], { encoding: "utf-8", env: blankEnv({ PI_REQUEST_LOG_DIR: "" }) });
+		expect(r.status).not.toBe(0);
+		expect(r.stderr).toContain("scratch-sweep: PI_REQUEST_LOG_DIR is set but empty");
+	}, 20_000);
+
+	it("exits non-zero naming SWEEP_CARGO_TARGET when it is whitespace", () => {
+		const r = spawnSync(SWEEP, [], { encoding: "utf-8", env: blankEnv({ SWEEP_CARGO_TARGET: "   " }) });
+		expect(r.status).not.toBe(0);
+		expect(r.stderr).toContain("scratch-sweep: SWEEP_CARGO_TARGET is set but empty");
+	}, 20_000);
+});
