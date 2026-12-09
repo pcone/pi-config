@@ -17,6 +17,7 @@ Owner questions from `work-orders/WO-spend-why.md`, `work-orders/WO-idle-lanes.m
 | SL7 | — | What should the 30% floor for starting a Fable sweep be measured against: quota left in the week, or time left in the week? (recommended: quota left) | answered | not-started | 2026-12-09 | — | — | — |
 | SL8 | later | Should the owner's Claude instructions drop the bullet that tells a seat to suggest the Fable sweep, now that the due line starts it? (recommended: remove the bullet) | open | not-started | — | — | vps-setup | — |
 | SL9 | — | Should idle-lanes stage 0 add one import line to the checkpoint extension, taking it from 1251 to 1252 lines, although that file is on the refactor-needed register? (recommended: accept the one import line) | answered | not-started | 2026-12-09 | — | — | — |
+| SL10 | blocking | How does the headless spend recorder avoid recording a turn twice when a process loads both spend extensions? (recommended: never load both; the headless one refuses to start beside the full one) | open | not-started | — | — | vps-setup | — |
 
 ## SL1
 
@@ -307,3 +308,32 @@ Not asking: the rest of stage 0's patch in other files.
 **Unblocks** Stage 0 of `work-orders/WO-idle-lanes.md`, and every later stage of it.
 
 **Ruled 2026-12-09 (owner):** "(A) Accept the one import line, since it adds no logic (recommended)." (`#owner-asks`, `$YSbPRsdijPmuakdjF2v9PM6wCOwh8iA8_lGzX11T4cY`). The override covers that one line only; `docs/investigations/structure-trend.md` records it on the `checkpoint.ts` row.
+
+## SL10
+
+**Question** The plan stops a doubled recorder with a `WeakMap` keyed by `pi`. pi gives each extension its own `pi` object, so that guard never fires. What replaces it?
+Not asking: what the headless recorder records (stage 2's rows, unchanged).
+
+**Terms**
+- **full extension** — `extensions/spend-pace.ts`: the recorder plus the gate and footer, loaded by seats.
+- **headless extension** — `extensions/spend-record.ts` (stage 2b-i): the recorder alone, loaded by `spawnPhase` with `-ne -e`.
+
+**Settled by** `work-orders/WO-spend-why.md` § Mechanism, "Headless runs (Q2 option D)", specifies the `WeakMap`. Its premise is falsified: `node_modules/@earendil-works/pi-coding-agent/dist/core/extensions/loader.js` `initializeExtension` calls `createExtensionAPI` once per extension path, and a probe loading two extensions gave two distinct `pi` objects.
+
+**Example** A process loads `spend-pace.ts` and `spend-record.ts`. Each calls `installRecorder` with its own `pi`, each registers `message_end`, and every turn writes two rows.
+
+**Options**
+
+- **Never load both (recommended).** Drop the `WeakMap`. A row pins that `spawnPhase` keeps `-ne`, and the headless extension throws at load when the full one is loaded in the same process, through a marker the full extension sets on `globalThis`. A seat never loads the headless one, so a marker that outlives `/reload` does no harm.
+  **Con:** A process that loads both fails at load instead of recording; a future need for both in one process reopens this.
+- **A key both extensions share.** For example the session manager both see at `session_start`. It needs a probe showing it is shared across extensions and new on `/reload`; none has been run.
+  **Con:** Unprobed: if no such key exists, the stage stops again; if one exists, the guard depends on a pi internal staying shared.
+
+**Fresh read**: 2026-12-09 claude-haiku-5-5: The owner must choose how to stop a doubled recorder, since the planned WeakMap guard keyed by pi never fires because each extension gets its own pi object: never load the full and headless extensions together, with a globalThis marker making the headless one throw (recommended), or key the guard on a session object both extensions share (unprobed).
+
+**Unblocks** `work-orders/WO-spend-why.md` stage 2b-i (the headless extension), and through it stage 2b-ii (agent-chat's headless runs record).
+
+**Reversibility** two-way — the guard is one marker and one row.
+
+**Confidence** high on the premise (loader read and probe run); medium that no shared key exists.
+
