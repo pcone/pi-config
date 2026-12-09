@@ -440,7 +440,7 @@ function createPiStub(): { pi: any; tools: Map<string, any>; commands: Map<strin
 		registerTool: (def: any) => { tools.set(def.name, def); },
 		registerCommand: (name: string, def: any) => { commands.set(name, def); },
 		on: () => {},
-		sendUserMessage: () => {},
+		getSessionName: () => "test-seat", sendUserMessage: () => {},
 		ui: { setStatus: () => {}, notify: () => {}, setWidget: () => {} },
 	};
 	return { pi, tools, commands };
@@ -657,6 +657,7 @@ describe("buildSubagentEnv (peer identity)", () => {
 			allowlist: undefined,
 			worktreePath: null,
 			parentCwdForCleanup: "",
+			attribution: { seat: "seat", role: "scout", wo: null },
 			depth: 1,
 		});
 		expect(env.PI_PEER_NAME).toBe(handle);
@@ -668,6 +669,7 @@ describe("buildSubagentEnv (peer identity)", () => {
 			allowlist: ["implement", "scout"],
 			worktreePath: null,
 			parentCwdForCleanup: "",
+			attribution: { seat: "seat", role: "scout", wo: null },
 			depth: 1,
 		});
 		expect(env.PI_IS_SUBAGENT).toBe("1");
@@ -679,6 +681,7 @@ describe("buildSubagentEnv (peer identity)", () => {
 			allowlist: undefined,
 			worktreePath: null,
 			parentCwdForCleanup: "",
+			attribution: { seat: "seat", role: "scout", wo: null },
 			depth: 1,
 		});
 		expect(noAllow.PI_SUBAGENT_ALLOWLIST).toBeUndefined();
@@ -690,6 +693,7 @@ describe("buildSubagentEnv (peer identity)", () => {
 			allowlist: undefined,
 			worktreePath: "/tmp/pi-subagent-wt-abc",
 			parentCwdForCleanup: "/Users/scott/repo",
+			attribution: { seat: "seat", role: "scout", wo: null },
 			depth: 1,
 		});
 		expect(isolated.PI_SUBAGENT_WORKTREE).toBe("/tmp/pi-subagent-wt-abc");
@@ -700,6 +704,7 @@ describe("buildSubagentEnv (peer identity)", () => {
 			allowlist: undefined,
 			worktreePath: null,
 			parentCwdForCleanup: "/Users/scott/repo",
+			attribution: { seat: "seat", role: "scout", wo: null },
 			depth: 1,
 		});
 		expect(bare.PI_SUBAGENT_WORKTREE).toBe("");

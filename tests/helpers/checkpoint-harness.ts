@@ -72,14 +72,14 @@ export function makeHarness(sm: SessionManager, cwd: string): Harness {
 		registerTool: (def: any) => tools.set(def.name, def),
 		registerCommand: (name: string, def: any) => commands.set(name, def),
 		registerEntryRenderer: () => {},
-		sendUserMessage: (text: string, options?: unknown) => {
+		getSessionName: () => "test-seat", sendUserMessage: (text: string, options?: unknown) => {
 			sent.push({ text, options });
 		},
 		sendMessage: () => {},
 		appendEntry: (customType: string, data?: unknown) => {
 			sm.appendCustomEntry(customType, data);
 		},
-		getSessionName: () => undefined,
+		getSessionName: () => "test-seat",
 		ui,
 	};
 
@@ -95,7 +95,7 @@ export function makeHarness(sm: SessionManager, cwd: string): Harness {
 			getSessionId: () => sm.getSessionId(),
 			getCwd: () => cwd,
 			getSessionFile: () => sm.getSessionFile(),
-			getSessionName: () => undefined,
+			getSessionName: () => "test-seat",
 		},
 		compact: (options: any) => compactCalls.push(options),
 	};

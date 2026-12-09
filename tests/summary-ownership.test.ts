@@ -148,7 +148,7 @@ function captureExtension(
 			tools.set(def.name, def);
 		},
 		registerCommand: () => {},
-		sendUserMessage: (text: string, options?: unknown) => {
+		getSessionName: () => "test-seat", sendUserMessage: (text: string, options?: unknown) => {
 			sent.push({ text, options });
 		},
 		events: { emit: (name: string, data: unknown) => emitted.push({ name, data }), on: () => {} },

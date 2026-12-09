@@ -35,7 +35,7 @@ function createPiStub() {
 		registerTool: (def: any) => tools.set(def.name, def),
 		registerCommand: () => {},
 		on: (name: string, fn: any) => handlers.set(name, fn),
-		sendUserMessage: () => {},
+		getSessionName: () => "test-seat", sendUserMessage: () => {},
 		appendEntry: (customType: string, data: any) => {
 			appended.push({ customType, data });
 		},

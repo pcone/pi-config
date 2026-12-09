@@ -718,7 +718,7 @@ describe("the sampled, asynchronous commit observation", () => {
 describe("the delivered result carries the flag", () => {
 	it("W6b: deliverResult names turn_cap_reached and the dispatch's turn count", () => {
 		const sent: string[] = [];
-		const pi: any = { sendUserMessage: (m: string) => { sent.push(m); } };
+		const pi: any = { getSessionName: () => "test-seat", sendUserMessage: (m: string) => { sent.push(m); } };
 		_testSetLiveSessionCtx({ ui: { setStatus: () => {}, notify: () => {} } });
 		const rs = stubChild({
 			task: "test task",
@@ -1023,7 +1023,7 @@ function fakePi() {
 		},
 		registerCommand: () => {},
 		on: () => {},
-		sendUserMessage: (message: string) => {
+		getSessionName: () => "test-seat", sendUserMessage: (message: string) => {
 			sent.push(message);
 		},
 		ui,

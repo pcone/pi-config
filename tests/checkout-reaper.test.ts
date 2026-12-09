@@ -761,7 +761,7 @@ describe("/reaper", () => {
 				registerCommand: (name: string, def: { handler: (args: string, ctx: any) => Promise<void> }) =>
 					commands.set(name, def.handler),
 				on: () => {},
-				sendUserMessage: () => {},
+				getSessionName: () => "test-seat", sendUserMessage: () => {},
 			};
 			subagentFactory(pi);
 			const notices: string[] = [];

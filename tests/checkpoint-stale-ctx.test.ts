@@ -43,7 +43,7 @@ function handlersFor(event: string): Array<(event: any, ctx: any) => unknown> {
 		},
 		registerTool: () => {},
 		registerCommand: () => {},
-		sendUserMessage: () => {},
+		getSessionName: () => "test-seat", sendUserMessage: () => {},
 	} as any);
 	return handlers.get(event)!;
 }

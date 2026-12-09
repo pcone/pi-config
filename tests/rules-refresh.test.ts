@@ -31,7 +31,7 @@ function createStub(flags: Record<string, unknown> = {}) {
 		getFlag: (name: string) => flags[name],
 		on: (name: string, fn: any) => handlers.set(name, fn),
 		registerCommand: (name: string, def: any) => commands.set(name, def),
-		sendUserMessage: (text: string) => sent.push(text),
+		getSessionName: () => "test-seat", sendUserMessage: (text: string) => sent.push(text),
 		events: { emit: (name: string, payload: any) => startedEvents.push({ name, payload }) },
 	};
 	rulesExtension(pi);

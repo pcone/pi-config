@@ -71,7 +71,7 @@ function piStub() {
 		registerTool() {},
 		registerCommand() {},
 		on() {},
-		sendUserMessage(message: string) { sent.push(message); },
+		getSessionName: () => "test-seat", sendUserMessage(message: string) { sent.push(message); },
 		ui: { setStatus() {}, notify() {}, setWidget() {}, setEditorComponent() {} },
 	};
 	return { pi, sent };

@@ -98,7 +98,7 @@ function register() {
 		registerTool: (def: any) => tools.set(def.name, def),
 		registerCommand: (name: string, def: any) => commands.set(name, def),
 		on: () => {},
-		sendUserMessage: () => {},
+		getSessionName: () => "test-seat", sendUserMessage: () => {},
 		ui: { setStatus: () => {}, notify: () => {}, setWidget: () => {} },
 	};
 	subagentFactory(pi);

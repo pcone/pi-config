@@ -78,7 +78,7 @@ function makeHarness() {
 		},
 		registerTool: (def: any) => tools.set(def.name, def),
 		registerCommand: () => {},
-		sendUserMessage: (text: string, options?: unknown) => sent.push({ text, options }),
+		getSessionName: () => "test-seat", sendUserMessage: (text: string, options?: unknown) => sent.push({ text, options }),
 		appendEntry: () => {},
 		ui: { notify: () => {} },
 	};
@@ -137,7 +137,7 @@ async function runGo(sourceCwd: string): Promise<{ sent: string[]; file: string 
 		switchSession: async (path: string, opts?: { withSession?: (n: any) => Promise<void> }) => {
 			file = path;
 			await opts?.withSession?.({
-				sendUserMessage: async (text: string) => {
+				getSessionName: () => "test-seat", sendUserMessage: async (text: string) => {
 					sentToNewSession.push(text);
 				},
 			});

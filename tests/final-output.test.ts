@@ -125,8 +125,8 @@ describe("the readers that take the same text stay honest", () => {
 
 	it("a reportless child's delivery names the earlier line as progress, never as a report", () => {
 		const sent: string[] = [];
-		_testSetLiveSessionCtx({ ui: { notify: () => {} }, sendUserMessage: (m: string) => sent.push(m) });
-		const pi = { sendUserMessage: (m: string) => sent.push(m), appendEntry: () => {} } as any;
+		_testSetLiveSessionCtx({ ui: { notify: () => {} }, getSessionName: () => "test-seat", sendUserMessage: (m: string) => sent.push(m) });
+		const pi = { getSessionName: () => "test-seat", sendUserMessage: (m: string) => sent.push(m), appendEntry: () => {} } as any;
 		try {
 			const rs = {
 				sessionId: "subagent-reportless",
@@ -172,7 +172,7 @@ describe("the readers that take the same text stay honest", () => {
 			logPath: "/tmp/none.log",
 			resolveOnStop: (t?: string) => resolved.push(t ?? ""),
 		} as unknown as RunningSubagent;
-		deliverCloseResult({ sendUserMessage: () => {} } as any, rs, 0, "");
+		deliverCloseResult({ getSessionName: () => "test-seat", sendUserMessage: () => {} } as any, rs, 0, "");
 		expect(resolved).toHaveLength(1);
 		expect(resolved[0]).toBe(
 			"no final message; last progress: Committing the green work first, then I'll write the record.",
@@ -181,8 +181,8 @@ describe("the readers that take the same text stay honest", () => {
 
 	it("a child that produced no text at all delivers that, not a blank", () => {
 		const sent: string[] = [];
-		_testSetLiveSessionCtx({ ui: { notify: () => {} }, sendUserMessage: (m: string) => sent.push(m) });
-		const pi = { sendUserMessage: (m: string) => sent.push(m), appendEntry: () => {} } as any;
+		_testSetLiveSessionCtx({ ui: { notify: () => {} }, getSessionName: () => "test-seat", sendUserMessage: (m: string) => sent.push(m) });
+		const pi = { getSessionName: () => "test-seat", sendUserMessage: (m: string) => sent.push(m), appendEntry: () => {} } as any;
 		try {
 			const rs = {
 				sessionId: "subagent-silent",

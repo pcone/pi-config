@@ -14,6 +14,7 @@ import * as fs from "node:fs";
 import * as net from "node:net";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { orchestrateAppendPath } from "../lib/append-orchestrate.ts";
+import { childAttribution, type WorkOrderSource } from "../lib/spend-attribution.ts";
 import { MAX_TURNS_HARD } from "../lib/subagent-state.ts";
 import { validateOwnerAsks } from "../lib/owner-row.ts";
 import type { AgentConfig } from "./agents.ts";
@@ -88,6 +89,8 @@ export async function spawnSubagent(
 	parentCwdForCleanup: string,
 	/** Shared per-clone cargo target dir; null for unisolated and resumed runs. */
 	cargoTargetDir: string | null,
+	// Where the child's work order comes from (WO-spend-why). Required: `undefined` is refused below.
+	woSource: WorkOrderSource | undefined,
 	// When set, the subprocess loads an existing session file instead of
 	// creating a new one. Used by subagent_resume.
 	resumeSessionFile?: string,
@@ -123,6 +126,18 @@ export async function spawnSubagent(
 	// recorded count on a resume, 0 on a fresh spawn).
 	turnsBefore?: number,
 ): Promise<RunningSubagent> {
+	// The dispatcher's identity and the work-order source are required, and the
+	// child's attribution is composed here, once, before anything starts (WO-spend-why).
+	if (woSource === undefined) throw new Error("spawnSubagent: woSource is required (WO-spend-why)");
+	if (typeof pi?.getSessionName !== "function" || typeof ctx?.sessionManager?.getSessionId !== "function") {
+		throw new Error("spawnSubagent: the dispatcher identity (pi.getSessionName, ctx.sessionManager.getSessionId) is required");
+	}
+	const attribution = childAttribution(
+		{ env: process.env, sessionName: pi.getSessionName(), sid: ctx.sessionManager.getSessionId() },
+		agent.name,
+		woSource,
+	);
+
 	// Message actually delivered to the child process. `task` stays the clean
 	// identity (commit subject / "Task:" display); the preamble and
 	// review-policy annotation live only in promptForChild.
@@ -216,6 +231,7 @@ export async function spawnSubagent(
 		turnNudged: false,
 		turnCap: resolvedTurnCap,
 		turnsBefore,
+		workOrder: attribution.wo,
 		turnCapReached: false,
 		stall: {
 			stallTurns: 0,
@@ -338,6 +354,7 @@ export async function spawnSubagent(
 			worktreePath,
 			parentCwdForCleanup,
 			cargoTargetDir,
+			attribution,
 		}),
 	});
 

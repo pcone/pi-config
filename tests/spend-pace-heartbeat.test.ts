@@ -126,7 +126,7 @@ async function spawnTicking(
 		registerTool: (def: any) => tools.set(def.name, def),
 		registerCommand: () => {},
 		on: () => {},
-		sendUserMessage: (text: string) => delivered.push(text),
+		getSessionName: () => "test-seat", sendUserMessage: (text: string) => delivered.push(text),
 		ui: { setStatus: () => {}, notify: () => {}, setWidget: () => {} },
 	};
 	subagentFactory(pi);

@@ -77,6 +77,8 @@ export interface SpawnMetaFields {
 	 *  convention so a resume can hand it straight back to `resolveTurnCap` —
 	 *  `0` is the disabled state. */
 	turnCap: number;
+	/** The resolved work order (declared or inherited), persisted so a resume reuses it (WO-spend-why). */
+	workOrder: string | null;
 }
 
 /**
@@ -483,6 +485,8 @@ export function recoverOrphanedSubagents(
 				// the meta and the count continues the recorded one.
 				turnCap: resolveTurnCap(meta.turnCap),
 				turnsBefore: meta.turnsUsed ?? 0,
+				// A meta written before WO-spend-why stage 1 has no `workOrder`: it reads as no order.
+				workOrder: meta.workOrder ?? null,
 				turnCapReached: false,
 				stall: {
 					stallTurns: 0,

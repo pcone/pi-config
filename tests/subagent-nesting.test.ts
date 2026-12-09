@@ -33,6 +33,7 @@ const baseConfig = {
 	allowlist: ["orchestrator", "implement"],
 	worktreePath: null,
 	parentCwdForCleanup: "",
+	attribution: { seat: "seat", role: "scout", wo: null },
 };
 
 describe("subagentDepth", () => {

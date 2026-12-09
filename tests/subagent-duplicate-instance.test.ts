@@ -77,7 +77,7 @@ function stubRunningSubagent(agentName = "dup-agent"): any {
 }
 
 function stubPi(sent: string[]): any {
-	return { sendUserMessage: (message: string) => { sent.push(message); } };
+	return { getSessionName: () => "test-seat", sendUserMessage: (message: string) => { sent.push(message); } };
 }
 
 describe("the extension evaluated twice shares one runner state", () => {

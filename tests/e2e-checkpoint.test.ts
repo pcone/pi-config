@@ -497,7 +497,7 @@ function makeCheckpointHarness() {
 		registerCommand: (name: string, def: any) => {
 			commands.set(name, def);
 		},
-		sendUserMessage: (text: string, options?: unknown) => {
+		getSessionName: () => "test-seat", sendUserMessage: (text: string, options?: unknown) => {
 			sent.push({ text, options });
 		},
 		appendEntry: (_customType: string, _data?: unknown) => {},
@@ -1160,7 +1160,7 @@ describe("checkpoint: summary schema, observability, git binding", () => {
 				switchSession: async (path: string, opts: any) => {
 					switched.path = path;
 					await opts?.withSession?.({
-						sendUserMessage: async (text: string) => {
+						getSessionName: () => "test-seat", sendUserMessage: async (text: string) => {
 							switched.followUp = [text];
 						},
 					});

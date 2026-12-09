@@ -195,7 +195,7 @@ function piStub() {
 		registerTool: (def: any) => tools.set(def.name, def),
 		registerCommand: () => {},
 		on: () => {},
-		sendUserMessage: (text: string) => sent.push(text),
+		getSessionName: () => "test-seat", sendUserMessage: (text: string) => sent.push(text),
 		ui: { setStatus: () => {}, notify: () => {}, setWidget: () => {}, clearStatus: () => {} },
 	};
 	return { pi, tools, sent };

@@ -156,7 +156,7 @@ async function spawnIsolated(cwd: string, opts: { steers?: string[] } = {}) {
 		registerTool: (def: any) => tools.set(def.name, def),
 		registerCommand: () => {},
 		on: () => {},
-		sendUserMessage: (text: string) => opts.steers?.push(text),
+		getSessionName: () => "test-seat", sendUserMessage: (text: string) => opts.steers?.push(text),
 		ui: { setStatus: () => {}, notify: () => {}, setWidget: () => {} },
 	};
 	subagentFactory(pi);
@@ -732,7 +732,7 @@ describe("reapFinishedWorktrees (real git, injected registry)", () => {
 			registerTool: () => {},
 			registerCommand: () => {},
 			on: (event: string, cb: Function) => handlers.set(event, cb),
-			sendUserMessage: () => {},
+			getSessionName: () => "test-seat", sendUserMessage: () => {},
 			ui: { setStatus: () => {}, notify: () => {}, setWidget: () => {} },
 		};
 		subagentFactory(pi);

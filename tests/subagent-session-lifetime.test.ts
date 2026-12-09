@@ -102,7 +102,7 @@ function createPiStub(): Stub {
 		registerTool: (def: any) => { tools.set(def.name, def); },
 		registerCommand: () => {},
 		on: (event: string, handler: any) => { handlers.set(event, handler); },
-		sendUserMessage: (message: string) => { sentMessages.push(message); },
+		getSessionName: () => "test-seat", sendUserMessage: (message: string) => { sentMessages.push(message); },
 		ui: recorderUi(piUi),
 	};
 	return { pi, handlers, tools, sentMessages, piUi, ctxUi: createUiRecorder() };
@@ -338,7 +338,7 @@ describe("subagent live-session lifetime (decision 026)", () => {
 
 	it("6: bumpStaleWatchdog skips the wake-up with no live session (live session sends once)", () => {
 		const sent: string[] = [];
-		const localPi: any = { sendUserMessage: (m: string) => { sent.push(m); } };
+		const localPi: any = { getSessionName: () => "test-seat", sendUserMessage: (m: string) => { sent.push(m); } };
 		const rs = stubRunningSubagent("stale-agent");
 		rs.progress.currentActivity = "wait"; // first branch: nested-wait wake-up
 		_testRunning.clear();

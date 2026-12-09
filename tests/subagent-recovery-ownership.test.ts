@@ -233,6 +233,7 @@ describe("buildSpawnMeta (decision 027)", () => {
 		systemPrompt: undefined,
 		allowedSubagents: [],
 		excludeTools: [],
+		workOrder: null,
 	};
 
 	it("stamps ownerPid and ownerStartToken from the injected owner", () => {
@@ -329,7 +330,7 @@ function makePi() {
 			registerTool() {},
 			registerCommand() {},
 			on() {},
-			sendUserMessage(message: string) { sent.push(message); },
+			getSessionName: () => "test-seat", sendUserMessage(message: string) { sent.push(message); },
 			ui: { setStatus() {}, notify() {}, setWidget() {}, setEditorComponent() {} },
 		},
 	};
@@ -593,7 +594,7 @@ describe("recoverOrphanedSubagents (decision 027)", () => {
 			registerTool() {},
 			registerCommand() {},
 			on(event: string, cb: Function) { handlers.set(event, cb); },
-			sendUserMessage() {},
+			getSessionName: () => "test-seat", sendUserMessage() {},
 			ui: {},
 		};
 		extension(pi);
@@ -805,7 +806,7 @@ describe("the metas dir is process-wide (WO-2026-099)", () => {
 			registerTool() {},
 			registerCommand() {},
 			on(event: string, cb: Function) { handlers.set(event, cb); },
-			sendUserMessage() {},
+			getSessionName: () => "test-seat", sendUserMessage() {},
 			ui: {},
 		};
 		extension(pi);

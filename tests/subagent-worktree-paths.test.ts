@@ -45,6 +45,7 @@ describe("spawn env", () => {
 		sessionId: "subagent-11111111-2222-3333-4444-555555555555",
 		allowlist: undefined,
 		parentCwdForCleanup: "/Users/probe/Developer/tfd",
+		attribution: { seat: "seat", role: "scout", wo: null },
 	};
 
 	test("an isolated child gets the shared target dir", () => {
