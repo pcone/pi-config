@@ -21,6 +21,22 @@ export interface SpendRow {
 	kind: string;
 }
 
+/** A row with its attribution (`seat`, `role`, `wo`, § Mechanism of WO-spend-why). Stage 2 writes it. */
+export interface AttributedRow extends SpendRow {
+	seat: string;
+	role: string;
+	wo: string | null;
+}
+
+/** A line with the numeric `t` and `cost` every sum needs, whose other fields fail their variant's shape. */
+export type MalformedRow = { t: number; cost: number } & Record<string, unknown>;
+
+/** A parsed line. Torn lines (not JSON, or no numeric `t` or `cost`) are not a variant: the reader counts them. */
+export type Parsed =
+	| { variant: "attributed"; row: AttributedRow }
+	| { variant: "legacy"; row: SpendRow }
+	| { variant: "malformed"; row: MalformedRow };
+
 const MAX_ROW_BYTES = 4096;
 const NEWLINE = 0x0a;
 const DAY_FILE = /^(\d{4}-\d{2}-\d{2})\.jsonl$/;
@@ -45,17 +61,31 @@ export function recordSpend(dir: string, row: SpendRow): void {
 
 interface Segment {
 	offset: number;
-	rows: SpendRow[];
+	parsed: Parsed[];
 }
 
-function parseRow(line: string): SpendRow | undefined {
+const isText = (v: unknown): v is string => typeof v === "string";
+const isName = (v: unknown): v is string => typeof v === "string" && v !== "";
+
+/**
+ * The variant of one line. No `seat` key: legacy, if the six fields are strings. A `seat` key:
+ * attributed, if every attribution field is valid; otherwise malformed. A line with numeric `t` and
+ * `cost` that is neither still counts toward the sums.
+ */
+function parseRow(line: string): Parsed | undefined {
+	let raw: Record<string, unknown>;
 	try {
-		const row = JSON.parse(line) as SpendRow;
-		if (typeof row.t === "number" && typeof row.cost === "number") return row;
+		raw = JSON.parse(line) as Record<string, unknown>;
+		if (typeof raw.t !== "number" || typeof raw.cost !== "number") return undefined;
 	} catch {
-		/* a torn row: counted by the caller */
+		return undefined;
 	}
-	return undefined;
+	const sixFields = isText(raw.sid) && isText(raw.cls) && isText(raw.model) && isText(raw.kind);
+	if (!("seat" in raw)) {
+		return sixFields ? { variant: "legacy", row: raw as SpendRow } : { variant: "malformed", row: raw as MalformedRow };
+	}
+	const attributed = sixFields && isName(raw.seat) && isName(raw.role) && (raw.wo === null || isName(raw.wo));
+	return attributed ? { variant: "attributed", row: raw as AttributedRow } : { variant: "malformed", row: raw as MalformedRow };
 }
 
 /** A process's view of the ledger. Each segment is read only from its last offset. */
@@ -63,26 +93,32 @@ export class Ledger {
 	readonly #dir: string;
 	readonly #segments = new Map<string, Segment>();
 	#torn = 0;
+	#malformed = 0;
 	#bytesRead = 0;
 
 	constructor(dir: string) {
 		this.#dir = dir;
 	}
 
-	/** Lines that did not parse, and bytes consumed from disk, since this reader was made. */
-	stats(): { torn: number; bytesRead: number } {
-		return { torn: this.#torn, bytesRead: this.#bytesRead };
+	/** Lines that did not parse, lines of the malformed variant, and bytes consumed from disk, since this reader was made. */
+	stats(): { torn: number; malformed: number; bytesRead: number } {
+		return { torn: this.#torn, malformed: this.#malformed, bytesRead: this.#bytesRead };
 	}
 
-	/** Rows with `from <= t < to`. */
-	rows(from: number, to: number): SpendRow[] {
-		const out: SpendRow[] = [];
+	/** Parsed lines with `from <= t < to`, every variant. */
+	parsed(from: number, to: number): Parsed[] {
+		const out: Parsed[] = [];
 		for (let day = utcDayStart(from); day < to; day += DAY_MS) {
-			for (const r of this.#segment(segmentPath(this.#dir, utcDay(day))).rows) {
-				if (r.t >= from && r.t < to) out.push(r);
+			for (const p of this.#segment(segmentPath(this.#dir, utcDay(day))).parsed) {
+				if (p.row.t >= from && p.row.t < to) out.push(p);
 			}
 		}
 		return out;
+	}
+
+	/** Rows with `from <= t < to`, every variant as written. */
+	rows(from: number, to: number): Parsed["row"][] {
+		return this.parsed(from, to).map((p) => p.row);
 	}
 
 	sumBetween = (from: number, to: number): number => {
@@ -117,7 +153,7 @@ export class Ledger {
 	#segment(file: string): Segment {
 		let seg = this.#segments.get(file);
 		if (!seg) {
-			seg = { offset: 0, rows: [] };
+			seg = { offset: 0, parsed: [] };
 			this.#segments.set(file, seg);
 		}
 		let size: number;
@@ -145,9 +181,13 @@ export class Ledger {
 		this.#bytesRead += complete.length;
 		for (const line of complete.toString("utf8").split("\n")) {
 			if (line === "") continue;
-			const row = parseRow(line);
-			if (row) seg.rows.push(row);
-			else this.#torn += 1;
+			const p = parseRow(line);
+			if (!p) {
+				this.#torn += 1;
+				continue;
+			}
+			if (p.variant === "malformed") this.#malformed += 1;
+			seg.parsed.push(p);
 		}
 		return seg;
 	}
