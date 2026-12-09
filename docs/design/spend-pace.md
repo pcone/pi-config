@@ -27,6 +27,10 @@ pi's cost is a list-price estimate from the model table, not the provider's bill
 
 The leading newline ends a crashed writer's fragment on its own line, so the fragment is counted as torn.
 
+**Rule.** Rows older than 90 days are removed by `bin/scratch-sweep`, one day file at a time, by the file's mtime.
+
+`Ledger.firstDay()` is the UTC midnight of the oldest day file that remains, or `null` for an empty ledger.
+
 ## Readings and the anchor
 
 **Rule.** Readings of the endpoint share one fetch per directory in a process. The footer and the extension are loaded as separate modules, so the shared state lives on `globalThis`. A reading up to 60 s old (`ANCHOR_REFRESH_MS`) is served from memory. A fetch in flight is awaited by every caller.
@@ -188,9 +192,9 @@ Explanation: the owner chose fail-open over a hold on an outage (owner O3, 2026-
 
 `impliedRates` (`calibrate.ts`) pairs consecutive readings in one window period. It takes the ledger's spend between them over the window's percent change, in dollars per percent. The plan's dollars per percent is `PLAN_DOLLARS` over 100 (`planDollarsPerPercent`). These dollar figures are for measurement only.
 
-Pairs across a window reset, and pairs with no percent rise, are skipped.
+Pairs across a window reset, and pairs with no percent rise, are skipped. A pair that starts before `firstDay()` is skipped too: its days are swept, so its ledger spend would read as $0.
 
-`spend-pace status` prints it from `anchor-history.jsonl` and the ledger.
+`spend-pace status` prints it from `anchor-history.jsonl` and the ledger. With no ledger day file it prints `implied: no ledger rows` and computes no rate.
 
 ## Open points
 
