@@ -23,15 +23,15 @@ A full tfd suite runs 312 s on 2 of 8 cores, and nothing records heavy-job use (
 | `start` | epoch seconds when `slot()` was entered |
 | `waited_s` | entry to acquiring the lock |
 | `held_s` | acquiring to release |
-| `user_s`, `sys_s` | `getrusage` `RUSAGE_SELF` plus `RUSAGE_CHILDREN`, release minus acquire |
-| `max_rss_kb` | `RUSAGE_CHILDREN` `ru_maxrss` at release: the largest single reaped child over the process's life, not the job's total |
+| `user_s`, `sys_s` | the job's cgroup `cpu.stat` `user_usec`, `system_usec`, release minus acquire |
+| `mem_peak_bytes` | the job's cgroup `memory.peak` at release |
 | `slots` | `HEAVY_SLOTS` in force |
 | `slot` | the index held |
 | `load1` | 1-minute load average at acquire |
 | `pid`, `cwd`, `command` | as in the holder's info file |
 | `outcome` | `"ok"` or `"raised"` |
 
-`max_rss_kb` is a lower bound on the job's memory. A total needs the job's cgroup, which `bin/heavy`'s parent process is outside; that is stage 2's question if the sharing design needs a memory guard.
+**The job's cgroup** is the scope `slot()` runs in: `bin/heavy` enters `heavy.slice` (`enter_slice`) before it takes the slot, as tfd's `run_tests.py` already does, so the wrapper and every descendant share one scope. The cgroup counts a descendant its parent never reaps; `getrusage(RUSAGE_CHILDREN)` does not (replanned 2026-12-10: charlie's tfd cross-run logged 282 s of CPU where `/usr/bin/time` measured 578 s). Where there is no cgroup file (macOS), `user_s`, `sys_s` and `mem_peak_bytes` are `null`. Where there is one, a missing `cpu.stat` or `memory.peak`, or a `slot()` outside `heavy.slice`, raises.
 
 ## Preparatory refactor
 
@@ -41,6 +41,9 @@ A full tfd suite runs 312 s on 2 of 8 cores, and nothing records heavy-job use (
 
 1. A `bin/heavy -- <cmd>` run appends exactly one line with every field above; `outcome` is `ok`.
 2. A run whose child burns CPU (`python3 -c` busy loop of ~0.3 s) logs `user_s` at least 0.2: the child's time is counted.
+7. A run whose command leaves an orphaned grandchild burning ~0.4 s of CPU (`sh -c '(busy &); sleep 0.8'`) logs `user_s` at least 0.3: an unreaped descendant is counted.
+8. A run whose child allocates ~200 MB logs `mem_peak_bytes` of at least 200 MB.
+9. `slot()`'s cgroup lookup outside `heavy.slice` raises, naming the cgroup.
 3. A second run that waited on a held slot logs `waited_s` at least the time it waited (hold for ~1.5 s, expect ≥ 1).
 4. A nested run (`HEAVY_SLOT_HELD` set) appends no line.
 5. A `slot()` whose body raises logs `outcome` `raised`, and the original exception reaches the caller (drive `slot()` from `python3 -c`).

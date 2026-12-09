@@ -191,7 +191,7 @@ describe("bin/heavy", () => {
 			expect(records).toHaveLength(1);
 			const rec = records[0];
 			const fields = [
-				"start", "waited_s", "held_s", "user_s", "sys_s", "max_rss_kb",
+				"start", "waited_s", "held_s", "user_s", "sys_s", "mem_peak_bytes",
 				"slots", "slot", "load1", "pid", "cwd", "command", "outcome",
 			];
 			expect(Object.keys(rec).sort()).toEqual([...fields].sort());
@@ -204,14 +204,44 @@ describe("bin/heavy", () => {
 	);
 
 	it(
-		"usage row 2: the child's CPU time is counted in user_s",
+		"usage row 2: the child's CPU time is counted",
 		async () => {
-			const busy = "import time\ne = time.time() + 0.3\nwhile time.time() < e: pass";
+			// CPU time, not wall time: under load a wall-time loop gets less CPU than it runs for.
+			const busy = "import time\nwhile time.process_time() < 0.3: pass";
 			const run = heavy(["python3", "-c", busy], { HEAVY_SLOTS: "1" });
 			expect(await run.exited).toBe(0);
 
 			const [rec] = usageRecords();
-			expect(rec.user_s as number).toBeGreaterThanOrEqual(0.2);
+			expect((rec.user_s as number) + (rec.sys_s as number)).toBeGreaterThanOrEqual(0.25);
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"usage row 7: an orphaned grandchild's CPU is counted",
+		async () => {
+			// The job waits for the orphan's marker file, so the orphan's CPU falls inside the slot.
+			const busy = "python3 -c 'import time\nwhile time.process_time() < 0.4: pass'";
+			// `((…) &)`: the inner subshell is orphaned at once, so sh never reaps the busy loop.
+			const script = `((${busy}; touch "$HOME/orphan-done") &); until [ -f "$HOME/orphan-done" ]; do sleep 0.05; done`;
+			const run = heavy(["sh", "-c", script], { HEAVY_SLOTS: "1" });
+			expect(await run.exited).toBe(0);
+
+			const [rec] = usageRecords();
+			expect((rec.user_s as number) + (rec.sys_s as number)).toBeGreaterThanOrEqual(0.35);
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"usage row 8: the job's peak memory is logged",
+		async () => {
+			const alloc = "b = bytearray(200 * 1024 * 1024)\nfor i in range(0, len(b), 4096): b[i] = 1";
+			const run = heavy(["python3", "-c", alloc], { HEAVY_SLOTS: "1" });
+			expect(await run.exited).toBe(0);
+
+			const [rec] = usageRecords();
+			expect(rec.mem_peak_bytes as number).toBeGreaterThanOrEqual(200 * 1024 * 1024);
 		},
 		TIMEOUT,
 	);
@@ -269,6 +299,22 @@ describe("bin/heavy", () => {
 
 			const [rec] = usageRecords();
 			expect(rec.outcome).toBe("raised");
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"usage row 9: a slot holder outside heavy.slice is refused, naming its cgroup",
+		async () => {
+			const code = [
+				"import sys",
+				`sys.path.insert(0, ${JSON.stringify(BIN)})`,
+				"from heavy_slot import _job_cgroup",
+				'_job_cgroup(read=lambda: "0::/user.slice/elsewhere.scope\\n")',
+			].join("\n");
+			const run = Bun.spawn(["python3", "-I", "-c", code], { env: hermeticEnv({}), stdout: "pipe", stderr: "pipe" });
+			expect(await run.exited).not.toBe(0);
+			expect(await new Response(run.stderr).text()).toContain("elsewhere.scope");
 		},
 		TIMEOUT,
 	);

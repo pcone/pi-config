@@ -10,7 +10,6 @@ import contextlib
 import fcntl
 import json
 import os
-import resource
 import shlex
 import shutil
 import sys
@@ -75,11 +74,39 @@ def _usage_path():
     return os.path.join(_slot_dir(), "usage.jsonl")
 
 
-def _cpu():
-    """User and system CPU seconds of this process plus its reaped children."""
-    own = resource.getrusage(resource.RUSAGE_SELF)
-    kids = resource.getrusage(resource.RUSAGE_CHILDREN)
-    return own.ru_utime + kids.ru_utime, own.ru_stime + kids.ru_stime
+CGROUP_ROOT = "/sys/fs/cgroup"
+
+
+def _job_cgroup(read=None):
+    """This job's cgroup directory: the heavy.slice scope it runs in, or None where there is no cgroup file.
+
+    The scope holds the job's every descendant, reaped or not (WO-heavy-usage-log § The job's cgroup).
+    """
+    text = (read or read_cgroup)()
+    if text is None:
+        return None
+    if not in_slice(text):
+        raise RuntimeError(f"heavy: a slot holder must run in {SLICE}; this process's cgroup is {text.strip()!r}")
+    for line in text.splitlines():
+        if line.startswith("0::"):
+            return CGROUP_ROOT + line[3:]
+    raise RuntimeError(f"heavy: no cgroup v2 entry in {text.strip()!r}")
+
+
+def _cpu(cgroup):
+    """User and system CPU seconds the cgroup has used, or (None, None) with no cgroup."""
+    if cgroup is None:
+        return None, None
+    with open(os.path.join(cgroup, "cpu.stat")) as f:
+        stat = dict(line.split() for line in f)
+    return int(stat["user_usec"]) / 1e6, int(stat["system_usec"]) / 1e6
+
+
+def _mem_peak(cgroup):
+    if cgroup is None:
+        return None
+    with open(os.path.join(cgroup, "memory.peak")) as f:
+        return int(f.read())
 
 
 def _acquire(slots, command, report_every):
@@ -116,10 +143,11 @@ def slot(command, *, report_every=60):
     start = time.time()
     os.makedirs(_slot_dir(), exist_ok=True)
     slots = _slot_count()
+    cgroup = _job_cgroup()  # refuses before waiting
     i, fd = _acquire(slots, command, report_every)
     acquired = time.time()
     load1 = os.getloadavg()[0]
-    user0, sys0 = _cpu()
+    user0, sys0 = _cpu(cgroup)
     pid = os.getpid()
     cwd = os.getcwd()
     info = _info_path(i)
@@ -134,14 +162,14 @@ def slot(command, *, report_every=60):
         finally:
             del os.environ[ENV_HELD]
             os.unlink(info)
-            user1, sys1 = _cpu()
+            user1, sys1 = _cpu(cgroup)
             line = {
                 "start": start,
                 "waited_s": acquired - start,
                 "held_s": time.time() - acquired,
-                "user_s": user1 - user0,
-                "sys_s": sys1 - sys0,
-                "max_rss_kb": resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss,
+                "user_s": None if cgroup is None else user1 - user0,
+                "sys_s": None if cgroup is None else sys1 - sys0,
+                "mem_peak_bytes": _mem_peak(cgroup),
                 "slots": slots,
                 "slot": i,
                 "load1": load1,
