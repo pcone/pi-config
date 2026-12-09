@@ -17,6 +17,7 @@ Two places answer "an env var names a directory": `absoluteEnvPath()` (`extensio
 2. `spendPaceDir()` and `requestLogDir()` call it, keeping their defaults and their messages' meaning.
 3. `absoluteEnvPath(name)` becomes: `envOverride(name, undefined)` for the blank rule (no default) plus its existing relative/NUL checks.
 4. `bin/heavy_slot.py`'s `scratch_path()`: a blank `HEAVY_SCRATCH` exits naming the variable, matching `bin/scratch-sweep`'s `env_path` (#43). The python side keeps its own helper — the two scripts cannot share a module cheaply — but the rule and the message wording match.
+5. `bin/heavy_slot.py`: resolve every `Target`'s path before the loop that acts on them, so a blank or unusable override refuses before any work is done. WO-triage-43 could not: its throw lives inside `env_path`, which each target calls in turn, so earlier targets were already swept when a later one refused (its review-code finding 12, carried here rather than dropped).
 
 ## Rows
 
