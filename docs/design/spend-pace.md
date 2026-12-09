@@ -132,6 +132,11 @@ Explanation: the lift goes through a session because the owner is on chat and on
 - `lean` prints the lean in one line (§ Lean). It reads stored state only, exits 0, and prints `pace lean: unknown (<error>)` when it cannot compute.
 - `lift <duration> --owner-event <event id>` writes `override.json`. A duration is whole minutes, hours or days: `30m`, `6h`, `1d`. The event id is required and starts with `$`: it is the owner's chat event that asked for the lift. No agent lifts on its own say-so, and a dispatcher's message is not the owner's.
 - `restore` removes the lift.
+- `report [--since <YYYY-MM-DD> --until <YYYY-MM-DD>] [--json]` prints the spend in a window as leaves (pace day, seat, work order, role) and buckets. Give both dates or neither; both days are included. The default window is the current pace day. `--json` prints the same numbers as one object.
+
+**Rule.** `report` reads the ledger and the monthly renewal of `anchor.json`, nothing else. Its leaves and buckets must sum to the ledger's sum over the window (within 1e-9 dollars), or it exits 1. With no stored anchor it exits 1.
+
+**Buckets.** Each parsed line lands in one place, decided in this order: a malformed line (numeric `t` and `cost`, other fields fail their shape) goes to `malformed`; a line with no `seat` key goes to `pre-attribution`; a line whose `seat` is `unattributed:unstamped` or `unattributed:bad-name` goes to that bucket, with its sids listed; a subagent line with `wo: null` goes to `no work order declared`. Every other line is a leaf. A seat or owner line with `wo: null` is a leaf shown as `(the seat's own turns)`. Torn lines (not JSON, or no numeric `t` or `cost`) are counted apart and are outside the sums.
 
 A lift ends at its `until`: the gate compares it, and the file may stay. A lift is at most `MAX_LIFT_MS` (7d). A longer duration is refused before anything is written, so no lift disables the gate for good.
 

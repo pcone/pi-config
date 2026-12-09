@@ -7,13 +7,15 @@
  *   lean                                      the lean in one line, from stored state only
  *   lift <duration> --owner-event <event id>  hold nothing until then (30m, 6h, 1d; at most 7d)
  *   restore                                   remove the lift
+ *   report [--since D --until D] [--json]     the window's spend by seat, work order and role (§ Owner surface)
  */
 import { CLASSES, MAX_LIFT_MS, RELEASE_SPREAD_MS, type ClassName } from "./config.ts";
-import { readAnchorHistory, storedAnchor } from "./anchor.ts";
+import { readAnchor, readAnchorHistory, storedAnchor } from "./anchor.ts";
 import { composePace } from "./compose.ts";
 import { impliedRates, planDollarsPerPercent, skippedPairs } from "./calibrate.ts";
 import { Ledger } from "./ledger.ts";
-import { limitsFor } from "./pace.ts";
+import { buildReport, renderReport } from "./report.ts";
+import { DAY_MS, limitsFor, paceDayStart, utcDay, windowResetsAt } from "./pace.ts";
 import { latestEpisode } from "./notice.ts";
 import { type ClaudeReading, leanLine, leanOf, piInputOf, readClaudeLimits } from "./lean.ts";
 import { clearLift, readLift, writeLift } from "./state.ts";
@@ -139,6 +141,63 @@ function leanCmd(io: CliIo): number {
 	return 0;
 }
 
+/** `YYYY-MM-DD` as UTC midnight. Throws on anything else, including a day the calendar does not have. */
+function utcDateMs(text: string): number {
+	const ms = Date.parse(`${text}T00:00:00Z`);
+	if (!/^\d{4}-\d{2}-\d{2}$/.test(text) || !Number.isFinite(ms) || utcDay(ms) !== text) {
+		throw new Error(`a date is YYYY-MM-DD: got ${JSON.stringify(text)}`);
+	}
+	return ms;
+}
+
+/**
+ * `report`: the window's spend (§ Owner surface). The default window is the current pace day; with
+ * `--since` and `--until` both, it is those UTC days, both included. Exit 1 when the leaves and buckets
+ * miss the ledger's sum.
+ */
+function reportCmd(argv: string[], io: CliIo): number {
+	const usage = "usage: spend-pace report [--since <YYYY-MM-DD> --until <YYYY-MM-DD>] [--json]  (both dates or neither; --until is included)";
+	const flags: Record<string, string | undefined> = {};
+	let json = false;
+	for (let i = 0; i < argv.length; i++) {
+		const arg = argv[i]!;
+		if (arg === "--json" && !json) json = true;
+		else if ((arg === "--since" || arg === "--until") && flags[arg] === undefined && argv[i + 1] !== undefined) {
+			flags[arg] = argv[++i];
+		} else {
+			io.err(usage);
+			return 2;
+		}
+	}
+	const since = flags["--since"];
+	const until = flags["--until"];
+	if ((since === undefined) !== (until === undefined)) {
+		io.err(usage);
+		return 2;
+	}
+	const anchor = readAnchor(io.dir);
+	if (!anchor) throw new Error("spend pace: no stored anchor (anchor.json), so the pace day is not computable");
+	const renewal = windowResetsAt("monthly", anchor);
+	const from = since === undefined ? paceDayStart(io.now, renewal) : utcDateMs(since);
+	const to = until === undefined ? from + DAY_MS : utcDateMs(until) + DAY_MS;
+	if (from >= to) {
+		io.err("spend-pace report: --since is after --until");
+		return 2;
+	}
+	const ledger = new Ledger(io.dir);
+	const parsed = ledger.parsed(from, to);
+	const ledgerSum = ledger.sumBetween(from, to);
+	const { torn, malformed } = ledger.stats();
+	const report = buildReport({ from, to, renewal, parsed, torn, malformedLines: malformed, ledgerSum });
+	if (json) io.out(JSON.stringify(report));
+	else for (const line of renderReport(report)) io.out(line);
+	if (!report.reconciled) {
+		io.err("spend-pace report: the leaves and buckets do not equal the ledger sum");
+		return 1;
+	}
+	return 0;
+}
+
 /** Run one command. Returns the exit code. */
 export function runCli(argv: string[], io: CliIo): number {
 	const [cmd, ...rest] = argv;
@@ -150,7 +209,8 @@ export function runCli(argv: string[], io: CliIo): number {
 			io.out(clearLift(io.dir) ? "lift removed" : "no lift on record");
 			return 0;
 		}
-		io.err("usage: spend-pace status | lean | lift <duration> --owner-event <event id> | restore");
+		if (cmd === "report") return reportCmd(rest, io);
+		io.err("usage: spend-pace status | lean | lift <duration> --owner-event <event id> | restore | report [--since <YYYY-MM-DD> --until <YYYY-MM-DD>] [--json]");
 		return 2;
 	} catch (err) {
 		io.err(`spend-pace: ${err instanceof Error ? err.message : String(err)}`);
