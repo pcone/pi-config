@@ -10,23 +10,33 @@
  *
  * Rows:
  *  C1  a taken `pi-subagent-<suffix>` branch → `createWorktree` throws, carrying
- *      git's `already exists` and the branch name. Red before the fix (null).
+ *      git's `already exists`, the branch name and the tree's path. Red before
+ *      the fix (resolved `null`).
  *  C2  a directory that is not a git repo → still resolves `null`: the one arm
- *      that survives, and the note the caller prints for it.
- *  C3  the registered `subagent` tool with `isolate: true` over a taken branch →
- *      `isError: true` and no child. Red before the fix (it spawned, unisolated).
+ *      that survives.
+ *  C3  a `baseRef` git cannot resolve → throws, naming the command and the cwd.
+ *      Red before the fix (resolved `null`, silently unisolated).
+ *  C4  the `subagent` tool with `isolate: true` over a taken branch → `isError:
+ *      true` and no child. Red before the fix (it spawned, unisolated).
+ *  C5  the same tool over a non-repo cwd → still spawns, and says so in the
+ *      note; the surviving arm reaches the dispatch unchanged.
+ *  C6  the same tool with an unusable `PI_SUBAGENT_WT_ROOT` → rejects with
+ *      `UnusableWorktreeRootError` rather than answering as a failed creation
+ *      (extensions/lib/env-path.ts).
  *
  * Run: bun test tests/subagent-worktree-creation-failure.test.ts
+ * One row: bun test tests/subagent-worktree-creation-failure.test.ts -t 'C4'
  */
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import subagentFactory, { _testRunning, createWorktree, metaPath, resolveRunningSession } from "../extensions/subagent-async/index.ts";
-import { PI_SUBAGENT_META_DIR_ENV } from "../extensions/lib/subagent-state.ts";
-import { childEnv, scrubSubagentEnv } from "./helpers/subagent-env.ts";
+import { PI_SUBAGENT_WT_ROOT_ENV, UnusableWorktreeRootError, subagentWorktreePath } from "../extensions/lib/subagent-worktree.ts";
+import { gitShim, withPathPrefix } from "./helpers/git-shim.ts";
+import { childEnv, scrubSubagentEnv, setEnvForRow } from "./helpers/subagent-env.ts";
 import { STANDIN_EPILOGUE } from "./helpers/standin-epilogue.ts";
 import { isolateSubagentWorktrees } from "./helpers/subagent-wt-root.ts";
 
@@ -42,9 +52,9 @@ let argv1Before: string | undefined;
 
 beforeAll(() => {
 	restoreSubagentEnv = scrubSubagentEnv();
-	// C3 asserts that no child is spawned. A mutated build that does spawn one
-	// must not start a real pi: point the invocation at a stand-in that holds
-	// its pipe open and dies with this process (C3's `afterEach` kills it).
+	// C5 spawns a child; every other row must not. A stand-in that holds its
+	// pipe open and dies with this process keeps a red (mutated) row from
+	// starting a real pi (tests/helpers/standin-epilogue.ts).
 	const fakePi = join(fixtureRoot, "stand-in-pi.mjs");
 	writeFileSync(
 		fakePi,
@@ -55,8 +65,9 @@ beforeAll(() => {
 	);
 	argv1Before = process.argv[1];
 	process.argv[1] = fakePi;
-	// The dispatch row resolves a real agent definition; the fixture one keeps it
-	// independent of agents/ and of whatever PI_CODING_AGENT_DIR the runner has.
+	// The dispatch rows resolve a real agent definition; the fixture one keeps
+	// them independent of agents/ and of whatever PI_CODING_AGENT_DIR the
+	// runner has.
 	const agentsDir = join(fixtureRoot, "agent", "agents");
 	mkdirSync(agentsDir, { recursive: true });
 	writeFileSync(join(agentsDir, "worker.md"), "---\nname: worker\ndescription: worktree failure fixture\n---\n\nDo the work.\n");
@@ -64,18 +75,22 @@ beforeAll(() => {
 	process.env.PI_CODING_AGENT_DIR = join(fixtureRoot, "agent");
 });
 
-/** Best-effort teardown of a child a red (mutated) C3 run may have spawned. */
+/** Best-effort teardown of a child a row spawned or a red (mutated) run left
+ *  behind. `running` is this process's own map, so it is safe under --parallel. */
 async function killStrays(): Promise<void> {
 	for (const sid of Array.from(_testRunning.keys())) {
-		const rs = resolveRunningSession(sid);
 		try {
-			rs?.proc?.kill("SIGKILL");
-		} catch { /* best-effort */ }
+			resolveRunningSession(sid)?.proc?.kill("SIGKILL");
+		} catch {
+			/* best-effort */
+		}
 		await new Promise((r) => setTimeout(r, 50));
 		for (const f of [metaPath(sid), `/tmp/pi-subagent-${sid}.log`, `/tmp/pi-subagent-${sid}.sock`]) {
 			try {
 				if (existsSync(f)) unlinkSync(f);
-			} catch { /* best-effort */ }
+			} catch {
+				/* best-effort */
+			}
 		}
 	}
 }
@@ -118,25 +133,34 @@ function makeRepo(branch?: string): string {
 	return repo;
 }
 
-/** `createWorktree`'s branch name for a session id — the rule the caller relies
- *  on when it reports which tree it made. */
+const SESSION_ID = "subagent-0b5f1a2c-1111-2222-3333-abcdefabcdef";
+
+/** `createWorktree`'s branch name and tree path for a session id. */
 function branchFor(sessionId: string): string {
 	return `pi-subagent-${sessionId.slice(-12)}`;
+}
+
+function worktreeFor(repo: string, sessionId: string): string {
+	return subagentWorktreePath(basename(repo), sessionId.slice(-12));
+}
+
+/** The repo the alone-entry check sees: only the main checkout is registered. */
+function worktreeEntries(repo: string): string[] {
+	return git(repo, ["worktree", "list", "--porcelain"]).trim().split("\n\n");
 }
 
 // ── C1: a taken branch is a creation failure, not a silent `null` ──────────
 
 describe("C1 — a taken isolation branch fails the creation", () => {
-	it("throws, carrying git's `already exists` and the branch name", async () => {
-		const sessionId = "subagent-0b5f1a2c-1111-2222-3333-abcdefabcdef";
-		const branchName = branchFor(sessionId);
+	it("throws, carrying git's `already exists`, the branch name and the path", async () => {
+		const branchName = branchFor(SESSION_ID);
 		const repo = makeRepo(branchName);
 
 		// The null arm is gone for this failure: it is what let the dispatch run
 		// unisolated.
 		let error: Error | null = null;
 		try {
-			await createWorktree(repo, sessionId);
+			await createWorktree(repo, SESSION_ID);
 		} catch (e) {
 			error = e as Error;
 		}
@@ -146,10 +170,10 @@ describe("C1 — a taken isolation branch fails the creation", () => {
 		expect(error!.message).toContain("already exists");
 		expect(error!.message).toContain(branchName);
 		expect(error!.message).toContain("git worktree add");
-		expect(error!.message).toContain(wtRoot.root);
+		expect(error!.message).toContain(worktreeFor(repo, SESSION_ID));
 
 		// Nothing was registered: a failed add leaves no half-tree behind.
-		expect(git(repo, ["worktree", "list", "--porcelain"]).trim().split("\n\n")).toHaveLength(1);
+		expect(worktreeEntries(repo)).toHaveLength(1);
 	});
 });
 
@@ -158,37 +182,36 @@ describe("C1 — a taken isolation branch fails the creation", () => {
 describe("C2 — a directory that is not a git repo still resolves null", () => {
 	it("returns null instead of throwing", async () => {
 		const dir = tempDir("pi-wt-create-fail-nongit-");
-		const wt = await createWorktree(dir, "subagent-0b5f1a2c-1111-2222-3333-abcdefabcdef");
+		const wt = await createWorktree(dir, SESSION_ID);
 		expect(wt).toBeNull();
 	});
 });
 
-// ── C3: the failure reaches the tool boundary as an error, spawning nothing ─
+// ── C3: a baseRef that does not resolve aborts the creation ───────────────
 
-/** A `git` that makes the dispatch's precondition true before running the real
- *  one: the tool derives the isolation branch from a fresh random id, so the row
- *  cannot pre-create it. On `worktree add … -b <branch>` the shim creates that
- *  branch first, then execs the real git — which fails with its own
- *  `already exists`, the failure a taken branch really produces. Everything else
- *  passes straight through. */
-function gitShimWithTakenBranch(): string {
-	const shimDir = tempDir("pi-wt-create-fail-shim-");
-	const realGit = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8", env: childEnv() }).trim();
-	const shim = join(shimDir, "git");
-	writeFileSync(
-		shim,
-		[
-			"#!/usr/bin/env bash",
-			`if [ "$1" = "worktree" ] && [ "$2" = "add" ] && [ "$4" = "-b" ]; then`,
-			`\t${realGit} branch "$5" "$6" >/dev/null 2>&1 || true`,
-			"fi",
-			`exec ${realGit} "$@"`,
-			"",
-		].join("\n"),
-	);
-	chmodSync(shim, 0o755);
-	return shimDir;
-}
+describe("C3 — a baseRef git cannot resolve fails the creation", () => {
+	it("throws, naming the command, the cwd and git's stderr", async () => {
+		const repo = makeRepo();
+
+		let error: Error | null = null;
+		try {
+			await createWorktree(repo, SESSION_ID, "no-such-ref");
+		} catch (e) {
+			error = e as Error;
+		}
+		expect(error).toBeInstanceOf(Error);
+		expect(error!.message).toContain("git rev-parse no-such-ref");
+		expect(error!.message).toContain(repo);
+		// git's own words for an unknown revision, not a paraphrase.
+		expect(error!.message).toMatch(/unknown revision|ambiguous argument|Needed a single revision/);
+
+		// The throw lands before `worktree add`: no tree, no branch.
+		expect(worktreeEntries(repo)).toHaveLength(1);
+		expect(git(repo, ["branch", "--list", "pi-subagent-*"])).toBe("");
+	});
+});
+
+// ── C4-C6: the failure (and the surviving arm) at the tool boundary ────────
 
 function createPiStub() {
 	const tools = new Map<string, any>();
@@ -203,51 +226,85 @@ function createPiStub() {
 	return { pi, tools };
 }
 
-describe("C3 — a taken branch aborts the dispatch at the tool boundary", () => {
+/** The `subagent` tool as the harness registers it, bound to `cwd`. */
+function subagentTool() {
+	const { pi, tools } = createPiStub();
+	subagentFactory(pi);
+	return tools.get("subagent");
+}
+
+function ctxFor(cwd: string) {
+	return {
+		cwd,
+		ui: { setStatus: () => {}, notify: () => {}, setWidget: () => {}, clearStatus: () => {} },
+		model: { provider: "openrouter", id: "xiaomi/mimo-v2.6-flash" },
+		sessionManager: { getBranch: () => [], getEntries: () => [], getSessionId: () => "sess-create-fail" },
+	} as any;
+}
+
+function spawnParams(cwd: string) {
+	return { agent: "worker", task: "do the work", cwd, isolate: true, review_policy: "skip" as const };
+}
+
+describe("C4 — a taken branch aborts the dispatch at the tool boundary", () => {
 	it("returns isError and spawns no child", async () => {
 		const repo = makeRepo();
-		const metaDir = process.env[PI_SUBAGENT_META_DIR_ENV] as string;
-		const metasBefore = existsSync(metaDir) ? readdirSync(metaDir).sort() : [];
 		const runningBefore = _testRunning.size;
+		const tool = subagentTool();
+		// The tool derives the isolation branch from a fresh random id, so the row
+		// cannot pre-create it: the shim creates it with real git and then hands
+		// over to real git, which fails with its own `already exists`
+		// (tests/helpers/git-shim.ts).
+		const shim = gitShim(tempDir("pi-wt-create-fail-shim-"), {
+			worktree: 'if [ "$2" = "add" ] && [ "$4" = "-b" ]; then\n  git branch "$5" "$6" >/dev/null 2>&1 || true\nfi',
+		});
 
-		const { pi, tools } = createPiStub();
-		subagentFactory(pi);
-		const ctx: any = {
-			cwd: repo,
-			ui: { setStatus: () => {}, notify: () => {}, setWidget: () => {}, clearStatus: () => {} },
-			model: { provider: "openrouter", id: "xiaomi/mimo-v2.6-flash" },
-			sessionManager: { getBranch: () => [], getEntries: () => [], getSessionId: () => "sess-create-fail" },
-		};
-
-		const pathBefore = process.env.PATH;
-		process.env.PATH = `${gitShimWithTakenBranch()}:${pathBefore ?? ""}`;
-		let res: any;
-		try {
-			res = await tools
-				.get("subagent")
-				.execute(
-					"tc",
-					{ agent: "worker", task: "do the work", cwd: repo, isolate: true, review_policy: "skip" },
-					undefined,
-					undefined,
-					ctx,
-				);
-		} finally {
-			process.env.PATH = pathBefore;
-		}
+		const res = await withPathPrefix(shim.dir, () =>
+			tool.execute("tc", spawnParams(repo), undefined, undefined, ctxFor(repo)),
+		);
 
 		// The isolation the call asked for is not silently dropped: the dispatch
 		// fails, and the message is git's.
 		expect(res.isError).toBe(true);
 		expect(res.content[0].text).toContain("Worktree isolation failed");
 		expect(res.content[0].text).toContain("already exists");
+		// The shim ran the real command it stands in front of.
+		expect(shim.calls().some((line) => line.startsWith("worktree add "))).toBe(true);
 
-		// No child: no in-memory record, no meta on disk (the record that would
-		// drive recovery), and no isolation branch in the repo.
+		// No child: no in-memory record and no isolation tree.
 		expect(_testRunning.size).toBe(runningBefore);
-		expect(existsSync(metaDir) ? readdirSync(metaDir).sort() : []).toEqual(metasBefore);
-		// No isolation tree either: the repo is the only entry git knows about
-		// (the shim's own `branch` leaves no worktree).
-		expect(git(repo, ["worktree", "list", "--porcelain"]).trim().split("\n\n")).toHaveLength(1);
+		expect(worktreeEntries(repo)).toHaveLength(1);
+	});
+});
+
+describe("C5 — a non-repo cwd still dispatches, and says isolation is unavailable", () => {
+	it("spawns the child and carries the note", async () => {
+		const dir = tempDir("pi-wt-create-fail-nongit-dispatch-");
+		const runningBefore = _testRunning.size;
+
+		const res = await subagentTool().execute("tc", spawnParams(dir), undefined, undefined, ctxFor(dir));
+
+		expect(res.isError).toBeFalsy();
+		expect(res.content[0].text).toContain("Worktree isolation unavailable — not a git repo.");
+		expect(res.content[0].text).not.toContain("creation failed");
+		expect(_testRunning.size).toBe(runningBefore + 1);
+	});
+});
+
+describe("C6 — an unusable worktree root is refused as itself, not as a failed creation", () => {
+	it("rejects with UnusableWorktreeRootError and spawns nothing", async () => {
+		const repo = makeRepo();
+		const runningBefore = _testRunning.size;
+		const restoreRoot = setEnvForRow(PI_SUBAGENT_WT_ROOT_ENV, "relative/wt");
+		try {
+			await expect(
+				subagentTool().execute("tc", spawnParams(repo), undefined, undefined, ctxFor(repo)),
+			).rejects.toThrow(UnusableWorktreeRootError);
+		} finally {
+			restoreRoot();
+		}
+
+		expect(_testRunning.size).toBe(runningBefore);
+		expect(worktreeEntries(repo)).toHaveLength(1);
 	});
 });

@@ -187,8 +187,11 @@ async function createWorktreeMirror(parentCwd, sessionId, baseRef, carryUncommit
 	const carryStatusPromise = carryUncommitted && !baseRef ? gitStatusPorcelain(topLevel) : undefined;
 	try {
 		execFileSync("git", ["worktree", "add", worktreePath, "-b", branchName, headCommit], quiet);
-	} catch {
-		return null; // worktree add failure is fatal, like the real code
+	} catch (e) {
+		// Production throws here, naming the command, the branch and git's stderr
+		// (issue #41). This mirror runs git with its stdio ignored, so the exit is
+		// all it has to report.
+		throw new Error(`git worktree add failed for branch ${branchName} at ${worktreePath}: ${e.message}`);
 	}
 	let carried;
 	if (carryUncommitted && !baseRef) {

@@ -1593,13 +1593,16 @@ export default function (pi: ExtensionAPI) {
 			}
 
 			if (params.isolate !== false) {
-				// A failed creation aborts the dispatch: `null` means the cwd is not a
-				// git repo, and any other failure throws with git's own stderr. Spawning
-				// anyway would drop the isolation this call asked for (issue #41).
 				let wt: Awaited<ReturnType<typeof createWorktree>>;
 				try {
 					wt = await createWorktree(cwd, sessionId, params.baseRef, params.carryUncommitted ?? true);
 				} catch (e) {
+					// An unusable `PI_SUBAGENT_WT_ROOT` is a configuration error, not a failed
+					// creation: it keeps its own type and reaches the caller
+					// (extensions/lib/env-path.ts). Everything else aborts the dispatch,
+					// carrying git's own words: a dispatch that asked for isolation must not
+					// run in the caller's tree (issue #41).
+					rethrowIfUnusableEnvPath(e);
 					return {
 						content: [{
 							type: "text",

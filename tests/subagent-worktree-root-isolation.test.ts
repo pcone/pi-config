@@ -130,8 +130,9 @@ describe("worktree root isolation", () => {
 				const restore = setEnvForRow(PI_SUBAGENT_WT_ROOT_ENV, bad);
 				try {
 					expect(() => subagentWorktreeBase()).toThrow(UnusableWorktreeRootError);
-					// The spawn path fails loud too: `null` says "not a git repo or
-					// worktree add failed", and this is neither.
+					// The spawn path fails loud too: `null` says "not a git repo", and
+					// this is not that — the override's own error reaches the caller
+					// (extensions/lib/env-path.ts).
 					await expect(createWorktree(repo, "subagent-0b5f1a2c-2222-3333-4444-abcdefabcdef")).rejects.toThrow(
 						UnusableWorktreeRootError,
 					);
