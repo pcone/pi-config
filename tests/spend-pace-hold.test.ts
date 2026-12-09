@@ -8,10 +8,11 @@
  * Children are `bun -e`, never pi.
  */
 import { afterAll, describe, expect, it } from "bun:test";
-import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
 	dayKey,
+	endEpisode,
 	HOLD_POLL_MS,
 	HOLD_STATUS_KEY,
 	latestEpisode,
@@ -635,7 +636,10 @@ describe("S3 one notice per hold episode", () => {
 			s.reading({ monthly: OPEN + 5 });
 			const second = s.h.session.prompt("two", { source: "rpc" });
 			await s.clock.asleep();
-			expect(s.posts.length).toBe(2);
+			// the first episode's end line, then the second episode's start line
+			expect(s.posts.length).toBe(3);
+			expect(s.posts[1]).toBe("#peers: spend pace: seat requests are no longer held (episode #1, held 15s). Held sessions resume over up to 10 minutes.");
+			expect(s.posts[2]).toStartWith("#peers: spend pace: seat requests are held");
 			s.reading({ monthly: OPEN });
 			await s.clock.tick();
 			await s.clock.tick();
@@ -688,5 +692,100 @@ describe("S3 one notice per hold episode", () => {
 		expect(readdirSync(join(dir, "episode")).filter((f) => f.endsWith(".json")).sort()).toEqual(["1.json", "2.json"]);
 		expect(latestEpisode(dir)).toEqual({ n: 2, episode: { startedAt: now + 60_000, lastSeen: now + 60_000 } });
 		expect(existsSync(join(dir, "episode", "3.json"))).toBe(false);
+	});
+
+	row("a held request whose gate clears posts one end line, with the episode's held time", async () => {
+		const s = await scene({ monthly: OPEN + 5, texts: ["a"] });
+		try {
+			const run = s.h.session.prompt("one", { source: "rpc" });
+			await s.clock.asleep();
+			await s.clock.tick();
+			s.reading({ monthly: OPEN });
+			await finish(s.clock, run);
+			expect(s.posts.filter((p) => p.includes("are held"))).toHaveLength(1);
+			expect(s.posts.filter((p) => p.includes("no longer held"))).toEqual([
+				"#peers: spend pace: seat requests are no longer held (episode #1, held 5s). Held sessions resume over up to 10 minutes.",
+			]);
+		} finally {
+			await s.end();
+		}
+	});
+
+	row("an aborted hold posts no end line", async () => {
+		const s = await scene({ monthly: OPEN + 5, costs: [0] });
+		try {
+			const run = s.h.session.prompt("go", { source: "rpc" });
+			await s.clock.asleep();
+			await s.h.session.abort();
+			expect(await settledWithin(run, 2_000)).toBe(true);
+			expect(s.posts.filter((p) => p.includes("no longer held"))).toEqual([]);
+		} finally {
+			await s.end();
+		}
+	});
+
+	row("a request never held posts no end line, even with an earlier episode on record", async () => {
+		const s = await scene({ monthly: OPEN });
+		try {
+			touchEpisode(s.dir, s.base - 3_600_000);
+			await s.h.session.prompt("go", { source: "rpc" });
+			expect(s.h.requests()).toBe(1);
+			expect(s.posts).toEqual([]);
+			expect(readdirSync(join(s.dir, "episode")).filter((f) => f.includes("ended"))).toEqual([]);
+		} finally {
+			await s.end();
+		}
+	});
+
+	row("two processes of one class end one episode at once: one post", async () => {
+		const dir = tempDir("spend-pace-episode-");
+		const now = Date.parse("2026-12-04T10:00:00Z");
+		touchEpisode(dir, now);
+		const child = (at: number) => {
+			const code = `const { endEpisode } = await import(${JSON.stringify(NOTICE_MODULE)}); console.log(endEpisode(${JSON.stringify(dir)}, "seat", ${at}, () => {}) !== null);`;
+			return Bun.spawn([process.execPath, "-e", code], { env: childEnv(), stdout: "pipe", stderr: "pipe" });
+		};
+		const ended = await Promise.all(
+			Array.from({ length: 4 }, async (_, i) => {
+				const p = child(now + 1000 + i);
+				expect(await p.exited).toBe(0);
+				return (await new Response(p.stdout).text()).trim();
+			}),
+		);
+		expect(ended.filter((r) => r === "true").length).toBe(1);
+		expect(readdirSync(join(dir, "episode")).filter((f) => f.includes("ended"))).toEqual(["1.ended-seat"]);
+	});
+
+	row("two racing clears of one class post once: the loser marks nothing and posts nothing", () => {
+		const dir = tempDir("spend-pace-episode-");
+		touchEpisode(dir, 1_000);
+		const posts: string[] = [];
+		const post = (m: { n: number }) => posts.push(`seat#${m.n}`);
+		const first = endEpisode(dir, "seat", 2_000, post);
+		const second = endEpisode(dir, "seat", 2_000, post);
+		expect(first).toEqual({ n: 1, episode: { startedAt: 1_000, lastSeen: 1_000 } });
+		expect(second).toBeNull();
+		expect(posts).toEqual(["seat#1"]);
+	});
+
+	row("a second class ending in the same episode gets its own marker and its own post", () => {
+		const dir = tempDir("spend-pace-episode-");
+		touchEpisode(dir, 1_000);
+		const posts: string[] = [];
+		const end = (cls: "seat" | "subagent", at: number) => endEpisode(dir, cls, at, ({ n }) => posts.push(`${cls}#${n}`));
+		expect(end("seat", 2_000)).not.toBeNull();
+		expect(end("subagent", 2_000)).not.toBeNull();
+		expect(end("seat", 2_500)).toBeNull();
+		expect(posts).toEqual(["seat#1", "subagent#1"]);
+		expect(readdirSync(join(dir, "episode")).filter((f) => f.includes("ended")).sort()).toEqual(["1.ended-seat", "1.ended-subagent"]);
+	});
+
+	row("latestEpisode skips end markers: a marker with no episode file is no episode", () => {
+		const dir = tempDir("spend-pace-episode-");
+		mkdirSync(join(dir, "episode"), { recursive: true });
+		writeFileSync(join(dir, "episode", "3.ended-seat"), "{}");
+		expect(latestEpisode(dir)).toBeUndefined();
+		touchEpisode(dir, 1_000);
+		expect(latestEpisode(dir)).toEqual({ n: 1, episode: { startedAt: 1_000, lastSeen: 1_000 } });
 	});
 });

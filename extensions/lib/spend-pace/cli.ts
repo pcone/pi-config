@@ -11,12 +11,13 @@
  */
 import { CLASSES, MAX_LIFT_MS, RELEASE_SPREAD_MS, type ClassName } from "./config.ts";
 import { readAnchor, readAnchorHistory, storedAnchor } from "./anchor.ts";
-import { composePace } from "./compose.ts";
+import { composePace, type Pace, gateFor } from "./compose.ts";
 import { impliedRates, planDollarsPerPercent, skippedPairs } from "./calibrate.ts";
 import { Ledger } from "./ledger.ts";
 import { buildReport, renderReport, type Report } from "./report.ts";
 import { DAY_MS, limitsFor, paceDayStart, utcDay, windowResetsAt } from "./pace.ts";
-import { latestEpisode } from "./notice.ts";
+import { episodeOngoing, latestEpisode } from "./notice.ts";
+import { holdReason } from "./hold.ts";
 import { type ClaudeReading, leanLine, leanOf, piInputOf, readClaudeLimits } from "./lean.ts";
 import { clearLift, readLift, writeLift } from "./state.ts";
 
@@ -76,6 +77,21 @@ function lift(argv: string[], io: CliIo): number {
 	return 0;
 }
 
+/**
+ * `held now`: `none` only when unarmed. Armed, it gives each class's answer from the gate; a held class
+ * gives its reason. The answer is the gate's, not the episode's age.
+ */
+function heldNow(pace: Pace, now: number): string {
+	if (!pace.armed) return `held now: none (unarmed: ${pace.why})`;
+	const gates = (Object.keys(CLASSES) as ClassName[]).map((cls) => [cls, gateFor(pace, cls, now)] as const);
+	const parts = gates.map(([cls, gate]) => {
+		if (!gate.held) return `${cls} no`;
+		const r = holdReason(cls, gate);
+		return `${cls} yes (${r.what}, resumes ~${r.resumes})`;
+	});
+	return `held now: ${parts.join(", ")}`;
+}
+
 function status(io: CliIo): number {
 	const { dir, now, out } = io;
 	const read = storedAnchor(dir, now);
@@ -92,14 +108,16 @@ function status(io: CliIo): number {
 	}
 	const claude = readClaudeLimits(io.claudeLimits);
 	for (const line of claudeLines(claude, now)) out(line);
+	out(heldNow(pace, now));
 	if (pace.armed) {
 		out("armed: yes");
 		out(`day: opened at ${pace.day.openPercent}%, ${pace.state.todayUse}% used today of ${pace.day.allowance.toFixed(2)}% allowed`);
+		out(`use: day ${pace.state.todayUse}%, 5h ${pace.state.usedRolling}%, 7d ${pace.state.usedWeekly}%`);
 		for (const cls of Object.keys(CLASSES) as ClassName[]) {
 			const limit = limitsFor(cls, pace.day.allowance);
 			const { releaseDelayMs } = CLASSES[cls];
 			const release = releaseDelayMs > 0 ? `${releaseDelayMs / 1000}s plus up to ${RELEASE_SPREAD_MS / 1000}s spread` : "0s";
-			out(`limit ${cls}: day ${limit.day.toFixed(2)}%, 5h ${limit.rolling}%, 7d ${limit.weekly}%, release delay ${release}`);
+			out(`held above (${cls}): day ${limit.day.toFixed(2)}%, 5h ${limit.rolling}%, 7d ${limit.weekly}%, release delay ${release}`);
 		}
 	} else {
 		out(`armed: no (${pace.why}); nothing is held`);
@@ -132,7 +150,8 @@ function lastEpisode(dir: string, now: number): string {
 	const latest = latestEpisode(dir);
 	if (!latest) return "none";
 	const { n, episode } = latest;
-	return `#${n} began ${iso(episode.startedAt)}, last held ${Math.round((now - episode.lastSeen) / 1000)}s ago`;
+	const state = episodeOngoing(episode, now) ? "ongoing" : "ended";
+	return `#${n} began ${iso(episode.startedAt)}, last held ${Math.round((now - episode.lastSeen) / 1000)}s ago, ${state}`;
 }
 
 /** `lean`: one line, exit 0 always (a failure is `unknown` inside the line). */

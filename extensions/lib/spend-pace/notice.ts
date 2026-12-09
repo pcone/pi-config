@@ -1,11 +1,12 @@
 /**
  * One notice per hold episode. An episode is a run of held ticks, across every
  * process on the directory, with no gap longer than EPISODE_GAP_MS. Each episode
- * is a file `episode/<n>.json`; the process that publishes the next number posts.
+ * is a file `episode/<n>.json`; the process that publishes the next number posts. A class's
+ * end is a marker `episode/<n>.ended-<cls>`; the process that publishes it posts the end line.
  */
 import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { CHAT_POST_EVENT, CHAT_POST_WAIT_MS, EPISODE_GAP_MS, NOTICE_ROOM } from "./config.ts";
+import { CHAT_POST_EVENT, CHAT_POST_WAIT_MS, EPISODE_GAP_MS, type ClassName, NOTICE_ROOM } from "./config.ts";
 import { publishNew, replaceFile } from "./files.ts";
 
 export interface Episode {
@@ -35,6 +36,11 @@ export function latestEpisode(dir: string): { n: number; episode: Episode } | un
 	return { n, episode: JSON.parse(readFileSync(episodeFile(dir, n), "utf8")) as Episode };
 }
 
+/** Whether an episode still has a holder: its last touch is within the gap. */
+export function episodeOngoing(episode: Episode, now: number): boolean {
+	return now - episode.lastSeen <= EPISODE_GAP_MS;
+}
+
 /**
  * Record that a process is held at `now`. Returns true when this call began an
  * episode, and only then does the caller post. A process that loses the race to
@@ -43,12 +49,28 @@ export function latestEpisode(dir: string): { n: number; episode: Episode } | un
 export function touchEpisode(dir: string, now: number): boolean {
 	mkdirSync(join(dir, "episode"), { recursive: true });
 	const latest = latestEpisode(dir);
-	if (latest && now - latest.episode.lastSeen <= EPISODE_GAP_MS) {
+	if (latest && episodeOngoing(latest.episode, now)) {
 		const { n, episode } = latest;
 		replaceFile(episodeFile(dir, n), JSON.stringify({ ...episode, lastSeen: Math.max(episode.lastSeen, now) }));
 		return false;
 	}
 	return publishNew(episodeFile(dir, (latest?.n ?? 0) + 1), JSON.stringify({ startedAt: now, lastSeen: now } satisfies Episode));
+}
+
+/** The latest episode, as `endEpisode` marked it. */
+export type MarkedEpisode = { n: number; episode: Episode };
+
+/**
+ * Record that class `cls` stopped being held in the latest episode. The process that publishes
+ * the marker calls `post` with that episode and returns it. Any other process returns null and
+ * posts nothing. Throws when no episode exists: a class can clear only after a held tick began one.
+ */
+export function endEpisode(dir: string, cls: ClassName, now: number, post: (marked: MarkedEpisode) => void): MarkedEpisode | null {
+	const latest = latestEpisode(dir);
+	if (!latest) throw new Error(`spend pace: no hold episode to end for ${cls} requests`);
+	if (!publishNew(join(dir, "episode", `${latest.n}.ended-${cls}`), JSON.stringify({ endedAt: now }))) return null;
+	post(latest);
+	return latest;
 }
 
 /** What a notice goes through: the pi.events bus, where the chat extension listens. */

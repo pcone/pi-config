@@ -1524,3 +1524,9 @@ strike.
 **growth.** From `61bb647` to `528c63b`: `extensions/lib/spend-pace/sweep-due.ts` is new, 148 lines; `lean.ts` 156 → 160 (`fiveHourHotAt`); `config.ts` 92 → 104 (the four sweep constants). No candidate extraction.
 
 **unification.** One home per rule: `fiveHourHotAt` (lean.ts) serves the lean and the sweep gate's wake time; `floorMet` (sweep-due.ts) serves the gate and `opensAtOf`; `opusAllowedOf` has one definition and two callers. Review found the 5-hour and floor tests written twice in the first draft; the landing carries one each. No area is flagged, so no strike.
+
+## Snapshot 2026-12-10 — WO-idle-lanes stage 1 (the hold signal)
+
+**growth.** `extensions/checkpoint.ts` 1252 → 1252 (delta 0): the three prose sites take `WAIT_USE_HINT` on their existing lines. `extensions/lib/spend-pace/cli.ts` 223 → 242 and `hold.ts` 115 → 129, with no candidate extraction.
+
+**unification.** One episode-gap rule (`episodeOngoing`) serves `touchEpisode` and `status`. One `holdReason` serves the hold status, the hold notice, the end notice and `held now`. The hold's start and end lines go through one `postNotice` path. No area is flagged, so no strike.
