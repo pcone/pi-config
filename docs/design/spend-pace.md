@@ -121,6 +121,8 @@ The page reports whole percents, so today's use moves in steps of 1 and a fracti
 
 **Why.** A day roll or a lift ends every hold at once. The spread keeps the held sessions from resuming together and meeting the provider's 429 burst (owner 2026-12-08).
 
+**Settled.** A held session writes nothing while it is held, so a reader that measures a seat's idleness from its session file starts that clock at the later of its last write and `releaseSettledAt(episode)` (`notice.ts`): the episode's `lastSeen` plus `RELEASE_SPREAD_MS` plus the `seat` class's `releaseDelayMs`. It reads the episode, not the gate, so a stale anchor cannot hide an idle seat.
+
 **Rule.** While held, the status key `spend-pace-hold` (`HOLD_STATUS_KEY`) reads `held (<class>): <what is over> · resumes ~<time> · <seconds held>s · the owner replies "lift 6h" to the #peers notice; a session then runs: <bin/spend-pace> lift 6h --owner-event <the owner's event id>`. It changes on every tick, and it is cleared when the last held request of the process ends. The pace refresh writes its own key, `spend-pace`, and never this one.
 
 **Rule.** The tick on `spend-pace-hold` is the heartbeat of a held subagent, and no other status is. The parent counts a `setStatus` RPC event with that key as child activity (`isSpendPaceHeartbeat`, `extensions/subagent-async/index.ts`): it restarts the 30 minute silence timer's clock and the 5 minute stalled-turn window. Without it a day-long hold would be killed at 30 minutes.

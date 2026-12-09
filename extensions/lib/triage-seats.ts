@@ -69,6 +69,15 @@ export const INTEGRATORS: Readonly<Record<string, string>> = {
 	"pi-config": "vps-setup",
 };
 
+/**
+ * The lane seats of each repo: the pi orchestrator sessions chatd watches for idleness
+ * (decision sessions/005 names them). Keyed like `INTEGRATORS`, and a repo here has an
+ * integrator to tell (tests/bug-triage.test.ts).
+ */
+export const LANES: Readonly<Record<string, readonly string[]>> = {
+	tfd: ["delta", "sigma", "theta"],
+};
+
 /** The integrator of `repo`. A repo with none throws naming it, and the mirror fails that repo's pass. */
 export function integratorOf(repo: string): string {
 	if (!Object.hasOwn(INTEGRATORS, repo)) throw new Error(`no integrator for repo ${repo}: add it to INTEGRATORS in extensions/lib/triage-seats.ts`);

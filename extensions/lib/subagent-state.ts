@@ -662,11 +662,19 @@ export function resumeCallFor(sid: string, meta: Record<string, any> | null): st
  * of its own would see the box's real `/tmp` after the others were redirected.
  */
 export function listInFlightSubagents(
-	opts: { dir?: string; selfPid?: number; selfSessionId?: string; probe?: OwnerProbe; now?: number } = {},
+	opts: {
+		dir?: string;
+		selfPid?: number;
+		selfSessionId?: string;
+		probe?: OwnerProbe;
+		now?: number;
+		/** Told of each meta file, or the directory, that yielded nothing (`listSubagentMetas`). Absent: dropped silently. */
+		onDropped?: (target: string, kind: "file" | "dir") => void;
+	} = {},
 ): InFlightSubagent[] {
 	const dir = opts.dir ?? subagentMetaDir();
 	const out: InFlightSubagent[] = [];
-	for (const { sid, meta } of listSubagentMetas(dir)) {
+	for (const { sid, meta } of listSubagentMetas(dir, undefined, opts.onDropped)) {
 		if (
 			decideRecoveryAdoption(meta, {
 				selfPid: opts.selfPid,
@@ -694,8 +702,11 @@ export function listInFlightSubagents(
 }
 
 /** The running children of `sessionId` as derived waits (the `subagent-async` wait source). */
-export function inFlightWaits(sessionId: string | undefined): DerivedWait[] {
-	return listInFlightSubagents({ selfSessionId: sessionId })
+export function inFlightWaits(
+	sessionId: string | undefined,
+	onDropped?: (target: string, kind: "file" | "dir") => void,
+): DerivedWait[] {
+	return listInFlightSubagents({ selfSessionId: sessionId, onDropped })
 		.filter((child) => child.state === "running")
 		.map((child) => ({
 			id: `subagent:${child.sid}`,

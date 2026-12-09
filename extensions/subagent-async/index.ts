@@ -19,7 +19,7 @@ import { Type } from "typebox";
 import { type AgentConfig, type AgentScope, discoverAgents } from "./agents.ts";
 import { splitModelSpec } from "./model-spec.ts";
 import { FLEET_MODEL_SPEC } from "../lib/fleet-model.ts";
-import { registerWaitSource } from "../lib/waits.ts";
+import { registerTableSource } from "../lib/derived-waits.ts";
 import { nextSubagentDepth, subagentDepth } from "../lib/subagent-depth.ts";
 import { rethrowIfUnusableEnvPath } from "../lib/env-path.ts";
 import { HOLD_STATUS_KEY } from "../lib/spend-pace/config.ts";
@@ -50,7 +50,6 @@ import {
 	gatherSubagentDiskFacts,
 	hasTerminalFooter,
 	isKnownStopReason,
-	inFlightWaits,
 	isOwnerAlive,
 	idMatchesQuery,
 	listSubagentMetas,
@@ -1115,10 +1114,7 @@ export default function (pi: ExtensionAPI) {
 	// a wait without anyone clearing it. An orphaned child is not a wait: its
 	// owner is gone, so nothing will deliver its result; it is resumable work
 	// the checkpoint already names, and acting on it is work, not waiting.
-	registerWaitSource({
-		id: "subagent-async",
-		collect: ({ sessionId }) => inFlightWaits(sessionId),
-	});
+	registerTableSource("subagent-async");
 
 	// ── Session lifecycle ──────────────────────────────────────────────
 
