@@ -1,0 +1,297 @@
+---
+status: active
+---
+
+# Spend and lanes
+
+Owner questions from `work-orders/WO-spend-why.md`, `work-orders/WO-idle-lanes.md` and `agent-chat:work-orders/WO-sweep-due.md`. Each order keeps its mechanism; this file holds the questions the owner must rule on. Each open item has a block under its id.
+
+| id | priority | item | question-state | impl-state | ruled | revisit | asked-by | group |
+|----|----------|------|----------------|------------|-------|---------|----------|-------|
+| SL1 | blocking | How should a subagent's work order reach the spend ledger: through the path field and inheritance, a parse of its brief, or a new spawn parameter? (recommended: the path field, inherited, with the report measuring the gap) | open | not-started | — | — | vps-setup | — |
+| SL2 | soon | When the spend pace holds, what should a headless run do: record its spend without holding it, hold it only before it starts, or hold it like a seat mid-run? (recommended: record without holding, through a recorder-only extension) | open | not-started | — | — | vps-setup | — |
+| SL3 | soon | How long may a lane sit idle before chatd tells the integrator: 1 hour, 2 hours or 6 hours? (recommended: 2 hours) | open | not-started | — | — | vps-setup | — |
+| SL4 | later | Should anything restart a dead lane seat, or only report it so the owner restarts it? (recommended: report only) | open | not-started | — | — | vps-setup | — |
+| SL5 | soon | Should the proposed ruling stand: a seat stops its whole lane only for a wait marked lane-wide, and a wait on the owner's answer is never lane-wide? (recommended: the proposed ruling) | open | not-started | — | — | vps-setup | — |
+| SL6 | soon | Should the orchestrator's spend-pace hold rule take the drafted wording, which says a subagent killed by the harness is not held? (recommended: sign the draft) | open | not-started | — | — | vps-setup | — |
+| SL7 | blocking | What should the 30% floor for starting a Fable sweep be measured against: quota left in the week, or time left in the week? (recommended: quota left) | open | not-started | — | — | vps-setup | — |
+| SL8 | later | Should the owner's Claude instructions drop the bullet that tells a seat to suggest the Fable sweep, now that the due line starts it? (recommended: remove the bullet) | open | not-started | — | — | vps-setup | — |
+| SL9 | blocking | Should idle-lanes stage 0 add one import line to the checkpoint extension, taking it from 1251 to 1252 lines, although that file is on the refactor-needed register? (recommended: accept the one import line) | open | not-started | — | — | vps-setup | — |
+
+## SL1
+
+**Question** How should a subagent's work order reach the spend ledger: through the path field and inheritance, a parse of its brief, or a new spawn parameter? The ledger records one row of cost per model request. The path field exists, but the subagent's meta never saved it, so the share of spend that names a work order is unmeasured.
+Not asking: the report's layout.
+
+**Terms**
+- **spend ledger** — the file that records one row of cost per model request.
+- **work order** — the written order a subagent executes, named by its path.
+
+**Gap** `decisions/subagents/014-review-skip-source-of-truth.md`: "The `subagent` tool gains a `workOrderPath` parameter." It does not say how the order reaches the spend ledger. The ruling must add that route.
+
+**Settled by** `decisions/subagents/014-review-skip-source-of-truth.md` makes `workOrderPath` a spawn parameter the harness reads. It does not reach the ledger.
+
+**Example** A child spawned with `workOrderPath` set to `work-orders/WO-spend-why.md` names that order in the `wo` field of each of its ledger rows.
+
+**Options**
+
+- **(A) Use `workOrderPath` and inheritance, persist it, and let the report measure the gap (recommended).** Nothing new is asked of orchestrators; `no work order declared` shows the share and its dollars.
+  **Pro:** Orchestrators pass nothing new, and the report shows the unlinked share in dollars.
+  **Con:** Coverage stays at what orchestrators pass today; the report measures the gap and does not close it.
+- **(B) Also parse the work order out of the brief.** Covers the history at once.
+  **Pro:** Covers the existing history at once.
+  **Con:** It would share regexes that already disagree (`records.ts:120`, `watch-session-v2.ts:282`), and a brief that cites an earlier order would be read as the executed one.
+- **(C) A new `subagent` parameter, `work_order`.** It duplicates `workOrderPath`.
+  **Pro:** None stated in the order.
+  **Con:** It duplicates `workOrderPath` ("the order this task executes") and adds tool surface.
+
+**Reversibility** one-way — stages 1 and 2 persist the field in the meta and the ledger row; undoing them reworks landed code and the rows written under it.
+
+**Confidence** medium — the question is the right one; how often orchestrators pass an order is unmeasured, so the size of the gap is unknown.
+
+**Fresh read**: 2026-12-09 claude-haiku-5-5: How should a subagent's assigned order get recorded with its spend: use the existing path field and let children inherit it, also read the order from the brief, or add a new parameter?
+
+**Unblocks** Stages 1 and 2 of `work-orders/WO-spend-why.md`: the dispatch carries the attribution, and the ledger row names the seat.
+
+## SL2
+
+**Question** When the spend pace holds, what should a headless run do: record its spend without holding it, hold it only before it starts, or hold it like a seat in the middle of the run? A phase held past its deadline is killed, and the owner gets a failure message that names the deadline, not the hold.
+Not asking: the pace limits themselves.
+
+**Terms**
+- **headless run** — a run started by a script with no interactive session, such as chat-review.
+- **spend pace** — the rule that pauses model requests when Claude's allowance runs ahead of its pace.
+- **seat** — an interactive pi or Claude Code session the owner or an orchestrator works in.
+- **hold** — the pause on a request before its next model call, while the spend pace is over its limit.
+
+**Gap** `docs/design/spend-pace.md` § Classes names classes for interactive and subagent processes only, and § The hold has no case for a run that a wall deadline kills. The ruling must add that case.
+
+**Settled by** none found; ran `rg -n -i 'headless|record.only|never held' docs/design/spend-pace.md`. Its one hit, line 101, is the release delay of a held request, not a headless run.
+
+**Example** A chat-review phase held past its 45-minute wall is killed. The owner gets the failure DM, which names the deadline and not a hold (`work-orders/WO-spend-why.md` § Open questions, Q2).
+
+**Options**
+
+- **(D) Record, never hold, through a recorder-only extension (recommended).** The recorder becomes its own module, and headless runs load it with no gate, footer or tick.
+  **Pro:** One source for what is recorded, no mode flag, no hold can fail a run falsely, and the run starts no anchor fetch.
+  **Con:** It needs stage 2's class change, so a stamped run is `seat` and never `owner`. Its cost is the R1 split, which stage 0 already does.
+- **(A) Record, never hold, with a flag.** `spawnPhase` stamps `PI_SPEND_RECORD_ONLY=1`, and the full extension skips the gate under it.
+  **Pro:** Same behaviour as D.
+  **Con:** A second mode in one module.
+- **(B) Record and hold as class `seat`.** The same gate as an interactive seat (day 1.25, cap 0.90).
+  **Pro:** One gate, the same as an interactive seat's.
+  **Con:** A hold mid-run kills the run at the deadline and sends the failure DM; the failure text must then say a hold caused it.
+- **(C) Record, hold only before the run.** The wrapper asks `gateFor` once at start and exits 0 without running.
+  **Pro:** A hold never kills a run mid-phase.
+  **Con:** It adds agent-chat's first call of the gate, a coupling in `bin/sibling-couplings`, and a second reading of "held".
+
+**Reversibility** one-way — once the recorder-only extension and the class change land, reversing rewrites the recorder's class rule and the rows recorded under it.
+
+**Confidence** medium — the question is the right one; no doc settles a headless case, so the recommendation rests on the order's reasoning.
+
+**Fresh read**: 2026-12-09 claude-haiku-5-5: When the pause rule applies, should an unattended run only be logged, be paused just before it starts, or be paused like an interactive session in its middle?
+
+**Unblocks** Stages 2b-i and 2b-ii of `work-orders/WO-spend-why.md`: the recorder-only extension, and headless runs recording.
+
+## SL3
+
+**Question** How long may a lane sit idle before chatd tells the integrator: 1 hour, 2 hours or 6 hours? The answer sets one constant and no code path.
+Not asking: the wording of the mail.
+
+**Terms**
+- **lane** — one seat working through its queued items, turn after turn.
+- **integrator** — the seat that lands one repo's work.
+- **chatd** — the agent-chat daemon that delivers mail and reports to seats.
+
+**Settled by** none found; ran `rg -il 'idle' decisions docs/design` in pi-config and in agent-chat. The hits concern checkout idle days, a network wait and mail sent on an idle session; none is about a lane's turns.
+
+**Example** The one constant is `IDLE_LANE_AFTER_MS`. A lane whose last turn ended at 09:00 with no activity is reported to the integrator at 10:00 under 1 hour, at 11:00 under 2 hours, and at 15:00 under 6 hours.
+
+**Options**
+
+- **2 hours (recommended).** A lane that ended a turn and received nothing for 2 h has no running child and no hold in the last 10 minutes; the incident was 22 h; a review or build wait is a running child and excluded.
+- **1 hour.** Fewer lost hours; more mails for a lane parked on the owner.
+- **6 hours.** Fewer mails; a quarter of a day lost before the integrator hears.
+
+**Reversibility** two-way — one constant, `IDLE_LANE_AFTER_MS`, re-tunable without a new ruling.
+
+**Confidence** medium — the question is the right one; the 2-hour figure rests on one incident of 22 hours.
+
+**Fresh read**: 2026-12-09 claude-haiku-5-5: After how many hours of no activity should a seat's report go to the merging seat: one, two or six?
+
+**Unblocks** Stage 5 of `work-orders/WO-idle-lanes.md`, the idle-lane feeder in agent-chat. `IDLE_LANE_AFTER_MS` takes its value from this answer.
+
+## SL4
+
+**Question** Should anything restart a dead lane seat, or only report it so the owner restarts it?
+Not asking: the format of the detector's mail.
+
+**Terms**
+- **lane** — one seat working through its queued items, turn after turn.
+- **seat** — an interactive session in a tmux pane.
+
+**Settled by** none found; ran `rg -n -i 'restart' decisions docs/design | rg -i 'seat|pane|dead|owner'`.
+
+**Example** `pi` has exited in a seat's tmux pane. The detector's mail names that seat, and the owner restarts it with the seat's resume command.
+
+**Options**
+
+- **No: report only (recommended).** The detector's mail names an offline seat; the integrator tells the owner, who restarts it. No process starts on its own say-so.
+- **Yes: a restarter.** A systemd user unit or script starts `pi` in the seat's tmux pane with its name and session. New surface; needs the pane layout, the seat's resume command and a guard against restarting a seat the owner stopped on purpose. A separate work order, written on a yes.
+
+**Reversibility** two-way — a restarter is one unit or script; removing it returns to report only.
+
+**Confidence** medium — the question is the right one; a yes still needs the guard the order names.
+
+**Fresh read**: 2026-12-09 claude-haiku-5-5: Should a dead session in a pane be restarted by an automatic service, or should only the owner be told and restart it by hand?
+
+**Unblocks** Nothing — documentation only. The order says this question blocks nothing; a yes would need its own work order.
+
+## SL5
+
+**Question** Should the proposed ruling stand: a seat stops its whole lane only for a wait marked lane-wide, and a wait on the owner's answer is never lane-wide?
+Not asking: the scope of the other wait kinds.
+
+**Terms**
+- **lane** — one seat working through its queued items, turn after turn.
+- **wait** — a state a session records when it cannot go on until something answers.
+- **lane-wide** — a wait that stops every item in the lane, not only the item that holds it.
+
+**Gap** `decisions/checkpoint/003-wait-state-survives-checkpoint.md` ruling 1: "`continue` left unset continues only when no wait is pending." The ruling must add the lane scope. The sign-off text says decision 003 is not touched until the owner answers.
+
+**Settled by** `decisions/checkpoint/003-wait-state-survives-checkpoint.md` ruling 1 (owner, 2026-11-02, as the order dates it), which this narrows. `decisions/sessions/006-an-owner-question-blocks-only-its-own-work.md` (owner, 2026-12-01) rules that an owner question suspends only its item; it does not rule on `continue`.
+
+**Example** With `continue` unset and an owner question pending on one item, the seat keeps working its other items under the narrower rule. Under decision 003 as written, it stops.
+
+**Options**
+
+- **(A) Accept the proposed ruling (recommended).** A seat stops its whole lane only for a wait marked lane-wide; a wait on the owner's answer can never be lane-wide. It narrows decision 003 ruling 1, and decision 003 gets a superseded note citing this answer.
+  **Pro:** An owner question stops only its own item, the rule `decisions/sessions/006` already gives for items.
+  **Con:** It narrows decision 003 ruling 1 (owner, 2026-11-02), and stage 2 builds scoped waits on it.
+- **(B) Decline.** Decision 003 stands unchanged, stage 2 does not land, and the kickoff-wording fix ("start nothing that depends on it") has no scope to stand on.
+  **Pro:** Decision 003 ruling 1 stands unchanged.
+  **Con:** The kickoff-wording fix has no scope.
+
+**Reversibility** one-way — once stage 2 lands, the scoped waits and decision 003's superseded note rest on this answer; reversing reworks that code and record.
+
+**Confidence** medium — the question is the right one; the owner has not answered it, and his "Agree" of 2026-12-09 approved the plan's shape, not this narrowing.
+
+**Fresh read**: 2026-12-09 claude-haiku-5-5: Either adopt the narrower stop rule, where only a block marked as affecting all work halts a session and an owner reply never does, or keep the current rule that any pending block halts it.
+
+**Unblocks** Stage 2 of `work-orders/WO-idle-lanes.md`, the scoped waits. It also amends `decisions/checkpoint/003`.
+
+## SL6
+
+**Question** Should the orchestrator's spend-pace hold rule take the drafted wording, which says a subagent killed by the harness is not held?
+Not asking: the wording of the other bullets in that section.
+
+**Terms**
+- **spend pace** — the rule that pauses model requests when Claude's allowance runs ahead of its pace.
+- **hold** — the pause on a subagent's next model call while the spend pace is over its limit.
+- **progress-timeout kill** — the harness stopping a subagent that made no progress for too long.
+
+**Gap** `docs/design/spend-pace.md` § The hold, line 109: the parent "reads the child as paused and does not kill" a held subagent. That settles that a held child is not killed. It does not say whether a harness kill is a hold.
+
+**Settled by** `docs/design/spend-pace.md` § The hold (lines 107 and 109) and `decisions/subagents/015-progress-kill-timeout.md` (the silence kill, with no hold case). The draft rests on both; neither rules whether a harness kill is a hold.
+
+**Example** The status text the draft has the orchestrator read is `Held by spend pace:` in `subagent_status`. A timeout kill ends in the marker `[Killed via progress-timeout …]`, which is not a hold.
+
+**Options**
+
+- **(A) Sign the drafted wording (recommended).** It replaces the first bullet of § Subagents: a subagent is held only while `subagent_status` shows `Held by spend pace:`, and a hold is read from `spend-pace status` (`held now`).
+- **(B) Keep the current first bullet.** "Do not kill a held subagent, and do not re-dispatch it." It does not say whether a timeout kill is a hold, and the orchestrator reads a 12-hour-old "last held" as a live hold.
+
+**Reversibility** two-way — a text edit to the orchestrator instructions.
+
+**Confidence** medium — the draft answers the recorded misreads directly; the owner's signature on the wording is the open point.
+
+**Fresh read**: 2026-12-09 claude-haiku-5-5: Should the orchestrator count a subagent as paused only while its status shows the pause, so a timeout stop is not counted as one, or keep the current rule that it never kills a paused subagent?
+
+**Unblocks** Stage 3 of `work-orders/WO-idle-lanes.md`: the kill rule's text and its three test pins.
+
+## SL7
+
+**Question** What should the 30% floor for starting a Fable sweep be measured against: quota left in the week, or time left in the week? The floor is one of the three conditions for a sweep to start.
+Not asking: the 85% pace limit.
+
+**Terms**
+- **Fable sweep** — the periodic deep review of the work pi landed, run by a Claude seat in its own session.
+- **quota left** — the share of Claude's weekly allowance not yet used.
+- **time left** — the share of the seven-day week not yet elapsed.
+
+**Settled by** `decisions/settings/012-fable-sweep-by-pace.md`: the owner's 2026-12-09 ruling reads "enough absolute remaining". Its recorder's reading (the allowance left, 100 minus used) "was sent to the owner for confirmation on 2026-12-09". This question is that confirmation.
+
+**Example** At the reading when the order was written (73% of the allowance used, 94% of the week gone), quota left is 27 and time left is 6. Both are under 30, so the gate stays closed until the reset.
+
+**Options**
+
+- **Quota left (recommended).** "Absolute remaining" reads as what is left of the allowance, and it is what a sweep spends.
+- **Time left.** 30% of the week's time. It closes the gate for the last 2 days of every week whatever the use, and says nothing about what a sweep can spend.
+
+**Reversibility** two-way — one constant's meaning and its test rows change; the reading changes with it.
+
+**Confidence** medium — the owner's ruling says "absolute remaining", and the recorder's reading of it awaits his confirmation.
+
+**Fresh read**: 2026-12-09 claude-haiku-5-5: Measure the minimum against what is left of the weekly allowance, or against what is left of the calendar week?
+
+**Unblocks** The meaning of `SWEEP_WEEK_LEFT_MIN` in stage 2 of `agent-chat:work-orders/WO-sweep-due.md`. The rest of stage 2 does not wait.
+
+## SL8
+
+**Question** Should the owner's Claude instructions drop the bullet that tells a seat to suggest the Fable sweep, now that the due line starts it?
+Not asking: the sweep's floor or its cadence.
+
+**Terms**
+- **Fable sweep** — the periodic deep review of the work pi landed, run by a Claude seat in its own session.
+- **due line** — the status line in a seat's prompt that says a sweep is due.
+
+**Settled by** `decisions/settings/012-fable-sweep-by-pace.md` (owner, 2026-12-09) supersedes in part "the suggest-the-sweep rule in `docs/design/spend-pace.md` § Lean". The bullet is that rule as it reads in the owner's Claude instructions.
+
+**Example** The bullet as it reads now: "When Opus becomes allowed again after a stretch of lean `pi`, suggest the owner run the Fable sweep (tfd `/fable-sweep`) over what pi landed in that stretch."
+
+**Options**
+
+- **Remove the bullet (recommended).** One source: the due line.
+  **Pro:** One source: the due line.
+  **Con:** None stated.
+- **Keep it.** A seat other than charlie keeps suggesting a sweep the line already starts.
+  **Pro:** None stated.
+  **Con:** A seat other than charlie keeps suggesting a sweep the due line already starts.
+
+**Reversibility** two-way — one bullet; pasting it back restores it.
+
+**Confidence** high — the superseding ruling names this rule, and the due line already starts the sweep.
+
+**Fresh read**: 2026-12-09 claude-haiku-5-5: Delete the instruction that tells a session to suggest the periodic deep review, since a status line now starts it, or keep that instruction beside the status line.
+
+**Unblocks** Nothing — documentation only. It removes a bullet that `agent-chat:work-orders/WO-sweep-due.md` carries as deferred debt; no code waits on it.
+
+## SL9
+
+**Question** Should idle-lanes stage 0 add one import line to the checkpoint extension, taking it from 1251 to 1252 lines, although that file is on the refactor-needed register?
+Not asking: the rest of stage 0's patch in other files.
+
+**Terms**
+- **refactor-needed register** — the list in `docs/investigations/structure-trend.md` of areas that a refactor must clear before feature work lands there.
+- **REFACTOR FIRST** — the refusal an implementer gives when its change would build on a tangled area.
+
+**Gap** `APPEND_SYSTEM.md` § Refuse with `REFACTOR FIRST`: "An area flagged by two landings, or by one `REFACTOR FIRST` refusal, goes on the repo's refactor-needed register ... as **closed**. No feature work lands there until its refactor does." Only the owner can override a refusal. The register row for `extensions/checkpoint.ts` growth (`docs/investigations/structure-trend.md`) reads "open — one open strike, carrier named: WO-2026-076". The ruling must say whether this refusal closes the area now.
+
+**Settled by** `decisions/subagents/040-refactor-first.md` (the rule: an area with a refusal is closed) and `APPEND_SYSTEM.md` § Refuse with `REFACTOR FIRST` (only the owner overrides a refusal).
+
+**Example** The patch adds `WAIT_USE_HINT` to an import list in `extensions/checkpoint.ts`, which is one line. Two `nextSteps` descriptions in the same file then read that constant where they held the same sentence, which is net zero lines. The file goes from 1251 to 1252 lines.
+
+**Options**
+
+- **(A) Accept the one import line, since it adds no logic (recommended).**
+- **(B) Hold stage 0 until the checkpoint refactor lands.** Every later idle-lanes stage waits on it.
+  **Pro:** The register's rule holds without an owner override.
+  **Con:** Every later idle-lanes stage waits on a refactor the register does not yet schedule.
+
+**Reversibility** two-way — remove the import name and restore the two sentences.
+
+**Confidence** high — the constant's text matches the sentence it replaces at both sites, and the only open point is the owner's override.
+
+**Fresh read**: 2026-12-09 claude-haiku-5-5: Accept one extra import name in the checkpoint file, even though the file is on the cleanup list, or hold the first idle-lanes stage until that cleanup lands.
+
+**Unblocks** Stage 0 of `work-orders/WO-idle-lanes.md`, and every later stage of it.
