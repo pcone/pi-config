@@ -1,0 +1,107 @@
+/**
+ * The spend recorder: writes each opencode-go spend to the ledger, and holds the class of
+ * the run that a row and the gate both read. The gate is spend-pace.ts (docs/design/spend-pace.md).
+ *
+ * Recorded: each opencode-go assistant turn; each cache refresh (a `usage` entry of
+ * kind cache_warm); each compaction that ran on the fleet seat (pi.events, from
+ * compaction-model.ts); each branch summary that ran on the session's opencode-go
+ * model. A summary made by an extension is not recorded: its model is unknown here.
+ *
+ * The class of a request is set by its input and held for the run: subagent when
+ * PI_SUBAGENT_DEPTH is 1 or more, owner for typed input and `[owner, ` mail, else seat.
+ */
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { FLEET_COMPACTION_EVENT, FLEET_MODEL } from "./fleet-model.ts";
+import { GO_PROVIDER } from "./quota.ts";
+import { subagentDepth } from "./subagent-depth.ts";
+import { type ClassName, recordSpend, spendPaceDir } from "./spend-pace/index.ts";
+
+const OWNER_MAIL = /^\[owner, /;
+
+export type SpendKind = "turn" | "cache_warm" | "compaction" | "branch_summary";
+
+export interface Recorder {
+	/** Record the cache-refresh usage entries appended since the last scan. */
+	scanWarm(ctx: ExtensionContext): void;
+	/** The class the run's input set: seat or owner, before the subagent rule. */
+	inputClass(): ClassName;
+	/** The class a request of this process is held and recorded under. */
+	currentClass(): ClassName;
+}
+
+/** Register the recording hooks on `pi`. The gate's hooks are the caller's. */
+export function installRecorder(pi: ExtensionAPI): Recorder {
+	let sid = "";
+	let seen = 0;
+	let runActive = false;
+	let cls: ClassName = "seat";
+
+	const inputClass = (): ClassName => cls;
+	const currentClass = (): ClassName => (subagentDepth() >= 1 ? "subagent" : cls);
+
+	function spend(kind: SpendKind, t: number, model: string, cost: number): void {
+		recordSpend(spendPaceDir(), { t, sid, cls: currentClass(), model, cost, kind });
+	}
+
+	/** Record the cache-refresh usage entries appended since the last scan. */
+	function scanWarm(ctx: ExtensionContext): void {
+		const entries = ctx.sessionManager.getEntries();
+		for (const e of entries.slice(seen)) {
+			if (e.type === "usage" && e.kind === "cache_warm" && e.provider === GO_PROVIDER) {
+				spend("cache_warm", Date.parse(e.timestamp), e.model, e.usage.cost.total);
+			}
+		}
+		seen = entries.length;
+	}
+
+	pi.on("session_start", (_event, ctx) => {
+		sid = ctx.sessionManager.getSessionId();
+		seen = ctx.sessionManager.getEntries().length;
+	});
+
+	pi.on("input", (event) => {
+		const owner = event.source === "interactive" || OWNER_MAIL.test(event.text);
+		if (owner) cls = "owner";
+		else if (!runActive) cls = "seat";
+		return undefined;
+	});
+
+	pi.on("agent_start", () => {
+		runActive = true;
+	});
+
+	pi.on("message_end", (event) => {
+		const m = event.message;
+		if (m.role !== "assistant" || m.provider !== GO_PROVIDER) return;
+		spend("turn", Date.now(), m.model, m.usage.cost.total);
+	});
+
+	// The emitter is compaction-model.ts, inside a compaction: a failure to record must not fail it.
+	pi.events.on(FLEET_COMPACTION_EVENT, (data: unknown) => {
+		const event = data as { sessionId: string; usage?: { cost: { total: number } } };
+		if (event.sessionId !== sid || !event.usage) return;
+		try {
+			spend("compaction", Date.now(), FLEET_MODEL, event.usage.cost.total);
+		} catch (err) {
+			console.error(`spend pace: could not record a fleet compaction: ${err instanceof Error ? err.message : String(err)}`);
+		}
+	});
+
+	pi.on("session_tree", (event, ctx) => {
+		const summary = event.summaryEntry;
+		if (!summary?.usage || event.fromExtension || ctx.model?.provider !== GO_PROVIDER) return;
+		spend("branch_summary", Date.now(), ctx.model.id, summary.usage.cost.total);
+	});
+
+	pi.on("agent_settled", (_event, ctx) => {
+		runActive = false;
+		cls = "seat";
+		scanWarm(ctx);
+	});
+
+	pi.on("session_shutdown", (_event, ctx) => {
+		scanWarm(ctx);
+	});
+
+	return { scanWarm, inputClass, currentClass };
+}
