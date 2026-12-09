@@ -83,3 +83,9 @@ Not asking: whether both are fixed, or their order against anything not listed h
 **Fresh read** 2026-12-08 claude-opus-5-5: which of two known, unfixed bugs this seat repairs next, the shared-build one recommended, and both repaired either way. The reader named one unused term and the weight label; the unused term is gone.
 
 **Unblocks** The triage seat's next fix.
+
+## Open owner questions (bug-triage seat)
+
+**BT4 (2026-12-09, agent-chat#22 / WO-triage-22).** The order asserted that a chatd start's `asks/base` and `asks/cache` "exist during the run". They do not: `asksDirs()` names both paths, `asks/base` is a discovery root chatd only reads, and `asks/cache` appears only once a registry read fills it. So the row can only assert that the start's own dir, with its two asks paths named under it, goes with `dispose()`. Options: **(a)** state that in the row's text (recommended — least code, matches `docs/design/chat.md:297`); **(b)** have the helper create both dirs at start so the row pins create-and-remove; **(c)** have `apps/chatd/` mkdir the base dir (a separate order; WO-triage-22 prohibits it).
+
+**BT5 (2026-12-09, agent-chat#22 / WO-triage-22).** `START_DEADLINE_MS` is 55 000 = Tuwunel 15 s + chatd 20 s + two 10 s dispose graces. The start path's own bounded worst case also includes `waitForOwner`'s unnamed 10 s (`tests/helpers/tuwunel.ts:229`), i.e. 65 s. Options: **(i)** count it and set the bound to 65 000 (recommended — otherwise a start that satisfies every ceiling can be killed at 55 s, the false red #22 exists to remove); **(ii)** keep 55 000 and record the residual on issue #22.
