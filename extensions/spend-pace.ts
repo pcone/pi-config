@@ -203,7 +203,6 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	pi.on("session_shutdown", (_event, ctx) => {
-		recorder.scanWarm(ctx);
 		closed = true;
 		if (timer) clearInterval(timer);
 		timer = undefined;
