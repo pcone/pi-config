@@ -73,3 +73,5 @@ The owner (`$UYUBig_mRM85vFJ0QEjW-xBQWA82gxrq1fjzSs-loqo`): "Yeah a sounds good.
 ## Later
 
 2026-12-04: the slot's command also runs in heavy.slice (agent-chat work-orders/WO-box-isolation.md, owner 2026-12-04).
+
+2026-12-10: each slot holder appends a usage line to `~/.cache/heavy-slots/usage.jsonl` on release, to measure heavy-job use before any sharing design (`work-orders/WO-heavy-usage-log.md`, owner 2026-12-10).

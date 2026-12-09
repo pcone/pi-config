@@ -10,6 +10,7 @@ import contextlib
 import fcntl
 import json
 import os
+import resource
 import shlex
 import shutil
 import sys
@@ -70,6 +71,17 @@ def _info_path(i):
     return os.path.join(_slot_dir(), f"slot-{i}.info")
 
 
+def _usage_path():
+    return os.path.join(_slot_dir(), "usage.jsonl")
+
+
+def _cpu():
+    """User and system CPU seconds of this process plus its reaped children."""
+    own = resource.getrusage(resource.RUSAGE_SELF)
+    kids = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return own.ru_utime + kids.ru_utime, own.ru_stime + kids.ru_stime
+
+
 def _acquire(slots, command, report_every):
     """Return (index, lock fd) for the first free slot, waiting and reporting until one is free."""
     last_report = None
@@ -96,30 +108,54 @@ def slot(command, *, report_every=60):
     `command` is the argv list recorded in the holder's info file. When
     HEAVY_SLOT_HELD is already set, the caller holds a slot: yield None and
     take none. Child processes started inside the block inherit HEAVY_SLOT_HELD.
+    On exit a slot holder appends one usage line; a nested call writes none.
     """
     if ENV_HELD in os.environ:
         yield None
         return
+    start = time.time()
     os.makedirs(_slot_dir(), exist_ok=True)
-    i, fd = _acquire(_slot_count(), command, report_every)
+    slots = _slot_count()
+    i, fd = _acquire(slots, command, report_every)
+    acquired = time.time()
+    load1 = os.getloadavg()[0]
+    user0, sys0 = _cpu()
+    pid = os.getpid()
+    cwd = os.getcwd()
     info = _info_path(i)
+    outcome = "raised"
     try:
         with open(info, "w") as f:
-            json.dump(
-                {
-                    "pid": os.getpid(),
-                    "command": list(command),
-                    "start": time.time(),
-                    "cwd": os.getcwd(),
-                },
-                f,
-            )
+            json.dump({"pid": pid, "command": list(command), "start": acquired, "cwd": cwd}, f)
         os.environ[ENV_HELD] = str(i)
         try:
             yield i
+            outcome = "ok"
         finally:
             del os.environ[ENV_HELD]
             os.unlink(info)
+            user1, sys1 = _cpu()
+            line = {
+                "start": start,
+                "waited_s": acquired - start,
+                "held_s": time.time() - acquired,
+                "user_s": user1 - user0,
+                "sys_s": sys1 - sys0,
+                "max_rss_kb": resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss,
+                "slots": slots,
+                "slot": i,
+                "load1": load1,
+                "pid": pid,
+                "cwd": cwd,
+                "command": list(command),
+                "outcome": outcome,
+            }
+            # No except: an unlogged run must fail, not pass silently.
+            usage = os.open(_usage_path(), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+            try:
+                os.write(usage, (json.dumps(line) + "\n").encode())
+            finally:
+                os.close(usage)
     finally:
         os.close(fd)
 
