@@ -92,8 +92,12 @@ export function claudeSide(reading: ClaudeReading | null, now: number): ClaudeSi
 }
 
 /** Claude's 5-hour use is at or over the stop: seats start no new Claude workers. */
+export function fiveHourHotAt(usedPct: number): boolean {
+	return usedPct >= LEAN_FIVE_HOUR_STOP;
+}
+
 export function fiveHourHot(side: UsableSide): boolean {
-	return side.fiveHour !== undefined && side.fiveHour >= LEAN_FIVE_HOUR_STOP;
+	return side.fiveHour !== undefined && fiveHourHotAt(side.fiveHour);
 }
 
 /** Opus is allowed iff Claude's weekly ratio is under 1 and the 5-hour use is under the stop. */

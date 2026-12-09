@@ -18,6 +18,7 @@ Owner questions from `work-orders/WO-spend-why.md`, `work-orders/WO-idle-lanes.m
 | SL8 | later | Should the owner's Claude instructions drop the bullet that tells a seat to suggest the Fable sweep, now that the due line starts it? (recommended: remove the bullet) | open | not-started | — | — | vps-setup | — |
 | SL9 | — | Should idle-lanes stage 0 add one import line to the checkpoint extension, taking it from 1251 to 1252 lines, although that file is on the refactor-needed register? (recommended: accept the one import line) | answered | not-started | 2026-12-09 | — | — | — |
 | SL10 | blocking | How does the headless spend recorder avoid recording a turn twice when a process loads both spend extensions? (recommended: never load both; the headless one refuses to start beside the full one) | open | not-started | — | — | vps-setup | — |
+| sweep-floor-review | later | After the first Fable sweep, should the 30% quota-left floor for starting it (SL7, `settings/012`) stay, move or go? | deferred | not-started | — | The first sweep has logged its start and end 7-day use (tfd `docs/fable-sweeps.md`, stage 0 of `agent-chat:work-orders/WO-sweep-due.md`) | vps-setup | — |
 
 ## SL1
 
@@ -337,3 +338,8 @@ Not asking: what the headless recorder records (stage 2's rows, unchanged).
 
 **Confidence** high on the premise (loader read and probe run); medium that no shared key exists.
 
+## sweep-floor-review
+
+**Question** After the first Fable sweep, should the 30% floor on quota left stay at 30, move, or go? The floor is one of the three conditions for a sweep to start (`docs/design/spend-pace.md` § Sweep due).
+
+**Why deferred** The floor's value was set before any sweep logged its 7-day use. The first sweep's start and end use is the evidence for it.

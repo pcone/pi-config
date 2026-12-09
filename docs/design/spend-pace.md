@@ -187,7 +187,53 @@ Explanation: at the stop the lean points work at pi, but a held pi only parks it
 
 **Explanation.** The lean lets Claude seats weigh the two plans: a Claude plan over its even pace sends work to pi, and pi over its pace sends work to Claude (owner 2026-12-05, $hYO-2LqCXGiXsJ0LM8qIkkt0uaYdIxDrsZkxnCCSAU4). The Opus gate is the owner's ruling of the same date ($9q2NVQGbbFbPfHRirXev8emxDYwmaCd6qnvVF2EVWqc: Opus only while Claude's weekly use is under its even pace). Model choice stays per task; the lean does not downgrade a task to a smaller Claude model (owner 2026-12-05, $Tb2HVUKKbApMgy2N9c3OmaBPJQ94bSL5t-KZ1Epx3Kw).
 
-**Rule.** Claude Code seats route by the line (`~/.claude/CLAUDE.md` § Route by the pace lean, decision `settings/010`). With `opus off`, work that needs Opus goes to a pi seat, never to a smaller Claude model. Lean `claude` keeps more work on Claude workers after a deeper spike; lean `pi` sends pinned work to pi seats. When Opus returns after a stretch of lean `pi`, the seat suggests the owner run tfd's Fable sweep over what pi landed in that stretch (owner 2026-12-05, $x93J8RKtfPMFX96_aTEqTJfnCLLn5hUN51S0vFZlLIE).
+**Rule.** Claude Code seats route by the line (`~/.claude/CLAUDE.md` § Route by the pace lean, decision `settings/010`). With `opus off`, work that needs Opus goes to a pi seat, never to a smaller Claude model. Lean `claude` keeps more work on Claude workers after a deeper spike; lean `pi` sends pinned work to pi seats. The lean does not start or suggest the Fable sweep; § Sweep due does.
+
+Superseded in part (owner 2026-12-09, thread `$LHTqnvQ65UI_M1OJG1bLpODLTtGCtTTKDfPkmpozZP4`, decision `settings/012`): the 2026-12-05 suggestion that a seat make the owner run the sweep after a lean-pi stretch (`$x93J8RKtfPMFX96_aTEqTJfnCLLn5hUN51S0vFZlLIE`) is replaced by the due line.
+
+## Sweep due
+
+The Fable sweep is tfd's deep review of the code pi landed. It is due by landing count and starts when the Claude gate is open. `extensions/lib/spend-pace/sweep-due.ts` is the one implementation of these rules; it reads no file and takes `now` as an argument.
+
+**Rule (due).** A repo's sweep is due when its `unreviewed` count is at least `SWEEP_DUE_LANDINGS` (40). The count is tfd's `fable_sweep.py --count`.
+
+**Rule (verdict).** The count answers map to verdicts:
+
+- `none` is `no-sweep`.
+- `reviewed` is `not-due`, as is any count below 40.
+- `invalid` is `unknown`.
+- A count of `kind` other than these four throws.
+
+**Rule (progress).** A started record counts for a due verdict when its `marker` equals the count's `marker`. A matching record is `inProgress` while its `at` is less than `SWEEP_HEARTBEAT_MAX_MS` (6 h) before `now`, and `abandoned` from then on. A record whose marker differs is `none`.
+
+**Rule (gate).** The gate is open when all three hold:
+
+- Opus is allowed (`opusAllowedOf`, § Lean);
+- the 7-day ratio is at most `SWEEP_PACE_MAX` (0.85);
+- at least `SWEEP_WEEK_LEFT_MIN` (30) percent of the 7-day quota is left.
+
+The gate reads the reading as `claudeSide` does. A reading that `claudeSide` calls unusable makes the gate `unreadable`.
+
+**Rule (opensAt).** `opensAtOf(reading)` is the earliest ms at which the gate opens if no more Claude use is recorded. It reads the reading's own windows at any age. With `resetsMs = resets_at * 1000`, `weekStartMs = resetsMs - WEEK`, and `u = used_percentage / 100`:
+
+- `paceAt = weekStartMs + WEEK * (u / 0.85)`, or `weekStartMs` when `u / 0.85` is at most `LEAN_ELAPSED_FLOOR`;
+- `floorAt = weekStartMs` when 100 minus the used percent is at least 30, else `resetsMs`;
+- `weekAt = min(max(paceAt, floorAt), resetsMs)`;
+- `fiveAt = five_hour.resets_at * 1000` when the 5-hour use is at least `LEAN_FIVE_HOUR_STOP`, else 0; `fiveAt` is not capped at `resetsMs`;
+- `opensAt = ceil(max(weekAt, fiveAt))`.
+
+A reading with no 7-day window has no `opensAt`.
+
+**Rule (reset).** An `opensAt` at or after `resetsMs` is reached on a fresh reading, not the old one. The old reading is `unreadable` from its reset. A fresh reading with the next window is open when its ratio and floor hold.
+
+**Rule (line).** `sweepDueLine` gives one line per verdict and gate state, and no line for `no-sweep` and `not-due`:
+
+- `unknown`: `sweep due: unknown (<why>)`.
+- `due`, in progress: `sweep in progress since <iso>: start no second sweep.`
+- `due`, otherwise: the count, then the gate's state. Open: the go-ahead text. Closed: the reason and `earliest open <iso>`, with `Start no sweep.` Unreadable: the reason, with `Start no sweep until the line reads open.`
+- `due`, abandoned: the line adds `The sweep last reported <iso> and is treated as abandoned.`
+
+**Explanation.** A landing count bounds the unreviewed work that piles up. The gate keeps a sweep from spending the Claude allowance the seats need, and reads the same reading as the lean, so "Opus allowed" means one thing in both. The due line is the owner's go-ahead (owner 2026-12-09, decision `settings/012`). The 30% floor counts quota left, not time left (`docs/reviews/spend-and-lanes.md` SL7). Its value is revisited after the first sweep (registry row `sweep-floor-review`). The 6 h heartbeat limit is a bookkeeping default, not an owner ruling. The hook and the integrator's wake, which consume these verdicts, are specified in `agent-chat:work-orders/WO-sweep-due.md`.
 
 ## Unarmed
 
