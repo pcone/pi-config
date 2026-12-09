@@ -28,7 +28,7 @@ export * from "./cli.ts";
  *
  * A variable set but blank is an error, never an empty path: `""` names the cwd, so
  * the ledger, its reader and `bin/spend-pace status` would look somewhere nobody
- * chose. `bin/scratch-sweep`'s `env_path` is the other producer of the rule.
+ * chose. `bin/scratch-sweep`'s `env_path` and `requestLogDir` are the rule's other two producers.
  * Rule: docs/design/spend-pace.md § Ledger.
  */
 export function spendPaceDir(): string {

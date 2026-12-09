@@ -22,14 +22,20 @@
  * root it could not resolve. A caller that can read the override outside its
  * catch, or before the chain that would absorb it, does that instead.
  *
+ * A best-effort writer is the exception: it abandons the write and reports the
+ * throw once, and substitutes no path, so it is not the fallback this rule
+ * forbids. The request log's writer is that shape (docs/design/model-proxy.md
+ * § Stage 1), so it does not call the rethrow.
+ *
  * Decisions: decisions/subagents/049-injectable-worktree-root.md (the shape),
  * 053-recovery-scan-process-wide-root.md (the other two).
  */
 import { isAbsolute } from "node:path";
 
 /**
- * An override is set but cannot name a path. Thrown, never absorbed: the value
- * replaces the real path or fails the call.
+ * An override is set but cannot name a path. Thrown, never absorbed as a path:
+ * the value replaces the real path or fails the call. A best-effort writer may
+ * abandon its write and report the throw once instead (module rule above).
  */
 export class UnusableEnvPathError extends Error {
 	constructor(message: string) {

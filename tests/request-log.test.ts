@@ -9,6 +9,7 @@ import { homedir } from "node:os";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { join } from "node:path";
 import { completeSimple, getModels } from "@earendil-works/pi-ai/compat";
+import { UnusableEnvPathError } from "../extensions/lib/env-path.ts";
 import { createLoggingFetch, pacedHosts, requestLogDir } from "../extensions/lib/request-log/index.ts";
 import type { EndEvent, HeadEvent, StartEvent } from "../extensions/lib/request-log/index.ts";
 import { BODY, loadExtension, type Notice, readLog, startUpstream, tempLogDir, waitFor } from "./helpers/request-log-harness.ts";
@@ -227,8 +228,10 @@ describe("requestLogDir — the PI_REQUEST_LOG_DIR rule", () => {
 		const restore = setEnvForRow("PI_REQUEST_LOG_DIR", "");
 		try {
 			expect(() => requestLogDir()).toThrow(BLANK);
+			expect(() => requestLogDir()).toThrow(UnusableEnvPathError);
 			process.env.PI_REQUEST_LOG_DIR = "   ";
 			expect(() => requestLogDir()).toThrow(BLANK);
+			expect(() => requestLogDir()).toThrow(UnusableEnvPathError);
 			delete process.env.PI_REQUEST_LOG_DIR;
 			expect(requestLogDir()).toBe(join(homedir(), ".cache", "pi-requests"));
 			process.env.PI_REQUEST_LOG_DIR = "/tmp/x";

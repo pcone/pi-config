@@ -8,6 +8,7 @@ import { describe, expect, it } from "bun:test";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+import { UnusableEnvPathError } from "../extensions/lib/env-path.ts";
 import { spendPaceDir } from "../extensions/lib/spend-pace/index.ts";
 import { setEnvForRow } from "./helpers/subagent-env.ts";
 
@@ -18,6 +19,7 @@ describe("spendPaceDir — the SPEND_PACE_DIR rule", () => {
 		const restore = setEnvForRow("SPEND_PACE_DIR", "");
 		try {
 			expect(() => spendPaceDir()).toThrow(BLANK);
+			expect(() => spendPaceDir()).toThrow(UnusableEnvPathError);
 		} finally {
 			restore();
 		}
@@ -27,6 +29,7 @@ describe("spendPaceDir — the SPEND_PACE_DIR rule", () => {
 		const restore = setEnvForRow("SPEND_PACE_DIR", "   ");
 		try {
 			expect(() => spendPaceDir()).toThrow(BLANK);
+			expect(() => spendPaceDir()).toThrow(UnusableEnvPathError);
 		} finally {
 			restore();
 		}
