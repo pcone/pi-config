@@ -70,6 +70,18 @@ The owner (`$UYUBig_mRM85vFJ0QEjW-xBQWA82gxrq1fjzSs-loqo`): "Yeah a sounds good.
 
 **Recorder's reading** (vps-setup, as explained to him in reply, not yet answered): two limits. At most 3 heavy jobs run at once, bounding memory. Separately there are 8 core tokens. Each job holds one token while it runs, and takes an extra token per additional worker only while it holds fewer than 8 ÷ (jobs running), returning it when that work ends. cargo takes its fair share at start. The usage log comes first (`work-orders/WO-heavy-usage-log.md`). Mechanism details are the order's, for review.
 
+## A memory gate replaces the job count (owner, 2026-12-10, DM to vps-setup)
+
+**Superseded in part:** the 3-job limit in the reading above. The owner (`$yQMS4KvYfkIKbn_GE0tjB2-14H27FneLP7cUIMrKT5U`): "We should relax the 3 job limit. Currently a lot of our memory is taken up by the tmp ramdisk which we want to get rid of". vps-setup offered:
+
+- "**A: a memory gate (recommended).** No fixed job count. A new heavy job starts only while the heavy jobs' own memory (not counting file cache) is under a threshold, say 12 GB, and otherwise waits. Running jobs are never stopped. Cores are still shared by the 8 tokens."
+- "**B: a bigger fixed count,** e.g. 6 jobs."
+- "**C: no limit.**"
+
+The owner (`$tHOZjAzCPYR6ffzmidwCv6oZ1_fMWI1e1jcyrpt6gF0`): "Yeah a sounds good."
+
+**Recorder's reading:** the 12 GB figure was an example ("say"); the threshold is set from the usage log. Removing the `/tmp` RAM disk is the owner's own root step (`systemctl mask tmp.mount`).
+
 ## Later
 
 2026-12-04: the slot's command also runs in heavy.slice (agent-chat work-orders/WO-box-isolation.md, owner 2026-12-04).
