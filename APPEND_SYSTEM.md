@@ -82,6 +82,8 @@ The search applies to a reviewer's expected outputs and a brief's stated rules t
 
 **A test pins a behaviour only if it fails without it.** For each new row, show the revert or mutation that turns it red, running that row alone, not the suite. A row that recomputes its expected value with the code's own formula, or whose assertion holds either way, pins nothing.
 
+**Coverage is never evidence that code is unreachable** (owner 2026-12-09, decision `subagents/057`). A claim that a branch or state cannot be reached carries a design reason, the types or the grammar forbidding it, and the programs that try to reach it, kept as tests. A suite or instrumented run that never hits it is not evidence. Treat the claim like an "only path" claim under *Make a rule complete by structure*. A revert that stays green means "write a program that reaches it", never "pins nothing". An owner-question option that rests on unreachability carries those programs.
+
 **Changing existing tests to make them pass requires high certainty.** If you're unsure whether a change obsoleted a test or broke behavior, ask; don't silently rewrite tests to match new behavior.
 
 ## Behavioral constraints

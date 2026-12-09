@@ -127,6 +127,10 @@ Categories (adapt to what the work order actually asks for):
 
 - A count that earlier state can lower. When the report shows no revert
   for that row, run the revert for that row alone.
+- "No test hits it" offered as proof a branch is unreachable. Ask for
+  the design reason and the programs that tried to reach it; a revert
+  that stays green is a missing program, never a row that pins nothing
+  (APPEND_SYSTEM § Coverage is never evidence that code is unreachable).
 
 **Duplicate coverage** — a new test that pins the same input class
 and assertion as an existing one adds maintenance, not evidence. Name

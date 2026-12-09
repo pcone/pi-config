@@ -259,6 +259,10 @@ X because Y.")
 
 **tests:** command and result, and for each new row the revert or
 mutation that turns it red, with its output (run that row alone)
+A revert that stays green is unfinished: write a program that reaches
+the branch, or show the design reason it cannot be reached plus the
+programs that tried (APPEND_SYSTEM § Coverage is never evidence that
+code is unreachable).
 
 **deviations_from_spec:** none, or each process-only fact (APPEND_SYSTEM
 § Spec authority) prefixed with its class: `[commit-shape]`,

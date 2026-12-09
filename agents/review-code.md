@@ -105,18 +105,24 @@ For each item in `Structural Risks`:
 
 1. **Entry point correctness** — `grep` every endpoint/function/
    command; verify path/signature/name.
-2. **Input validation** — read the validation. Accept every
+2. **Unreachability claims** — a branch or state called
+   unreachable, dead or impossible needs a design reason (types or
+   grammar) and programs that tried to reach it. Suite coverage is
+   never that evidence: a HIGH finding when a change rests on it
+   (APPEND_SYSTEM § Coverage is never evidence that code is
+   unreachable).
+3. **Input validation** — read the validation. Accept every
    shape the spec allows. Watch for over-constrained types,
    missing match branches, validation stricter than spec,
    implicit assumptions (empty arrays, non-empty strings).
-3. **Test surface (basic sanity only)** — tests must hit actual
+4. **Test surface (basic sanity only)** — tests must hit actual
    entry points, not internal functions called directly.
-4. **Recovery logic** — recovery must not run after a parent
+5. **Recovery logic** — recovery must not run after a parent
    failure; errors must propagate, not be swallowed; retries
    must have bounds. (You check implementation correctness here;
    `review-tests` checks that the recovery paths are covered by
    tests.)
-5. **Build and tests** — the implementer's handoff includes the
+6. **Build and tests** — the implementer's handoff includes the
    full build/test/lint output, the exact commands, and the git
    commit/dirty-state at run time. By default, **audit the
    provided output**: check test counts are plausible, no skipped
@@ -133,11 +139,11 @@ For each item in `Structural Risks`:
    if absent or suspect. Any build/test/lint failure you DO
    observe (whether in audited output or a re-run) is automatic
    FAIL — report immediately, skip Pass 3.
-6. **Unrequested changes** — compare `files_modified` against
+7. **Unrequested changes** — compare `files_modified` against
    `Files to modify`. Flag everything not in scope.
-7. **Build config integrity** — `git diff` for build config
+8. **Build config integrity** — `git diff` for build config
    changes. Work order must explicitly request this.
-8. **Report claims** — re-derive each row of the report's `claims`
+9. **Report claims** — re-derive each row of the report's `claims`
    with your own `rg`, written by behaviour rather than the
    implementer's command or the work order's names. No `rg` shown →
    unverified (Approval bar); a count that differs → HIGH.
