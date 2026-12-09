@@ -72,18 +72,34 @@ export function hermeticityRows(opts: HermeticityOptions): void {
 		expect(paths.flatMap((path) => spawnSiteProblems(ctx, path))).toEqual([]);
 	});
 
-	it("the spawn-env detector fires on a bare spawn and clears an explicit env", () => {
+	it("the spawn-env detector fires on a bare spawn, clears an explicit env, and reads a trailing comma as punctuation", () => {
 		const bare = `import { spawnSync } from "node:child_process";\nspawnSync("bun", ["test"]);\n`;
 		const bareArgs = `import { execFileSync } from "node:child_process";\nexecFileSync("git", ["init"], { cwd: repo });\n`;
 		const commentOnly = `// spawnSync("bun", ["test"]) in a comment is not a call site\nconst x = 1;\n`;
 		const explicit = `import { execFileSync } from "node:child_process";\nexecFileSync("git", ["init"], { cwd: repo, env: childEnv() });\n`;
 		const bunSpawn = `Bun.spawn(["true"], { env: childEnv() });\n`;
+		// A trailing comma is punctuation, not an argument (pi-config#44). The comment after the
+		// comma is blanked as code, so it is not an argument either.
+		const trailingComma = `import { execFileSync } from "node:child_process";\nexecFileSync("git", ["init"], { env: childEnv() },);\n`;
+		const trailingCommaTwo = `import { execFileSync } from "node:child_process";\nexecFileSync("git", ["init"], { cwd: repo, env: childEnv() },);\n`;
+		const trailingCommaComment = `import { execFileSync } from "node:child_process";\nexecFileSync("git", ["init"], { env: childEnv() }, // why the explicit env\n);\n`;
+		// The rule is toothless-proof: dropping the trailing comma must not silence a real
+		// missing `env`, so the two failures are checked by their messages.
+		const bareTrailingComma = `import { spawnSync } from "node:child_process";\nspawnSync("bun", ["test"],);\n`;
+		const optionsTrailingComma = `import { execFileSync } from "node:child_process";\nexecFileSync("git", ["init"], { cwd: repo },);\n`;
 
-		expect(spawnSiteProblems(ctx, self, bare)).toHaveLength(1);
-		expect(spawnSiteProblems(ctx, self, bareArgs)).toHaveLength(1);
+		expect(spawnSiteProblems(ctx, self, bare)).toEqual([expect.stringContaining("no options object")]);
+		expect(spawnSiteProblems(ctx, self, bareArgs)).toEqual([expect.stringContaining("options omit `env`")]);
 		expect(spawnSiteProblems(ctx, self, commentOnly)).toEqual([]);
 		expect(spawnSiteProblems(ctx, self, explicit)).toEqual([]);
 		expect(spawnSiteProblems(ctx, self, bunSpawn)).toEqual([]);
+		expect(spawnSiteProblems(ctx, self, trailingComma)).toEqual([]);
+		expect(spawnSiteProblems(ctx, self, trailingCommaTwo)).toEqual([]);
+		expect(spawnSiteProblems(ctx, self, trailingCommaComment)).toEqual([]);
+		expect(spawnSiteProblems(ctx, self, bareTrailingComma)).toEqual([expect.stringContaining("no options object")]);
+		expect(spawnSiteProblems(ctx, self, optionsTrailingComma)).toEqual([
+			expect.stringContaining("options omit `env`"),
+		]);
 	});
 }
 
