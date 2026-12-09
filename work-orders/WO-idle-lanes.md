@@ -1,12 +1,12 @@
 # WO: idle lanes
 
-Slug-only until dispatch (`rules/work-order-numbering.md`). Status: **plan**, 2026-12-09, against pi-config `ce04686` and agent-chat `fb71687`. Line numbers are at those tips; call sites are also named by role. Stages 0, 1, 2 wait on nothing. Stage 3 waits on the sign-off (§ Sign-off). Stages 4 and 5 wait on Q1. Q2 blocks nothing.
+Slug-only until dispatch (`rules/work-order-numbering.md`). Status: **plan**, 2026-12-09, against pi-config `ce04686` and agent-chat `fb71687`. Line numbers are at those tips; call sites are also named by role. Reworked 2026-12-09 after plan review (REJECT_AND_REWORK, targeted). Stages 0, 1 and 4 wait on nothing. Stage 2 waits on the owner's answer to sign-off item 2. Stage 3 waits on item 3. Stage 5 waits on Q1. Q2 blocks nothing.
 
 ## Rulings carried
 
 - **Goal** (owner 2026-12-09, `$BDidE5N-7Ea3xjS97iuSrI7fDmuVpHv80mdgqGLvS4U`: "Agree", to the proposal to plan these fixes as one pi-config/agent-chat work order). The proposal: hold signal, item-scoped waits, an idle-lane detector, and the kill rule.
 - **An owner question blocks only the work that needs its answer** (owner 2026-12-01, `decisions/sessions/006`). The recorder's reading there: "in parallel" covers the session's own other items.
-- **A pending wait is session state; mail does not clear a manual wait** (owner 2026-11-02, `decisions/checkpoint/003` rulings 1 and 2). Ruling 1 reads "`continue` unset continues only when no wait is pending". Stage 2 narrows it (§ Sign-off, item 2).
+- **A pending wait is session state; mail does not clear a manual wait** (owner 2026-11-02, `decisions/checkpoint/003` rulings 1 and 2). Ruling 1 reads "`continue` unset continues only when no wait is pending". Stage 2 narrows it, and only after the owner rules (§ Sign-off, item 2): "Agree" to the proposal does not cover the narrowing.
 - **A hold is a pause, not a fault** (owner 2026-12-05, `APPEND_ORCHESTRATE.md` § Subagents). The release spread exists so the held sessions do not resume together (owner 2026-12-08, `docs/design/spend-pace.md` § The hold).
 
 Out of scope, owned by tools triage (pi-config#42 and its follow-up): the stale-ctx crash in `subagent-async` (`index.ts:1058` `liveSessionCtx()` tests "some session is live", not "the session that armed me"), and `bin/reload-pi-seats` reloading a seat with a child in flight (`reload.ts:16` consults the pane's `Working` rule, not the derived subagent wait). This order does not plan, touch or depend on either.
@@ -16,11 +16,11 @@ Out of scope, owned by tools triage (pi-config#42 and its follow-up): the stale-
 Probes: `~/Developer/notes/idle-lanes-2026-12-08/findings.txt`. The tfd pi lanes sat idle about 22 h, 2026-12-08 04:40Z to 2026-12-09 03:20Z. Four independent causes:
 
 1. **No "held now" answer.** `spend-pace status` prints `episode: #10 began …, last held 16097s ago` (`extensions/lib/spend-pace/cli.ts:125`). Hold #10's last tick was 23:59:58Z; the day rolled at 00:00Z and no episode #11 exists. delta read "last held Ns ago" as still held. It also read `limit owner: … 5h 97%, 7d 97%` (`cli.ts:100`) as use; those are the owner class's thresholds. `status` prints today's use but never the 5 h or 7 d use (`cli.ts:95`). A hold's end posts nothing.
-2. **A manual wait nothing clears.** delta recorded `wait_for kind=other "spend-pace hold #10 to lift"`. The reload kickoff then said "Answer what arrives and start nothing else" (`extensions/lib/waits.ts:272`) and delta stopped. theta recorded a lane-wide `wait_for kind=owner` on TH167, TH168 and PM1 though its next item (WO-2026-589, in its seat file) was unblocked. `Wait` has no item (`waits.ts:42-51`).
+2. **A manual wait nothing clears.** delta recorded `wait_for kind=other "spend-pace hold #10 to lift"`. The reload kickoff then said "Answer what arrives and start nothing else" (`extensions/lib/waits.ts:272`) and delta stopped. theta recorded a lane-wide `wait_for kind=owner` on TH167, TH168 and PM1 though its next item (WO-2026-589, in its seat file) was unblocked. `Wait` has no item (`waits.ts:42-51`), and a lane-era kickoff has no line telling a seat to clear a wait that has already happened.
 3. **Nothing detects an idle lane.** charlie, the tfd integrator, is a Claude Code seat that wakes only on mail (`agent-chat:docs/design/chat.md:391` "A watch is one-shot"). `rg -i 'idle|stall|nudge'` over `agent-chat/extensions/chat` and `apps/chatd` finds a chain idle timer, a delivery gate and the model-error mail, and no seat idle check.
 4. **A kill read as a hold.** delta treated a subagent killed by `progress-timeout` after 3/3 429 retries as "held work — do not re-dispatch" (`APPEND_ORCHESTRATE.md:64`). A held child is never killed: its hold tick is its heartbeat (`docs/design/spend-pace.md` § The hold).
 
-Premise and probe. Premise: a seat's session file is written at every turn and tool result, so its mtime is the seat's last activity. Evidence: delta's last write 04:29:39Z, theta's 04:41:05Z, sigma's 04:23:00Z, none after. The probe that tells idleness from "model working a long tool": a running child or a hold is derivable from disk (§ C), and a tool in flight with neither is the case the detector reports. If a seat is found writing nothing while a derived wait holds, the exclusion is wrong: stop with `PREMISE FALSIFIED`.
+Premise and probe. Premise: a seat's session file is written at every turn and tool result, so its mtime is the seat's last activity. Evidence: delta's last write 04:29:39Z, theta's 04:41:05Z, sigma's 04:23:00Z, none after. The probe that tells idleness from "model working a long tool": a running child is derivable from disk and a hold's window from the episode files (§ C), and a tool in flight with neither is the case the detector reports. If a seat is found writing nothing while a child runs or inside a hold's release window, and the detector mails it, the exclusion is wrong: stop with `PREMISE FALSIFIED`.
 
 ## What holds when built
 
@@ -28,35 +28,46 @@ Premise and probe. Premise: a seat's session file is written at every turn and t
 2. `status` prints the measured use (`use: day x%, 5h x%, 7d x%`) and labels the class thresholds `held above`. No line pairs a threshold with the word `limit` alone.
 3. The `episode:` line says `ongoing` or `ended` from the one episode-gap rule `touchEpisode` already uses.
 4. When a held request's gate clears, the first process of that class to see it posts one line to `#peers`, once per episode and class.
-5. Every wait carries a scope: `lane` or `item <label>`. A manual wait is added with exactly one of `blocks: "<item>"` and `lane: true`. A `kind: owner` wait cannot be lane-scoped.
+5. Every wait carries a scope, `lane` or `item <label>`, and the kind decides which are allowed, in one table (`WAIT_SCOPES`): `owner` item only; `restart` and `subagent` lane only; `peer` and `other` either. A manual wait is added with exactly one of `blocks: "<item>"` and `lane: true`. Derived waits and snapshots written before this order take the kind's `unscoped` scope from the same table.
 6. An unset `continue` continues unless a `lane` wait is pending. Item waits are listed, never stop the checkpoint.
-7. The kickoff for item waits says "start nothing that depends on it"; for lane waits "start nothing else".
-8. A hold is a derived `hold` wait: present while the `subagent` class's gate is held, absent otherwise, never persisted. `wait_for` cannot record a `hold`.
+7. The kickoff for item waits says "start nothing that depends on it"; for lane waits "start nothing else", and tells the seat to clear the wait if what it waited for has happened.
+8. A hold is never a wait. Held requests wait in the gate; `held now` in `status` says whether one is on. The rule text says a hold is not recorded as a wait.
 9. The `[Killed via progress-timeout …]` marker says it is not a spend-pace hold and the work may be re-dispatched. `APPEND_ORCHESTRATE.md` says the same (§ Sign-off, item 3).
-10. chatd mails the repo's integrator once per idle episode of each lane seat: no write to its session file for `IDLE_LANE_AFTER_MS`, no running child, no hold.
+10. chatd mails the repo's integrator once per idle episode of each lane seat: `IDLE_LANE_AFTER_MS` has passed since the later of its last session-file write and the end of the last hold's release window, and no child runs.
 
 ## Mechanism
 
 ### A. Hold signal (pi-config, `extensions/lib/spend-pace`)
 
-- `status` calls `gateFor(pace, cls, now)` for each class in `CLASSES` and prints one line: `held now: subagent yes (day 5% of 4.0%), seat yes (...), owner no`. The reason text comes from the one function `holdReason(cls, gate)` extracted from `reason(t)` in `hold.ts` (stage 0), which the hold status line and notice already share. `use:` prints `pace.state.todayUse`, `usedRolling`, `usedWeekly`.
+- `status` calls `gateFor(pace, cls, now)` for each class in `CLASSES` and prints one line: `held now: subagent yes (day 5% of 4.0%), seat yes (...), owner no`. The reason text comes from the one function `holdReason(cls, gate)` extracted from `reason(t)` in `hold.ts` (stage 0), which the hold status line and notice already share. `use:` prints `pace.state.todayUse`, `usedRolling`, `usedWeekly`. `status` already composes `pace` with `peek = true`, so it calls `gateFor(pace, cls, now)` on that value and writes nothing. A stored anchor older than 5 min is unarmed, so a stale anchor prints `held now: none (unarmed: …)`. That fails open exactly as the gate does (owner O3, 2026-12-04), which is the right answer for the question "would a request wait now".
 - `episodeOngoing(episode, now)` in `notice.ts` is the gap rule `touchEpisode` uses (`now - lastSeen <= EPISODE_GAP_MS`); `status` calls it. The `episode:` line keeps `last held Ns ago` and adds the state word.
 - End notice. `awaitAdmission` gains `onClear(now)`, called once when the gate clears, before the release delay, and not when the signal aborts. The extension's `hold` calls `endEpisode(dir, cls, now)` (`notice.ts`): it publishes `episode/<n>.ended-<cls>` through `publishNew` (`files.ts`) and returns true for the one process that created it; that process calls `postNotice` with `holdEndNotice`. `latestEpisode` matches `^(\d+)\.json$`, so the marker files do not read as episodes. The text: `spend pace: <cls> requests are no longer held (episode #<n>, held <duration>). Held sessions resume over up to 10 minutes.`
-- Why `#peers` and no mention. A top-level post without a mention pushes to no seat (`chat.md` § classify). That is intended: a push to every seat when a hold ends is the release herd the spread (owner 2026-12-08) prevents. Seats learn the end from `status` and from the derived wait clearing (§ B). The end notice informs the owner and the record.
+- Why `#peers` and no mention. A top-level post without a mention pushes to no seat (`chat.md` § classify). That is intended: a push to every seat when a hold ends is the release herd the spread (owner 2026-12-08) prevents. Seats learn the end from `status`. The end notice informs the owner and the record. It is safe only while nothing consumes `digest`: the `#peers` puppets sit at "all messages", and arm 11 of `classify` returns `digest` with no consumer (`chat.md:127`, "S4's digests do"). A digest consumer must exclude this notice, or push it knowingly; the design doc states that.
 
 ### B. Waits (pi-config, `extensions/lib/waits.ts`, `extensions/checkpoint.ts`)
 
 The wait store is the registry: no wait registry or question registry ties a wait to an item (`rg -i 'blocks|item|scope' extensions/lib/waits.ts` finds two comments about "scoping an answer" to a session, nothing about an item; `docs/design/checkpoint-waits.md` has no scope). Registry rows (tfd `TH167`, `PM1`) and work-order stems name items, so the item is a label the seat copies from its own registry, not a new id space. Extend `Wait`; add no second structure.
 
-- `Wait.scope: { kind: "lane" } | { kind: "item"; item: string }`. `addManualWait` takes `scope` as a required field. The `wait_for` tool takes `blocks` (the item label) or `lane: true`, exactly one; neither, both, an empty label, and `kind: "owner"` with `lane` each throw. Why owner is never lane: `decisions/sessions/006` says an owner question suspends its item and nothing else.
-- Derived sources return `DerivedWait = Omit<Wait, "scope">`. `pendingWaits` adds `scope: lane`. The `subagent-async` and `chat` sources then compile unchanged: no agent-chat edit. A running child and an unanswered `expectReply` stay lane waits (the owner ruled them lane-wide in 003 and this order does not reopen them).
-- `WAIT_KINDS` gains `hold`. `MANUAL_KINDS = WAIT_KINDS` minus `hold` feeds `KIND_SCHEMA` and the manual snapshot validator, so a manual `hold` cannot be written or replayed. The schema and validator already derive from one list (`waits.ts:302`); the split keeps that.
-- A snapshot written before this order has no `scope`. `manualWaits` reads it as `lane`, which is what 003 meant by a wait; the reading goes when `rg '"checkpoint-wait"'` over the live seats' session files shows none without `scope` (checked in stage 2's report, not an ongoing branch). A snapshot with a `scope` that is neither shape throws, naming the entry.
+- `Wait.scope: { kind: "lane" } | { kind: "item"; item: string }`, and one table in `waits.ts`:
+
+  ```
+  WAIT_SCOPES: Record<WaitKind, { allowed: readonly ("lane" | "item")[]; unscoped: "lane" | "item" }>
+  owner:   allowed [item]        unscoped item
+  restart: allowed [lane]        unscoped lane
+  subagent: allowed [lane]       unscoped lane
+  peer:    allowed [lane, item]  unscoped lane
+  other:   allowed [lane, item]  unscoped lane
+  ```
+
+  A `Record<WaitKind, …>` cannot omit a kind. The table is the one answer to "may this kind be lane-wide": `addManualWait` rejects a scope its kind does not allow, the snapshot validator (`isWait`) rejects the same on replay, and the tool carries no scope rule of its own. `owner` is item only because `decisions/sessions/006` says an owner question suspends its item and nothing else. `restart` is lane only because a restart changes the whole session. A running child and an unanswered `expectReply` stay lane waits (003 made them gate the session; this order does not reopen them): both are `unscoped: lane` kinds, and `pendingWaits` stamps every derived wait with its kind's `unscoped` scope. Sign-off item 2 lists these as plan-added.
+- The `wait_for` tool takes `blocks` (the item label) or `lane: true`, exactly one; the tool turns them into a `scope` and `addManualWait` validates it against the table. Neither, both and an empty label throw there.
+- Derived sources return `DerivedWait = Omit<Wait, "scope">`, so the `subagent-async` and `chat` sources compile unchanged: no agent-chat edit for waits.
+- A snapshot written before this order has no `scope`. `manualWaits` takes the kind's `unscoped` scope from the table; an `item` scope takes the wait's own `reason` as its label, the only label it carried. That is a table lookup the design gives a meaning to (003's waits gated the session; `owner` waits are item-only by 006), not a fallback. A snapshot whose `scope` is present and not allowed for its kind throws, naming the entry. theta's persisted lane-wide `owner` wait therefore replays without throwing and becomes an item wait on its reason: its checkpoint continues.
 - `resolveContinuation` pends on lane waits only. `describePending` lists every wait; its outcome label for item-only waits is `continuing (blocked items: <labels>)`.
-- `waitKickoff`: lane waits give `WAITING ON: …` and "Start nothing else. Answer what arrives." Item waits give `BLOCKED ITEM <label>: <kind> — <reason>` and "Start nothing that depends on a blocked item. Take the next unblocked item from your seat file and queue." One function, still the one site both callers use (`composeKickoff`, `before_agent_start`).
-- Derived hold wait. `extensions/lib/spend-pace` exports `holdWaits(dir, now): DerivedWait[]`: one `hold` wait when `storedGate(dir, "subagent", now, peek)` is held, `since` the latest episode's `startedAt`, `reason` from `holdReason`. `extensions/spend-pace.ts` registers it as the source `spend-pace`; it collects only while the live session's model is `opencode-go`. The `subagent` class is the lowest threshold, so it is held whenever `seat` or `owner` is, and it is the class a seat's dispatch would meet. The wait clears itself when the gate says not held; nothing persists. delta's incident replays as: reload after 00:00Z, `status` shows `held now: none`, no wait, no `WAITING ON`.
+- `waitKickoff`: lane waits give `WAITING ON: …`, "Start nothing else. Answer what arrives.", and "If what you waited for has already happened, clear the wait with wait_for({ clear: true }) and carry on." Item waits give `BLOCKED ITEM <label>: <kind> — <reason>` and "Start nothing that depends on a blocked item. Take the next unblocked item from your seat file and queue." One function, still the one site both callers use (`composeKickoff`, `before_agent_start`).
+- No derived hold wait. Rejected: a `spend-pace` source that reports a `hold` wait while the gate is held. `kickoffPending` is snapshotted at `session_start` (`waits.ts:376-385`) and injected at the first agent start, so a reload during a hold would re-park the seat after the hold ended: the incident again. It also adds nothing: a held dispatch already waits in the gate (`awaitAdmission`), and `held now` answers the question. A seat that records a hold as a manual wait has the lane kickoff's "clear the wait if it has happened" line, and the rule text (§ Sign-off, item 3) says not to.
 - `checkpoint_fork` copies manual waits with their scope (`checkpoint.ts:1131`, `carried`).
-- The five prose sites that tell a model to use `wait_for` (`checkpoint.ts:895,903,910,1024,1231`, `waits.ts:323`) gain one sentence from one constant (stage 0): name the item the wait blocks; use `lane` only when nothing can start; a hold is not recorded.
+- The six prose sites that tell a model to use `wait_for` (`checkpoint.ts:895,903,910,1024,1231`, `waits.ts:323`) gain one sentence from one constant (stage 0): name the item the wait blocks; use `lane` only when nothing can start; a hold is not recorded as a wait.
 
 ### C. Idle-lane detector (pi-config table, agent-chat pass)
 
@@ -65,59 +76,62 @@ Home: chatd, in agent-chat. It already runs timed passes (`diskWatch`, `asks.tic
 Rejected: a systemd user timer plus script in pi-config (precedent `reaper.timer`). It would need chatd's `who` and `system_mail` from outside the daemon, a second route to the same data. Rejected: each lane seat nudging itself. A dead seat cannot, and a seat that misreads its state is the failure.
 
 - Data. pi-config `extensions/lib/triage-seats.ts` gains `LANES: Readonly<Record<string, readonly string[]>>` beside `INTEGRATORS` (`tfd: ["delta", "sigma", "theta"]`, peer names per `decisions/sessions/005`) and `IDLE_LANE_AFTER_MS`. A test row asserts every `LANES` repo has an integrator (the two tables key by repo and must not drift).
-- Derived waits off-process. `extensions/lib/derived-waits.ts` exports `diskDerivedWaits({ sessionId, dir, now })` = `inFlightWaits(sessionId)` (stage 0 extraction from the `subagent-async` source) plus `holdWaits`. Both extensions register the same functions. A row asserts every registered source id is either in `diskDerivedWaits` or in `IN_PROCESS_ONLY = ["chat"]`: a peer wait lives in the sending process (`checkpoint-waits.md` § Limits), so a seat awaiting a peer reply for hours reads as idle. That is a stuck lane too.
-- The pass, every `IDLE_LANES_PASS_MS` (10 min, as `DISK_PASS_MS`): for each repo in `LANES`, for each seat, `statusOf` gives `session` and `sessionFile`. `stat` the file. Idle iff `now - mtime > IDLE_LANE_AFTER_MS` and `diskDerivedWaits` is empty. Cost per pass: one `stat` per lane seat; the registry read runs only for a seat past the threshold and not yet mailed for this mtime.
-- Fail hard. A lane seat with no registration and no profile session, an unreadable file, or a repo in `LANES` with no integrator throws; the pass posts one `#ops` line naming it and retries next pass (as `logDiskFailures`). Nothing treats a missing file as "not idle".
-- The mail, via `systemDm(integratorUser, text, txnId)`: `idle lane: <seat> (<repo>) has written nothing since <iso> (<n> h), is <online|offline>, has no running subagent and no spend-pace hold. Session: <file>. Read its seat file and the registry for unblocked work, then DM it.` An offline seat says `offline: its pi process is not registered`. That is the dead-seat report (§ Deferred debt).
-- Once per idle episode. State in `@pi-system` account data `dev.pi.idle_lanes` (`{ "<seat>": <mtime mailed> }`), as the disk watch keeps `dev.pi.disk_alerts`, so a chatd restart does not repeat the mail. A write to the file changes the mtime and ends the episode. txnId `idle-lane-<seat>-<mtime>`.
-- Limits, stated in the design doc: it cannot see a manual lane wait (a `wait_for` reads only the seat's own branch, and parsing session logs is rejected on cost, owner 2026-12-09 on the spend-why order); a lane parked entirely on owner questions gets one mail per episode; a lane seat is assumed to run on `opencode-go`, so the hold exclusion is right for it; an idle integrator is not reported.
+- Derived waits off-process. `extensions/lib/derived-waits.ts` holds one table of derived sources, `DERIVED_WAIT_SOURCES = { "subagent-async": { collect: inFlightWaits }, chat: { inProcess: true } }` (`inFlightWaits` is the stage 0 extraction). `subagent-async` registers from the table (`registerTableSource("subagent-async")`); `diskDerivedWaits({ sessionId })` calls every table entry that has a `collect`. The `chat` source stays in agent-chat, because its state is the sending process's `awaitingReply` map (`checkpoint-waits.md` § Limits) and a closure cannot be read from chatd. It joins the table as a declared `inProcess` id, and agent-chat's `registerWaitSource({ id: "chat", collect })` call is unchanged: `registerWaitSource` throws for an id the table does not declare `inProcess`, and for a table entry that has a `collect` (which must register through `registerTableSource`). A fourth source is therefore added to the table or fails at registration, so the coverage is structural and the test row maps an id to its table entry. A seat awaiting a peer reply for hours reads as idle to the detector; that is a stuck lane too.
+- The pass, every `IDLE_LANES_PASS_MS` (10 min, as `DISK_PASS_MS`): for each repo in `LANES`, for each seat, `statusOf` gives `session` and `sessionFile`. `stat` the file. The idle clock starts at `max(mtime, releaseSettledAt(latestEpisode))`, where `releaseSettledAt` is the latest episode's `lastSeen + RELEASE_SPREAD_MS + CLASSES.seat.releaseDelayMs` (`notice.ts`, stage 4; the lane seats are `seat` class). Idle iff `now - start > IDLE_LANE_AFTER_MS` and `diskDerivedWaits` is empty. A hold writes nothing to a seat's session file: while it runs the episode's `lastSeen` is current, and for up to the spread plus the delay after it ends the held request has not yet gone, so the seat has not yet written. Measured from the file alone, a hold that just ended would read as hours of idleness and mail the integrator on the morning the hold clears. `IDLE_LANE_AFTER_MS` must exceed `RELEASE_SPREAD_MS + CLASSES.seat.releaseDelayMs` (615 s); a row pins it. The detector reads episodes, not the gate: no anchor is read, so a stale anchor (fail-open) cannot hide an idle seat, and a dead seat is reported whatever the anchor says. An episode held for the `subagent` class alone delays a mail by at most the settle window; accepted. Cost per pass: one `stat` per lane seat plus one `readdir` and one small read of the episode directory; the registry read runs only for a seat past the threshold and not yet mailed for this clock start.
+- Fail hard. A lane seat with no registration and no profile session, an unreadable file, an unreadable episode directory, or a repo in `LANES` with no integrator (or an integrator `resolvePeer` cannot find) throws; the pass posts one `#ops` line naming it and retries next pass (as `logDiskFailures`). Nothing treats a missing file as "not idle".
+- The mail goes to `core.resolvePeer(integratorOf(repo))`'s user through `systemDm(user, text, txnId)` (`INTEGRATORS` holds peer names, not user ids): `idle lane: <seat> (<repo>) has written nothing since <iso> (<n> h), is <online|offline>, has no running subagent and no hold in the last <spread> window. Session: <file>. Read its seat file and the registry for unblocked work, then DM it.` An offline seat says `offline: its pi process is not registered`. That is the dead-seat report (§ Deferred debt).
+- Once per idle episode. State in `@pi-system` account data `dev.pi.idle_lanes` (`{ "<seat>": <idle clock start mailed> }`), as the disk watch keeps `dev.pi.disk_alerts`, so a chatd restart does not repeat the mail. The state is written only after `systemDm` has succeeded, so a failed send is retried by the next pass. A write to the file, or a later hold, moves the clock start and ends the episode. txnId `idle-lane-<seat>-<clock start>`.
+- Limits, stated in the design doc: it cannot see a manual lane wait (a `wait_for` reads only the seat's own branch, and parsing session logs is rejected on cost, owner 2026-12-09 on the spend-why order); a lane parked entirely on owner questions gets one mail per episode; a lane seat is assumed to run on `opencode-go`, so the episode exclusion is right for it; an idle integrator is not reported.
 
 ### D. The kill rule
 
-- `killedMarker` (`sleep-guard.ts:364`) is the one text for the four kill vias. The `progress-timeout` marker becomes `[Killed via progress-timeout — process terminated, work in this subagent is lost. Not a spend-pace hold: a held child is never killed, so re-dispatch it if the work is still wanted]`. The other three keep their text. The hand-run copy `test-progress-kill-timeout.cjs:193` (KEEP IN SYNC; `bin/test` does not run it) takes the same edit.
+- `killedMarker` (`sleep-guard.ts:364`) is the one text for the four kill vias. The `progress-timeout` marker becomes `[Killed via progress-timeout — process terminated, work in this subagent is lost. Not a spend-pace hold: a held child is never killed, so re-dispatch it if the work is still wanted]`. The other three keep their text. The hand-run copy `test-progress-kill-timeout.cjs:193` (KEEP IN SYNC; `bin/test` does not run it) takes the same edit. Intended test changes, named so no one reads them as tests bent to pass: the exact-text pins of the old marker at `tests/subagent-async-kill.test.ts:249` (`PROGRESS_MARKER`, used at `:731`), `tests/subagent-sleep-guard.test.ts:54` (used at `:190`) and `tests/subagent-abnormal-stop.test.ts:331` take the new text. `tests/spend-pace-heartbeat.test.ts:68` matches the prefix `[Killed via progress-timeout` and is unchanged; so are the turn-limit, turn-cap and `subagent_kill` pins.
 - `APPEND_ORCHESTRATE.md` § Subagents: the wording under § Sign-off, item 3. Owner-ruled text.
-- `docs/design/spend-pace.md` § The hold states the three facts the seats misread: `status` answers `held now`, an end posts one notice, a killed child is not held.
+- `docs/design/spend-pace.md` § The hold states the three facts the seats misread: `status` answers `held now`, an end posts one notice, a killed child is not held. It also says a hold is not a wait.
 
 ## Preparatory refactor
 
 Behaviour-preserving, behind characterization tests, one commit (stage 0). The same implementer does it, then the change.
 
-1. **`storedGate(dir, cls, now, peek = false)` in `compose.ts`**: `gateFor(composePace(dir, now, storedAnchor(dir, now), peek), cls, now)`. Producers of "stored anchor to gate": `rg 'gateFor\(' extensions --glob '!tests'` finds 2 (`hold.ts:57`, `spend-pace.ts:280`); `rg 'composePace\(' extensions` finds 5 (`spend-pace.ts:117,144,280`, `lean.ts:132`, `cli.ts:80`). `spend-pace.ts:280` (cache-warm) calls `storedGate`. The new callers (`holdWaits`, `status`) would be the third and fourth copies. Pinned by `tests/spend-pace-hold.test.ts:596` (cache_warming_decision stops while held) and `tests/spend-pace-cli.test.ts` `S4 status`; both pass unchanged.
-2. **`holdReason(cls, gate)` from `hold.ts` `reason(t)`**: `holdText`, `holdNotice` and the new end notice and wait reason all need `what`/`resumes`. Pinned by `tests/spend-pace-hold.test.ts` hold text and notice rows, unchanged.
-3. **`inFlightWaits(sessionId)` from the `subagent-async` source's inline `collect`** (`index.ts:1115`), into `extensions/lib/subagent-state.ts` beside `listInFlightSubagents`. Pinned by `tests/checkpoint-waits.test.ts` "derived: subagent" (row 5) and `tests/subagent-wait-wake-e2e.test.ts`, unchanged.
-4. **`WAIT_USE_HINT`**: the sentence `"A wait you are holding for is carried into that prompt; record it with \`wait_for\` when nothing else can see it."` is copied at `checkpoint.ts:903` and `:1024`; one constant in `waits.ts`, both sites use it. Pinned by the checkpoint tool-description rows in `tests/checkpoint-preamble.test.ts` if they assert it; else the stage adds a row asserting the two descriptions contain the constant.
+1. **`holdReason(cls, gate)` from `hold.ts` `reason(t)`**: `holdText` and `holdNotice` need `what`/`resumes`, and the end notice and the `held now` line would be the third and fourth copies. Pinned by `tests/spend-pace-hold.test.ts` hold text and notice rows, unchanged.
+2. **`inFlightWaits(sessionId)` from the `subagent-async` source's inline `collect`** (`index.ts:1115`), into `extensions/lib/subagent-state.ts` beside `listInFlightSubagents`. Stage 4 builds the source table on it; the detector would otherwise be a second copy of that `collect`. Pinned by `tests/checkpoint-waits.test.ts` "derived: subagent" (row 5) and `tests/subagent-wait-wake-e2e.test.ts`, unchanged.
+3. **`WAIT_USE_HINT`**: the sentence `"A wait you are holding for is carried into that prompt; record it with \`wait_for\` when nothing else can see it."` is copied at `checkpoint.ts:903` and `:1024`; one constant in `waits.ts`, both sites use it. Pinned by the checkpoint tool-description rows in `tests/checkpoint-preamble.test.ts` if they assert it; else the stage adds a row asserting the two descriptions contain the constant.
+
+No `storedGate` helper: `status` composes `pace` once and calls `gateFor` on it, the cache-warm site (`spend-pace.ts:280`) is the one other stored-anchor-to-gate path, and the detector reads episodes, so a helper would have one caller. `rg 'gateFor\(' extensions --glob '!tests'` finds 2 (`hold.ts:57`, `spend-pace.ts:280`), 3 after stage 1 (`status`, once per class).
+
+Structure trend. `extensions/checkpoint.ts` has one open growth strike (2026-11-04, carrier WO-2026-076, `docs/investigations/structure-trend.md`). Stages 0 and 2 touch it. Each appends a growth snapshot there, re-measured at the landed tip (`wc -l extensions/checkpoint.ts` before and after). The edits are prose through one constant, so the delta is zero or negative; a positive delta is the flagged landing that closes the area, and the stage stops with `REFACTOR FIRST` and does not land.
 
 Producer counts for the structure the change joins (run at the tip above; re-run at the landed tip):
 
 | Claim | Command | Count |
 |---|---|---|
 | derived wait sources | `rg -c 'registerWaitSource\(' extensions ~/Developer/agent-chat/extensions ~/Developer/agent-chat/apps --glob '!tests'` | 2 call sites (`subagent-async`, `chat`) + the definition; 3 after stage 2 |
-| `Wait` constructed | `rg 'source: "(manual\|derived)"' extensions ~/Developer/agent-chat/extensions` | 3 (`addManualWait`, `subagent-async`, `chat`) |
+| `Wait` constructed | `rg 'source: "(manual\|derived)"( as const)?,' extensions ~/Developer/agent-chat/extensions` | 3 constructions (`addManualWait`, `subagent-async`, `chat`); the type declaration `source: "manual" \| "derived";` does not match |
 | kickoff text | `rg 'waitKickoff\(\|composeKickoff\(' extensions` | 1 text site (`waitKickoff`), 2 callers (`composeKickoff`, `before_agent_start`); `sendKickoff` has 2 callers in `checkpoint.ts` (`:758`, `:1141`) |
 | hold notice posters | `rg 'postNotice\(' extensions` | 1 (`spend-pace.ts:164`) |
 | `killedMarker` | `rg 'killedMarker' extensions` | 1 function, 1 hand-run copy |
 | integrator table | `rg 'INTEGRATORS\|integratorOf\(' extensions ~/Developer/agent-chat/apps` | 1 table, 1 reader in agent-chat (`asks.ts:371,534`) |
-| chatd timers | `rg -c setInterval ~/Developer/agent-chat/apps/chatd/daemon.ts` | 7 (one added) |
+| chatd timers | `rg 'setInterval\(' ~/Developer/agent-chat/apps/chatd/daemon.ts` | 6 real timers (`:205,207,212,213,214,215`; `:118` is a type), 7 after stage 5 |
 
-Cost of the always-on pass (tools budget): one `stat` per lane seat per 10 min. Measure wall time of a pass with 3 seats and report it; the registry read runs once per idle episode.
+Cost of the always-on pass (tools budget): one `stat` per lane seat and one episode-directory read per 10 min. Measure wall time of a pass with 3 seats and report it; the registry read runs once per idle episode.
 
 ## Stages
 
 One reviewable commit each; stage 0 is two commits if the tests need their own.
 
-**Stage 0 (pi-config): preparatory refactor** (items 1-4). No behaviour change. Gate: the named tests pass unchanged.
+**Stage 0 (pi-config): preparatory refactor** (items 1-3, and the `checkpoint.ts` structure-trend snapshot). No behaviour change. Gate: the named tests pass unchanged.
 
-**Stage 1 (pi-config): hold signal.** `status` lines, `episodeOngoing`, `onClear`, `endEpisode`, `holdEndNotice`; design doc § The hold, § Owner surface, § Open points (the last bullet, "`status` does not list the sessions held now", is replaced by the `held now` line, which answers for the gate, not for sessions).
+**Stage 1 (pi-config): hold signal.** `status` lines, `episodeOngoing`, `onClear`, `endEpisode`, `holdEndNotice`; design doc § The hold, § Owner surface. The § Open points bullet "`status` does not list the sessions held now" stays: `held now` answers per class, not per session. The spend-pace doc also states that a hold is not a wait.
 
-**Stage 2 (pi-config): scoped waits and the derived hold wait.** § B. Also `decisions/checkpoint/003`: a superseded note citing the 2026-12-09 "Agree" (reading in § Sign-off); `docs/design/checkpoint-waits.md` (Kinds, the scope, § How a wait clears, the kickoff text); README `wait_for` line; a decision record `decisions/sessions/007-idle-lanes.md` (scope, the hold wait, the detector's home, the rejected alternatives).
+**Stage 2 (pi-config): scoped waits.** § B. Waits on the owner's answer to sign-off item 2; nothing in this stage starts before it. Also `decisions/checkpoint/003`: a superseded note citing that answer (not the "Agree"); `docs/design/checkpoint-waits.md` (Kinds, the scope table, § How a wait clears, the kickoff text); README `wait_for` line; a decision record `decisions/sessions/007-idle-lanes.md` (scope, the rejected derived hold wait, the detector's home and rejected alternatives); the `checkpoint.ts` structure-trend snapshot.
 
-**Stage 3 (pi-config): the kill rule.** `killedMarker` text and its copy; `APPEND_ORCHESTRATE.md` text; spend-pace.md. Waits on the sign-off.
+**Stage 3 (pi-config): the kill rule.** `killedMarker` text, its copy and the three named test pins; `APPEND_ORCHESTRATE.md` text. Waits on sign-off item 3.
 
-**Stage 4 (pi-config): the detector's data.** `LANES`, `IDLE_LANE_AFTER_MS`, `derived-waits.ts`, the source-coverage row. Waits on Q1. Lands before stage 5.
+**Stage 4 (pi-config): the detector's data.** `LANES` beside `INTEGRATORS`; `releaseSettledAt` in `notice.ts`; `derived-waits.ts` (`DERIVED_WAIT_SOURCES`, `registerTableSource`, `diskDerivedWaits`) and `registerWaitSource`'s checks, with `subagent-async` registering from the table. Waits on nothing. Lands before stage 5.
 
-**Stage 5 (agent-chat): the pass.** `apps/chatd/idle-lanes.ts`, wiring in `daemon.ts` (a `Deps` test seam for the pass interval and the clock, as `diskPassMs`), `docs/design/chat.md` § Idle lanes, `tests/chatd/idle-lanes.test.ts`. Waits on stage 4 pushed.
+**Stage 5 (agent-chat): the pass.** `apps/chatd/idle-lanes.ts` with `IDLE_LANE_AFTER_MS` (the value waits on Q1), wiring in `daemon.ts` (a `Deps` test seam for the pass interval, the clock and the spend-pace directory, as `diskPassMs`), `docs/design/chat.md` § Idle lanes, `tests/chatd/idle-lanes.test.ts`. Waits on stage 4 pushed and on Q1.
 
-Landing order and suites. Stages 0-4 touch `waits.ts` and `triage-seats.ts`, which agent-chat imports (`agent-chat/extensions/chat/index.ts`, `apps/chatd/asks.ts`); each pi-config landing also runs agent-chat's full suite on its tip (`bin/test-with-agent-chat`; the command `bin/sibling-couplings` lists). Stage 5 pulls pi-config `main` first. Never push red.
+Landing order and suites. Stages 0-4 touch `waits.ts`, `triage-seats.ts` and `spend-pace/notice.ts`, which agent-chat imports (`agent-chat/extensions/chat/index.ts`, `apps/chatd/asks.ts`, the lean hook); each pi-config landing also runs agent-chat's full suite on its tip (`bin/test-with-agent-chat`; the command `bin/sibling-couplings` lists). Stage 5 pulls pi-config `main` first. Never push red.
 
 ## Acceptance rows
 
@@ -143,32 +157,45 @@ Stage 2 (`tests/checkpoint-waits.test.ts`):
 | Row | Mutation |
 |---|---|
 | an item wait leaves an unset `continue` continuing; a lane wait stops it | `resolveContinuation` pends on every wait |
-| the item kickoff says "start nothing that depends on"; the lane kickoff says "start nothing else" | one text for both |
-| `wait_for` with neither `blocks` nor `lane`, with both, with an empty label, and `kind: owner` with `lane` each refuse | drop one check |
-| a pre-order snapshot with no `scope` replays as `lane`; a bad `scope` throws naming the entry | replay it as an item, or as nothing pending |
-| `hold` is refused by the tool schema and by a replayed snapshot | build `KIND_SCHEMA` and the validator from `WAIT_KINDS` |
-| the hold wait is pending while `storedGate(subagent)` is held, gone after the day roll, and adds no entry to the branch | persist it with `addManualWait` |
-| the delta replay: a session reopened after the hold cleared has no `WAITING ON` | register the hold as a manual wait |
-| no hold wait for a session whose model is not `opencode-go` | drop the provider check |
-| a fork carries an item wait with its item | copy the wait without `scope` (it then reads as lane) |
+| the item kickoff says "start nothing that depends on"; the lane kickoff says "start nothing else" and "clear the wait" | one text for both |
+| `wait_for` with neither `blocks` nor `lane`, with both, and with an empty label each refuse | drop one check |
+| `kind: owner` with `lane` and `kind: restart` with an item each refuse; `peer` and `other` accept both | read the scope rule from the tool instead of `WAIT_SCOPES`, or loosen one row |
+| every `WAIT_KINDS` entry has a `WAIT_SCOPES` row, and `unscoped` is within `allowed` | add a kind with no row; set `owner.unscoped` to `lane` |
+| a replayed snapshot with a scope its kind does not allow throws naming the entry | skip the table check in `isWait` |
+| theta's snapshot (a lane-era `owner` wait with no `scope`) replays without throwing as an item wait labelled by its reason, and an unset `continue` continues | reject a missing `scope`, or read it as `lane` |
+| a snapshot `other` wait with no `scope` replays as `lane` and still stops | read every missing scope as `item` |
+| derived waits from `subagent` and `peer` sources arrive as `lane` | stamp derived waits `item` |
+| a fork carries an item wait with its item | copy the wait without `scope` (it then takes the kind's `unscoped`) |
 | `describePending` names item waits and the outcome `continuing (blocked items: …)` | list lane waits only |
 | both `checkpoint` and `checkpoint_fork` descriptions contain `WAIT_USE_HINT` | inline the sentence at one site |
 
-Stage 3 (`tests/subagent-async-kill.test.ts` or the kill-marker row there): the `progress-timeout` marker contains `Not a spend-pace hold`, and the other three marker texts are unchanged. Mutation: return the old marker.
+Stage 3 (the three named pins, rewritten to the new text): the `progress-timeout` marker contains `Not a spend-pace hold`, and the turn-limit, turn-cap and `subagent_kill` marker texts are unchanged. Mutation: return the old marker (the three pins go red); change the turn-cap text (its pin goes red).
 
-Stage 4 (`tests/bug-triage.test.ts` neighbour): every `LANES` repo has an integrator (mutation: add a `LANES` repo with none); `diskDerivedWaits` returns a running child's wait for a session id and none for another (mutation: ignore `sessionId`); every registered wait source id is in `diskDerivedWaits` or `IN_PROCESS_ONLY` (mutation: register a fourth source).
-
-Stage 5 (`tests/chatd/idle-lanes.test.ts`, fake clock and `statfs`-style seam for `stat`):
+Stage 4 (`tests/bug-triage.test.ts` neighbour, `tests/checkpoint-waits.test.ts`, `tests/spend-pace-hold.test.ts`):
 
 | Row | Mutation |
 |---|---|
-| a lane seat unwritten past the threshold with no child and no hold mails its repo's integrator once | send on every pass |
+| every `LANES` repo has an integrator | add a `LANES` repo with none |
+| `diskDerivedWaits` returns a running child's wait for its session id and none for another | ignore `sessionId` |
+| `registerWaitSource` throws for an id the table does not declare, and for `subagent-async` registered outside the table; `chat` registers as before | drop either check |
+| `diskDerivedWaits` covers every table entry with a `collect` and skips `inProcess` ones | hard-code the list |
+| `releaseSettledAt` is `lastSeen + RELEASE_SPREAD_MS + CLASSES.seat.releaseDelayMs` for a fixed episode | omit the delay |
+
+Stage 5 (`tests/chatd/idle-lanes.test.ts`, fake clock, seams for `stat`, the episode directory and the send):
+
+| Row | Mutation |
+|---|---|
+| a lane seat unwritten past the threshold with no child and no episode mails its repo's integrator once | send on every pass |
 | a running child suppresses the mail | skip `diskDerivedWaits` |
-| a held `subagent` class suppresses the mail | skip `holdWaits` |
+| a hold that ended 5 minutes ago (episode `lastSeen` 5 min old, file unwritten for 12 h) does not mail; the same episode 3 h old does, once | measure from the file's mtime alone |
+| an ongoing episode (`lastSeen` now) suppresses the mail | ignore the episode directory |
+| `IDLE_LANE_AFTER_MS > RELEASE_SPREAD_MS + CLASSES.seat.releaseDelayMs` | set the constant to 5 minutes |
 | a write to the session file ends the episode; a later idle period mails again | key the state by seat only |
 | a chatd restart (state in `dev.pi.idle_lanes`) does not repeat the mail | keep the state in memory |
+| a failed `systemDm` leaves the state unwritten and the next pass mails | write the state before the send |
+| the mail goes to the user `resolvePeer` returns for `integratorOf(repo)`; an integrator `resolvePeer` cannot find posts one `#ops` line and mails no one | pass the peer name as a user id |
 | an offline seat mails with `offline: …` | skip seats with no registration |
-| a seat with no session or an unreadable file posts one `#ops` line and no mail | treat it as not idle |
+| a seat with no session, an unreadable file or an unreadable episode directory posts one `#ops` line and no mail | treat it as not idle |
 | a seat past the threshold by 1 ms mails; one under does not | `>=` against `>` swapped at the boundary |
 | a repo in `LANES` with no integrator posts `#ops` and mails no one | fall back to another seat |
 
@@ -180,21 +207,21 @@ Stage 5 (`tests/chatd/idle-lanes.test.ts`, fake clock and `statfs`-style seam fo
 ## Sign-off (owner text and rulings this order changes)
 
 1. **`IDLE_LANE_AFTER_MS`**: Q1.
-2. **Decision 003 ruling 1, narrowed.** Today: "`continue` unset continues only when no wait is pending". After stage 2: only a `lane` wait stops it; an item wait names what not to start. Recorder's reading: the owner's 2026-12-09 "Agree" to "scope a wait to the item it blocks" covers this, and `sessions/006` (2026-12-01) already rules that an owner question suspends only its item. Stage 2 adds a superseded note to 003 citing both. A plan-added consequence: `kind: owner` cannot be lane-scoped.
+2. **Whole-lane stops** (the coordinator sent this to the owner 2026-12-09; no answer is recorded at this tip). Proposed ruling: "a seat stops its whole lane only for a wait marked lane-wide; a wait on your answer can never be lane-wide". It narrows decision 003 ruling 1 ("`continue` unset continues only when no wait is pending"; owner 2026-11-02): after stage 2 only a lane wait stops it. `sessions/006` (2026-12-01) already rules that an owner question suspends only its item, but it does not rule on `continue`, and "Agree" (2026-12-09) approved the plan's shape, not this narrowing; so 003 is not touched until the owner answers. Plan-added parts that ride on the same answer: a running child and an unanswered `expectReply` stay lane-scoped; `restart` waits are lane only; `peer` and `other` waits may be either; a pre-order `owner` wait replays as an item wait labelled by its reason. If the owner declines, stage 2 does not land and the kickoff-wording fix ("start nothing that depends on it") has no scope to stand on.
 3. **`APPEND_ORCHESTRATE.md` § Subagents, spend-pace hold bullet.** Draft, replacing the first bullet:
 
    > - Do not kill a held subagent, and do not re-dispatch it. A subagent is held only while `subagent_status` shows `Held by spend pace:`. One the harness killed (`[Killed via progress-timeout …]` after 429 retries, a timeout, a turn cap) ended: it is not held and not paused. Re-dispatch it when its work is still wanted; a dispatch made during a hold waits like any other request.
-   > - Whether a hold is on comes from `spend-pace status` (`held now`), never from `last held … ago`. When it says no class is held, start the work. Do not record a hold as a wait: it is derived and clears itself.
+   > - Whether a hold is on comes from `spend-pace status` (`held now`), never from `last held … ago`. When it says no class is held, start the work. Do not record a hold as a wait: held requests wait in the gate, and a wait you record yourself is yours to clear.
 
    Why: delta read a progress-timeout kill as held work and read a 12-hour-old "last held" as a live hold. Owner-ruled text; nothing lands until the owner signs the wording.
 
 ## Owner questions
 
 **Q1. How long idle before chatd tells the integrator?** No doc settles it (`rg -il 'idle' decisions docs/design` in pi-config and agent-chat finds the 3-day session finish, the chain idle timer and the checkout reaper; none is about a seat's turn activity). Options:
-- **2 hours (recommended).** A lane that ended a turn and received nothing for 2 h has no running child and no hold; the incident was 22 h; a review or build wait is a running child and excluded.
+- **2 hours (recommended).** A lane that ended a turn and received nothing for 2 h has no running child and no hold in the last 10 minutes; the incident was 22 h; a review or build wait is a running child and excluded.
 - **1 hour.** Fewer lost hours; more mails for a lane parked on the owner.
 - **6 hours.** Fewer mails; a quarter of a day lost before the integrator hears.
-Blocks stages 4 and 5 only; the constant is one line and re-tunable without a new ruling.
+Any value must exceed the release window (`RELEASE_SPREAD_MS` 600 s plus the seat's 15 s delay), or a hold's end reads as idleness; a row pins that. Blocks stage 5 only; the constant is one line and re-tunable without a new ruling.
 
 **Q2. Should anything restart a dead lane seat?** Options:
 - **No: report only (recommended).** The detector's mail names an offline seat; the integrator tells the owner, who restarts it. No process starts on its own say-so.
@@ -206,3 +233,4 @@ Blocks nothing.
 - The stale-ctx crash and `reload-pi-seats` with a child in flight: pi-config#42 and its follow-up.
 - Reaching a seat by room post when a hold ends: rejected (the herd).
 - A hold gate for seats not on `opencode-go`.
+- A derived `hold` wait: rejected (§ B).
