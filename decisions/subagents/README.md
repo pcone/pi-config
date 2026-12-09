@@ -32,7 +32,7 @@ date: 2026-07-14
 | 023 | Experiment: MiMo V2.6 Flash as the decorrelated reviewer tier (code/plan/tests) | experiment |
 | 024 | Structural growth checks — reviewers report growth; chunk-boundary audit in `structure-trend.md` | done (audit convention relocated to `APPEND_SYSTEM.md`, 2026-10-06; severity and closure superseded by 040) |
 | 025 | Global append prompt for subagents — inject shared `APPEND_SYSTEM.md` explicitly | done |
-| 026 | Subagent events after session disposal — guard async callbacks with a live-session ctx | done |
+| 026 | Subagent events after session disposal — guard async callbacks with a live-session ctx | done (delivery after a `/reload` amended by BT6, 2026-12-09) |
 | 027 | Recovery scan ownership — adopt a subagent socket only when its spawning process is this process or is gone | done |
 | 028 | One orchestrator role — retire super-orchestrator/`plan` mode, cap orchestrator nesting at one level | done |
 | 029 | Session id query forms and the not-attached message contract (2026-10-07 incident) | done |
@@ -57,7 +57,7 @@ date: 2026-07-14
 | 049 | Subagent worktree base is process-wide injectable (`PI_SUBAGENT_WT_ROOT`); spawning tests isolate themselves | done |
 | 050 | The suite's worktree root comes from a `bunfig.toml` preload for the whole run; the nested-run snapshot row is deleted | done |
 | 051 | One reaper for every checkout under `~/Developer/wt` — gates, the kept-report, orphaned trees | done |
-| 052 | A duplicate evaluation of the extension is harmless — one `globalThis` registry, an owner-tagged live session, no path canonicalisation | active |
+| 052 | A duplicate evaluation of the extension is harmless — one `globalThis` registry, an owner-tagged live session, no path canonicalisation | active (the slot also carries the instance's API — BT6, 2026-12-09) |
 | 053 | The recovery scan's metas dir and cargo home are process-wide env overrides, not per-file test hooks | done |
 | 054 | Per-spawn `model` override, gated by a per-agent `allowedModels` allowlist (owner 2026-11-25) | active |
 | 055 | Review seats stay on `deepseek-v4.1-flash` until OpenCode Go adds a model of equal cost and quality; 044's rollback withdrawn (owner 2026-11-27) | active |

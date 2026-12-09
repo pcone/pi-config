@@ -140,3 +140,13 @@ guard to the very thing that varies.
   relied on to die with a module.
 - `RunnerState` types `liveSession.ctx` as `any`. The ctx is pi's, and the
   registry is a transport for it, not an owner.
+
+## Amended — 2026-12-09 (BT6, pi-config#42)
+
+The registry's `liveSession` carries the instance's `api` beside its `ctx`, and
+`deliverToParent` (`sleep-guard.ts`) sends only through that API. So the library
+evaluation's delivery goes through the API the registering evaluation stored —
+the same cross-record read described above, one field wider. `owner` still
+governs only `clearLiveSession`: a delivery uses whatever instance owns the
+session now, which is the point after a `/reload`. See
+`work-orders/WO-triage-42-reload-delivery.md`.
