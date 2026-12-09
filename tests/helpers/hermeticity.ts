@@ -91,6 +91,10 @@ export function hermeticityRows(opts: HermeticityOptions): void {
 		// missing `env`, so the two failures are checked by their messages.
 		const bareTrailingComma = `import { spawnSync } from "node:child_process";\nspawnSync("bun", ["test"],);\n`;
 		const optionsTrailingComma = `import { execFileSync } from "node:child_process";\nexecFileSync("git", ["init"], { cwd: repo },);\n`;
+		// Only the final piece is dropped, so an elided first argument leaves the options object
+		// in second place: `f(,b)` is not silently repaired (pi-config#44).
+		const elisionReported = `import { spawnSync } from "node:child_process";\nspawnSync(, { cwd: repo });\n`;
+		const elisionCleared = `import { spawnSync } from "node:child_process";\nspawnSync(, { env: childEnv() });\n`;
 
 		expect(spawnSiteProblems(ctx, self, bare)).toEqual([expect.stringContaining("no options object")]);
 		expect(spawnSiteProblems(ctx, self, bareArgs)).toEqual([expect.stringContaining("options omit `env`")]);
@@ -104,6 +108,10 @@ export function hermeticityRows(opts: HermeticityOptions): void {
 		expect(spawnSiteProblems(ctx, self, optionsTrailingComma)).toEqual([
 			expect.stringContaining("options omit `env`"),
 		]);
+		expect(spawnSiteProblems(ctx, self, elisionReported)).toEqual([
+			expect.stringContaining("options omit `env`"),
+		]);
+		expect(spawnSiteProblems(ctx, self, elisionCleared)).toEqual([]);
 	});
 }
 
