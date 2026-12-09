@@ -18,7 +18,7 @@ import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { Value } from "typebox/value";
 import { takePendingGo } from "../extensions/go.ts";
 import subagentAsyncFactory from "../extensions/subagent-async/index.ts";
-import { WAIT_ENTRY_TYPE, WAIT_KINDS, _testClearWaitSources, manualWaits } from "../extensions/lib/waits.ts";
+import { WAIT_ENTRY_TYPE, WAIT_KINDS, _testClearWaitSources, manualWaits, type Wait, waitKickoff } from "../extensions/lib/waits.ts";
 import { PI_SUBAGENT_META_DIR_ENV } from "../extensions/lib/subagent-state.ts";
 import { setEnvForRow } from "./helpers/subagent-env.ts";
 import {
@@ -496,4 +496,21 @@ describe("the tool result", () => {
 		expect(overridden.kickoff!.startsWith("WAITING ON: owner — the owner's ruling")).toBe(true);
 		expect(overridden.kickoff).toContain("ALSO WAITING ON: restart — restart to pick up the new extension");
 	}, 30_000);
+});
+
+describe("waitKickoff: the clear line", () => {
+	const manual: Wait = { id: "m1", kind: "restart", reason: "restart to pick up the new extension", since: null, source: "manual" };
+	const derived: Wait = { id: "subagent-async:s1", kind: "subagent", reason: "a running child", since: null, source: "derived" };
+	const CLEAR_LINE = "If what you waited for has already happened, clear the wait with wait_for({ clear: true }) and carry on.";
+
+	it("a kickoff naming a manual wait tells the seat to clear it once it has happened", () => {
+		expect(waitKickoff([manual])).toContain(CLEAR_LINE);
+		expect(waitKickoff([derived, manual])).toContain(CLEAR_LINE);
+	});
+
+	it("a kickoff naming only a derived wait has no clear line and keeps the manual/derived sentence", () => {
+		const kickoff = waitKickoff([derived]);
+		expect(kickoff).not.toContain("has already happened");
+		expect(kickoff).toContain("A manual wait clears only through wait_for({ clear: true }); a derived wait clears when its source ends.");
+	});
 });

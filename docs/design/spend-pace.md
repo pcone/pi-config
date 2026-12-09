@@ -113,6 +113,8 @@ The page reports whole percents, so today's use moves in steps of 1 and a fracti
 
 **Rule.** `gateFor(pace, class, now)` is the one answer: not held, or held and why (`day`, `rolling`, `weekly`). An unarmed pace is not held.
 
+**Rule.** A hold is not a wait. A held request waits in the gate, and no `wait_for` record stands for it. `status` says whether a hold is on (`held now`).
+
 **Rule.** A held request waits and re-evaluates every `HOLD_POLL_MS` (5 s). It waits on `ctx.signal`: a cancelled turn ends the hold at once and the request fails as aborted through the provider's own path. A held request completes no turn and records no spend.
 
 **Rule.** When the hold ends the request waits the class's `releaseDelayMs` plus a uniform random part of `RELEASE_SPREAD_MS` (600 s), then goes. The owner class has no delay and no spread. A request that was never held has no delay.
@@ -139,13 +141,17 @@ Explanation: every session writes `spend-pace` every minute. Were that key a hea
 
 **Rule.** The line names the class held, what is over its limit, when it resumes, the reply `lift 6h`, and the command a session runs on hearing it. The command's path is the `bin/spend-pace` of the checkout the extension loads from (`spendPaceBin`).
 
+**Rule.** When a held request's gate clears, the process that publishes `episode/<n>.ended-<class>` first posts one end line: `spend pace: <class> requests are no longer held (episode #<n>, held <duration>). Held sessions resume over up to 10 minutes.` A later clear of that class in that episode posts nothing. A clear after an abort posts nothing. The end line is lost if the process dies between the marker and the post, or if the post fails; nothing retries it.
+
+The end line carries no mention, so it wakes no seat: a release that every seat hears at once is the herd the spread prevents. A digest consumer must exclude it, or push it knowingly (`chat.md` § classify).
+
 Explanation: the lift goes through a session because the owner is on chat and only a session can run the CLI. The CLI cannot check an event id, so it records it.
 
 ## Owner surface
 
 **Rule.** `bin/spend-pace` runs the commands of `extensions/lib/spend-pace/cli.ts` over the same core as the gate.
 
-- `status` prints the stored anchor and its age, the three windows, whether the pace is armed, the day's opening, use and allowance, each class's limits, the lean, the lift, the latest hold episode, and the implied dollars per percent next to the plan's. It also shows the Claude subscription limits that agent-chat's statusline writes to `~/.cache/claude-code/rate-limits.json` (display only; the gate does not read them).
+- `status` prints the stored anchor and its age, the three windows, whether the pace is armed, `held now` (`none (unarmed: <why>)` when unarmed; else each class's gate answer, `yes` with its reason or `no`), the day's opening, `use` (today, 5 h and 7 d), each class's thresholds as `held above`, the lean, the lift, the latest hold episode as `ongoing` or `ended`, and the implied dollars per percent next to the plan's. It also shows the Claude subscription limits that agent-chat's statusline writes to `~/.cache/claude-code/rate-limits.json` (display only; the gate does not read them).
 - `lean` prints the lean in one line (§ Lean). It reads stored state only, exits 0, and prints `pace lean: unknown (<error>)` when it cannot compute.
 - `lift <duration> --owner-event <event id>` writes `override.json`. A duration is whole minutes, hours or days: `30m`, `6h`, `1d`. The event id is required and starts with `$`: it is the owner's chat event that asked for the lift. No agent lifts on its own say-so, and a dispatcher's message is not the owner's.
 - `restore` removes the lift.

@@ -6,6 +6,7 @@
 import { CLASSES, HOLD_POLL_MS, RELEASE_SPREAD_MS, type ClassName } from "./config.ts";
 import { type ArmedPace, type Gate, gateFor, type Pace } from "./compose.ts";
 import { DAY_MS, limitsFor, windowResetsAt } from "./pace.ts";
+import type { Episode } from "./notice.ts";
 
 export interface HoldIo {
 	now(): number;
@@ -43,8 +44,9 @@ export type Admission = "admitted" | "aborted";
 /**
  * Wait until the request may go: at once when it is not held. Calls `onTick` on each
  * evaluation that holds, the first one included, so the tick is a heartbeat every
- * HOLD_POLL_MS. Returns `aborted` as soon as `signal` aborts: the caller's request then
- * fails as aborted through the provider's own path.
+ * HOLD_POLL_MS. Calls `onClear` once when a held request's gate clears, before the release
+ * delay; an abort is not a clear. Returns `aborted` as soon as `signal` aborts: the caller's
+ * request then fails as aborted through the provider's own path.
  */
 export async function awaitAdmission(args: {
 	cls: ClassName;
@@ -52,8 +54,9 @@ export async function awaitAdmission(args: {
 	io: HoldIo;
 	pace: (now: number) => Pace;
 	onTick: (tick: HoldTick) => void;
+	onClear: (now: number) => void;
 }): Promise<Admission> {
-	const { cls, signal, io, pace, onTick } = args;
+	const { cls, signal, io, pace, onTick, onClear } = args;
 	const evaluate = (now: number) => gateFor(pace(now), cls, now);
 	const since = io.now();
 	let gate = evaluate(since);
@@ -64,6 +67,7 @@ export async function awaitAdmission(args: {
 		if (signal?.aborted) return "aborted";
 		gate = evaluate(io.now());
 	}
+	onClear(io.now());
 	// The owner class (base 0) goes at once. Other classes spread their release over RELEASE_SPREAD_MS.
 	const base = CLASSES[cls].releaseDelayMs;
 	if (base > 0) {
@@ -111,5 +115,15 @@ export function holdNotice(t: HoldTick, bin: string): string {
 	return (
 		`spend pace: ${t.cls} requests are held (${r.what}), resuming ~${r.resumes}. ` +
 		`Owner: reply "lift 6h" to lift. A session that hears it runs ${liftCommand(bin)}.`
+	);
+}
+
+/** The one line a class posts when its hold in episode `n` ends. The release spreads over RELEASE_SPREAD_MS. */
+export function holdEndNotice(cls: ClassName, n: number, episode: Episode): string {
+	const ms = episode.lastSeen - episode.startedAt;
+	const held = ms < 60_000 ? `${Math.round(ms / 1000)}s` : `${Math.round(ms / 60_000)} min`;
+	return (
+		`spend pace: ${cls} requests are no longer held (episode #${n}, held ${held}). ` +
+		`Held sessions resume over up to ${RELEASE_SPREAD_MS / 60_000} minutes.`
 	);
 }

@@ -22,8 +22,10 @@ import {
 	ANCHOR_REFRESH_MS,
 	awaitAdmission,
 	composePace,
+	endEpisode,
 	gateFor,
 	type HoldIo,
+	holdEndNotice,
 	holdNotice,
 	holdText,
 	type Pace,
@@ -141,10 +143,11 @@ export default function (pi: ExtensionAPI) {
 	async function hold(ctx: ExtensionContext): Promise<void> {
 		const { ui, hasUI } = ctx;
 		const dir = spendPaceDir();
+		const cls = recorder.currentClass();
 		let holding = false;
 		try {
 			await awaitAdmission({
-				cls: recorder.currentClass(),
+				cls,
 				signal: ctx.signal,
 				io: holdIo(),
 				pace: (now) => currentPace(ctx, dir, now),
@@ -155,6 +158,11 @@ export default function (pi: ExtensionAPI) {
 					}
 					ui.setStatus(HOLD_STATUS_KEY, holdText(tick, spendPaceBin()));
 					if (touchEpisode(dir, tick.now)) postNotice(pi.events, holdNotice(tick, spendPaceBin())).catch((err: unknown) => faults.report("gate", ui, hasUI, err));
+				},
+				onClear: (now) => {
+					endEpisode(dir, cls, now, ({ n, episode }) => {
+						postNotice(pi.events, holdEndNotice(cls, n, episode)).catch((err: unknown) => faults.report("gate", ui, hasUI, err));
+					});
 				},
 			});
 		} finally {

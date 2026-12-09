@@ -70,6 +70,7 @@ function makeHarness() {
 	const sent: Sent[] = [];
 	const compactCalls: any[] = [];
 	const notifications: Array<{ message: string; level: string }> = [];
+	const commands = new Map<string, any>();
 	const pi: any = testPi({
 		events: { emit: () => {}, on: () => {} },
 		on: (name: string, fn: (event: any, ctx: any) => unknown) => {
@@ -78,7 +79,7 @@ function makeHarness() {
 			handlers.set(name, list);
 		},
 		registerTool: (def: any) => tools.set(def.name, def),
-		registerCommand: () => {},
+		registerCommand: (name: string, def: any) => commands.set(name, def),
 		sendUserMessage: (text: string, options?: unknown) => sent.push({ text, options }),
 		appendEntry: () => {},
 		ui: { notify: () => {} },
@@ -113,7 +114,7 @@ function makeHarness() {
 		return results;
 	};
 
-	return { tools, ctxFor, emit, sent, compactCalls, notifications };
+	return { tools, commands, ctxFor, emit, sent, compactCalls, notifications };
 }
 
 /** The result text of a tool call (both tools return one text block). */
@@ -613,5 +614,22 @@ describe("checkpoint tool descriptions: the wait sentence", () => {
 			const nextSteps = h.tools.get(name).parameters.properties.nextSteps;
 			expect(nextSteps.description).toContain(WAIT_USE_HINT);
 		}
+	});
+
+	it("W3: the /checkpoint follow-up carries the hold sentence", async () => {
+		const h = makeHarness();
+		await h.commands.get("checkpoint").handler("", h.ctxFor(process.cwd()));
+		expect(h.sent.at(-1)!.text).toContain("a hold is not a wait");
+	});
+
+	it("W2: the hold sentence is in the checkpoint descriptions and the wait_for description", () => {
+		const h = makeHarness();
+		const HOLD = "a hold is not a wait";
+		expect(h.tools.get("checkpoint").description).toContain(HOLD);
+		expect(h.tools.get("checkpoint").parameters.properties.continue.description).toContain(HOLD);
+		for (const name of ["checkpoint", "checkpoint_fork"]) {
+			expect(h.tools.get(name).parameters.properties.nextSteps.description).toContain(HOLD);
+		}
+		expect(h.tools.get("wait_for").description).toContain(HOLD);
 	});
 });

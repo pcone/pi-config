@@ -165,11 +165,13 @@ describe("S4 status", () => {
 			"rolling",
 			"weekly",
 			"claude",
+			"held now",
 			"armed",
 			"day",
-			"limit subagent",
-			"limit seat",
-			"limit owner",
+			"use",
+			"held above (subagent)",
+			"held above (seat)",
+			"held above (owner)",
 			"lean",
 			"lift",
 			"episode",
@@ -179,8 +181,8 @@ describe("S4 status", () => {
 		]);
 		expect(r.out[0]).toContain("30s ago");
 		expect(r.out.find((l) => l.startsWith("day:"))).toBe("day: opened at 52%, 0% used today of 4.00% allowed");
-		expect(r.out.find((l) => l.startsWith("limit seat"))).toBe("limit seat: day 5.00%, 5h 90%, 7d 90%, release delay 15s plus up to 600s spread");
-		expect(r.out.find((l) => l.startsWith("limit owner"))).toMatch(/, release delay 0s$/);
+		expect(r.out.find((l) => l.startsWith("held above (seat)"))).toBe("held above (seat): day 5.00%, 5h 90%, 7d 90%, release delay 15s plus up to 600s spread");
+		expect(r.out.find((l) => l.startsWith("held above (owner)"))).toMatch(/, release delay 0s$/);
 		expect(r.out.find((l) => l.startsWith("lift"))).toBe("lift: none");
 	});
 
@@ -214,6 +216,61 @@ describe("S4 status", () => {
 	it("with no anchor it says nothing is held and why", () => {
 		const r = run(tempDir(), ["status"]);
 		expect(r.out).toContain("armed: no (never fetched); nothing is held");
+	});
+
+	it("held now says none and the cause when the pace is unarmed", () => {
+		expect(run(tempDir(), ["status"]).out).toContain("held now: none (unarmed: never fetched)");
+	});
+
+	it("held now names each class the gate holds, with its reason, and the classes it does not", () => {
+		const dir = tempDir();
+		seed(dir, 52);
+		composePace(dir, NOW, storedAnchor(dir, NOW));
+		// the day opened at 52: today's use is 4, the subagent's day threshold, under the seat's and the owner's
+		seed(dir, 56, NOW + 1000);
+		const line = run(dir, ["status"], NOW + 2000).out.find((l) => l.startsWith("held now:"));
+		expect(line).toStartWith("held now: subagent yes (day 4% (whole steps) of 4.0%, resumes ~");
+		expect(line).toEndWith("), seat no, owner no");
+	});
+
+	it("armed, nobody held: each class no, and an episode's age does not make one held", () => {
+		const dir = tempDir();
+		seed(dir, 52);
+		// last held 767 s ago, the day has rolled with no use: the gate's answer is no hold
+		touchEpisode(dir, NOW - 767_000);
+		const r = run(dir, ["status"], NOW);
+		expect(r.out).toContain("held now: subagent no, seat no, owner no");
+		expect(r.out.find((l) => l.startsWith("episode:"))).toBe(
+			`episode: #1 began ${new Date(NOW - 767_000).toISOString()}, last held 767s ago, ended`,
+		);
+	});
+
+	it("a reading 6 min old is no reading: held now says none, with the cause", () => {
+		const dir = tempDir();
+		seed(dir, 52);
+		expect(run(dir, ["status"], NOW + 6 * 60_000).out).toContain("held now: none (unarmed: no reading within 5 min)");
+	});
+
+	it("an episode touched within the gap reads ongoing", () => {
+		const dir = tempDir();
+		seed(dir, 52);
+		touchEpisode(dir, NOW);
+		const line = run(dir, ["status"], NOW + 5_000).out.find((l) => l.startsWith("episode:"));
+		expect(line).toEndWith("last held 5s ago, ongoing");
+	});
+
+	it("use gives the measured day, 5 h and 7 d; the class thresholds are labelled held above, not limit", () => {
+		const dir = tempDir();
+		writeAnchor(dir, {
+			at: NOW,
+			rolling: { percent: 1, resetsAtMs: NOW + 4 * 3_600_000 },
+			weekly: { percent: 16, resetsAtMs: NOW + 3 * 86_400_000 },
+			monthly: { percent: 52, resetsAtMs: RENEWAL },
+		});
+		const r = run(dir, ["status"]);
+		expect(r.out).toContain("use: day 0%, 5h 1%, 7d 16%");
+		expect(r.out.find((l) => l.startsWith("held above (owner)"))).toBe("held above (owner): day 6.00%, 5h 97%, 7d 97%, release delay 0s");
+		expect(r.out.some((l) => l.startsWith("limit "))).toBe(false);
 	});
 
 	it("an empty ledger prints implied: no ledger rows and no per-window rates", () => {

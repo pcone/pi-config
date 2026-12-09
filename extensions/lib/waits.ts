@@ -34,9 +34,10 @@ export const WAIT_KINDS: readonly WaitKind[] = ["owner", "peer", "restart", "sub
 /** The `customType` of the snapshot entry and of the injected kickoff message. */
 export const WAIT_ENTRY_TYPE = "checkpoint-wait";
 
-/** The `nextSteps` description sentence both checkpoint tools share. */
+/** The wait sentence the checkpoint tools and `wait_for` share. */
 export const WAIT_USE_HINT =
-	"A wait you are holding for is carried into that prompt; record it with `wait_for` when nothing else can see it.";
+	"A wait you are holding for is carried into that prompt; record it with `wait_for` when nothing else can see it. " +
+	"Held requests wait in the gate, so a hold is not a wait: `spend-pace status` says whether one is on.";
 
 /**
  * A pending wait. `manual` waits are persisted and cleared only through
@@ -276,6 +277,9 @@ export function waitKickoff(waits: readonly Wait[]): string {
 		"Answer what arrives and start nothing else. " +
 			"A manual wait clears only through wait_for({ clear: true }); a derived wait clears when its source ends.",
 	);
+	if (waits.some((wait) => wait.source === "manual")) {
+		lines.push("If what you waited for has already happened, clear the wait with wait_for({ clear: true }) and carry on.");
+	}
 	return lines.join("\n");
 }
 
@@ -329,7 +333,8 @@ export function registerWaitSurface(pi: ExtensionAPI): void {
 			"Running subagents and unanswered expectReply sends are already waits, so record what nothing else can see: " +
 			"the owner's ruling, a restart, a handoff. " +
 			"Clear it with `{ clear: true }` once the thing you waited for has happened. An inbound message does not clear a " +
-			"manual wait (a peer wait ends on a reply to the asking message, or on a DM from that peer sent after it), so answer what arrives and go back to waiting.",
+			"manual wait (a peer wait ends on a reply to the asking message, or on a DM from that peer sent after it), so answer what arrives and go back to waiting. " +
+			WAIT_USE_HINT,
 		parameters: Type.Object({
 			reason: Type.Optional(
 				Type.String({

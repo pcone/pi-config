@@ -894,7 +894,7 @@ export default function (pi: ExtensionAPI, options: CheckpointOptions = {}) {
 			"Use at logical task boundaries when work for this turn is done but more remains. " +
 			"A checkpoint is not a pause: a fresh prompt starts the next turn unless a wait is pending. " +
 			"Pass `continue: false` when you are stopping to wait, and record the wait with `wait_for` — see those parameters. " +
-			"Preserved reads are skipped automatically — only files the model hasn't seen in the preserved tail are injected.",
+			"Preserved reads are skipped automatically — only files the model hasn't seen in the preserved tail are injected. " + WAIT_USE_HINT,
 		parameters: Type.Object({
 			summary: SUMMARY_SCHEMA,
 			nextSteps: Type.Optional(
@@ -912,7 +912,7 @@ export default function (pi: ExtensionAPI, options: CheckpointOptions = {}) {
 						"Set false — or leave unset with a wait pending — when the next move belongs to someone else: " +
 						"the owner's ruling or a restart, a peer you wrote to for a reply, or a subagent you must gate first. " +
 						"The session then sits idle until a message arrives — the owner's, a peer's, or a finished subagent's — " +
-						"which is the only way a wait leaks: mail and subagent events still start turns.",
+						"which is the only way a wait leaks: mail and subagent events still start turns. " + WAIT_USE_HINT,
 				}),
 			),
 			relevantPaths: Type.Optional(
@@ -1230,7 +1230,7 @@ export default function (pi: ExtensionAPI, options: CheckpointOptions = {}) {
 				"Leave `continue` unset: it continues only when no wait is pending. " +
 				"When the next move is someone else's — an owner ruling or restart, a peer's reply, a subagent you must gate — " +
 				"record the wait that nothing else can see with the `wait_for` tool; a running subagent and an unanswered " +
-				"expectReply send are already waits. " +
+				"expectReply send are already waits. " + WAIT_USE_HINT + " " +
 				"If you need file context carried forward, include a `relevantPaths` list — only list files " +
 				"you will actually need after the checkpoint. " +
 				"Be conservative: include only files you're 100% certain you'll need in the next turn. " +
