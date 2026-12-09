@@ -1,6 +1,6 @@
 # WO: spend, and why
 
-Slug-only until dispatch (`rules/work-order-numbering.md`). Status: **plan**, reworked 2026-12-09 after plan review, against pi-config `6ead08d` and agent-chat `main`. Line numbers are at those tips; call sites are also named by role. Q1 is answered (A, owner 2026-12-09, registry row SL1); Q2 is answered (D, owner 2026-12-09, registry row SL2); stages 0, 3, 4 and 5 wait on neither.
+Slug-only until dispatch (`rules/work-order-numbering.md`). Landed (2026-12-10): stages 0, 1, 2, 3, 4 (pi-config `9947846`) and 5 (agent-chat `8c9b454`); stage 2b waits on registry row SL10. Status: **plan**, reworked 2026-12-09 after plan review, against pi-config `6ead08d` and agent-chat `main`. Line numbers are at those tips; call sites are also named by role. Q1 is answered (A, owner 2026-12-09, registry row SL1); Q2 is answered (D, owner 2026-12-09, registry row SL2); stages 0, 3, 4 and 5 wait on neither.
 
 ## Rulings carried
 
@@ -98,8 +98,8 @@ Producers counted (at `6ead08d`, agent-chat `main`):
 |---|---|---|
 | Writers of `SpendRow` | `rg -n 'recordSpend\(' --glob '*.ts' extensions ~/Developer/agent-chat/apps ~/Developer/agent-chat/extensions` | 5: the definition (`ledger.ts:31`) and 4 calls, all in `extensions/spend-pace.ts` |
 | Users of the class | `rg -n 'currentClass\(' extensions/spend-pace.ts` | 6 calls (4 writers, the hold `:154`, the warm stop `:280`) and the definition `:90` |
-| Readers of the ledger | `rg -n 'new Ledger\(' --glob '*.ts' extensions ~/Developer/agent-chat/apps ~/Developer/agent-chat/extensions` | 1: `cli.ts:110` (and `sumBetween`, `ledger.ts:89`, inside the class) |
-| Callers of `impliedRates` | `rg -n 'impliedRates\(' --glob '*.ts' extensions tests` | 2 callers (`cli.ts:110`, `tests/spend-pace-compose.test.ts:261`) and the definition `calibrate.ts:23` |
+| Readers of the ledger | `rg -n 'new Ledger\(' --glob '*.ts' extensions ~/Developer/agent-chat/apps ~/Developer/agent-chat/extensions` | 1: `cli.ts:110` (and `sumBetween`, `ledger.ts:89`, inside the class). At stage 4's tip: 2, the second stage 3's `report` |
+| Callers of `impliedRates` | `rg -n 'impliedRates\(' --glob '*.ts' extensions tests` | 2 callers (`cli.ts:110`, `tests/spend-pace-compose.test.ts:261`) and the definition `calibrate.ts:23`. At stage 4's tip: 3 calls, the third a new row in the same test file |
 | Sites that spawn a subagent | `rg -n 'spawnSubagent\(' --glob '*.ts' extensions` | 2 calls, `index.ts:1635` (new) and `:1994` (resume), through one definition `spawn.ts:74` |
 | Sites that build a child's env | `rg -n 'buildSubagentProcessEnv\(' --glob '*.ts' extensions` | 1 call, `spawn.ts:335` |
 | Headless pi spawns, by behaviour | `rg -n 'spawnShared\|spawnPhase\|"-ne"' --glob '*.ts' ~/Developer/agent-chat/apps` | 1 funnel (`headless-run/spawn.ts:41`, the only `spawn(` of `pi` in `apps/`); 2 jobs: `chat-review/run.ts:81` (called at `:139` research and `:146` analysis) and `disk-review/run.ts:90`; 3 phase spawns |
