@@ -18,6 +18,8 @@ Owner questions from `work-orders/WO-spend-why.md`, `work-orders/WO-idle-lanes.m
 | SL8 | later | Should the owner's Claude instructions drop the bullet that tells a seat to suggest the Fable sweep, now that the due line starts it? (recommended: remove the bullet) | open | not-started | — | — | vps-setup | — |
 | SL9 | — | Should idle-lanes stage 0 add one import line to the checkpoint extension, taking it from 1251 to 1252 lines, although that file is on the refactor-needed register? (recommended: accept the one import line) | answered | not-started | 2026-12-09 | — | — | — |
 | SL10 | blocking | How does the headless spend recorder avoid recording a turn twice when a process loads both spend extensions? (recommended: never load both; the headless one refuses to start beside the full one) | open | not-started | — | — | vps-setup | — |
+| SL11 | soon | When the Claude rate-limits file exists but does not parse, should the lean and the sweep line show the error, or read it as no reading? (recommended: show the error) | open | not-started | — | — | vps-setup | — |
+| SL12 | soon | When a held class is held again within 15 s of its "no longer held" line, should it post a new start and end line, or stay silent inside the same episode? (recommended: a new pair per held run) | open | not-started | — | — | vps-setup | — |
 | sweep-floor-review | later | After the first Fable sweep, should the 30% quota-left floor for starting it (SL7, `settings/012`) stay, move or go? | deferred | not-started | — | The first sweep has logged its start and end 7-day use (tfd `docs/fable-sweeps.md`, stage 0 of `agent-chat:work-orders/WO-sweep-due.md`) | vps-setup | — |
 
 ## SL1
@@ -337,6 +339,62 @@ Not asking: what the headless recorder records (stage 2's rows, unchanged).
 **Reversibility** two-way — the guard is one marker and one row.
 
 **Confidence** high on the premise (loader read and probe run); medium that no shared key exists.
+
+## SL11
+
+**Question** When `~/.claude/rate-limits.json` exists but is not JSON, or has no numeric `at`, what should its readers say?
+Not asking: what a missing file means (no reading, unchanged).
+
+**Terms**
+- **Claude reading** — the statusline's `rate-limits.json`, read by `readClaudeLimits` (`extensions/lib/spend-pace/lean.ts`).
+- **readers** — the pace lean line, `bin/spend-pace status`, and the sweep-due line (agent-chat `apps/chatd/sweep-due.ts`).
+
+**Settled by** nothing. `readClaudeLimits` catches every read and parse error and returns `null`, the value for a missing file. `tests/spend-pace-cli.test.ts` "says no reading when the statusline has not written the file, or it does not parse" pins that on purpose.
+
+**Example** The statusline writer breaks and leaves `{not json` in the file. The lean reads no Claude side, and the sweep line says `gate unreadable` indefinitely, with nothing naming the file or the parse error.
+
+**Options**
+
+- **Show the error (recommended).** A file that exists and does not parse throws, naming the file and the error. The lean and the sweep line print `unknown (<file>: <error>)`, and `status` prints the error. A missing file stays no reading.
+  **Con:** A torn read during the statusline's rewrite shows `unknown` for one prompt, unless the writer writes atomically.
+- **Keep it.** A file that does not parse reads as missing.
+  **Con:** A broken writer looks like "no reading" forever, and nothing names the cause.
+
+**Fresh read**: 2026-12-10 claude-haiku-5-5: The owner must decide what the readers of `~/.claude/rate-limits.json` (the pace lean, `bin/spend-pace status`, and the sweep-due line) show when the file exists but does not parse or has no numeric `at`: show the file and error as `unknown (<file>: <error>)` (recommended), or keep treating it as a missing file, which hides a broken writer.
+
+**Unblocks** nothing in flight; a follow-up change to `readClaudeLimits` and its pinning row.
+
+**Reversibility** two-way — one function and one row.
+
+**Confidence** high on the current behaviour (code and row read).
+
+## SL12
+
+**Question** A class that is held again within 15 s of its "no longer held" line joins the same hold episode, so it posts no new "are held" line and no second end line. Should each held run post its own pair?
+Not asking: the end line's text or the once-per-class rule across processes (stage 1, landed).
+
+**Terms**
+- **episode** — `episode/<n>.json` in the spend-pace dir; a hold within `EPISODE_GAP_MS` (15 s) of the last held tick joins it (`touchEpisode`, `extensions/lib/spend-pace/notice.ts`).
+- **end line** — "spend pace: <cls> requests are no longer held (episode #<n>, …)", posted once per episode and class through the `<n>.ended-<cls>` marker (`WO-idle-lanes.md` stage 1).
+
+**Settled by** nothing. `work-orders/WO-idle-lanes.md` § Mechanism keys the end marker by episode and class, and no row covers a re-hold in the same episode. Raised by the stage 1 review, 2026-12-10, from `notice.ts` and `spend-pace.ts`; not reproduced.
+
+**Example** Subagent use hovers at its threshold. The hold clears at 10:00:00 and posts "no longer held"; at 10:00:08 it holds again and joins episode #12, so #peers last reads "no longer held" while subagents wait.
+
+**Options**
+
+- **A new pair per held run (recommended).** Key the start line and the end marker by the held run, so each run posts "are held" and, when it clears, its own end line.
+  **Con:** Use hovering at a threshold posts a pair each time the hold flips.
+- **Once per episode.** Keep the stage 1 keying; the doc says a re-hold within the episode posts nothing.
+  **Con:** #peers can last say "no longer held" while sessions are held.
+
+**Fresh read**: 2026-12-10 claude-haiku-5-5: The owner must decide whether a class held again within 15 s of its "no longer held" line posts its own "are held" and end lines for each held run (recommended), or keeps one pair per hold episode, which can leave #peers reading "no longer held" while sessions are still held.
+
+**Unblocks** a follow-up change to the episode keying in `notice.ts` and `spend-pace.ts`.
+
+**Reversibility** two-way — the marker key and its rows.
+
+**Confidence** medium; the case is reasoned from the code, not reproduced.
 
 ## sweep-floor-review
 
