@@ -38,6 +38,7 @@ import { childEnv, scrubSubagentEnv } from "./helpers/subagent-env.ts";
 import { WO_RECORD_STUB } from "./helpers/wo-record-stub.ts";
 import { waitUntilUntracked } from "./helpers/subagent-lifecycle.ts";
 import { STANDIN_EPILOGUE } from "./helpers/standin-epilogue.ts";
+import { testPi } from "./helpers/fake-pi.ts";
 
 const WO_FILE = "work-orders/WO-2026-001-demo.md";
 const WO_ID = "WO-2026-001";
@@ -123,14 +124,14 @@ function blobOf(root: string, rel: string): string {
 
 function stubPi() {
 	const tools = new Map<string, any>();
-	const pi: any = {
+	const pi: any = testPi({
 		events: { emit: () => {} },
 		registerTool: (def: any) => tools.set(def.name, def),
 		registerCommand: () => {},
 		on: () => {},
-		getSessionName: () => "test-seat", sendUserMessage: () => {},
+		sendUserMessage: () => {},
 		ui: { setStatus: () => {}, notify: () => {}, setWidget: () => {} },
-	};
+	});
 	return { pi, tools };
 }
 

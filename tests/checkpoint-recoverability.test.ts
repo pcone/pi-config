@@ -22,6 +22,7 @@ import checkpointFactory, { type CheckpointOptions } from "../extensions/checkpo
 import { REGISTRY_TIMEOUT_MS } from "../extensions/lib/owner-row.ts";
 import { PI_SUBAGENT_META_DIR_ENV } from "../extensions/lib/subagent-state.ts";
 import { childEnv, setEnvForRow } from "./helpers/subagent-env.ts";
+import { testPi } from "./helpers/fake-pi.ts";
 
 // ── Stubs ──────────────────────────────────────────────────────────────────
 
@@ -30,17 +31,17 @@ function createPiStub() {
 	const handlers = new Map<string, any>();
 	/** Custom entries appended by the real extension (the wait snapshot). */
 	const appended: Array<{ customType: string; data: any }> = [];
-	const pi: any = {
+	const pi: any = testPi({
 		events: { emit: () => {} },
 		registerTool: (def: any) => tools.set(def.name, def),
 		registerCommand: () => {},
 		on: (name: string, fn: any) => handlers.set(name, fn),
-		getSessionName: () => "test-seat", sendUserMessage: () => {},
+		sendUserMessage: () => {},
 		appendEntry: (customType: string, data: any) => {
 			appended.push({ customType, data });
 		},
 		ui: { setStatus: () => {}, notify: () => {}, setWidget: () => {}, clearStatus: () => {} },
-	};
+	});
 	return { pi, tools, handlers, appended };
 }
 

@@ -22,6 +22,7 @@ import { BRIEF_HEADING } from "../extensions/lib/subagent-brief.ts";
 import { PI_SUBAGENT_META_DIR_ENV } from "../extensions/lib/subagent-state.ts";
 import { scrubSubagentEnv, setEnvForRow } from "./helpers/subagent-env.ts";
 import { FLEET_MODEL, FLEET_MODEL_SPEC, FLEET_PROVIDER } from "../extensions/lib/fleet-model.ts";
+import { testPi } from "./helpers/fake-pi.ts";
 
 // ---------------------------------------------------------------------------
 // The fleet seam
@@ -140,7 +141,7 @@ function captureExtension(
 	const handlers = new Map<string, Handler[]>();
 	const tools = new Map<string, any>();
 	const sent: Array<{ text: string; options?: unknown }> = [];
-	factory({
+	factory(testPi({
 		on: (event: string, handler: Handler) => {
 			handlers.set(event, [...(handlers.get(event) ?? []), handler]);
 		},
@@ -148,11 +149,11 @@ function captureExtension(
 			tools.set(def.name, def);
 		},
 		registerCommand: () => {},
-		getSessionName: () => "test-seat", sendUserMessage: (text: string, options?: unknown) => {
+		sendUserMessage: (text: string, options?: unknown) => {
 			sent.push({ text, options });
 		},
 		events: { emit: (name: string, data: unknown) => emitted.push({ name, data }), on: () => {} },
-	});
+	}));
 	return { name, settingsPath, handlers, tools, sent };
 }
 

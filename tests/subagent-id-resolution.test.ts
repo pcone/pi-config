@@ -34,6 +34,7 @@ import {
 } from "../extensions/subagent-async/index.ts";
 import subagentFactory from "../extensions/subagent-async/index.ts";
 import { childEnv } from "./helpers/subagent-env.ts";
+import { testPi } from "./helpers/fake-pi.ts";
 
 /**
  * On-disk path for a parent's reviewer-spawn log — mirrors reviewStatusPath
@@ -435,14 +436,14 @@ describe("describeUnknownSession", () => {
 function createPiStub(): { pi: any; tools: Map<string, any>; commands: Map<string, any> } {
 	const tools = new Map<string, any>();
 	const commands = new Map<string, any>();
-	const pi: any = {
+	const pi: any = testPi({
 		events: { emit: () => {} },
 		registerTool: (def: any) => { tools.set(def.name, def); },
 		registerCommand: (name: string, def: any) => { commands.set(name, def); },
 		on: () => {},
-		getSessionName: () => "test-seat", sendUserMessage: () => {},
+		sendUserMessage: () => {},
 		ui: { setStatus: () => {}, notify: () => {}, setWidget: () => {} },
-	};
+	});
 	return { pi, tools, commands };
 }
 

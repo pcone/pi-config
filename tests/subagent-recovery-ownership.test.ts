@@ -62,6 +62,7 @@ import { PI_SUBAGENT_META_DIR_ENV, SUBAGENT_TMP_DIR, subagentMetaDir } from "../
 import { PI_SUBAGENT_CARGO_HOME_ENV, PI_SUBAGENT_WT_ROOT_ENV } from "../extensions/lib/subagent-worktree.ts";
 import { UnusableEnvPathError } from "../extensions/lib/env-path.ts";
 import { setEnvForRow } from "./helpers/subagent-env.ts";
+import { testPi } from "./helpers/fake-pi.ts";
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -325,14 +326,14 @@ function makePi() {
 	const sent: string[] = [];
 	return {
 		sent,
-		pi: {
+		pi: testPi({
 			events: { emit() {} },
 			registerTool() {},
 			registerCommand() {},
 			on() {},
-			getSessionName: () => "test-seat", sendUserMessage(message: string) { sent.push(message); },
+			sendUserMessage(message: string) { sent.push(message); },
 			ui: { setStatus() {}, notify() {}, setWidget() {}, setEditorComponent() {} },
-		},
+		}),
 	};
 }
 
@@ -589,14 +590,14 @@ describe("recoverOrphanedSubagents (decision 027)", () => {
 		writeFileSync(path.join(dir, `pi-subagent-${sid}.log`), "");
 
 		const handlers = new Map<string, Function>();
-		const pi: any = {
+		const pi: any = testPi({
 			events: { emit() {} },
 			registerTool() {},
 			registerCommand() {},
 			on(event: string, cb: Function) { handlers.set(event, cb); },
-			getSessionName: () => "test-seat", sendUserMessage() {},
+			sendUserMessage() {},
 			ui: {},
-		};
+		});
 		extension(pi);
 		// WO-2026-099: the scan's dir is process-wide, not a per-file setter. This
 		// row drives the real handler, so it is one of the few that must set it.
@@ -801,14 +802,14 @@ describe("the metas dir is process-wide (WO-2026-099)", () => {
 	/** Register the extension for real and keep the handlers it captured. */
 	function register(): Map<string, Function> {
 		const handlers = new Map<string, Function>();
-		const pi: any = {
+		const pi: any = testPi({
 			events: { emit() {} },
 			registerTool() {},
 			registerCommand() {},
 			on(event: string, cb: Function) { handlers.set(event, cb); },
-			getSessionName: () => "test-seat", sendUserMessage() {},
+			sendUserMessage() {},
 			ui: {},
-		};
+		});
 		extension(pi);
 		return handlers;
 	}

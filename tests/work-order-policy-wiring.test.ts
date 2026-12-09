@@ -28,6 +28,7 @@ import { join } from "node:path";
 import subagentFactory, { metaPath, resolveRunningSession } from "../extensions/subagent-async/index.ts";
 import { scrubSubagentEnv } from "./helpers/subagent-env.ts";
 import { STANDIN_EPILOGUE } from "./helpers/standin-epilogue.ts";
+import { testPi } from "./helpers/fake-pi.ts";
 
 // The record type is internal to the extension; derive it from the accessor.
 type RunningSubagent = NonNullable<ReturnType<typeof resolveRunningSession>>;
@@ -40,14 +41,14 @@ const IMPLEMENT_REQUIREMENTS = ["implementation", "tests"];
 
 function createPiStub() {
 	const tools = new Map<string, any>();
-	const pi: any = {
+	const pi: any = testPi({
 		events: { emit: () => {} },
 		registerTool: (def: any) => tools.set(def.name, def),
 		registerCommand: () => {},
 		on: () => {},
-		getSessionName: () => "test-seat", sendUserMessage: () => {},
+		sendUserMessage: () => {},
 		ui: { setStatus: () => {}, notify: () => {}, setWidget: () => {} },
-	};
+	});
 	return { pi, tools };
 }
 

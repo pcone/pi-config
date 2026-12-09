@@ -44,6 +44,7 @@ import {
 import subagentFactory, { removeWorktreeTree } from "../extensions/subagent-async/index.ts";
 import { addWorktree, backdate, gitDirOf, makeRepo, mustGit } from "./helpers/reaper-fixtures.ts";
 import { scrubSubagentEnv } from "./helpers/subagent-env.ts";
+import { testPi } from "./helpers/fake-pi.ts";
 
 // Real git fixtures on a loaded box: clone, worktree add, push and a walk
 // that back-dates every mtime all cost more than the 5 s default.
@@ -755,14 +756,14 @@ describe("/reaper", () => {
 		_testSetReaperHome(f.home);
 		try {
 			const commands = new Map<string, (args: string, ctx: any) => Promise<void>>();
-			const pi: any = {
+			const pi: any = testPi({
 				events: { emit: () => {} },
 				registerTool: () => {},
 				registerCommand: (name: string, def: { handler: (args: string, ctx: any) => Promise<void> }) =>
 					commands.set(name, def.handler),
 				on: () => {},
-				getSessionName: () => "test-seat", sendUserMessage: () => {},
-			};
+				sendUserMessage: () => {},
+			});
 			subagentFactory(pi);
 			const notices: string[] = [];
 			const ui = { notify: (text: string) => notices.push(text), setStatus: () => {}, setWidget: () => {} };

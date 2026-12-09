@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import checkpointFactory from "../../extensions/checkpoint.ts";
 import { WAIT_ENTRY_TYPE, pendingWaits, type Wait } from "../../extensions/lib/waits.ts";
+import { testPi } from "./fake-pi.ts";
 
 interface Sent {
 	text: string;
@@ -62,7 +63,7 @@ export function makeHarness(sm: SessionManager, cwd: string): Harness {
 		setWidget: () => {},
 		clearStatus: () => {},
 	};
-	const pi: any = {
+	const pi: any = testPi({
 		events: { emit: () => {}, on: () => {} },
 		on: (event: string, handler: (e: any, ctx: any) => unknown) => {
 			const list = handlers.get(event) ?? [];
@@ -72,16 +73,15 @@ export function makeHarness(sm: SessionManager, cwd: string): Harness {
 		registerTool: (def: any) => tools.set(def.name, def),
 		registerCommand: (name: string, def: any) => commands.set(name, def),
 		registerEntryRenderer: () => {},
-		getSessionName: () => "test-seat", sendUserMessage: (text: string, options?: unknown) => {
+		sendUserMessage: (text: string, options?: unknown) => {
 			sent.push({ text, options });
 		},
 		sendMessage: () => {},
 		appendEntry: (customType: string, data?: unknown) => {
 			sm.appendCustomEntry(customType, data);
 		},
-		getSessionName: () => "test-seat",
 		ui,
-	};
+	});
 
 	const ctx: any = {
 		cwd,
@@ -95,7 +95,7 @@ export function makeHarness(sm: SessionManager, cwd: string): Harness {
 			getSessionId: () => sm.getSessionId(),
 			getCwd: () => cwd,
 			getSessionFile: () => sm.getSessionFile(),
-			getSessionName: () => "test-seat",
+			getSessionName: () => undefined,
 		},
 		compact: (options: any) => compactCalls.push(options),
 	};

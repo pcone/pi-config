@@ -35,6 +35,7 @@ import { addWorktree, backdate, git, gitDirOf, makeRepo as reaperRepo, mustGit }
 import { scrubSubagentEnv, setEnvForRow } from "./helpers/subagent-env.ts";
 import { STANDIN_EPILOGUE } from "./helpers/standin-epilogue.ts";
 import { isolateSubagentWorktrees } from "./helpers/subagent-wt-root.ts";
+import { testPi } from "./helpers/fake-pi.ts";
 
 // The rows spawn isolated out of a temp `pi-lock-repo-*`; without this the tree
 // is created in the real ~/Developer/wt/subagents and survives the repo
@@ -151,14 +152,14 @@ afterAll(() => {
 
 async function spawnIsolated(cwd: string, opts: { steers?: string[] } = {}) {
 	const tools = new Map<string, any>();
-	const pi: any = {
+	const pi: any = testPi({
 		events: { emit: () => {} },
 		registerTool: (def: any) => tools.set(def.name, def),
 		registerCommand: () => {},
 		on: () => {},
-		getSessionName: () => "test-seat", sendUserMessage: (text: string) => opts.steers?.push(text),
+		sendUserMessage: (text: string) => opts.steers?.push(text),
 		ui: { setStatus: () => {}, notify: () => {}, setWidget: () => {} },
-	};
+	});
 	subagentFactory(pi);
 	const ctx: any = {
 		cwd,
@@ -727,14 +728,14 @@ describe("reapFinishedWorktrees (real git, injected registry)", () => {
 	 *  inside it, so the effect (not a return value) is what proves the wiring. */
 	function registerHandler(): Map<string, Function> {
 		const handlers = new Map<string, Function>();
-		const pi: any = {
+		const pi: any = testPi({
 			events: { emit: () => {} },
 			registerTool: () => {},
 			registerCommand: () => {},
 			on: (event: string, cb: Function) => handlers.set(event, cb),
-			getSessionName: () => "test-seat", sendUserMessage: () => {},
+			sendUserMessage: () => {},
 			ui: { setStatus: () => {}, notify: () => {}, setWidget: () => {} },
-		};
+		});
 		subagentFactory(pi);
 		return handlers;
 	}

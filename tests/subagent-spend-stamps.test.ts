@@ -12,6 +12,7 @@ import { buildSpawnMeta } from "../extensions/subagent-async/recovery.ts";
 import { buildSubagentEnv, buildSubagentProcessEnv } from "../extensions/subagent-async/rpc.ts";
 import { spawnSubagent } from "../extensions/subagent-async/spawn.ts";
 import { scrubSubagentEnv } from "./helpers/subagent-env.ts";
+import { testPi } from "./helpers/fake-pi.ts";
 
 const SID = "0f1e2d3c-4b5a-4968-8777-665544332211";
 const CHILD = "subagent-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
@@ -76,7 +77,7 @@ describe("spawnSubagent refuses before it starts", () => {
 	afterAll(() => restore());
 
 	const agent = { name: "implement", systemPrompt: "", tools: [], excludeTools: [], allowedSubagents: [] } as any;
-	const pi = (sessionName: string | undefined) => ({ getSessionName: () => sessionName }) as any;
+	const pi = (sessionName: string | undefined) => testPi({ getSessionName: () => sessionName }) as any;
 	const ctx = { sessionManager: { getSessionId: () => SID } } as any;
 	const spawn = (p: any, c: any, woSource: unknown) =>
 		spawnSubagent(p, c, agent, "t", "/", CHILD, "m", null, null, null, "/", null, woSource as any);

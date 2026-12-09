@@ -30,6 +30,7 @@ import { CHECKPOINT_MARKER } from "../extensions/lib/checkpoint-marker.ts";
 import { WAIT_USE_HINT } from "../extensions/lib/waits.ts";
 import { PI_SUBAGENT_META_DIR_ENV } from "../extensions/lib/subagent-state.ts";
 import { childEnv, scrubSubagentEnv, setEnvForRow } from "./helpers/subagent-env.ts";
+import { testPi } from "./helpers/fake-pi.ts";
 
 // ---------------------------------------------------------------------------
 // Stubs
@@ -69,7 +70,7 @@ function makeHarness() {
 	const sent: Sent[] = [];
 	const compactCalls: any[] = [];
 	const notifications: Array<{ message: string; level: string }> = [];
-	const pi: any = {
+	const pi: any = testPi({
 		events: { emit: () => {}, on: () => {} },
 		on: (name: string, fn: (event: any, ctx: any) => unknown) => {
 			const list = handlers.get(name) ?? [];
@@ -78,10 +79,10 @@ function makeHarness() {
 		},
 		registerTool: (def: any) => tools.set(def.name, def),
 		registerCommand: () => {},
-		getSessionName: () => "test-seat", sendUserMessage: (text: string, options?: unknown) => sent.push({ text, options }),
+		sendUserMessage: (text: string, options?: unknown) => sent.push({ text, options }),
 		appendEntry: () => {},
 		ui: { notify: () => {} },
-	};
+	});
 	checkpointFactory(pi);
 
 	const ctxFor = (cwd: string) => ({
@@ -137,7 +138,7 @@ async function runGo(sourceCwd: string): Promise<{ sent: string[]; file: string 
 		switchSession: async (path: string, opts?: { withSession?: (n: any) => Promise<void> }) => {
 			file = path;
 			await opts?.withSession?.({
-				getSessionName: () => "test-seat", sendUserMessage: async (text: string) => {
+				sendUserMessage: async (text: string) => {
 					sentToNewSession.push(text);
 				},
 			});

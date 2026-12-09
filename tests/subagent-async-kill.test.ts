@@ -81,6 +81,7 @@ import extension, {
 } from "../extensions/subagent-async/index.ts";
 import { stillRunning } from "../extensions/subagent-async/sleep-guard.ts";
 import { childEnv } from "./helpers/subagent-env.ts";
+import { testPi } from "./helpers/fake-pi.ts";
 
 // ── Environment helpers ────────────────────────────────────────────────────
 
@@ -234,14 +235,14 @@ function createPiStub() {
 	const sentMessages: string[] = [];
 	const tools = new Map<string, any>();
 	const commands = new Map<string, any>();
-	const pi: any = {
+	const pi: any = testPi({
 		events: { emit: () => {} },
 		registerTool: (def: any) => { tools.set(def.name, def); },
 		registerCommand: (name: string, def: any) => { commands.set(name, def); },
 		on: () => {},
-		getSessionName: () => "test-seat", sendUserMessage: (message: string) => { sentMessages.push(message); },
+		sendUserMessage: (message: string) => { sentMessages.push(message); },
 		ui: { setStatus: () => {}, notify: () => {}, setWidget: () => {} },
-	};
+	});
 	return { pi, tools, commands, sentMessages };
 }
 
@@ -696,7 +697,7 @@ describe("deliverCloseResult (single owner of delivery)", () => {
 		dispatchKillSignals(rs, "kill-tool"); // flags set; kill marker must prepend
 		const sent: string[] = [];
 
-		const path = deliverCloseResult({ getSessionName: () => "test-seat", sendUserMessage: (m: string) => sent.push(m) } as any, rs, 0, "");
+		const path = deliverCloseResult({ sendUserMessage: (m: string) => sent.push(m) } as any, rs, 0, "");
 
 		expect(path).toBe("stop");
 		// Waiter resolved exactly once, with the kill marker prepended above the same text
@@ -716,7 +717,7 @@ describe("deliverCloseResult (single owner of delivery)", () => {
 		// kill-tool via on a recovered (null-proc) session.
 		const rs = stubRunningSubagent(null);
 		dispatchKillSignals(rs, "kill-tool");
-		const path = deliverCloseResult({ getSessionName: () => "test-seat", sendUserMessage: (m: string) => sent.push(m) } as any, rs, 0, "");
+		const path = deliverCloseResult({ sendUserMessage: (m: string) => sent.push(m) } as any, rs, 0, "");
 		expect(path).toBe("deliver");
 		expect(sent.length).toBe(1);
 		expect(sent[0]!.startsWith(KILL_MARKER)).toBe(true);
@@ -725,7 +726,7 @@ describe("deliverCloseResult (single owner of delivery)", () => {
 		const sent2: string[] = [];
 		const rs2 = stubRunningSubagent(null);
 		dispatchKillSignals(rs2, "progress-timeout");
-		const path2 = deliverCloseResult({ getSessionName: () => "test-seat", sendUserMessage: (m: string) => sent2.push(m) } as any, rs2, 0, "");
+		const path2 = deliverCloseResult({ sendUserMessage: (m: string) => sent2.push(m) } as any, rs2, 0, "");
 		expect(path2).toBe("deliver");
 		expect(sent2.length).toBe(1);
 		expect(sent2[0]!.startsWith(PROGRESS_MARKER)).toBe(true);
@@ -735,7 +736,7 @@ describe("deliverCloseResult (single owner of delivery)", () => {
 		const sent3: string[] = [];
 		const rs3 = stubRunningSubagent(null);
 		dispatchKillSignals(rs3, "turn-limit");
-		const path3 = deliverCloseResult({ getSessionName: () => "test-seat", sendUserMessage: (m: string) => sent3.push(m) } as any, rs3, 0, "");
+		const path3 = deliverCloseResult({ sendUserMessage: (m: string) => sent3.push(m) } as any, rs3, 0, "");
 		expect(path3).toBe("deliver");
 		expect(sent3.length).toBe(1);
 		expect(sent3[0]!.startsWith(TURN_LIMIT_MARKER)).toBe(true);
@@ -812,7 +813,7 @@ describe("registered subagent_kill / subagent_stop tools (harness)", () => {
 		expect(res.content[0].text).toContain("stopped");
 		expect(res.content[0].text).toContain("wrapped up early");
 		expect(rs.stoppedExplicitly).toBe(true);
-		// Stop path never delivers via getSessionName: () => "test-seat", sendUserMessage (mutual exclusion).
+		// Stop path never delivers via sendUserMessage (mutual exclusion).
 		expect(piStub.sentMessages.length).toBe(0);
 	});
 

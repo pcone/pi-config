@@ -57,6 +57,7 @@ import {
 } from "../extensions/lib/subagent-state.ts";
 import { scrubSubagentEnv } from "./helpers/subagent-env.ts";
 import { STANDIN_EPILOGUE } from "./helpers/standin-epilogue.ts";
+import { testPi } from "./helpers/fake-pi.ts";
 
 // ── Stubs ──────────────────────────────────────────────────────────────────
 
@@ -66,14 +67,14 @@ const SELF_SESSION = "session-abnormal-stop";
 /** ExtensionAPI stub: captures delivered user messages. */
 function piStub() {
 	const sent: string[] = [];
-	const pi: any = {
+	const pi: any = testPi({
 		events: { emit() {} },
 		registerTool() {},
 		registerCommand() {},
 		on() {},
-		getSessionName: () => "test-seat", sendUserMessage(message: string) { sent.push(message); },
+		sendUserMessage(message: string) { sent.push(message); },
 		ui: { setStatus() {}, notify() {}, setWidget() {}, setEditorComponent() {} },
-	};
+	});
 	return { pi, sent };
 }
 

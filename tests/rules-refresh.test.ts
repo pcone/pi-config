@@ -16,6 +16,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import rulesExtension from "../extensions/rules.ts";
+import { testPi } from "./helpers/fake-pi.ts";
 
 let root = "";
 let notices: string[] = [];
@@ -26,14 +27,14 @@ function createStub(flags: Record<string, unknown> = {}) {
 	const handlers = new Map<string, (event: any, ctx?: any) => any>();
 	const commands = new Map<string, any>();
 	const sent: string[] = [];
-	const pi: any = {
+	const pi: any = testPi({
 		registerFlag: () => {},
 		getFlag: (name: string) => flags[name],
 		on: (name: string, fn: any) => handlers.set(name, fn),
 		registerCommand: (name: string, def: any) => commands.set(name, def),
-		getSessionName: () => "test-seat", sendUserMessage: (text: string) => sent.push(text),
+		sendUserMessage: (text: string) => sent.push(text),
 		events: { emit: (name: string, payload: any) => startedEvents.push({ name, payload }) },
-	};
+	});
 	rulesExtension(pi);
 	return { pi, handlers, commands, sent };
 }

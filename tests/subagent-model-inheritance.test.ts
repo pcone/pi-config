@@ -41,6 +41,7 @@ import subagentFactory, {
 	getPiInvocation,
 } from "../extensions/subagent-async/index.ts";
 import { childEnv, scrubSubagentEnv } from "./helpers/subagent-env.ts";
+import { testPi } from "./helpers/fake-pi.ts";
 
 // What agents/orchestrator.md pins (the seat's own audited level, decision 022).
 const ORCHESTRATOR_SEAT = /^model:\s*(\S+)/m.exec(
@@ -372,14 +373,14 @@ afterAll(() => {
 
 function createPiStub() {
 	const tools = new Map<string, any>();
-	const pi: any = {
+	const pi: any = testPi({
 		events: { emit: () => {} },
 		registerTool: (def: any) => tools.set(def.name, def),
 		registerCommand: () => {},
 		on: () => {},
-		getSessionName: () => "test-seat", sendUserMessage: () => {},
+		sendUserMessage: () => {},
 		ui: { setStatus: () => {}, notify: () => {}, setWidget: () => {} },
-	};
+	});
 	return { pi, tools };
 }
 

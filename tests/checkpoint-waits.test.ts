@@ -73,7 +73,7 @@ async function runFork(h: Harness): Promise<{ sent: string[]; file: string | nul
 		switchSession: async (file: string, opts?: { withSession?: (n: any) => Promise<void> }) => {
 			newSessionFile = file;
 			await opts?.withSession?.({
-				getSessionName: () => "test-seat", sendUserMessage: async (text: string) => {
+				sendUserMessage: async (text: string) => {
 					sentToNewSession.push(text);
 				},
 			});

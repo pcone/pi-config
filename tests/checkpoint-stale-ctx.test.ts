@@ -23,6 +23,7 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import checkpointExtension from "../extensions/checkpoint";
+import { testPi } from "./helpers/fake-pi.ts";
 
 // Generous: each row shells out to git (`captureGitBinding`, 2 s timeout) and
 // writes an archive. A wedge there is bounded by the git timeout, so no separate
@@ -35,7 +36,7 @@ const dirs: string[] = [];
 /** pi dispatches every handler for an event, so accumulate rather than `set`. */
 function handlersFor(event: string): Array<(event: any, ctx: any) => unknown> {
 	const handlers = new Map<string, Array<(event: any, ctx: any) => unknown>>();
-	checkpointExtension({
+	checkpointExtension(testPi({
 		on: (name: string, handler: any) => {
 			const list = handlers.get(name) ?? [];
 			list.push(handler);
@@ -43,8 +44,8 @@ function handlersFor(event: string): Array<(event: any, ctx: any) => unknown> {
 		},
 		registerTool: () => {},
 		registerCommand: () => {},
-		getSessionName: () => "test-seat", sendUserMessage: () => {},
-	} as any);
+		sendUserMessage: () => {},
+	}) as any);
 	return handlers.get(event)!;
 }
 

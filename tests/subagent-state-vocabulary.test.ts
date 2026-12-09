@@ -35,6 +35,7 @@ import {
 } from "../extensions/lib/subagent-state.ts";
 import subagentFactory from "../extensions/subagent-async/index.ts";
 import { childEnv, setEnvForRow } from "./helpers/subagent-env.ts";
+import { testPi } from "./helpers/fake-pi.ts";
 
 const created: string[] = [];
 const dirs: string[] = [];
@@ -169,14 +170,14 @@ describe("readSubagentState — evidence → state", () => {
 
 function createPiStub() {
 	const tools = new Map<string, any>();
-	const pi: any = {
+	const pi: any = testPi({
 		events: { emit: () => {} },
 		registerTool: (def: any) => tools.set(def.name, def),
 		registerCommand: () => {},
 		on: () => {},
-		getSessionName: () => "test-seat", sendUserMessage: () => {},
+		sendUserMessage: () => {},
 		ui: { setStatus: () => {}, notify: () => {}, setWidget: () => {} },
-	};
+	});
 	return { pi, tools };
 }
 
