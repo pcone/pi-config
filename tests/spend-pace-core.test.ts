@@ -4,7 +4,7 @@
  * `bun -e` children, never pi, and work in temp dirs.
  */
 import { afterAll, describe, expect, it } from "bun:test";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -31,6 +31,8 @@ import {
 } from "../extensions/lib/spend-pace/index.ts";
 
 import { childEnv } from "./helpers/subagent-env.ts";
+import { FLEET_COMPACTION_EVENT } from "../extensions/lib/fleet-model.ts";
+import { installRecorder } from "../extensions/lib/spend-recorder.ts";
 
 const LEDGER_MODULE = new URL("../extensions/lib/spend-pace/ledger.ts", import.meta.url).pathname;
 const STATE_MODULE = new URL("../extensions/lib/spend-pace/state.ts", import.meta.url).pathname;
@@ -501,5 +503,63 @@ describe("row 5: day-open", () => {
 			value: onDisk,
 			won: false,
 		});
+	});
+});
+
+describe("row 6: the ledger's rows as written", () => {
+	it("rows() returns sid, cls, kind and model as recorded", () => {
+		const dir = tempDir();
+		const row = { t: DAY0 + 1, sid: "s9", cls: "subagent" as const, model: "deepseek-v4.1-flash", cost: 0.75, kind: "cache_warm" };
+		recordSpend(dir, row);
+		expect(new Ledger(dir).rows(DAY0, DAY0 + DAY_MS)).toEqual([row]);
+	});
+
+	it("every kind the recorder writes has exactly the six fields", () => {
+		const dir = tempDir();
+		const hooks = new Map<string, (...args: any[]) => unknown>();
+		const events = new Map<string, (...args: any[]) => unknown>();
+		const pi = {
+			on: (name: string, fn: (...args: any[]) => unknown) => hooks.set(name, fn),
+			events: { on: (name: string, fn: (...args: any[]) => unknown) => events.set(name, fn) },
+		};
+		const restoreDir = process.env.SPEND_PACE_DIR;
+		process.env.SPEND_PACE_DIR = dir;
+		try {
+			let entries: unknown[] = [];
+			const ctx = {
+				sessionManager: { getSessionId: () => "sess-A", getEntries: () => entries },
+				model: { provider: "opencode-go", id: "deepseek-v4.1-flash" },
+			};
+			installRecorder(pi as any);
+			hooks.get("session_start")!({}, ctx);
+			hooks.get("message_end")!({
+				message: { role: "assistant", provider: "opencode-go", model: "deepseek-v4.1-flash", usage: { cost: { total: 0.1 } } },
+			});
+			events.get(FLEET_COMPACTION_EVENT)!({ sessionId: "sess-A", usage: { cost: { total: 0.2 } } });
+			hooks.get("session_tree")!({ summaryEntry: { usage: { cost: { total: 0.3 } } }, fromExtension: false }, ctx);
+			entries = [
+				{
+					type: "usage",
+					kind: "cache_warm",
+					provider: "opencode-go",
+					model: "deepseek-v4.1-flash",
+					timestamp: new Date(DAY0 + 5).toISOString(),
+					usage: { cost: { total: 0.4 } },
+				},
+			];
+			hooks.get("session_shutdown")!({}, ctx);
+		} finally {
+			if (restoreDir === undefined) delete process.env.SPEND_PACE_DIR;
+			else process.env.SPEND_PACE_DIR = restoreDir;
+		}
+		const rows = readdirSync(join(dir, "ledger"))
+			.flatMap((file) => readFileSync(join(dir, "ledger", file), "utf8").split("\n"))
+			.filter((line) => line.trim() !== "")
+			.map((line) => JSON.parse(line) as Record<string, unknown>);
+		expect(rows.map((r) => r.kind).sort()).toEqual(["branch_summary", "cache_warm", "compaction", "turn"]);
+		for (const r of rows) {
+			expect(Object.keys(r).sort()).toEqual(["cls", "cost", "kind", "model", "sid", "t"]);
+			expect(r.sid).toBe("sess-A");
+		}
 	});
 });
