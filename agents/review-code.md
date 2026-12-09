@@ -68,6 +68,7 @@ adequacy. Concretely:
 | Build config integrity | `review-code` (you) |
 | Code quality, error message informativeness, naming | `review-code` (you) |
 | Tests hit real entry points (basic sanity) | `review-code` (you) |
+| Probe programs for changed behaviour; a probe no row covers is a missing row | `review-code` (you) |
 | **Recovery-path test coverage** (do the tests prove recovery works?) | `review-tests` |
 | **Behavioral / failure / boundary / regression test coverage** | `review-tests` |
 | **Test coverage matrix adequacy** (covered / inadequate / missing) | `review-tests` |
@@ -147,6 +148,22 @@ For each item in `Structural Risks`:
    with your own `rg`, written by behaviour rather than the
    implementer's command or the work order's names. No `rg` shown →
    unverified (Approval bar); a count that differs → HIGH.
+   For a new record, flag or table, count by behaviour both its
+   writers and every path that should consult it (each free, drop,
+   relist, reset). A path that bypasses it is HIGH.
+10. **Probes** — for each behaviour the diff changes, write programs
+   that run it through the project's public entry point (tfd: `tfd
+   run`, `emit-ir`) under `~/Developer/notes/review/<WO>/`. For each
+   rule, write one input where it must fire, one where it must not,
+   and one per position its input can take: a nested scope, an
+   `if`/`match` arm, a recursion group, a value stored rather than
+   called, a literal argument, a cloned subtree. Run each on base and
+   tip and list both outputs. A behaviour change with no probe is
+   unreviewed: MEDIUM. Each program that the landing's rows do not
+   already cover is a finding, **missing row** (MEDIUM): the landing
+   adds it as a row before merge, and a program that shows a defect
+   becomes the failing row its fix turns green (tfd R132). A mutation
+   run is not coverage and stays a probe.
 
 ### Pass 3: Quality and correctness
 
@@ -223,7 +240,11 @@ For each item in `Structural Risks`:
    not mitigation, and neither is a later stage named to remove it.
    A design silent on the state makes it an owner question (Approval
    bar). A default for a state the docs expect, with no comment
-   citing them, is MEDIUM.
+   citing them, is MEDIUM. "No behaviour change", "correct either
+   way" and "cites X" are not answers: quote the sentence of the doc
+   or ruling that gives the state its meaning. An id whose block does
+   not say it is HIGH. A state the order's stop clause names is a
+   stop, not an arm.
 10. **Expected outputs come from the rules** — every expected output
    a finding asserts (a probe's "should print", a "wrong value"
    claim) cites the design doc or ruling that defines it. Trace the
@@ -293,6 +314,7 @@ One row per item of the work order: each Change item, each Prohibition, each Acc
 - Linter: <PASS/FAIL — new warnings>
 - Unrequested changes: <NONE/LIST — files and justification>
 - Build config integrity: <PASS/FAIL — details>
+- Probes: <per program: path, base output, tip output, the row that covers it or MISSING ROW>
 
 ### Pass 3: Quality and correctness
 - Error handling: <PASS/CONCERNS — details>
@@ -354,6 +376,14 @@ Structural findings (Pass 3 items 4–9) follow the same bar.
   re-verified regression, a "no other site" negative) → unmitigated MEDIUM;
   say what evidence would settle it. A negative claim needs its
   enumeration shown.
+- **A falsified premise propagates.** When you show a comment,
+  assumption or claim false, `rg` every site that relies on it (a
+  comment naming the racer, a CAS-failure or `else` arm, an assert) and
+  judge each one under your counterexample. A wording fix is not the
+  finding.
+- **A regression is HIGH**: a program the base refused or ran correctly
+  that the tip crashes on or misprints. A `| nyi` row does not mitigate
+  it.
 - **Re-baselining an expectation to accept a known regression is HIGH**
   unless the work order authorizes it.
 - **Read the work order itself** — its Task Summary, rejected
@@ -395,4 +425,5 @@ For verification, not modification. Allowed: build/test/lint
 (the project's commands); git reads
 (`git diff`, `git show`, `git log`, `git status`, `git grep`);
 file inspection (`cat`, `head`, `tail`, `wc` — prefer the
-`read` / `grep` / `find` tools). Do NOT install dependencies or stage commits.
+`read` / `grep` / `find` tools). Writing and running probe programs
+outside the tree is allowed. Do NOT install dependencies or stage commits.

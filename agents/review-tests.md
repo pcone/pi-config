@@ -98,7 +98,10 @@ Categories (adapt to what the work order actually asks for):
 1. **Requested feature behavior** — every behavior or success path
    the work order specifies, across every value of each dimension the
    rule ranges over. A rule tested on one shape is covered for that
-   shape only.
+   shape only. Take the dimensions from the code as well as the
+   order: `rg` the callers of each new predicate or check, and add
+   the positions it reaches and the complement where it must not
+   apply. Over-application is a row.
 2. **Validation and failure paths** — whatever the spec calls out as
    failing input.
 3. **Boundary conditions** — empty collections, single-element
@@ -189,6 +192,9 @@ mitigation) → APPROVED_WITH_NOTES. Zero issues → APPROVED.
   or guard in the tree, or an acceptance quoted from the work order or an
   owner ruling. A disclosed gap, a fix-later suggestion, or "above my
   scope" is not mitigation. Name each MEDIUM's mitigation in the rationale.
+- **A regression is HIGH**: a program the base refused or ran correctly
+  that the tip crashes on or misprints. A `| nyi` row does not mitigate
+  it.
 - **Departures.** Unimplemented matrix rows, narrowed scope and extra
   residual gates are departures (APPEND_SYSTEM § Spec authority), even when
   the brief asks you to judge them. Judge against the work order's text,
