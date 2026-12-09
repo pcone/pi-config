@@ -7,7 +7,7 @@ import { afterAll, describe, expect, it } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { leanOf, type LeanInputs, paceDayStart, type PiInput, runCli, writeAnchor } from "../extensions/lib/spend-pace/index.ts";
+import { claudeSide, leanOf, type LeanInputs, opusAllowedOf, paceDayStart, type PiInput, runCli, writeAnchor } from "../extensions/lib/spend-pace/index.ts";
 import { childEnv } from "./helpers/subagent-env.ts";
 
 const roots: string[] = [];
@@ -194,6 +194,21 @@ describe("leanOf: one row per branch and the Opus rule", () => {
 			"Claude under pi's pace by more than 0.15; pi 100% of today's allowance used at 50% of the day (ratio 2.00); Claude 7d 20% used at 50% of the week (ratio 0.40)",
 		);
 	});
+});
+
+describe("opusAllowedOf agrees with leanOf on a grid", () => {
+	for (const used of [25, 49.5, 50, 75]) {
+		for (const fiveHour of [undefined, 79, 80]) {
+			it(`week ratio ${used / 50}, 5-hour ${fiveHour ?? "absent"}`, () => {
+				const reading = claude(used, 0.5, {
+					five_hour: fiveHour === undefined ? undefined : { used_percentage: fiveHour, resets_at: NOW / 1000 + 3600 },
+				});
+				const side = claudeSide(reading, NOW);
+				if (!side.usable) throw new Error(side.why);
+				expect(opusAllowedOf(side)).toBe(leanOf({ pi: pi(4, 4), claude: reading }, NOW).opusAllowed);
+			});
+		}
+	}
 });
 
 describe("the lean's day runs from the renewal's time of day", () => {

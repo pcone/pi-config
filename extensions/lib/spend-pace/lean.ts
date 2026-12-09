@@ -67,11 +67,13 @@ export function piInputOf(pace: Pace): PiInput {
 const fmt = (x: number) => (Number.isFinite(x) ? x.toFixed(2) : "∞");
 
 /** A window whose reset has passed holds the previous window's reading, so it is no reading. */
-type ClaudeSide =
+export type ClaudeSide =
 	| { usable: false; why: string }
-	| { usable: true; ratio: number; fiveHour?: number; text: string };
+	| { usable: true; ratio: number; weekLeftPct: number; fiveHour?: number; text: string };
 
-function claudeSide(reading: ClaudeReading | null, now: number): ClaudeSide {
+type UsableSide = Extract<ClaudeSide, { usable: true }>;
+
+export function claudeSide(reading: ClaudeReading | null, now: number): ClaudeSide {
 	if (!reading) return { usable: false, why: "no Claude reading" };
 	const age = now - reading.at;
 	if (age > LEAN_READING_MAX_AGE_MS) {
@@ -86,7 +88,17 @@ function claudeSide(reading: ClaudeReading | null, now: number): ClaudeSide {
 	const five = reading.five_hour;
 	const fiveHour = five && five.resets_at * 1000 > now ? five.used_percentage : undefined;
 	const text = `Claude 7d ${week.used_percentage}% used at ${Math.round(weekElapsed * 100)}% of the week (ratio ${fmt(ratio)})`;
-	return { usable: true, ratio, fiveHour, text };
+	return { usable: true, ratio, weekLeftPct: 100 - week.used_percentage, fiveHour, text };
+}
+
+/** Claude's 5-hour use is at or over the stop: seats start no new Claude workers. */
+export function fiveHourHot(side: UsableSide): boolean {
+	return side.fiveHour !== undefined && side.fiveHour >= LEAN_FIVE_HOUR_STOP;
+}
+
+/** Opus is allowed iff Claude's weekly ratio is under 1 and the 5-hour use is under the stop. */
+export function opusAllowedOf(side: UsableSide): boolean {
+	return side.ratio < 1 && !fiveHourHot(side);
 }
 
 /** The pi side's ratio: share of today's allowance used over share of the pace day gone. An allowance of 0 leaves pi no headroom: an infinite ratio. */
@@ -108,8 +120,8 @@ function piRatio(pi: { allowance: number; todayUse: number; dayStart: number }, 
 export function leanOf(inputs: LeanInputs, now: number): LeanVerdict {
 	const claude = claudeSide(inputs.claude, now);
 	if (!claude.usable) return { lean: "even", opusAllowed: false, claudeWorkers: true, why: claude.why };
-	const hot = claude.fiveHour !== undefined && claude.fiveHour >= LEAN_FIVE_HOUR_STOP;
-	const opusAllowed = claude.ratio < 1 && !hot;
+	const hot = fiveHourHot(claude);
+	const opusAllowed = opusAllowedOf(claude);
 	const claudeWorkers = !hot;
 	const { pi } = inputs;
 	if (!pi.armed) return { lean: "even", opusAllowed, claudeWorkers, why: `pi pace unarmed (${pi.why}); ${claude.text}` };
