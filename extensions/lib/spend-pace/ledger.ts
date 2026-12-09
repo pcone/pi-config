@@ -7,7 +7,7 @@
  * The reader consumes through the last newline it has seen, so a row still
  * being written waits in the file until its newline arrives.
  */
-import { closeSync, mkdirSync, openSync, readSync, statSync, writeSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readdirSync, readSync, statSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import type { ClassName } from "./config.ts";
 import { DAY_MS, utcDay, utcDayStart } from "./pace.ts";
@@ -23,6 +23,7 @@ export interface SpendRow {
 
 const MAX_ROW_BYTES = 4096;
 const NEWLINE = 0x0a;
+const DAY_FILE = /^(\d{4}-\d{2}-\d{2})\.jsonl$/;
 
 function segmentPath(dir: string, day: string): string {
 	return join(dir, "ledger", `${day}.jsonl`);
@@ -89,6 +90,29 @@ export class Ledger {
 		for (const r of this.rows(from, to)) total += r.cost;
 		return total;
 	};
+
+	/**
+	 * UTC midnight of the oldest day segment, or null for an empty ledger. The sweep
+	 * (bin/scratch-sweep) removes segments past 90 days, so this moves forward.
+	 */
+	firstDay(): number | null {
+		let names: string[];
+		try {
+			names = readdirSync(join(this.#dir, "ledger"));
+		} catch (err) {
+			if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+			throw err;
+		}
+		const days = names.flatMap((name) => {
+			const m = DAY_FILE.exec(name);
+			return m ? [m[1]!] : [];
+		});
+		if (days.length === 0) return null;
+		const first = days.sort()[0]!;
+		const t = Date.parse(`${first}T00:00:00Z`);
+		if (!Number.isFinite(t)) throw new Error(`spend pace: ledger day file ${first}.jsonl is not a date`);
+		return t;
+	}
 
 	#segment(file: string): Segment {
 		let seg = this.#segments.get(file);

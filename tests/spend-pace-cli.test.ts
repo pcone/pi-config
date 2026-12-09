@@ -12,6 +12,7 @@ import {
 	gateFor,
 	parseDuration,
 	readLift,
+	recordSpend,
 	runCli,
 	storedAnchor,
 	touchEpisode,
@@ -149,6 +150,8 @@ describe("S4 status", () => {
 	it("an armed pace prints the anchor, windows, day, each class's limits, the lift and the implied rates", () => {
 		const dir = tempDir();
 		seed(dir, 52);
+		// The implied rates print only with a ledger day on disk (status reads firstDay()).
+		recordSpend(dir, { t: NOW, sid: "s", cls: "seat", model: "m", cost: 1, kind: "turn" });
 		const r = run(dir, ["status"], NOW + 30_000);
 		expect(r.code).toBe(0);
 		const keys = r.out.map((l) => l.split(":")[0]);
@@ -168,6 +171,7 @@ describe("S4 status", () => {
 			"episode",
 			"implied monthly",
 			"implied rolling",
+			"implied skipped",
 		]);
 		expect(r.out[0]).toContain("30s ago");
 		expect(r.out.find((l) => l.startsWith("day:"))).toBe("day: opened at 52%, 0% used today of 4.00% allowed");
@@ -206,6 +210,12 @@ describe("S4 status", () => {
 	it("with no anchor it says nothing is held and why", () => {
 		const r = run(tempDir(), ["status"]);
 		expect(r.out).toContain("armed: no (never fetched); nothing is held");
+	});
+
+	it("an empty ledger prints implied: no ledger rows and no per-window rates", () => {
+		const r = run(tempDir(), ["status"]);
+		expect(r.out).toContain("implied: no ledger rows");
+		expect(r.out.some((l) => l.startsWith("implied monthly") || l.startsWith("implied rolling"))).toBe(false);
 	});
 
 	it("shows the Claude limits reading the statusline wrote, with each window", () => {
