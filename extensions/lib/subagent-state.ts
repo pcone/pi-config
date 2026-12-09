@@ -16,6 +16,7 @@ import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { absoluteEnvPath } from "./env-path.ts";
+import type { Wait } from "./waits.ts";
 
 /** A log silent for this long is no longer evidence of a live child. Same
  *  window as subagent-async's stalled-turn watchdog. */
@@ -690,6 +691,19 @@ export function listInFlightSubagents(
 		});
 	}
 	return out;
+}
+
+/** The running children of `sessionId` as derived waits (the `subagent-async` wait source). */
+export function inFlightWaits(sessionId: string | undefined): Wait[] {
+	return listInFlightSubagents({ selfSessionId: sessionId })
+		.filter((child) => child.state === "running")
+		.map((child) => ({
+			id: `subagent:${child.sid}`,
+			kind: "subagent" as const,
+			reason: `${child.agentName ?? "subagent"} ${child.sid.slice(-8)} is still running`,
+			since: child.startedAt,
+			source: "derived" as const,
+		}));
 }
 
 // ── Turn cap and stall tripwire (decision 046) ─────────────────────────────
