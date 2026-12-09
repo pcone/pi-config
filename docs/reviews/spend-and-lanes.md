@@ -17,10 +17,10 @@ Owner questions from `work-orders/WO-spend-why.md`, `work-orders/WO-idle-lanes.m
 | SL7 | — | What should the 30% floor for starting a Fable sweep be measured against: quota left in the week, or time left in the week? (recommended: quota left) | answered | not-started | 2026-12-09 | — | — | — |
 | SL8 | later | Should the owner's Claude instructions drop the bullet that tells a seat to suggest the Fable sweep, now that the due line starts it? (recommended: remove the bullet) | open | not-started | — | — | vps-setup | — |
 | SL9 | — | Should idle-lanes stage 0 add one import line to the checkpoint extension, taking it from 1251 to 1252 lines, although that file is on the refactor-needed register? (recommended: accept the one import line) | answered | not-started | 2026-12-09 | — | — | — |
-| SL10 | blocking | How does the headless spend recorder avoid recording a turn twice when a process loads both spend extensions? (recommended: never load both; the headless one refuses to start beside the full one) | open | not-started | — | — | vps-setup | — |
+| SL10 | — | How does the headless spend recorder avoid recording a turn twice when a process loads both spend extensions? (recommended: never load both; the headless one refuses to start beside the full one) | answered | not-started | 2026-12-10 | — | vps-setup | — |
 | SL11 | soon | When the Claude rate-limits file exists but does not parse, should the lean and the sweep line show the error, or read it as no reading? (recommended: show the error) | open | not-started | — | — | vps-setup | — |
 | SL12 | soon | When a held class is held again within 15 s of its "no longer held" line, should it post a new start and end line, or stay silent inside the same episode? (recommended: a new pair per held run) | open | not-started | — | — | vps-setup | — |
-| SL13 | blocking | After a lane seat switches session, should chatd also count the subagents the seat's own process owns, so one started before the switch is not missed? (recommended: match the seat, adopting by its pid) | open | not-started | — | — | vps-setup | — |
+| SL13 | — | After a lane seat switches session, should chatd also count the subagents the seat's own process owns, so one started before the switch is not missed? (recommended: match the seat, adopting by its pid) | answered | not-started | 2026-12-10 | — | vps-setup | — |
 | sweep-floor-review | later | After the first Fable sweep, should the 30% quota-left floor for starting it (SL7, `settings/012`) stay, move or go? | deferred | not-started | — | The first sweep has logged its start and end 7-day use (tfd `docs/fable-sweeps.md`, stage 0 of `agent-chat:work-orders/WO-sweep-due.md`) | vps-setup | — |
 
 ## SL1
@@ -341,6 +341,8 @@ Not asking: what the headless recorder records (stage 2's rows, unchanged).
 
 **Confidence** high on the premise (loader read and probe run); medium that no shared key exists.
 
+**Ruled 2026-12-10 (owner):** "Agree" (`#owner-asks`, `$jJuUT-SdpxJdbJtWYFVlVxuEo40rF1CTWfEeMOrmAko` relaying his reply in thread `$y16-mW5ePYOnAbs5eQnp3yuPcZHj7UEButPmYVd1fss`), to the recommended option: never load both. The headless extension throws at load beside the full one; the `WeakMap` goes.
+
 ## SL11
 
 **Question** When `~/.claude/rate-limits.json` exists but is not JSON, or has no numeric `at`, what should its readers say?
@@ -425,6 +427,8 @@ Not asking: how long a lane may sit idle (SL3) or which waits stop a lane (SL5).
 **Reversibility** two-way — the reader's adoption rule and its rows.
 
 **Confidence** medium; the case is reasoned from the code and pinned by the KNOWN GAP row, not seen live.
+
+**Ruled 2026-12-10 (owner):** "Agree" (`#owner-asks`, `$CpzSfB8TZFp9nP0lStTgOLK6sYQ4Uc8e0m2hMTSPpQ4` relaying his reply in thread `$rxfADzE929Pd6GbstcyEtaup9BGH6W5C4Z77veKzAFI`), to the recommended option: match the seat. chatd also adopts children whose `ownerPid` is the seat's pi process id; the KNOWN GAP row flips.
 
 ## sweep-floor-review
 
