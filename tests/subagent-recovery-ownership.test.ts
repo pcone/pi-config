@@ -466,6 +466,31 @@ describe("recoverOrphanedSubagents (decision 027)", () => {
 		expect(_testRunning.size).toBe(0);
 	});
 
+	it("refuses an orphan with a corrupt work order and recovers the one after it", () => {
+		const dir = mkdtempSync(path.join(tmpdir(), "pi-recovery-"));
+		tempDirs.push(dir);
+		const owner = { ownerPid: SELF_PID, ownerStartToken: "self" };
+		// Discovery sorts by mtime, newest first: the valid session is backdated so the corrupt one is reached first.
+		writeTriplet(dir, "subagent-valid-wo", { agentName: "scout-code", task: "t", workOrder: "WO-x", ...owner });
+		const old = new Date(Date.now() - 120_000);
+		for (const f of ["sock", "meta.json"]) utimesSync(path.join(dir, `pi-subagent-subagent-valid-wo.${f}`), old, old);
+		writeTriplet(dir, "subagent-corrupt-wo", { agentName: "scout-code", task: "t", workOrder: 5, ...owner });
+
+		const sockets: FakeSocket[] = [];
+		const connectPaths: string[] = [];
+		recoverOrphanedSubagents(makePi().pi as any, makeCtx(), {
+			dir,
+			selfPid: SELF_PID,
+			selfSessionId: SELF_SESSION,
+			probe: probeFrom(new Map([[SELF_PID, "self"]])),
+			connect: (p) => { connectPaths.push(p); const s = makeFakeSocket(); sockets.push(s); return s as any; },
+		});
+
+		expect(connectPaths).toEqual([path.join(dir, "pi-subagent-subagent-valid-wo.sock")]);
+		expect(_testRunning.has("subagent-valid-wo")).toBe(true);
+		expect(_testRunning.has("subagent-corrupt-wo")).toBe(false);
+	});
+
 	it("skips a legacy meta (no owner field) without opening a connection", () => {
 		const dir = mkdtempSync(path.join(tmpdir(), "pi-recovery-"));
 		tempDirs.push(dir);
