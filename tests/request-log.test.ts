@@ -233,6 +233,26 @@ describe("requestLogDir — the PI_REQUEST_LOG_DIR rule", () => {
 			expect(requestLogDir()).toBe(join(homedir(), ".cache", "pi-requests"));
 			process.env.PI_REQUEST_LOG_DIR = "/tmp/x";
 			expect(requestLogDir()).toBe("/tmp/x");
+			process.env.PI_REQUEST_LOG_DIR = " /tmp/x ";
+			expect(requestLogDir()).toBe(" /tmp/x ");
+		} finally {
+			restore();
+		}
+	});
+
+	it("a blank override is reported once and the request still succeeds", async () => {
+		const restore = setEnvForRow("PI_REQUEST_LOG_DIR", "");
+		try {
+			ext = loadExtension(up.host, notices);
+			for (let i = 0; i < 2; i++) {
+				const res = await fetch(up.url("/ok"));
+				expect(Buffer.compare(Buffer.from(await res.arrayBuffer()), Buffer.from(BODY))).toBe(0);
+			}
+			await Bun.sleep(30);
+			expect(notices).toHaveLength(1);
+			expect(notices[0]).toMatchObject({ level: "error" });
+			expect(notices[0]?.text).toStartWith("request log: ");
+			expect(notices[0]?.text).toContain("PI_REQUEST_LOG_DIR is set but empty");
 		} finally {
 			restore();
 		}

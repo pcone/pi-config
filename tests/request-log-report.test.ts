@@ -78,6 +78,17 @@ describe("request-log report", () => {
 		expect(r.stdout).toContain("quota B in flight 3, starts 1s 3 60s 4, GoUsageLimitError: Monthly usage limit reached");
 	}, 20_000);
 
+	it("--dir wins over a blank override, which alone is an error naming the variable", () => {
+		const dir = tmp();
+		writeFixture(dir);
+		const withFlag = spawnSync(BIN, ["--dir", dir], { encoding: "utf-8", env: childEnv({ PI_REQUEST_LOG_DIR: "" }) });
+		expect(withFlag.status).toBe(0);
+		expect(withFlag.stdout).toContain(`host ${HOST}: 7 requests`);
+		const withoutFlag = spawnSync(BIN, [], { encoding: "utf-8", env: childEnv({ PI_REQUEST_LOG_DIR: "" }) });
+		expect(withoutFlag.status).not.toBe(0);
+		expect(withoutFlag.stderr).toContain("PI_REQUEST_LOG_DIR is set but empty");
+	}, 20_000);
+
 	it("fails on a line that is not JSON", () => {
 		const dir = tmp();
 		writeFileSync(join(dir, "2026-12-06.jsonl"), "{oops\n");

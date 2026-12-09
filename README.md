@@ -105,7 +105,7 @@ On Linux, `bin/heavy` runs its command in `heavy.slice` (`systemd-run --user --s
 | `$PI_REQUEST_LOG_DIR`, default `~/.cache/pi-requests` | `*.jsonl` files | 14 days | its mtime |
 | `$SPEND_PACE_DIR`'s `ledger/`, default `~/.cache/spend-pace/ledger` | `*.jsonl` day files | 90 days | its mtime |
 
-A target override (`$SWEEP_CARGO_TARGET`, `$PI_REQUEST_LOG_DIR`) set to empty or whitespace is an error naming it, and the sweep exits non-zero. Unset takes the table's default.
+A target override (`$SWEEP_CARGO_TARGET`, `$PI_REQUEST_LOG_DIR`, `$SPEND_PACE_DIR`) set to empty or whitespace is an error naming it, and the sweep exits non-zero. Unset takes the table's default.
 
 A missing target dir prints one line and is skipped. A child that a running build removes during the age walk is not counted.
 
