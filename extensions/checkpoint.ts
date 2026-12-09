@@ -54,6 +54,7 @@ import { briefSection, failSubagentCompaction, firstUserText, isSubagent } from 
 import { listInFlightSubagents, type InFlightSubagent } from "./lib/subagent-state.ts";
 import {
 	WAIT_ENTRY_TYPE,
+	WAIT_USE_HINT,
 	describePending,
 	pendingWaits,
 	registerWaitSurface,
@@ -900,7 +901,7 @@ export default function (pi: ExtensionAPI, options: CheckpointOptions = {}) {
 				Type.String({
 					description:
 						"What comes next. Used as the kickoff prompt when the checkpoint continues. Defaults to 'Continue work'. " +
-						"A wait you are holding for is carried into that prompt; record it with `wait_for` when nothing else can see it.",
+						WAIT_USE_HINT,
 				}),
 			),
 			continue: Type.Optional(
@@ -1021,7 +1022,7 @@ export default function (pi: ExtensionAPI, options: CheckpointOptions = {}) {
 				Type.String({
 					description:
 						"What comes next. Used as the kickoff prompt when the checkpoint continues. Default: 'Continue work'. " +
-						"A wait you are holding for is carried into that prompt; record it with `wait_for` when nothing else can see it.",
+						WAIT_USE_HINT,
 				}),
 			),
 			continue: Type.Optional(

@@ -76,12 +76,15 @@ export async function awaitAdmission(args: {
 const hhmm = (ms: number) => `${new Date(ms).toISOString().slice(11, 16)} UTC`;
 
 /** What is over its limit, and when the limit stops holding: a window's reset, or the next UTC day. */
-function reason(t: HoldTick): { what: string; resumes: string } {
-	const { state, anchor } = t.pace;
-	const limit = limitsFor(t.cls, state.allowance);
-	switch (t.why) {
+export function holdReason(
+	cls: ClassName,
+	gate: Pick<Extract<Gate, { held: true }>, "why" | "pace">,
+): { what: string; resumes: string } {
+	const { state, anchor } = gate.pace;
+	const limit = limitsFor(cls, state.allowance);
+	switch (gate.why) {
 		case "day":
-			return { what: `day ${state.todayUse}% (whole steps) of ${limit.day.toFixed(1)}%`, resumes: hhmm(t.pace.dayStart + DAY_MS) };
+			return { what: `day ${state.todayUse}% (whole steps) of ${limit.day.toFixed(1)}%`, resumes: hhmm(gate.pace.dayStart + DAY_MS) };
 		case "rolling":
 			return { what: `5h ${state.usedRolling}% of ${limit.rolling}%`, resumes: hhmm(windowResetsAt("rolling", anchor)) };
 		case "weekly":
@@ -97,14 +100,14 @@ const liftCommand = (bin: string) => `${bin} lift 6h --owner-event <the owner's 
  * child's heartbeat, on HOLD_STATUS_KEY.
  */
 export function holdText(t: HoldTick, bin: string): string {
-	const r = reason(t);
+	const r = holdReason(t.cls, t);
 	const waited = Math.round((t.now - t.since) / 1000);
 	return `held (${t.cls}): ${r.what} · resumes ~${r.resumes} · ${waited}s · the owner replies "lift 6h" to the #peers notice; a session then runs: ${liftCommand(bin)}`;
 }
 
 /** The one line a hold episode posts. The command is the lift's only door (owner O4). */
 export function holdNotice(t: HoldTick, bin: string): string {
-	const r = reason(t);
+	const r = holdReason(t.cls, t);
 	return (
 		`spend pace: ${t.cls} requests are held (${r.what}), resuming ~${r.resumes}. ` +
 		`Owner: reply "lift 6h" to lift. A session that hears it runs ${liftCommand(bin)}.`

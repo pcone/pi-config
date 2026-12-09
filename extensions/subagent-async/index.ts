@@ -50,8 +50,8 @@ import {
 	gatherSubagentDiskFacts,
 	hasTerminalFooter,
 	isKnownStopReason,
+	inFlightWaits,
 	isOwnerAlive,
-	listInFlightSubagents,
 	idMatchesQuery,
 	listSubagentMetas,
 	normalizeIdQuery,
@@ -1114,16 +1114,7 @@ export default function (pi: ExtensionAPI) {
 	// the checkpoint already names, and acting on it is work, not waiting.
 	registerWaitSource({
 		id: "subagent-async",
-		collect: ({ sessionId }) =>
-			listInFlightSubagents({ selfSessionId: sessionId })
-				.filter((child) => child.state === "running")
-				.map((child) => ({
-					id: `subagent:${child.sid}`,
-					kind: "subagent" as const,
-					reason: `${child.agentName ?? "subagent"} ${child.sid.slice(-8)} is still running`,
-					since: child.startedAt,
-					source: "derived" as const,
-				})),
+		collect: ({ sessionId }) => inFlightWaits(sessionId),
 	});
 
 	// ── Session lifecycle ──────────────────────────────────────────────

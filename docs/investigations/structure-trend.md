@@ -25,6 +25,21 @@ refactor lands.
 | `resolveSubagentMeta`'s meta glob | — (residue of WO-2026-083, not a strike) | **closed 2026-11-06** — `rg -n 'endsWith("\.meta\.json")' extensions/subagent-async/index.ts` → 0; the resolver filters `listSubagentMetas` in `lib/subagent-state.ts`, and `test-resume.cjs` requires it instead of mirroring it (`rg -n 'function resolveSubagentMeta' extensions/subagent-async/test-resume.cjs` → 0) | — |
 | pre-refactor quota entry points (`renderQuotaSegment`, `renderGoUsageSegment`) | — (observation; no landing was flagged for it) | **closed 2026-11-07 by WO-2026-089** — both deleted; `rg -n 'renderQuotaSegment|renderGoUsageSegment' --glob '!*.md' extensions/` → 0. The three rendering files reach the one renderer through `tests/helpers/quota-render.ts` (one shared adapter, 82 lines), which assembles the snapshot the private `snapshotFor` used to build from `descriptor.fromQuotaData` / `goParts`; `goParts` is the one internal export added, marked `@for-testing` and still called by `goDescriptor.parse`. `fromQuotaData` stays: descriptor metadata the adapter reads. No golden moved — every `expected:` string in the four files is byte-identical | — |
 
+## 2026-12-09 — chunk: WO-idle-lanes stage 0 (preparatory refactor)
+
+**growth.** `extensions/checkpoint.ts` 1251 → **1252** (+1: the `WAIT_USE_HINT` import). This is the
+one line the owner accepted over the `REFACTOR FIRST` refusal (SL9, `3ed4171`); the register row
+carries it. The two copied sentences (`:904`, `:1025`) become the constant, a net of 0.
+`extensions/subagent-async/index.ts` 2 insertions, 11 deletions: the inline `collect` moves to
+`inFlightWaits` (`extensions/lib/subagent-state.ts`, +14). `extensions/lib/spend-pace/hold.ts`
++10/−7: `reason(t)` becomes `holdReason(cls, gate)`. No candidate extraction.
+
+**unification.** One home for each shared text or rule: `rg -n 'WAIT_USE_HINT' extensions` → 4 lines
+(`waits.ts:38`, the import, two uses); `rg -n 'holdReason\(' extensions/lib/spend-pace/hold.ts` → 3
+(definition and the two notice builders); `rg -n 'agentName \?\? "subagent"' extensions` → 1 (`subagent-state.ts:703`,
+the running-child reason). The `Wait` constructions are unchanged: `rg -n 'source: "(manual|derived)"( as const)?,'
+extensions ~/Developer/agent-chat/extensions` → 3 (`waits.ts`, `subagent-state.ts`, agent-chat `chat/index.ts`).
+
 ## 2026-11-08 — chunk: WO-2026-096 route 1 scans every profile-level dep-info location
 
 **growth.** `extensions/lib/build-output-reaper.ts` 743 → **783** (the widen) → **800** (round 2:

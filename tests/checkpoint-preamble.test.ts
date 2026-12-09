@@ -27,6 +27,7 @@ import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import checkpointFactory from "../extensions/checkpoint.ts";
 import { takePendingGo } from "../extensions/go.ts";
 import { CHECKPOINT_MARKER } from "../extensions/lib/checkpoint-marker.ts";
+import { WAIT_USE_HINT } from "../extensions/lib/waits.ts";
 import { PI_SUBAGENT_META_DIR_ENV } from "../extensions/lib/subagent-state.ts";
 import { childEnv, scrubSubagentEnv, setEnvForRow } from "./helpers/subagent-env.ts";
 
@@ -602,4 +603,14 @@ describe("checkpoint preamble: characterized before the extraction", () => {
 		expect(takePendingGo()).toBeNull();
 		expect(h.notifications).toEqual([]);
 	}, 30_000);
+});
+
+describe("checkpoint tool descriptions: the wait sentence", () => {
+	it("W1: checkpoint and checkpoint_fork both describe nextSteps with WAIT_USE_HINT", () => {
+		const h = makeHarness();
+		for (const name of ["checkpoint", "checkpoint_fork"]) {
+			const nextSteps = h.tools.get(name).parameters.properties.nextSteps;
+			expect(nextSteps.description).toContain(WAIT_USE_HINT);
+		}
+	});
 });

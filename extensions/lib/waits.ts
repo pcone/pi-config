@@ -34,6 +34,10 @@ export const WAIT_KINDS: readonly WaitKind[] = ["owner", "peer", "restart", "sub
 /** The `customType` of the snapshot entry and of the injected kickoff message. */
 export const WAIT_ENTRY_TYPE = "checkpoint-wait";
 
+/** The `nextSteps` description sentence both checkpoint tools share. */
+export const WAIT_USE_HINT =
+	"A wait you are holding for is carried into that prompt; record it with `wait_for` when nothing else can see it.";
+
 /**
  * A pending wait. `manual` waits are persisted and cleared only through
  * `wait_for({ clear: true })`; `derived` ones are computed from their source
