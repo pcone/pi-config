@@ -10,6 +10,7 @@ import contextlib
 import fcntl
 import json
 import os
+import secrets
 import shlex
 import shutil
 import sys
@@ -70,6 +71,45 @@ def _info_path(i):
     return os.path.join(_slot_dir(), f"slot-{i}.info")
 
 
+def _usage_path():
+    return os.path.join(_slot_dir(), "usage.jsonl")
+
+
+CGROUP_ROOT = "/sys/fs/cgroup"
+
+
+def _job_cgroup(read=None):
+    """This job's cgroup directory: the heavy.slice scope it runs in, or None where there is no cgroup file.
+
+    The scope holds the job's every descendant, reaped or not (WO-heavy-usage-log § The job's cgroup).
+    """
+    text = (read or read_cgroup)()
+    if text is None:
+        return None
+    if not in_slice(text):
+        raise RuntimeError(f"heavy: a slot holder must run in {SLICE}; this process's cgroup is {text.strip()!r}")
+    for line in text.splitlines():
+        if line.startswith("0::"):
+            return CGROUP_ROOT + line[3:]
+    raise RuntimeError(f"heavy: no cgroup v2 entry in {text.strip()!r}")
+
+
+def _cpu(cgroup):
+    """User and system CPU seconds the cgroup has used, or (None, None) with no cgroup."""
+    if cgroup is None:
+        return None, None
+    with open(os.path.join(cgroup, "cpu.stat")) as f:
+        stat = dict(line.split() for line in f)
+    return int(stat["user_usec"]) / 1e6, int(stat["system_usec"]) / 1e6
+
+
+def _mem_peak(cgroup):
+    if cgroup is None:
+        return None
+    with open(os.path.join(cgroup, "memory.peak")) as f:
+        return int(f.read())
+
+
 def _acquire(slots, command, report_every):
     """Return (index, lock fd) for the first free slot, waiting and reporting until one is free."""
     last_report = None
@@ -96,30 +136,55 @@ def slot(command, *, report_every=60):
     `command` is the argv list recorded in the holder's info file. When
     HEAVY_SLOT_HELD is already set, the caller holds a slot: yield None and
     take none. Child processes started inside the block inherit HEAVY_SLOT_HELD.
+    On exit a slot holder appends one usage line; a nested call writes none.
     """
     if ENV_HELD in os.environ:
         yield None
         return
+    start = time.time()
     os.makedirs(_slot_dir(), exist_ok=True)
-    i, fd = _acquire(_slot_count(), command, report_every)
+    slots = _slot_count()
+    cgroup = _job_cgroup()  # refuses before waiting
+    i, fd = _acquire(slots, command, report_every)
+    acquired = time.time()
+    load1 = os.getloadavg()[0]
+    user0, sys0 = _cpu(cgroup)
+    pid = os.getpid()
+    cwd = os.getcwd()
     info = _info_path(i)
+    outcome = "raised"
     try:
         with open(info, "w") as f:
-            json.dump(
-                {
-                    "pid": os.getpid(),
-                    "command": list(command),
-                    "start": time.time(),
-                    "cwd": os.getcwd(),
-                },
-                f,
-            )
+            json.dump({"pid": pid, "command": list(command), "start": acquired, "cwd": cwd}, f)
         os.environ[ENV_HELD] = str(i)
         try:
             yield i
+            outcome = "ok"
         finally:
             del os.environ[ENV_HELD]
             os.unlink(info)
+            user1, sys1 = _cpu(cgroup)
+            line = {
+                "start": start,
+                "waited_s": acquired - start,
+                "held_s": time.time() - acquired,
+                "user_s": None if cgroup is None else user1 - user0,
+                "sys_s": None if cgroup is None else sys1 - sys0,
+                "mem_peak_bytes": _mem_peak(cgroup),
+                "slots": slots,
+                "slot": i,
+                "load1": load1,
+                "pid": pid,
+                "cwd": cwd,
+                "command": list(command),
+                "outcome": outcome,
+            }
+            # No except: an unlogged run must fail, not pass silently.
+            usage = os.open(_usage_path(), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+            try:
+                os.write(usage, (json.dumps(line) + "\n").encode())
+            finally:
+                os.close(usage)
     finally:
         os.close(fd)
 
@@ -167,7 +232,10 @@ def slice_argv(cmd, read=read_cgroup, which=shutil.which):
         return list(cmd)
     if which("systemd-run") is None:
         raise RuntimeError(NO_SYSTEMD_RUN)
-    return ["systemd-run", "--user", "--scope", "--quiet", f"--slice={SLICE}", "--", *cmd]
+    # A named unit: systemd names an unnamed scope after the pid, so a process that is already a
+    # scope's main pid (bin/heavy re-execing itself) would collide with its own scope.
+    unit = f"heavy-{os.getpid()}-{secrets.token_hex(4)}"
+    return ["systemd-run", "--user", "--scope", "--quiet", f"--unit={unit}", f"--slice={SLICE}", "--", *cmd]
 
 
 def enter_slice(argv, read=read_cgroup, which=shutil.which):

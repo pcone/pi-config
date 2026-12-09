@@ -97,7 +97,10 @@ describe("heavy_slot.slice_argv", () => {
 	it("wraps the command in a heavy.slice scope outside the slice", () => {
 		const r = py(`print(json.dumps(h.slice_argv(["echo", "x"], read=lambda: ${JSON.stringify(OUTSIDE)}, which=lambda n: "/usr/bin/systemd-run")))`);
 		expect(r.status).toBe(0);
-		expect(JSON.parse(r.stdout)).toEqual(["systemd-run", "--user", "--scope", "--quiet", "--slice=heavy.slice", "--", "echo", "x"]);
+		const argv = JSON.parse(r.stdout) as string[];
+		// A named unit, unique per call: an unnamed scope is named after the pid and collides when bin/heavy re-execs itself.
+		expect(argv[4]).toMatch(/^--unit=heavy-\d+-[0-9a-f]{8}$/);
+		expect([...argv.slice(0, 4), ...argv.slice(5)]).toEqual(["systemd-run", "--user", "--scope", "--quiet", "--slice=heavy.slice", "--", "echo", "x"]);
 	});
 
 	it("raises a RuntimeError naming the refusal outside the slice when systemd-run is not on PATH", () => {
