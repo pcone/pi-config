@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// The spend pace's owner surface: status, lift, restore. Rules: docs/design/spend-pace.md.
+// The spend pace's owner surface: status, lean, lift, restore, report. Rules: docs/design/spend-pace.md.
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { runCli, spendPaceDir } from "../extensions/lib/spend-pace/index.ts";
