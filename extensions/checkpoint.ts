@@ -55,7 +55,6 @@ import { listInFlightSubagents, type InFlightSubagent } from "./lib/subagent-sta
 import {
 	WAIT_ENTRY_TYPE,
 	WAIT_USE_HINT,
-	describePending,
 	pendingWaits,
 	registerWaitSurface,
 	resolveContinuation,
@@ -65,6 +64,7 @@ import {
 	type Continuation,
 	type Wait,
 } from "./lib/waits.ts";
+import { describePending } from "./lib/wait-render.ts";
 
 const CHECKPOINT_DIR = ".pi/checkpoints";
 
