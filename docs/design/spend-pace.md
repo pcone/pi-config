@@ -27,7 +27,7 @@ pi's cost is a list-price estimate from the model table, not the provider's bill
 
 The leading newline ends a crashed writer's fragment on its own line, so the fragment is counted as torn.
 
-**Rule.** Rows older than 90 days are removed by `bin/scratch-sweep`, one day file at a time, by the file's mtime.
+**Rule.** Rows older than 90 days are removed by `bin/scratch-sweep`, one day file at a time, by the file's mtime. `recordSpend` names each file by its rows' UTC day, so mtime follows name order; a day file restored or touched out of order can leave a hole after `firstDay()`, which calibration reads as $0.
 
 `Ledger.firstDay()` is the UTC midnight of the oldest day file that remains, or `null` for an empty ledger.
 
@@ -194,7 +194,7 @@ Explanation: the owner chose fail-open over a hold on an outage (owner O3, 2026-
 
 Pairs across a window reset, and pairs with no percent rise, are skipped. A pair that starts before `firstDay()` is skipped too: its days are swept, so its ledger spend would read as $0.
 
-`spend-pace status` prints it from `anchor-history.jsonl` and the ledger. With no ledger day file it prints `implied: no ledger rows` and computes no rate.
+`spend-pace status` prints it from `anchor-history.jsonl` and the ledger. With no ledger day file it prints `implied: no ledger rows` and computes no rate. Otherwise it also prints `implied skipped:`, the number of reading pairs that start before `firstDay()`.
 
 ## Open points
 

@@ -298,4 +298,11 @@ describe("S2 calibration: implied dollars per percent from consecutive readings"
 		recordSpend(dir, { t: day0 - 86_400_000 + 5_000, sid: "s", cls: "seat", model: "m", cost: 1, kind: "turn" });
 		expect(new Ledger(dir).firstDay()).toBe(day0 - 86_400_000);
 	});
+
+	it("firstDay throws on a day file whose name is not a date", () => {
+		const dir = tempDir();
+		mkdirSync(join(dir, "ledger"), { recursive: true });
+		writeFileSync(join(dir, "ledger", "2026-13-45.jsonl"), "");
+		expect(() => new Ledger(dir).firstDay()).toThrow("2026-13-45.jsonl is not a date");
+	});
 });

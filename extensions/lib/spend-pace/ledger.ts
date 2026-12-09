@@ -108,7 +108,10 @@ export class Ledger {
 			return m ? [m[1]!] : [];
 		});
 		if (days.length === 0) return null;
-		return Date.parse(`${days.sort()[0]}T00:00:00Z`);
+		const first = days.sort()[0]!;
+		const t = Date.parse(`${first}T00:00:00Z`);
+		if (!Number.isFinite(t)) throw new Error(`spend pace: ledger day file ${first}.jsonl is not a date`);
+		return t;
 	}
 
 	#segment(file: string): Segment {
