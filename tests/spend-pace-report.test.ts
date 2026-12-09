@@ -7,7 +7,7 @@ import { afterAll, describe, expect, it } from "bun:test";
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Ledger, runCli, writeAnchor } from "../extensions/lib/spend-pace/index.ts";
+import { emitReport, Ledger, runCli, writeAnchor } from "../extensions/lib/spend-pace/index.ts";
 import { buildReport, renderReport } from "../extensions/lib/spend-pace/report.ts";
 
 const roots: string[] = [];
@@ -188,6 +188,27 @@ describe("M3: a ledger sum the lines do not reach is a MISMATCH", () => {
 		const off = buildReport({ ...input, ledgerSum: sum + 1 });
 		expect(off.reconciled).toBe(false);
 		expect(renderReport(off)).toContain(`ledger sum  $${(sum + 1).toFixed(2)}  MISMATCH`);
+	});
+	it("emitReport exits 1 and says so on stderr for a report that does not reconcile", () => {
+		const dir = ledgerWith(S3A_LINES);
+		const from = Date.parse("2026-12-03T00:00:00Z");
+		const to = Date.parse("2026-12-05T00:00:00Z");
+		const ledger = new Ledger(dir);
+		const sum = ledger.sumBetween(from, to);
+		const input = { from, to, renewal: RENEWAL, parsed: ledger.parsed(from, to), torn: 0, malformedLines: 0 };
+		const run = (ledgerSum: number) => {
+			const out: string[] = [];
+			const err: string[] = [];
+			const io = { dir, claudeLimits: "/nonexistent", now: to, out: (l: string) => out.push(l), err: (l: string) => err.push(l) };
+			return { code: emitReport(buildReport({ ...input, ledgerSum }), io, false), out, err };
+		};
+		const ok = run(sum);
+		expect(ok.code).toBe(0);
+		expect(ok.err).toEqual([]);
+		const off = run(sum + 1);
+		expect(off.code).toBe(1);
+		expect(off.err).toEqual(["spend-pace report: the leaves and buckets do not equal the ledger sum"]);
+		expect(off.out.join("\n")).toContain("MISMATCH");
 	});
 });
 

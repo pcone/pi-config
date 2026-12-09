@@ -14,7 +14,7 @@ import { readAnchor, readAnchorHistory, storedAnchor } from "./anchor.ts";
 import { composePace } from "./compose.ts";
 import { impliedRates, planDollarsPerPercent, skippedPairs } from "./calibrate.ts";
 import { Ledger } from "./ledger.ts";
-import { buildReport, renderReport } from "./report.ts";
+import { buildReport, renderReport, type Report } from "./report.ts";
 import { DAY_MS, limitsFor, paceDayStart, utcDay, windowResetsAt } from "./pace.ts";
 import { latestEpisode } from "./notice.ts";
 import { type ClaudeReading, leanLine, leanOf, piInputOf, readClaudeLimits } from "./lean.ts";
@@ -188,7 +188,11 @@ function reportCmd(argv: string[], io: CliIo): number {
 	const parsed = ledger.parsed(from, to);
 	const ledgerSum = ledger.sumBetween(from, to);
 	const { torn, malformed } = ledger.stats();
-	const report = buildReport({ from, to, renewal, parsed, torn, malformedLines: malformed, ledgerSum });
+	return emitReport(buildReport({ from, to, renewal, parsed, torn, malformedLines: malformed, ledgerSum }), io, json);
+}
+
+/** Print a report as text or JSON. Exit 1 when it does not reconcile with the ledger sum. */
+export function emitReport(report: Report, io: CliIo, json: boolean): number {
 	if (json) io.out(JSON.stringify(report));
 	else for (const line of renderReport(report)) io.out(line);
 	if (!report.reconciled) {
