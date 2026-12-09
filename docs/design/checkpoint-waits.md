@@ -48,6 +48,16 @@ A wait is `{ id, kind, reason, since, source, scope }`. `kind` is one of `owner`
 - A **running child** is a `subagent` wait. Derived from the subagent meta registry, so a restart still sees a child that outlived its parent process. A child that ends stops being a wait without anyone clearing it. An orphaned child is not a wait: its owner is gone, nothing will deliver its result, and resuming it is work rather than waiting.
 - An **unanswered `expectReply` send** is a `peer` wait. Recorded when the message is sent, and held at chatd. It ends on a reply to the asking message from anyone, a relayed reply included, or on a DM from the target to this session sent after it (`agent-chat:decisions/external-tools/015-matrix-chat-for-peers.md` rule 33). A target's post in a group room does not end it.
 
+## Derived sources
+
+`DECLARED_DERIVED` (`extensions/lib/waits.ts`) names every derived source and whether its state lives in the registering process. `registerWaitSource` accepts only a declared in-process id (`chat`); `registerDiskSource` accepts only a declared disk id (`subagent-async`). Each rejects the other's ids, and an undeclared id registers through neither.
+
+`extensions/lib/derived-waits.ts` binds each disk id to its collector in `DISK_COLLECTORS`, a frozen table typed over the declared disk ids, so tsc rejects a disk source without a collector (no suite runs tsc; a row checks the key set at run time). `registerTableSource(id)` registers a disk id with the table's collector. `diskDerivedWaits({ sessionId })` runs every collector without registering anything, so a process that never loaded the source (chatd, asking about a seat) can read a seat's running children from the registry.
+
+`diskDerivedWaits` differs from the seat's own source in two ways. It throws, naming the file or directory, on a malformed meta and on a registry directory that exists and cannot be read, because the caller decides a seat is idle on an empty answer. A missing directory is no children: the registry is under `/tmp`, which a reboot empties, so none means no subagent has spawned since boot. It also lacks the seat's pid. The seat's source adopts a child owned by its own process (`ownerPid` equal to `selfPid`, `decideRecoveryAdoption`); `diskDerivedWaits` has only a session id and adopts a child only when its `parentSessionId` equals that id. A child started before a session switch (`checkpoint_fork`, `/go`) in the same process is therefore missed: the known gap, pinned by a row in `tests/checkpoint-waits.test.ts`.
+
+`chat` stays in-process because its state is the sending process's `awaitingReply` map, which no other process can read.
+
 ## Where a manual wait is stored
 
 `pi.appendEntry("checkpoint-wait", { waits })` writes a full snapshot of the manual waits. The store rebuilds by taking the last such entry on the branch (`SessionManager.getBranch()`).

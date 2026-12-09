@@ -6,7 +6,7 @@
  */
 import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { CHAT_POST_EVENT, CHAT_POST_WAIT_MS, EPISODE_GAP_MS, type ClassName, NOTICE_ROOM } from "./config.ts";
+import { CHAT_POST_EVENT, CHAT_POST_WAIT_MS, CLASSES, EPISODE_GAP_MS, RELEASE_SPREAD_MS, type ClassName, NOTICE_ROOM } from "./config.ts";
 import { publishNew, replaceFile } from "./files.ts";
 
 export interface Episode {
@@ -39,6 +39,15 @@ export function latestEpisode(dir: string): { n: number; episode: Episode } | un
 /** Whether an episode still has a holder: its last touch is within the gap. */
 export function episodeOngoing(episode: Episode, now: number): boolean {
 	return now - episode.lastSeen <= EPISODE_GAP_MS;
+}
+
+/**
+ * When the last request an episode held has gone: its last held tick, plus the release spread and a
+ * lane seat's release delay (the `seat` class). Until then a held seat has not yet written, so an
+ * idle clock starts here when this is later than its last write (docs/design/spend-pace.md).
+ */
+export function releaseSettledAt(episode: Episode): number {
+	return episode.lastSeen + RELEASE_SPREAD_MS + CLASSES.seat.releaseDelayMs;
 }
 
 /**

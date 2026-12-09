@@ -17,8 +17,9 @@
  * owns the state (a running child, an unanswered `expectReply`) and clear when
  * that source ends.
  *
- * The continuation rule and the kickoff prompt live here for the same reason:
- * one rule, one assembly site, so an arm cannot be dropped at a second call.
+ * The continuation rule and the kickoff's assembly (`composeKickoff`) live here
+ * for the same reason: one rule, one assembly site, so an arm cannot be dropped
+ * at a second call. The text of the wait lines is in wait-render.ts.
  *
  * Design: docs/design/checkpoint-waits.md.
  */
@@ -27,9 +28,6 @@ import { randomUUID } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type, type TSchema } from "typebox";
 import { isLaneWait, renderWaitList, waitKickoff } from "./wait-render.ts";
-
-// The renderers live in wait-render.ts; these two stay importable from here.
-export { describePending, waitKickoff } from "./wait-render.ts";
 
 /** What a session is holding for. */
 export type WaitKind = "owner" | "peer" | "restart" | "subagent" | "other";
@@ -259,6 +257,25 @@ export interface WaitSource {
 	collect(input: WaitCollection): DerivedWait[];
 }
 
+/**
+ * Every derived source id, and whether its state lives in this process. An
+ * in-process source (`chat`: the sending process's `awaitingReply` map) cannot
+ * be read from another process; a disk source's state is on disk, so
+ * `derived-waits.ts` binds a collector that any process can run. A source not
+ * declared here cannot register.
+ */
+export const DECLARED_DERIVED = {
+	"subagent-async": { inProcess: false },
+	chat: { inProcess: true },
+} as const satisfies Record<string, { inProcess: boolean }>;
+
+export type DerivedSourceId = keyof typeof DECLARED_DERIVED;
+
+/** The declared ids whose state is on disk. `DISK_COLLECTORS` is typed over it, so tsc rejects a table that omits one (no suite runs tsc; a row checks it at run time). */
+export type DiskSourceId = {
+	[K in DerivedSourceId]: (typeof DECLARED_DERIVED)[K]["inProcess"] extends false ? K : never;
+}[DerivedSourceId];
+
 // The registry lives on globalThis so two extension entry points that load
 // this module through different specifiers (and a reload that re-evaluates
 // them) still see one set of sources. Module-level state would fork it.
@@ -266,9 +283,41 @@ const REGISTRY_KEY = "__pi_wait_sources_v1__";
 const globals = globalThis as Record<string, unknown>;
 const sources = (globals[REGISTRY_KEY] ??= new Map<string, WaitSource>()) as Map<string, WaitSource>;
 
-/** Register a derived-wait source. */
-export function registerWaitSource(source: WaitSource): void {
+/** The one registry write: stores `source` unless its id is undeclared, or declared in-process differently from `inProcess`. */
+function register(source: WaitSource, inProcess: boolean): void {
+	if (!Object.hasOwn(DECLARED_DERIVED, source.id)) {
+		throw new Error(`wait source "${source.id}" is not declared: add it to DECLARED_DERIVED in extensions/lib/waits.ts`);
+	}
+	const declared = DECLARED_DERIVED[source.id as DerivedSourceId].inProcess;
+	if (declared !== inProcess) {
+		throw new Error(
+			`wait source "${source.id}" is declared ${declared ? "in-process" : "a disk source"}: ` +
+				`register it through ${declared ? "registerWaitSource" : "registerTableSource (derived-waits.ts)"}`,
+		);
+	}
 	sources.set(source.id, source);
+}
+
+/** Register an in-process derived-wait source (a declared id with `inProcess: true`). */
+export function registerWaitSource(source: WaitSource): void {
+	register(source, true);
+}
+
+/**
+ * Told of each registry entry (a file, or the directory) a disk collector could not read.
+ * A caller that must not miss a child passes one that throws.
+ */
+export type DropReport = (target: string, kind: "file" | "dir") => void;
+
+/** A disk source's collector: `collect`, with the drop report only a cross-process reader passes. */
+export type DiskCollector = (input: WaitCollection, onDropped?: DropReport) => DerivedWait[];
+
+/**
+ * Register a disk source (a declared id with `inProcess: false`). `registerTableSource` in
+ * `derived-waits.ts` is the caller, and passes the table's collector.
+ */
+export function registerDiskSource(source: WaitSource & { id: DiskSourceId }): void {
+	register(source, false);
 }
 
 /** @internal test hook — forget every registered source. */

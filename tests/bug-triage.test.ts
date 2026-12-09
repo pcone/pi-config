@@ -12,7 +12,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import bugTriageExt from "../extensions/bug-triage";
-import { handoffRooms, integratorOf, TRIAGE_SEATS, triageRoomFor, triageSeatOf } from "../extensions/lib/triage-seats";
+import { handoffRooms, integratorOf, LANES, TRIAGE_SEATS, triageRoomFor, triageSeatOf } from "../extensions/lib/triage-seats";
 import { scrubSubagentEnv } from "./helpers/subagent-env.ts";
 
 const TFD = "bug-triage-tfd";
@@ -156,6 +156,20 @@ describe("integratorOf", () => {
 
 	it("covers every repo a triage seat covers", () => {
 		for (const seat of Object.values(TRIAGE_SEATS)) for (const repo of Object.keys(seat.repos)) expect(() => integratorOf(repo)).not.toThrow();
+	});
+});
+
+describe("LANES", () => {
+	// Revert: add a LANES repo with no INTEGRATORS entry -> integratorOf throws for it.
+	it("every lane repo has an integrator to tell, and names at least one seat", () => {
+		for (const [repo, seats] of Object.entries(LANES)) {
+			expect(() => integratorOf(repo), repo).not.toThrow();
+			expect(seats.length, repo).toBeGreaterThan(0);
+		}
+	});
+
+	it("lists the tfd lane seats", () => {
+		expect(LANES.tfd).toEqual(["delta", "sigma", "theta"]);
 	});
 });
 

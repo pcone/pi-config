@@ -15,7 +15,9 @@ import {
 	endEpisode,
 	HOLD_POLL_MS,
 	HOLD_STATUS_KEY,
+	CLASSES,
 	latestEpisode,
+	releaseSettledAt,
 	RELEASE_SPREAD_MS,
 	spendPaceBin,
 	STATUS_KEY,
@@ -787,5 +789,15 @@ describe("S3 one notice per hold episode", () => {
 		expect(latestEpisode(dir)).toBeUndefined();
 		touchEpisode(dir, 1_000);
 		expect(latestEpisode(dir)).toEqual({ n: 1, episode: { startedAt: 1_000, lastSeen: 1_000 } });
+	});
+});
+
+describe("S4 releaseSettledAt", () => {
+	it("is the episode's lastSeen plus the spread plus the seat class's release delay", () => {
+		const episode = { startedAt: 500, lastSeen: 1_000 };
+		// Revert: omit the delay -> the sum is short of the seat class's 15 s.
+		expect(CLASSES.seat.releaseDelayMs).toBeGreaterThan(0);
+		expect(releaseSettledAt(episode)).toBe(1_000 + RELEASE_SPREAD_MS + CLASSES.seat.releaseDelayMs);
+		expect(releaseSettledAt(episode)).toBeGreaterThan(1_000 + RELEASE_SPREAD_MS);
 	});
 });

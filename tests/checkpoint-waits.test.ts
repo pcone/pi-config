@@ -19,19 +19,21 @@ import { Value } from "typebox/value";
 import { takePendingGo } from "../extensions/go.ts";
 import subagentAsyncFactory from "../extensions/subagent-async/index.ts";
 import {
+	DECLARED_DERIVED,
 	WAIT_ENTRY_TYPE,
 	WAIT_KINDS,
 	WAIT_SCOPES,
 	WAIT_USE_HINT,
 	_testClearWaitSources,
-	describePending,
 	manualWaits,
+	registerDiskSource,
 	registerWaitSource,
 	resolveContinuation,
 	type Wait,
-	waitKickoff,
 } from "../extensions/lib/waits.ts";
-import { PI_SUBAGENT_META_DIR_ENV } from "../extensions/lib/subagent-state.ts";
+import { describePending, waitKickoff } from "../extensions/lib/wait-render.ts";
+import { DISK_COLLECTORS, diskDerivedWaits } from "../extensions/lib/derived-waits.ts";
+import { PI_SUBAGENT_META_DIR_ENV, inFlightWaits, listInFlightSubagents } from "../extensions/lib/subagent-state.ts";
 import { setEnvForRow } from "./helpers/subagent-env.ts";
 import {
 	type Harness,
@@ -808,5 +810,116 @@ describe("snapshot replay and the scope table", () => {
 			// Revert: accept any object as a scope in isStoredWait → the shape error becomes a later table error, so the message changes.
 			expect(() => h.waits()).toThrow(new RegExp(`Malformed checkpoint-wait snapshot \\(entry ${entryId}\\): expected \\{ waits: Wait\\[\\] \\}`));
 		}
+	}, 30_000);
+});
+
+// ---------------------------------------------------------------------------
+// Derived sources: the declared ids and the disk table (WO-idle-lanes stage 4)
+// ---------------------------------------------------------------------------
+
+describe("derived sources", () => {
+	const nothing = () => [];
+
+	it("registerWaitSource throws for an undeclared id and for a disk id; chat registers", async () => {
+		// Revert: drop the declaration check in `register` -> the undeclared id registers.
+		expect(() => registerWaitSource({ id: "mystery", collect: nothing })).toThrow(/"mystery" is not declared/);
+		// Revert: drop the in-process check -> subagent-async registers through the plain function.
+		expect(() => registerWaitSource({ id: "subagent-async", collect: nothing })).toThrow(/declared a disk source/);
+		expect(() => registerWaitSource({ id: "chat", collect: nothing })).not.toThrow();
+	});
+
+	it("registerDiskSource throws for chat and for an undeclared id; subagent-async registers", async () => {
+		// Revert: make the two functions one (no in-process check) -> chat registers as a disk source.
+		expect(() => registerDiskSource({ id: "chat" as never, collect: nothing })).toThrow(/declared in-process/);
+		expect(() => registerDiskSource({ id: "mystery" as never, collect: nothing })).toThrow(/"mystery" is not declared/);
+		expect(() => registerDiskSource({ id: "subagent-async", collect: nothing })).not.toThrow();
+	});
+
+	it("DISK_COLLECTORS has a key for every declared disk id and no other, and is frozen", () => {
+		// Revert: declare a disk id with no collector in DECLARED_DERIVED -> the key sets differ.
+		const declaredDisk = Object.entries(DECLARED_DERIVED)
+			.filter(([, declared]) => !declared.inProcess)
+			.map(([id]) => id)
+			.sort();
+		expect(declaredDisk).toEqual(["subagent-async"]);
+		expect(Object.keys(DISK_COLLECTORS).sort()).toEqual(declaredDisk);
+		// Revert: drop Object.freeze -> the table can be reassigned.
+		expect(Object.isFrozen(DISK_COLLECTORS)).toBe(true);
+	});
+
+	it("diskDerivedWaits returns a running child's wait for its session id and none for another", async () => {
+		const registry = await tmp("idle4-registry-");
+		restoreRegistry = setEnvForRow(PI_SUBAGENT_META_DIR_ENV, registry);
+		const sid = "7b7b7b7b-1111-2222-3333-444455556666";
+		// Another live process owns the child, and the meta names the parent session: only that session adopts it.
+		await runningChild(registry, sid);
+		await writeFile(
+			join(registry, `pi-subagent-${sid}.meta.json`),
+			JSON.stringify({ ownerPid: process.ppid, parentSessionId: "parent-session", agentName: "implement", task: "t", startedAt: 1000 }),
+		);
+		// Revert: ignore `sessionId` in the collector -> the other session reads the child too.
+		const mine = diskDerivedWaits({ sessionId: "parent-session" });
+		expect(mine.map((w) => w.kind)).toEqual(["subagent"]);
+		expect(mine[0].reason).toContain("is still running");
+		expect(diskDerivedWaits({ sessionId: "another-session" })).toEqual([]);
+	}, 30_000);
+
+	// Known gap, pinned so a fix flips it on purpose: the seat's own source adopts a child whose `ownerPid`
+	// is the seat's pid (a child started before `checkpoint_fork` or `/go` switched the session); the disk
+	// reader has a session id and no pid. Revert: a fix that adopts by pid turns this red.
+	it("KNOWN GAP: a child started before a session switch in the same process is missed by diskDerivedWaits", async () => {
+		const registry = await tmp("idle4-gap-");
+		restoreRegistry = setEnvForRow(PI_SUBAGENT_META_DIR_ENV, registry);
+		const sid = "8c8c8c8c-1111-2222-3333-444455556666";
+		await runningChild(registry, sid);
+		await writeFile(
+			join(registry, `pi-subagent-${sid}.meta.json`),
+			JSON.stringify({ ownerPid: process.ppid, parentSessionId: "old", agentName: "implement", task: "t", startedAt: 1000 }),
+		);
+		// The owning process, asking as its new session, sees the child; the disk reader does not.
+		expect(listInFlightSubagents({ selfPid: process.ppid, selfSessionId: "new" }).map((c) => c.state)).toEqual(["running"]);
+		expect(diskDerivedWaits({ sessionId: "new" })).toHaveLength(0);
+	}, 30_000);
+
+	it("diskDerivedWaits throws on a malformed meta, naming the file; the seat's own scan skips it", async () => {
+		const registry = await tmp("idle4-bad-meta-");
+		restoreRegistry = setEnvForRow(PI_SUBAGENT_META_DIR_ENV, registry);
+		await writeFile(join(registry, "pi-subagent-bad00000-1111-2222-3333-444455556666.meta.json"), "{not json");
+		// Revert: pass no onDropped in diskDerivedWaits -> it returns [] silently.
+		expect(() => diskDerivedWaits({ sessionId: "s" })).toThrow(/pi-subagent-bad00000-1111-2222-3333-444455556666\.meta\.json/);
+		expect(inFlightWaits("s")).toEqual([]);
+	}, 30_000);
+
+	it("diskDerivedWaits throws on a registry path that exists and cannot be read", async () => {
+		const base = await tmp("idle4-bad-dir-");
+		const notADir = join(base, "file");
+		await writeFile(notADir, "x");
+		restoreRegistry = setEnvForRow(PI_SUBAGENT_META_DIR_ENV, notADir);
+		// Revert: treat every directory drop as missing -> an empty answer.
+		expect(() => diskDerivedWaits({ sessionId: "s" })).toThrow(/cannot read the subagent registry directory/);
+	}, 30_000);
+
+	it("diskDerivedWaits reads a missing registry directory as no children", async () => {
+		const base = await tmp("idle4-no-dir-");
+		restoreRegistry = setEnvForRow(PI_SUBAGENT_META_DIR_ENV, join(base, "absent"));
+		// Revert: drop the ENOENT branch in `onDropped` -> it throws.
+		expect(diskDerivedWaits({ sessionId: "s" })).toEqual([]);
+	}, 30_000);
+
+	it("diskDerivedWaits runs every table entry it is given, and skips in-process sources", () => {
+		const marker = { id: "stub:1", kind: "other" as const, reason: "stub", since: null, source: "derived" as const };
+		registerWaitSource({ id: "chat", collect: () => [{ ...marker, id: "chat:1" }] });
+		// Revert: hard-code the list (call inFlightWaits directly) -> the stub's wait is missing.
+		expect(diskDerivedWaits({ sessionId: "s" }, { "subagent-async": () => [marker] })).toEqual([marker]);
+	});
+
+	it("the subagent-async extension registers its source through the table", async () => {
+		const registry = await tmp("idle4-reg-ext-");
+		restoreRegistry = setEnvForRow(PI_SUBAGENT_META_DIR_ENV, registry);
+		await runningChild(registry, "6c6c6c6c-1111-2222-3333-444455556666");
+		const { h } = await freshHarness();
+		registerSubagentSource();
+		// Revert: register the source under another id or not at all -> no subagent wait.
+		expect(h.waits().map((w) => w.kind)).toEqual(["subagent"]);
 	}, 30_000);
 });
