@@ -13,7 +13,7 @@ date: 2026-12-09
 
 **Recorder's reading, not the owner's words.** The rule against joins is the recorder's reading of the owner's cost objection, quoted in the next section; the owner did not state it as a rule. The choice of record-at-write over a join rests on cost: a join reads session logs at report time, and the owner named that cost when he set aside the session-log work.
 
-## Record at write, never join
+## Why record at write: the cost of a join
 
 Owner 2026-12-09, `$duTgQ08ZVvx1F7FVlNTayezXWKv-uuuHlX_jIK6W558`: "E.g. our abandoned session log stuff got really expensive to parse". `~/.pi/agent/sessions` held 516 MB at the time.
 

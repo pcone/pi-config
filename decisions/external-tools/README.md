@@ -28,5 +28,7 @@ isn't re-litigated every time the tool trends on HN.
 | [014](014-unsolicited-mail-watch.md) | A Claude Code session watches its inbox in the background and wakes on direct mail; broadcasts, flagged by their sender, wait for the next prompt | accepted |
 | 015 | Moved to agent-chat (`agent-chat:decisions/external-tools/015-matrix-chat-for-peers.md`): Peers chat on a self-hosted Matrix server on its own VPS; a message from the owner's chat account is the owner speaking | moved |
 | [016](016-mcp-servers-in-pi.md) | MCP servers are tracked in `mcp.json` and linked into `~/.pi/agent`; `chrome-devtools` is the first, baba is not (the extension already serves pi) | accepted |
+| [017](017-spend-pace-measurement.md) | Spend pace measures before it holds; the usage anchor is the endpoint's percent | accepted |
+| [018](018-spend-attribution.md) | Each spend-ledger row names its seat, role and work order, written when it is spent | accepted |
 
 005, 011 and 015 moved to agent-chat (`~/Developer/agent-chat`, owner 2026-11-30, `work-orders/WO-agent-chat-split.md` Q3). Their numbers are not reused.

@@ -5,7 +5,7 @@ Slug-only until dispatch (`rules/work-order-numbering.md`). Status: **plan**, re
 ## Rulings carried
 
 - **Goal** (owner 2026-12-09, `$136d6N9KC9HmK5hAbl2Kx_xAZyplMGE5Yb6dNbmxseM`): "Yeah if we can enhance the data collection without increasing cost we should - I want to be able to track spend, and why fairly well".
-- **Record at write, never join session logs** (owner 2026-12-09, `$duTgQ08ZVvx1F7FVlNTayezXWKv-uuuHlX_jIK6W558`: "E.g. our abandoned session log stuff got really expensive to parse"; `~/.pi/agent/sessions` is 516 MB). Recorder's reading: the owner rejected report-time parsing of session logs on cost. Seat, role and work order go into each `SpendRow` when it is written, and the report reads only the ledger.
+- **Record at write, never join session logs** (recorder's reading of the owner's cost objection, 2026-12-09, `$duTgQ08ZVvx1F7FVlNTayezXWKv-uuuHlX_jIK6W558`: "E.g. our abandoned session log stuff got really expensive to parse"; `~/.pi/agent/sessions` is 516 MB). The owner named the cost of report-time parsing of session logs; the rule against a join is the recorder's reading of that, not his words. Seat, role and work order go into each `SpendRow` when it is written, and the report reads only the ledger.
 - **Retention** (coordinator, 2026-12-09, a plan input, not an owner ruling): ledger days older than 90 days are deleted.
 
 "Why" means, for every dollar in the ledger: the seat it was spent for (a subagent's spend belongs to the seat that dispatched it, transitively), the work order, and the role. "Without increasing cost" means no model call, no file read or parse in a hook, and a row under the 4 KB cap (`MAX_ROW_BYTES`, `ledger.ts:24`).
