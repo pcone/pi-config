@@ -77,7 +77,7 @@ export interface SpawnMetaFields {
 	 *  convention so a resume can hand it straight back to `resolveTurnCap` —
 	 *  `0` is the disabled state. */
 	turnCap: number;
-	/** The resolved work order (declared or inherited), persisted so a resume reuses it (WO-spend-why). */
+	/** The resolved work order (declared or inherited), or `null` for none (WO-spend-why). */
 	workOrder: string | null;
 }
 
@@ -88,12 +88,25 @@ export interface SpawnMetaFields {
  * dropped, every new meta degrades to legacy and recovery silently stops.
  * Exported for unit testing.
  */
+/**
+ * The work order a meta carries. An absent key is no order; a string is the
+ * order. Any other value is a corrupt meta, which is refused rather than read as none.
+ */
+export function readWorkOrder(meta: Record<string, unknown>, metaFile: string): string | null {
+	if (meta.workOrder === undefined) return null;
+	if (typeof meta.workOrder === "string") return meta.workOrder;
+	throw new Error(`meta ${metaFile}: workOrder must be a string or absent, got ${JSON.stringify(meta.workOrder)}`);
+}
+
 export function buildSpawnMeta(
 	fields: SpawnMetaFields,
 	owner: { pid: number; startToken: string | null; sessionId: string },
 ): Record<string, any> {
+	const { workOrder, ...rest } = fields;
 	return {
-		...fields,
+		...rest,
+		// No order writes no key, so `readWorkOrder` reads the absent state.
+		...(workOrder === null ? {} : { workOrder }),
 		// A record's per-run write list is not part of the dispatch: a resumed or recovered run
 		// starts a fresh one and checks only its own appends (WO-2026-094 M2).
 		workRecord: fields.workRecord && { cwd: fields.workRecord.cwd, woId: fields.workRecord.woId },
@@ -485,8 +498,7 @@ export function recoverOrphanedSubagents(
 				// the meta and the count continues the recorded one.
 				turnCap: resolveTurnCap(meta.turnCap),
 				turnsBefore: meta.turnsUsed ?? 0,
-				// A meta written before WO-spend-why stage 1 has no `workOrder`: it reads as no order.
-				workOrder: meta.workOrder ?? null,
+				workOrder: readWorkOrder(meta, path.join(sockDir, `pi-subagent-${sid}.meta.json`)),
 				turnCapReached: false,
 				stall: {
 					stallTurns: 0,

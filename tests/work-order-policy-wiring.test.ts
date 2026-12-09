@@ -26,6 +26,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import subagentFactory, { metaPath, resolveRunningSession } from "../extensions/subagent-async/index.ts";
+import { readWorkOrder } from "../extensions/subagent-async/recovery.ts";
 import { scrubSubagentEnv } from "./helpers/subagent-env.ts";
 import { STANDIN_EPILOGUE } from "./helpers/standin-epilogue.ts";
 import { testPi } from "./helpers/fake-pi.ts";
@@ -297,8 +298,8 @@ describe("the spawn's meta records the resolved work order", () => {
 		expect(metaOf(sid).workOrder).toBe("WO-inherited");
 	});
 
-	it("records null when neither declares a work order", async () => {
+	it("records no order when neither declares a work order", async () => {
 		const { sid } = await spawn("none");
-		expect(metaOf(sid).workOrder).toBeNull();
+		expect(readWorkOrder(metaOf(sid), metaPath(sid))).toBeNull();
 	});
 });

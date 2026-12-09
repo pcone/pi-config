@@ -136,6 +136,7 @@ import {
 	recoveryRoots,
 	reportDeclaresOwnerAsks,
 	resolveTrackerKey,
+	readWorkOrder,
 	validateResumeMeta,
 	type RecoveryScanDeps,
 	type SpawnMetaFields,
@@ -2008,8 +2009,7 @@ export default function (pi: ExtensionAPI) {
 				null, // parentHeadCommit
 				cwd,
 				null, // cargoTargetDir — resumed runs are not isolated
-				// A meta written before WO-spend-why stage 1 has no `workOrder`: it reads as no order.
-				{ kind: "persisted", workOrder: resolvedMeta.workOrder ?? null },
+				{ kind: "persisted", workOrder: readWorkOrder(resolvedMeta, metaPath(sid)) },
 				resolvedMeta.sessionFile, // resumeSessionFile
 				undefined, // reviewPolicy — a resume keeps the recorded gate
 				undefined, // promptMessage — the follow-up task is the whole prompt

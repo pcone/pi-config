@@ -14,7 +14,7 @@ import * as fs from "node:fs";
 import * as net from "node:net";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { orchestrateAppendPath } from "../lib/append-orchestrate.ts";
-import { childAttribution, type WorkOrderSource } from "../lib/spend-attribution.ts";
+import { type Attribution, childAttribution, type WorkOrderSource } from "../lib/spend-attribution.ts";
 import { MAX_TURNS_HARD } from "../lib/subagent-state.ts";
 import { validateOwnerAsks } from "../lib/owner-row.ts";
 import type { AgentConfig } from "./agents.ts";
@@ -72,6 +72,27 @@ import {
 	type RunningSubagent,
 } from "./index.ts";
 
+/**
+ * The child's attribution, composed from the dispatcher's identity before anything
+ * starts (WO-spend-why). A missing work-order source or dispatcher identity throws here.
+ */
+function dispatchAttribution(
+	pi: ExtensionAPI,
+	ctx: any,
+	agentName: string,
+	woSource: WorkOrderSource | undefined,
+): Attribution {
+	if (woSource === undefined) throw new Error("spawnSubagent: woSource is required (WO-spend-why)");
+	if (typeof pi?.getSessionName !== "function" || typeof ctx?.sessionManager?.getSessionId !== "function") {
+		throw new Error("spawnSubagent: the dispatcher identity (pi.getSessionName, ctx.sessionManager.getSessionId) is required");
+	}
+	return childAttribution(
+		{ env: process.env, sessionName: pi.getSessionName(), sid: ctx.sessionManager.getSessionId() },
+		agentName,
+		woSource,
+	);
+}
+
 export async function spawnSubagent(
 	pi: ExtensionAPI,
 	ctx: any,
@@ -126,17 +147,7 @@ export async function spawnSubagent(
 	// recorded count on a resume, 0 on a fresh spawn).
 	turnsBefore?: number,
 ): Promise<RunningSubagent> {
-	// The dispatcher's identity and the work-order source are required, and the
-	// child's attribution is composed here, once, before anything starts (WO-spend-why).
-	if (woSource === undefined) throw new Error("spawnSubagent: woSource is required (WO-spend-why)");
-	if (typeof pi?.getSessionName !== "function" || typeof ctx?.sessionManager?.getSessionId !== "function") {
-		throw new Error("spawnSubagent: the dispatcher identity (pi.getSessionName, ctx.sessionManager.getSessionId) is required");
-	}
-	const attribution = childAttribution(
-		{ env: process.env, sessionName: pi.getSessionName(), sid: ctx.sessionManager.getSessionId() },
-		agent.name,
-		woSource,
-	);
+	const attribution = dispatchAttribution(pi, ctx, agent.name, woSource);
 
 	// Message actually delivered to the child process. `task` stays the clean
 	// identity (commit subject / "Task:" display); the preamble and

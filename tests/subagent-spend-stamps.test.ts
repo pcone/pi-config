@@ -5,10 +5,11 @@
  * (.env.test) does not reach the rows.
  */
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { BadSessionName, childAttribution } from "../extensions/lib/spend-attribution.ts";
-import { buildSpawnMeta } from "../extensions/subagent-async/recovery.ts";
+import { SUBAGENT_TMP_DIR, subagentMetaDir } from "../extensions/lib/subagent-state.ts";
+import { buildSpawnMeta, readWorkOrder } from "../extensions/subagent-async/recovery.ts";
 import { buildSubagentEnv, buildSubagentProcessEnv } from "../extensions/subagent-async/rpc.ts";
 import { spawnSubagent } from "../extensions/subagent-async/spawn.ts";
 import { scrubSubagentEnv } from "./helpers/subagent-env.ts";
@@ -66,6 +67,31 @@ describe("buildSpawnMeta work order", () => {
 		);
 		expect(meta.workOrder).toBe("WO-inherited");
 	});
+
+	it("writes no workOrder key when the subagent has no order", () => {
+		const meta = buildSpawnMeta(
+			{
+				agentName: "implement", task: "t", cwd: "/x", startedAt: 1, worktreePath: null, isolationBranch: null,
+				parentHeadCommit: null, parentCwd: "/x", tools: [], model: "m", allowedSubagents: [], excludeTools: [],
+				turnCap: 0, workOrder: null,
+			},
+			{ pid: 1, startToken: null, sessionId: SID },
+		);
+		expect("workOrder" in meta).toBe(false);
+	});
+});
+
+describe("readWorkOrder reads the one persisted work order", () => {
+	const FILE = "/tmp/pi-subagent-x.meta.json";
+	it("reads an absent key as no order", () => {
+		expect(readWorkOrder({}, FILE)).toBeNull();
+	});
+	it("reads a string as the order", () => {
+		expect(readWorkOrder({ workOrder: "WO-x" }, FILE)).toBe("WO-x");
+	});
+	it.each([null, 5, {}])("refuses a non-string value %p, naming the meta file", (value) => {
+		expect(() => readWorkOrder({ workOrder: value }, FILE)).toThrow(`meta ${FILE}: workOrder must be a string or absent`);
+	});
 });
 
 describe("spawnSubagent refuses before it starts", () => {
@@ -103,23 +129,53 @@ describe("spawnSubagent refuses before it starts", () => {
 	});
 
 	it("refuses a dispatcher whose session name piPeerName rejects, with BadSessionName", async () => {
+		// Log, socket and meta are the files a child start writes; the refusal must leave all three absent.
+		const childFiles = () => [
+			join(SUBAGENT_TMP_DIR, `pi-subagent-${CHILD}.log`),
+			join(SUBAGENT_TMP_DIR, `pi-subagent-${CHILD}.sock`),
+			join(subagentMetaDir(), `pi-subagent-${CHILD}.meta.json`),
+		];
+		expect(childFiles().filter(existsSync)).toEqual([]);
 		const err = await spawn(pi("!!!"), ctx, { kind: "inherit" }).catch((e) => e);
 		expect(err).toBeInstanceOf(BadSessionName);
+		expect(childFiles().filter(existsSync)).toEqual([]);
 	});
 });
 
+// Names in `text` that the seat-and-work-order composers are reached by. An alias import
+// is a reference too, so the match is on the bare name.
+const COMPOSER_NAME = /\b(seatWoOf|attributionOf)\b/g;
+
+function extensionSources(): Array<[string, string]> {
+	const root = join(import.meta.dir, "..");
+	return [...new Bun.Glob("extensions/**/*.ts").scanSync({ cwd: root })].map((f) => [f, readFileSync(join(root, f), "utf8")]);
+}
+
 describe("childAttribution has one caller", () => {
 	it("is named only by spawn.ts, which calls it once", () => {
-		const root = join(import.meta.dir, "..");
 		const named: string[] = [];
 		let spawnCalls = 0;
-		for (const file of new Bun.Glob("extensions/**/*.ts").scanSync({ cwd: root })) {
+		for (const [file, text] of extensionSources()) {
 			if (file === "extensions/lib/spend-attribution.ts") continue;
-			const text = readFileSync(join(root, file), "utf8");
 			if (/\bchildAttribution\b/.test(text)) named.push(file);
 			if (file === "extensions/subagent-async/spawn.ts") spawnCalls = text.match(/childAttribution\(/g)?.length ?? 0;
 		}
 		expect(named).toEqual(["extensions/subagent-async/spawn.ts"]);
 		expect(spawnCalls).toBe(1);
+	});
+});
+
+describe("the seat-and-work-order rule has one composer", () => {
+	it("is named by no extension file outside spend-attribution.ts", () => {
+		const named = extensionSources()
+			.filter(([file]) => file !== "extensions/lib/spend-attribution.ts")
+			.map(([file, text]) => [file, text.match(COMPOSER_NAME)?.length ?? 0] as const)
+			.filter(([, n]) => n > 0);
+		expect(named).toEqual([]);
+	});
+
+	it("the name match counts a call and an alias import, so the row above is not vacuous", () => {
+		const probe = "import { attributionOf as a } from './x'; const s = seatWoOf({ env });";
+		expect(probe.match(COMPOSER_NAME)).toEqual(["attributionOf", "seatWoOf"]);
 	});
 });
