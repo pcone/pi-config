@@ -7,6 +7,8 @@ date: 2026-11-02
 
 # A pending wait survives a checkpoint
 
+> **Superseded in part (owner 2026-12-09, registry row SL5 in `docs/reviews/spend-and-lanes.md`, [sessions/007](../sessions/007-idle-lanes.md)).** Ruling 1's "`continue` left unset continues only when no wait is pending" is narrowed. Asked whether a seat stops its whole lane only for a wait marked lane-wide, and whether a wait on the owner's answer is ever lane-wide, he answered: "(A) Accept the proposed ruling (recommended)." (`#owner-asks`, `$M4RSd6qCrN5ioA8bOM7p4T51K4hB8npeE-kd0Lgb5tU`). What holds now: an unset `continue` continues unless a lane wait is pending; an item wait never stops it. Rulings 2 to 4 stand. The scope table and rules are in `docs/design/checkpoint-waits.md` § Scope.
+
 **Ruling (owner, 2026-11-02, in Claude session 8f90746f).** Scott was asked two questions.
 
 1. Whether a session's wait should be explicit state that survives a checkpoint. He picked "Yes, add it (Recommended)", which approves the proposal as asked:

@@ -18,7 +18,19 @@ import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { Value } from "typebox/value";
 import { takePendingGo } from "../extensions/go.ts";
 import subagentAsyncFactory from "../extensions/subagent-async/index.ts";
-import { WAIT_ENTRY_TYPE, WAIT_KINDS, _testClearWaitSources, manualWaits, type Wait, waitKickoff } from "../extensions/lib/waits.ts";
+import {
+	WAIT_ENTRY_TYPE,
+	WAIT_KINDS,
+	WAIT_SCOPES,
+	WAIT_USE_HINT,
+	_testClearWaitSources,
+	describePending,
+	manualWaits,
+	registerWaitSource,
+	resolveContinuation,
+	type Wait,
+	waitKickoff,
+} from "../extensions/lib/waits.ts";
 import { PI_SUBAGENT_META_DIR_ENV } from "../extensions/lib/subagent-state.ts";
 import { setEnvForRow } from "./helpers/subagent-env.ts";
 import {
@@ -124,7 +136,7 @@ describe("wait_for", () => {
 	it("row 1: records a manual wait and lists it on the tool result", async () => {
 		const { h, sm } = await freshHarness();
 
-		const res = await h.waitFor({ reason: "restart to pick up the new extension", kind: "restart" });
+		const res = await h.waitFor({ reason: "restart to pick up the new extension", kind: "restart", lane: true });
 		expect(res.isError).toBeUndefined();
 		expect(res.text).toContain("1 wait pending");
 		expect(res.text).toContain("restart — restart to pick up the new extension");
@@ -147,7 +159,7 @@ describe("wait_for", () => {
 	it("row 8: clear drops it, and the next checkpoint continues", async () => {
 		const { h } = await freshHarness();
 
-		await h.waitFor({ reason: "the owner's ruling on the retry policy", kind: "owner" });
+		await h.waitFor({ reason: "the owner's ruling on the retry policy", kind: "owner", blocks: "retry-policy" });
 		const cleared = await h.waitFor({ clear: true });
 		expect(cleared.text).toContain("No waits pending");
 		expect(h.waits()).toHaveLength(0);
@@ -168,10 +180,10 @@ describe("wait_for", () => {
 
 	it("clears one manual wait by id and leaves the other", async () => {
 		const { h } = await freshHarness();
-		const first = await h.waitFor({ reason: "the owner's ruling on the retry policy", kind: "owner" });
+		const first = await h.waitFor({ reason: "the owner's ruling on the retry policy", kind: "owner", blocks: "retry-policy" });
 		const id = /\[id ([^\]]+)\]/.exec(first.text)?.[1];
 		expect(id).toBeTruthy();
-		await h.waitFor({ reason: "restart to pick up the new extension", kind: "restart" });
+		await h.waitFor({ reason: "restart to pick up the new extension", kind: "restart", lane: true });
 
 		// Revert: invert the filter in clearManualWaits → it keeps the cleared wait
 		// and drops the other one, so both assertions below flip.
@@ -185,11 +197,11 @@ describe("wait_for", () => {
 	it("refuses a wait with no reason, and an unknown id to clear", async () => {
 		const { h } = await freshHarness();
 
-		const blank = await h.waitFor({ reason: "   " });
+		const blank = await h.waitFor({ reason: "   ", lane: true });
 		expect(blank.isError).toBe(true);
 		expect(blank.text).toContain("reason");
 
-		await h.waitFor({ reason: "something" });
+		await h.waitFor({ reason: "something", lane: true });
 		const unknown = await h.waitFor({ clear: true, id: "no-such-id" });
 		expect(unknown.isError).toBe(true);
 		expect(unknown.text).toContain("no-such-id");
@@ -205,7 +217,7 @@ describe("wait_for", () => {
 describe("continuation", () => {
 	it("row 2: a pending manual wait stops an unset continue", async () => {
 		const { h } = await freshHarness();
-		await h.waitFor({ reason: "restart to pick up the new extension", kind: "restart" });
+		await h.waitFor({ reason: "restart to pick up the new extension", kind: "restart", lane: true });
 
 		// Revert: resolveContinuation ignores its waits argument, or the tool
 		// passes [] → a kickoff is sent and the seat starts new work.
@@ -216,14 +228,14 @@ describe("continuation", () => {
 
 	it("row 3: continue: true is sent anyway, and the kickoff names the wait", async () => {
 		const { h } = await freshHarness();
-		await h.waitFor({ reason: "restart to pick up the new extension", kind: "restart" });
+		await h.waitFor({ reason: "restart to pick up the new extension", kind: "restart", lane: true });
 
 		// Revert: drop the waits argument from sendKickoff's compose → the
 		// kickoff is sent without WAITING ON.
 		const { kickoff } = await h.checkpoint({ continue: true });
 		expect(kickoff).not.toBeNull();
 		expect(kickoff!.startsWith("WAITING ON: restart — restart to pick up the new extension")).toBe(true);
-		expect(kickoff).toContain("Answer what arrives and start nothing else.");
+		expect(kickoff).toContain("Start nothing else. Answer what arrives.");
 		expect(kickoff).toContain("NEXT-STEP");
 	}, 30_000);
 
@@ -235,7 +247,7 @@ describe("continuation", () => {
 		expect(stopped.text).toContain("No wait pending → not continuing (continue: false)");
 
 		const waiting = await freshHarness();
-		await waiting.h.waitFor({ reason: "the owner's ruling on the retry policy", kind: "owner" });
+		await waiting.h.waitFor({ reason: "the owner's ruling on the retry policy", kind: "owner", blocks: "retry-policy" });
 		const overridden = await waiting.h.checkpoint({ continue: false });
 		expect(sentKickoff(waiting.h)).toBe(false);
 		expect(overridden.text).toContain("not continuing (continue: false)");
@@ -315,7 +327,7 @@ describe("fork", () => {
 	it("resolves the same rule, and its kickoff names the wait it carries", async () => {
 		const { h } = await freshHarness();
 		const target = await tmp("wo064-fork-");
-		await h.waitFor({ reason: "restart to pick up the new extension", kind: "restart" });
+		await h.waitFor({ reason: "restart to pick up the new extension", kind: "restart", lane: true });
 
 		// (i) continue unset with a wait pending: nothing is sent into the new
 		// session, and the new session's branch carries the snapshot.
@@ -347,7 +359,7 @@ describe("fork", () => {
 		restoreRegistry = setEnvForRow(PI_SUBAGENT_META_DIR_ENV, registry);
 		registerSubagentSource();
 		await runningChild(registry, "5c4d3e2f-1111-2222-3333-444455556666");
-		await h.waitFor({ reason: "restart to pick up the new extension", kind: "restart" });
+		await h.waitFor({ reason: "restart to pick up the new extension", kind: "restart", lane: true });
 
 		// Revert: hand the kickoff the unfiltered `waits` → it also announces the
 		// subagent wait, which the new session can never clear.
@@ -360,7 +372,7 @@ describe("fork", () => {
 	it("row 12: the copied wait stops the new session's first checkpoint", async () => {
 		const { h } = await freshHarness();
 		const target = await tmp("wo064-fork-new-");
-		await h.waitFor({ reason: "restart to pick up the new extension", kind: "restart" });
+		await h.waitFor({ reason: "restart to pick up the new extension", kind: "restart", lane: true });
 		const stopped = await fork(h, target);
 
 		// A store over the new session's branch, started the way a resumed
@@ -382,7 +394,7 @@ describe("fork", () => {
 		restoreRegistry = setEnvForRow(PI_SUBAGENT_META_DIR_ENV, registry);
 		registerSubagentSource();
 		await runningChild(registry, "9a8b7c6d-1111-2222-3333-444455556666");
-		await h.waitFor({ reason: "restart to pick up the new extension", kind: "restart" });
+		await h.waitFor({ reason: "restart to pick up the new extension", kind: "restart", lane: true });
 
 		// The source session is holding for two things: a manual wait and a
 		// running child. Revert: copy `waits` instead of its manual subset → the
@@ -407,7 +419,7 @@ describe("durability", () => {
 		seedConversation(first);
 		const h1 = makeHarness(first, cwd);
 
-		await h1.waitFor({ reason: "restart to pick up the new extension", kind: "restart" });
+		await h1.waitFor({ reason: "restart to pick up the new extension", kind: "restart", lane: true });
 		const file = first.getSessionFile()!;
 		expect(existsSync(file)).toBe(true);
 
@@ -421,7 +433,7 @@ describe("durability", () => {
 		// branch → this process sees nothing.
 		const content = String((injectedMessage as any)?.message?.content ?? "");
 		expect(content.startsWith("WAITING ON: restart — restart to pick up the new extension")).toBe(true);
-		expect(content).toContain("Answer what arrives and start nothing else.");
+		expect(content).toContain("Start nothing else. Answer what arrives.");
 
 		// And the replayed state decides: unset continue stops.
 		const { text } = await h2.checkpoint({});
@@ -442,13 +454,13 @@ describe("durability of a clear", () => {
 		seedConversation(sm);
 		const h = makeHarness(sm, cwd);
 
-		await h.waitFor({ reason: "the owner's ruling on the retry policy", kind: "owner" });
+		await h.waitFor({ reason: "the owner's ruling on the retry policy", kind: "owner", blocks: "retry-policy" });
 		await h.waitFor({ clear: true });
 		const file = sm.getSessionFile()!;
 
 		// A new process reads the branch: the last snapshot is the empty one.
 		// Revert: drop the persist from clearManualWaits → the wait resurrects
-		// here, the announcement fires, and the checkpoint stops.
+		// here, the announcement fires (BLOCKED ITEM), and the checkpoint lists it.
 		const reopened = SessionManager.open(file);
 		const h2 = makeHarness(reopened, cwd);
 		await h2.emit("session_start");
@@ -467,7 +479,7 @@ describe("durability of a clear", () => {
 describe("the tool result", () => {
 	it("row 10: names the pending wait and the resolved outcome, explicit continue included", async () => {
 		const { h } = await freshHarness();
-		await h.waitFor({ reason: "restart to pick up the new extension", kind: "restart" });
+		await h.waitFor({ reason: "restart to pick up the new extension", kind: "restart", lane: true });
 
 		// Revert: drop describePending from the tool result → the model that
 		// forgot the wait learns nothing.
@@ -483,8 +495,8 @@ describe("the tool result", () => {
 
 	it("names several waits in one line", async () => {
 		const { h } = await freshHarness();
-		await h.waitFor({ reason: "the owner's ruling", kind: "owner" });
-		await h.waitFor({ reason: "restart to pick up the new extension", kind: "restart" });
+		await h.waitFor({ reason: "the owner's ruling", kind: "owner", blocks: "retry-policy" });
+		await h.waitFor({ reason: "restart to pick up the new extension", kind: "restart", lane: true });
 
 		const { text } = await h.checkpoint({});
 		expect(text).toContain(
@@ -493,14 +505,15 @@ describe("the tool result", () => {
 
 		// The kickoff arm for more than one wait, which the single-wait rows miss.
 		const overridden = await h.checkpoint({ continue: true });
-		expect(overridden.kickoff!.startsWith("WAITING ON: owner — the owner's ruling")).toBe(true);
-		expect(overridden.kickoff).toContain("ALSO WAITING ON: restart — restart to pick up the new extension");
+		// The owner wait is item-scoped, so it reads as a blocked item after the lane wait (WO-idle-lanes § B).
+		expect(overridden.kickoff!.startsWith("WAITING ON: restart — restart to pick up the new extension")).toBe(true);
+		expect(overridden.kickoff).toContain("BLOCKED ITEM retry-policy: owner — the owner's ruling");
 	}, 30_000);
 });
 
 describe("waitKickoff: the clear line", () => {
-	const manual: Wait = { id: "m1", kind: "restart", reason: "restart to pick up the new extension", since: null, source: "manual" };
-	const derived: Wait = { id: "subagent-async:s1", kind: "subagent", reason: "a running child", since: null, source: "derived" };
+	const manual: Wait = { id: "m1", kind: "restart", reason: "restart to pick up the new extension", since: null, source: "manual", scope: { kind: "lane" } };
+	const derived: Wait = { id: "subagent-async:s1", kind: "subagent", reason: "a running child", since: null, source: "derived", scope: { kind: "lane" } };
 	const CLEAR_LINE = "If what you waited for has already happened, clear the wait with wait_for({ clear: true }) and carry on.";
 
 	it("a kickoff naming a manual wait tells the seat to clear it once it has happened", () => {
@@ -513,4 +526,287 @@ describe("waitKickoff: the clear line", () => {
 		expect(kickoff).not.toContain("has already happened");
 		expect(kickoff).toContain("A manual wait clears only through wait_for({ clear: true }); a derived wait clears when its source ends.");
 	});
+});
+
+// ---------------------------------------------------------------------------
+// Scoped waits (WO-idle-lanes stage 2, decision checkpoint/003 as narrowed by sessions/007)
+// ---------------------------------------------------------------------------
+
+/** A snapshot entry, written as a session of before scopes did: no `scope` field. */
+function legacyWait(kind: string, reason: string): Record<string, unknown> {
+	return { id: `legacy-${kind}`, kind, reason, since: null, source: "manual" };
+}
+
+describe("scoped waits", () => {
+	it("an item wait leaves an unset continue continuing; a lane wait stops it", async () => {
+		const item = await freshHarness();
+		await item.h.waitFor({ reason: "the owner's ruling on TH167", kind: "owner", blocks: "TH167" });
+		// Revert: resolveContinuation pends on every wait → this stops.
+		const continued = await item.h.checkpoint({});
+		expect(continued.kickoff).toContain("NEXT-STEP");
+
+		const lane = await freshHarness();
+		await lane.h.waitFor({ reason: "restart to pick up the new extension", kind: "restart", lane: true });
+		await lane.h.checkpoint({});
+		expect(sentKickoff(lane.h)).toBe(false);
+	}, 40_000);
+
+	it("the item kickoff says to start nothing that depends on it; the lane kickoff to start nothing else", async () => {
+		const item = await freshHarness();
+		await item.h.waitFor({ reason: "the owner's ruling on TH167", kind: "owner", blocks: "TH167" });
+		const itemKickoff = (await item.h.checkpoint({})).kickoff!;
+		// Revert: one text for both scopes → each assertion below flips for one of them.
+		expect(itemKickoff).toContain("BLOCKED ITEM TH167: owner — the owner's ruling on TH167");
+		expect(itemKickoff).toContain("Start nothing that depends on a blocked item.");
+		expect(itemKickoff).not.toContain("Start nothing else.");
+
+		const lane = await freshHarness();
+		await lane.h.waitFor({ reason: "restart to pick up the new extension", kind: "restart", lane: true });
+		const laneKickoff = (await lane.h.checkpoint({ continue: true })).kickoff!;
+		expect(laneKickoff).toContain("Start nothing else. Answer what arrives.");
+		expect(laneKickoff).not.toContain("depends on a blocked item");
+	}, 40_000);
+
+	it("two lane waits read WAITING ON and ALSO WAITING ON; a lane and an item wait carry both rules", () => {
+		const lane = (id: string, kind: Wait["kind"], reason: string): Wait => ({ id, kind, reason, since: null, source: "manual", scope: { kind: "lane" } });
+		const two = waitKickoff([lane("a", "restart", "one"), lane("b", "peer", "two")]);
+		expect(two).toContain("WAITING ON: restart — one\nALSO WAITING ON: peer — two");
+		const both = waitKickoff([
+			lane("a", "restart", "one"),
+			{ id: "i", kind: "owner", reason: "ruling", since: null, source: "manual", scope: { kind: "item", item: "PM1" } },
+		]);
+		expect(both).toContain("Start nothing else. Answer what arrives.");
+		expect(both).toContain("BLOCKED ITEM PM1: owner — ruling");
+		expect(both).toContain("Start nothing that depends on a blocked item.");
+	});
+
+	it("wait_for refuses neither blocks nor lane, both, and an empty label", async () => {
+		const { h } = await freshHarness();
+		const base = { reason: "something", kind: "other" };
+		// Revert: drop one check in scopeFromParams → that call is accepted.
+		for (const args of [base, { ...base, blocks: "X", lane: true }, { ...base, blocks: "  " }]) {
+			const res = await h.waitFor(args);
+			expect(res.isError).toBe(true);
+			expect(res.text).toContain("wait_for:");
+		}
+		expect(h.waits()).toHaveLength(0);
+	}, 30_000);
+
+	it("the scope table decides which kind may be lane-wide: owner item only, restart lane only, peer and other either", async () => {
+		const { h } = await freshHarness();
+		// Revert: read the rule from the tool instead of WAIT_SCOPES, or loosen one row.
+		const ownerLane = await h.waitFor({ reason: "ruling", kind: "owner", lane: true });
+		expect(ownerLane.isError).toBe(true);
+		expect(ownerLane.text).toContain("the owner kind cannot be lane-wide");
+		const restartItem = await h.waitFor({ reason: "restart", kind: "restart", blocks: "X" });
+		expect(restartItem.isError).toBe(true);
+		expect(restartItem.text).toContain("the restart kind cannot be item-scoped");
+		for (const kind of ["peer", "other"]) {
+			expect((await h.waitFor({ reason: `${kind} item`, kind, blocks: "X" })).isError).toBeUndefined();
+			expect((await h.waitFor({ reason: `${kind} lane`, kind, lane: true })).isError).toBeUndefined();
+		}
+		expect(h.waits()).toHaveLength(4);
+	}, 30_000);
+
+	it("every kind has a scope row, and its unscoped scope is allowed", () => {
+		// Revert: add a kind with no row, or set owner.unscoped to "lane".
+		expect(Object.keys(WAIT_SCOPES).sort()).toEqual([...WAIT_KINDS].sort());
+		for (const kind of WAIT_KINDS) expect(WAIT_SCOPES[kind].allowed).toContain(WAIT_SCOPES[kind].unscoped);
+	});
+
+	it("a replayed snapshot with a scope its kind does not allow throws, naming the entry", async () => {
+		const { h, sm } = await freshHarness();
+		const entryId = sm.appendCustomEntry(WAIT_ENTRY_TYPE, {
+			waits: [{ ...legacyWait("owner", "ruling"), scope: { kind: "lane" } }],
+		});
+		// Revert: skip the table check on replay → the owner wait replays as lane-wide and stops.
+		await expect(h.checkpoint({})).rejects.toThrow(new RegExp(`Malformed checkpoint-wait snapshot \\(entry ${entryId}\\).*the owner kind cannot be lane-wide`));
+	}, 30_000);
+
+	it("a lane-era owner wait with no scope replays as an item wait labelled by its reason, and the checkpoint continues", async () => {
+		const { h, sm } = await freshHarness();
+		sm.appendCustomEntry(WAIT_ENTRY_TYPE, { waits: [legacyWait("owner", "TH167 and TH168 and PM1 ruling")] });
+		// Revert: reject a missing scope, or read it as lane → this throws or stops.
+		expect(h.waits().map((w) => w.scope)).toEqual([{ kind: "item", item: "TH167 and TH168 and PM1 ruling" }]);
+		const { kickoff } = await h.checkpoint({});
+		expect(kickoff).toContain("NEXT-STEP");
+	}, 30_000);
+
+	it("a lane-era other wait with no scope replays as lane and still stops", async () => {
+		const { h, sm } = await freshHarness();
+		sm.appendCustomEntry(WAIT_ENTRY_TYPE, { waits: [legacyWait("other", "spend-pace hold #10 to lift")] });
+		// Revert: read every missing scope as item → this continues.
+		expect(h.waits().map((w) => w.scope)).toEqual([{ kind: "lane" }]);
+		await h.checkpoint({});
+		expect(sentKickoff(h)).toBe(false);
+	}, 30_000);
+
+	it("derived waits from the subagent and peer sources arrive as lane waits", async () => {
+		const { h } = await freshHarness();
+		const registry = await tmp("idle2-registry-");
+		restoreRegistry = setEnvForRow(PI_SUBAGENT_META_DIR_ENV, registry);
+		registerSubagentSource();
+		await runningChild(registry, "5a5a5a5a-1111-2222-3333-444455556666");
+		registerWaitSource({
+			id: "chat",
+			collect: () => [{ id: "peer:1", kind: "peer", reason: "reply from bob", since: 1, source: "derived" }],
+		});
+		// Revert: stamp derived waits item → both read item and the checkpoint continues.
+		const derived = h.waits().filter((w) => w.source === "derived");
+		expect(derived.map((w) => w.kind).sort()).toEqual(["peer", "subagent"]);
+		expect(derived.map((w) => w.scope)).toEqual([{ kind: "lane" }, { kind: "lane" }]);
+		await h.checkpoint({});
+		expect(sentKickoff(h)).toBe(false);
+	}, 30_000);
+
+	it("a derived wait of an item-scoped kind with no reason to label it throws", async () => {
+		const { h } = await freshHarness();
+		registerWaitSource({ id: "chat", collect: () => [{ id: "x", kind: "owner", reason: "", since: null, source: "derived" }] });
+		expect(() => h.waits()).toThrow(/no reason to label its item/);
+	}, 30_000);
+
+	it("a fork carries an item wait with its item", async () => {
+		const { h } = await freshHarness();
+		const target = await tmp("idle2-fork-");
+		await h.waitFor({ reason: "the owner's ruling on TH167", kind: "owner", blocks: "TH167" });
+		// Revert: copy the wait without `scope` → it replays with the owner kind's unscoped label (its reason), not "TH167".
+		const forked = await fork(h, target);
+		const copied = manualWaits(SessionManager.open(forked.file!).getBranch());
+		expect(copied.map((w) => w.scope)).toEqual([{ kind: "item", item: "TH167" }]);
+	}, 40_000);
+
+	it("describePending names item waits and the outcome continuing (blocked items: …)", async () => {
+		const { h } = await freshHarness();
+		await h.waitFor({ reason: "the owner's ruling on TH167", kind: "owner", blocks: "TH167" });
+		await h.waitFor({ reason: "reply from bug-triage", kind: "peer", blocks: "PM1" });
+		const waits = h.waits();
+		// Revert: list lane waits only → the line loses both waits and the outcome.
+		expect(describePending(waits, resolveContinuation(undefined, waits))).toBe(
+			"2 waits pending: owner — the owner's ruling on TH167; peer — reply from bug-triage → continuing (blocked items: TH167, PM1)",
+		);
+		const { text } = await h.checkpoint({});
+		expect(text).toContain("continuing (blocked items: TH167, PM1)");
+	}, 30_000);
+
+	it("the checkpoint and checkpoint_fork nextSteps descriptions and the wait_for description carry WAIT_USE_HINT", async () => {
+		const { h } = await freshHarness();
+		// Revert: inline the sentence at one site → that tool's description loses it.
+		for (const name of ["checkpoint", "checkpoint_fork"]) {
+			expect(h.tools.get(name).parameters.properties.nextSteps.description).toContain(WAIT_USE_HINT);
+		}
+		expect(String(h.tools.get("wait_for").description)).toContain(WAIT_USE_HINT);
+		expect(WAIT_USE_HINT).toContain("Name the item a wait blocks");
+	}, 30_000);
+});
+
+// ---------------------------------------------------------------------------
+// Scope table: text, outcome and replay rows (sessions/007)
+// ---------------------------------------------------------------------------
+
+type ScopeRow = (typeof WAIT_SCOPES)[keyof typeof WAIT_SCOPES];
+
+/** Run `fn` with rows of the shared scope table swapped, then put them back. */
+async function withScopeRows(patch: Partial<Record<Wait["kind"], ScopeRow>>, fn: () => Promise<void> | void): Promise<void> {
+	const saved = { ...WAIT_SCOPES };
+	Object.assign(WAIT_SCOPES, patch);
+	try {
+		await fn();
+	} finally {
+		Object.assign(WAIT_SCOPES, saved);
+	}
+}
+
+describe("scope table surfaces", () => {
+	it("the wait_for description states every kind's allowed scopes, read from WAIT_SCOPES at registration", async () => {
+		const expected: Record<string, string> = {
+			owner: "owner: `blocks`",
+			peer: "peer: `lane: true` or `blocks`",
+			restart: "restart: `lane: true`",
+			subagent: "subagent: `lane: true`",
+			other: "other: `lane: true` or `blocks`",
+		};
+		const { h } = await freshHarness();
+		const text = String(h.tools.get("wait_for").description);
+		for (const kind of WAIT_KINDS) expect(text).toContain(expected[kind]);
+
+		// Revert: write the sentence by hand in registerWaitSurface → the swapped
+		// table below does not reach the description.
+		await withScopeRows({ owner: { allowed: ["lane", "item"], unscoped: "item" } }, async () => {
+			const swapped = String((await freshHarness()).h.tools.get("wait_for").description);
+			expect(swapped).toContain("owner: `lane: true` or `blocks`");
+			expect(swapped).not.toContain("owner: `blocks`;");
+		});
+	}, 30_000);
+
+	it("continue: true with only item waits still names the blocked items; with a lane wait it says it overrides", async () => {
+		const items = await freshHarness();
+		await items.h.waitFor({ reason: "the owner's ruling on TH167", kind: "owner", blocks: "TH167" });
+		// Revert: drop the blocked items from the explicit-continue arm of outcomeLabel.
+		const { text } = await items.h.checkpoint({ continue: true });
+		expect(text).toContain("→ continuing (continue: true; blocked items: TH167)");
+
+		const lane = await freshHarness();
+		await lane.h.waitFor({ reason: "restart to pick up the new extension", kind: "restart", lane: true });
+		expect((await lane.h.checkpoint({ continue: true })).text).toContain("→ continuing anyway (continue: true overrides the wait)");
+	}, 40_000);
+});
+
+describe("snapshot replay and the scope table", () => {
+	it("a pre-scope snapshot takes each kind's unscoped scope: owner item, every other kind lane", async () => {
+		const { h, sm } = await freshHarness();
+		const kinds = ["owner", "restart", "subagent", "peer", "other"];
+		sm.appendCustomEntry(WAIT_ENTRY_TYPE, { waits: kinds.map((k) => legacyWait(k, `${k} reason`)) });
+		expect(h.waits().map((w) => [w.kind, w.scope])).toEqual([
+			["owner", { kind: "item", item: "owner reason" }],
+			["restart", { kind: "lane" }],
+			["subagent", { kind: "lane" }],
+			["peer", { kind: "lane" }],
+			["other", { kind: "lane" }],
+		]);
+	}, 30_000);
+
+	it("the unscoped scope is read from the table: swapped rows change a replayed pre-scope peer and subagent wait", async () => {
+		const { h, sm } = await freshHarness();
+		sm.appendCustomEntry(WAIT_ENTRY_TYPE, { waits: [legacyWait("peer", "reply from bob"), legacyWait("subagent", "child"), legacyWait("owner", "ruling")] });
+		// Revert: hard-code `kind === "owner"` in unscopedScope → peer and subagent stay lane, owner stays item.
+		await withScopeRows(
+			{
+				peer: { allowed: ["lane", "item"], unscoped: "item" },
+				subagent: { allowed: ["lane", "item"], unscoped: "item" },
+				owner: { allowed: ["lane", "item"], unscoped: "lane" },
+			},
+			() => {
+				expect(h.waits().map((w) => w.scope)).toEqual([
+					{ kind: "item", item: "reply from bob" },
+					{ kind: "item", item: "child" },
+					{ kind: "lane" },
+				]);
+			},
+		);
+	}, 30_000);
+
+	it("a restart wait with an item scope in a snapshot throws, naming the entry", async () => {
+		const { h, sm } = await freshHarness();
+		const entryId = sm.appendCustomEntry(WAIT_ENTRY_TYPE, {
+			waits: [{ ...legacyWait("restart", "restart"), scope: { kind: "item", item: "X" } }],
+		});
+		// Revert: hard-code `kind === "owner"` as the only item-only row in assertScopeAllowed.
+		expect(() => h.waits()).toThrow(new RegExp(`entry ${entryId}\\).*the restart kind cannot be item-scoped`));
+	}, 30_000);
+
+	it("a pre-scope owner wait with an empty reason throws, naming the entry", async () => {
+		const { h, sm } = await freshHarness();
+		const entryId = sm.appendCustomEntry(WAIT_ENTRY_TYPE, { waits: [legacyWait("owner", "")] });
+		// Revert: let unscopedScope's throw escape manualWaits unwrapped → no entry id in the message.
+		expect(() => h.waits()).toThrow(new RegExp(`Malformed checkpoint-wait snapshot \\(entry ${entryId}\\).*no reason to label its item`));
+	}, 30_000);
+
+	it("a malformed scope shape throws, naming the entry", async () => {
+		const { h, sm } = await freshHarness();
+		for (const scope of [{ kind: "item" }, "lane", { kind: "galaxy" }, null]) {
+			const entryId = sm.appendCustomEntry(WAIT_ENTRY_TYPE, { waits: [{ ...legacyWait("other", "r"), scope }] });
+			// Revert: accept any object as a scope in isStoredWait → the shape error becomes a later table error, so the message changes.
+			expect(() => h.waits()).toThrow(new RegExp(`Malformed checkpoint-wait snapshot \\(entry ${entryId}\\): expected \\{ waits: Wait\\[\\] \\}`));
+		}
+	}, 30_000);
 });

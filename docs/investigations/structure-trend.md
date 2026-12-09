@@ -1530,3 +1530,9 @@ strike.
 **growth.** `extensions/checkpoint.ts` 1252 → 1252 (delta 0): the three prose sites take `WAIT_USE_HINT` on their existing lines. `extensions/lib/spend-pace/cli.ts` 223 → 242 and `hold.ts` 115 → 129, with no candidate extraction.
 
 **unification.** One episode-gap rule (`episodeOngoing`) serves `touchEpisode` and `status`. One `holdReason` serves the hold status, the hold notice, the end notice and `held now`. The hold's start and end lines go through one `postNotice` path. No area is flagged, so no strike.
+
+## Snapshot 2026-12-10 — WO-idle-lanes stage 2 (scoped waits)
+
+**growth.** `extensions/checkpoint.ts` 1252 → 1252 (delta 0): four prose sites say "unless a lane wait is pending" on their existing lines. `extensions/lib/waits.ts` 434 → 591 (`WAIT_SCOPES`, `scopeRules`, `scopeFromParams`, the scope checks, the item/lane kickoff); no candidate extraction. `extensions/lib/subagent-state.ts` unchanged in size.
+
+**unification.** One scope table, `WAIT_SCOPES`, read by `assertScopeAllowed` (the tool and the replay) and `unscopedScope` (derived waits and pre-scope snapshots). `rg -n 'registerWaitSource\(' extensions ~/Developer/agent-chat/extensions ~/Developer/agent-chat/apps --glob '!tests'` → 3 lines (the definition, `subagent-async`, `chat`); `rg 'source: "(manual|derived)"( as const)?,' extensions ~/Developer/agent-chat/extensions` → 3 constructions; one kickoff text site (`waitKickoff`). No area is flagged, so no strike.

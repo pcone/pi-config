@@ -4,8 +4,8 @@
  * A session can be waiting on someone: the owner's ruling, a restart, a peer's
  * reply, a subagent it must gate. That wait is session state, not prompt text
  * (decision checkpoint/003): it is recorded through the `wait_for` tool or
- * derived by the feature that owns it, and `continue` left unset continues only
- * when no wait is pending. An explicit `true` or `false` overrides. Nothing
+ * derived by the feature that owns it, and `continue` left unset continues unless
+ * a lane wait is pending. An explicit `true` or `false` overrides. Nothing
  * here infers a wait from `nextSteps` or any other prose — a seat that forgot
  * its wait is told about it in the tool result and again in the kickoff prompt.
  *
@@ -907,10 +907,10 @@ export default function (pi: ExtensionAPI, options: CheckpointOptions = {}) {
 			continue: Type.Optional(
 				Type.Boolean({
 					description:
-						"Unset continues only when no wait is pending; true always continues, false always stops. " +
+						"Unset continues unless a lane wait is pending; true always continues, false always stops. " +
 						"A wait is a `wait_for` record, a running subagent, or an unanswered expectReply send. " +
-						"Set false — or leave unset with a wait pending — when the next move belongs to someone else: " +
-						"the owner's ruling or a restart, a peer you wrote to for a reply, or a subagent you must gate first. " +
+						"Set false — or leave unset with a lane wait pending — when the next move belongs to someone else: " +
+						"a restart, a peer you wrote to for a reply, or a subagent you must gate first. " +
 						"The session then sits idle until a message arrives — the owner's, a peer's, or a finished subagent's — " +
 						"which is the only way a wait leaks: mail and subagent events still start turns. " + WAIT_USE_HINT,
 				}),
@@ -1028,7 +1028,7 @@ export default function (pi: ExtensionAPI, options: CheckpointOptions = {}) {
 			continue: Type.Optional(
 				Type.Boolean({
 					description:
-						"Unset continues only when no wait is pending; true always continues, false always stops — " +
+						"Unset continues unless a lane wait is pending; true always continues, false always stops — " +
 						"as with `checkpoint`.",
 				}),
 			),
@@ -1227,7 +1227,7 @@ export default function (pi: ExtensionAPI, options: CheckpointOptions = {}) {
 
 			const basePrompt =
 				"Run the checkpoint tool now. " + SUMMARY_FORMAT_HINT + " " +
-				"Leave `continue` unset: it continues only when no wait is pending. " +
+				"Leave `continue` unset: it continues unless a lane wait is pending. " +
 				"When the next move is someone else's — an owner ruling or restart, a peer's reply, a subagent you must gate — " +
 				"record the wait that nothing else can see with the `wait_for` tool; a running subagent and an unanswered " +
 				"expectReply send are already waits. " + WAIT_USE_HINT + " " +

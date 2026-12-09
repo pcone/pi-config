@@ -16,7 +16,7 @@ import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { absoluteEnvPath } from "./env-path.ts";
-import type { Wait } from "./waits.ts";
+import type { DerivedWait } from "./waits.ts";
 
 /** A log silent for this long is no longer evidence of a live child. Same
  *  window as subagent-async's stalled-turn watchdog. */
@@ -694,7 +694,7 @@ export function listInFlightSubagents(
 }
 
 /** The running children of `sessionId` as derived waits (the `subagent-async` wait source). */
-export function inFlightWaits(sessionId: string | undefined): Wait[] {
+export function inFlightWaits(sessionId: string | undefined): DerivedWait[] {
 	return listInFlightSubagents({ selfSessionId: sessionId })
 		.filter((child) => child.state === "running")
 		.map((child) => ({
