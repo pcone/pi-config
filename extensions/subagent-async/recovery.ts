@@ -89,24 +89,22 @@ export interface SpawnMetaFields {
  * Exported for unit testing.
  */
 /**
- * The work order a meta carries. An absent key is no order; a string is the
- * order. Any other value is a corrupt meta, which is refused rather than read as none.
+ * The work order a meta carries: `null` is no order and a string is the order, as the spawn
+ * persists them. A key absent from a meta written before WO-spend-why stage 1 reads as no order
+ * (the order's Child attribution). Any other value is a corrupt meta, refused rather than read as none.
  */
 export function readWorkOrder(meta: Record<string, unknown>, metaFile: string): string | null {
-	if (meta.workOrder === undefined) return null;
+	if (meta.workOrder === undefined || meta.workOrder === null) return null;
 	if (typeof meta.workOrder === "string") return meta.workOrder;
-	throw new Error(`meta ${metaFile}: workOrder must be a string or absent, got ${JSON.stringify(meta.workOrder)}`);
+	throw new Error(`meta ${metaFile}: workOrder must be a string, null or absent, got ${JSON.stringify(meta.workOrder)}`);
 }
 
 export function buildSpawnMeta(
 	fields: SpawnMetaFields,
 	owner: { pid: number; startToken: string | null; sessionId: string },
 ): Record<string, any> {
-	const { workOrder, ...rest } = fields;
 	return {
-		...rest,
-		// No order writes no key, so `readWorkOrder` reads the absent state.
-		...(workOrder === null ? {} : { workOrder }),
+		...fields,
 		// A record's per-run write list is not part of the dispatch: a resumed or recovered run
 		// starts a fresh one and checks only its own appends (WO-2026-094 M2).
 		workRecord: fields.workRecord && { cwd: fields.workRecord.cwd, woId: fields.workRecord.woId },

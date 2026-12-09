@@ -68,7 +68,7 @@ describe("buildSpawnMeta work order", () => {
 		expect(meta.workOrder).toBe("WO-inherited");
 	});
 
-	it("writes no workOrder key when the subagent has no order", () => {
+	it("writes workOrder null when the subagent has no order", () => {
 		const meta = buildSpawnMeta(
 			{
 				agentName: "implement", task: "t", cwd: "/x", startedAt: 1, worktreePath: null, isolationBranch: null,
@@ -77,20 +77,21 @@ describe("buildSpawnMeta work order", () => {
 			},
 			{ pid: 1, startToken: null, sessionId: SID },
 		);
-		expect("workOrder" in meta).toBe(false);
+		expect(meta.workOrder).toBeNull();
 	});
 });
 
 describe("readWorkOrder reads the one persisted work order", () => {
 	const FILE = "/tmp/pi-subagent-x.meta.json";
-	it("reads an absent key as no order", () => {
+	it("reads null, and an absent key (a meta from before stage 1), as no order", () => {
+		expect(readWorkOrder({ workOrder: null }, FILE)).toBeNull();
 		expect(readWorkOrder({}, FILE)).toBeNull();
 	});
 	it("reads a string as the order", () => {
 		expect(readWorkOrder({ workOrder: "WO-x" }, FILE)).toBe("WO-x");
 	});
-	it.each([null, 5, {}])("refuses a non-string value %p, naming the meta file", (value) => {
-		expect(() => readWorkOrder({ workOrder: value }, FILE)).toThrow(`meta ${FILE}: workOrder must be a string or absent`);
+	it.each([5, {}])("refuses a value that is not a string, null or absent: %p, naming the meta file", (value) => {
+		expect(() => readWorkOrder({ workOrder: value }, FILE)).toThrow(`meta ${FILE}: workOrder must be a string, null or absent`);
 	});
 });
 
