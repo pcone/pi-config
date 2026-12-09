@@ -107,7 +107,13 @@ function status(io: CliIo): number {
 	const l = readLift(dir);
 	out(l ? `lift: until ${iso(l.until)}${l.until <= now ? " (expired)" : ""}, owner event ${l.ownerEvent}, set ${iso(l.at)}` : "lift: none");
 	out(`episode: ${lastEpisode(dir, now)}`);
-	const rates = impliedRates(readAnchorHistory(dir), new Ledger(dir).sumBetween);
+	const ledger = new Ledger(dir);
+	const firstDay = ledger.firstDay();
+	if (firstDay === null) {
+		out("implied: no ledger rows");
+		return 0;
+	}
+	const rates = impliedRates(readAnchorHistory(dir), ledger.sumBetween, firstDay);
 	for (const window of ["monthly", "rolling"] as const) {
 		const rs = rates.filter((r) => r.window === window);
 		const dollars = rs.reduce((s, r) => s + r.ledgerDollars, 0);

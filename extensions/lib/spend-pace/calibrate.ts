@@ -18,14 +18,16 @@ export interface ImpliedRate {
 
 /**
  * Pairs of consecutive readings in one window period, with a percent rise. A pair
- * across a window reset is skipped: its percent change is not on one scale.
+ * across a window reset is skipped: its percent change is not on one scale. A pair
+ * that starts before `firstDayMs` is skipped: its days are swept, so its spend reads as 0.
  */
-export function impliedRates(history: Anchor[], sumBetween: SumBetween): ImpliedRate[] {
+export function impliedRates(history: Anchor[], sumBetween: SumBetween, firstDayMs: number): ImpliedRate[] {
 	const out: ImpliedRate[] = [];
 	for (const window of ["monthly", "rolling"] as const) {
 		for (let i = 1; i < history.length; i++) {
 			const prev = history[i - 1]!;
 			const cur = history[i]!;
+			if (prev.at < firstDayMs) continue;
 			const before = prev[window];
 			const after = cur[window];
 			if (!before || !after || before.resetsAtMs !== after.resetsAtMs) continue;

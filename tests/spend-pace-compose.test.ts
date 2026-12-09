@@ -258,8 +258,31 @@ describe("S2 calibration: implied dollars per percent from consecutive readings"
 			{ at: t0 + 7_200_000, ...usage(53) },
 			{ at: t0 + 7_200_000 + 60_000, monthly: { percent: 54, resetsAtMs: RESETS + 2_592_000_000 }, rolling: undefined, weekly: undefined },
 		];
-		const rates = impliedRates(history as any, new Ledger(dir).sumBetween);
+		const rates = impliedRates(history as any, new Ledger(dir).sumBetween, Date.parse("2026-12-04T00:00:00Z"));
 		const monthly = rates.filter((r) => r.window === "monthly");
 		expect(monthly.map((r) => [r.percentPoints, r.dollarsPerPercent])).toEqual([[1, 2.0]]);
+	});
+
+	it("a pair that starts before the first surviving ledger day is skipped, not counted as $0", () => {
+		const dir = tempDir();
+		const day0 = Date.parse("2026-12-04T00:00:00Z");
+		recordSpend(dir, { t: day0 + 3_600_000 + 1_000, sid: "s", cls: "seat", model: "m", cost: 2.0, kind: "turn" });
+		const history = [
+			{ at: day0 - 2 * 86_400_000, ...usage(52) },
+			{ at: day0 - 2 * 86_400_000 + 3_600_000, ...usage(53) },
+			{ at: day0 + 3_600_000, ...usage(54) },
+			{ at: day0 + 7_200_000, ...usage(55) },
+		];
+		const monthly = impliedRates(history as any, new Ledger(dir).sumBetween, day0).filter((r) => r.window === "monthly");
+		expect(monthly.map((r) => [r.from, r.percentPoints, r.dollarsPerPercent])).toEqual([[day0 + 3_600_000, 1, 2.0]]);
+	});
+
+	it("firstDay is null for an empty ledger and the UTC midnight of the oldest day file otherwise", () => {
+		const dir = tempDir();
+		expect(new Ledger(dir).firstDay()).toBeNull();
+		const day0 = Date.parse("2026-12-04T00:00:00Z");
+		recordSpend(dir, { t: day0 + 5_000, sid: "s", cls: "seat", model: "m", cost: 1, kind: "turn" });
+		recordSpend(dir, { t: day0 - 86_400_000 + 5_000, sid: "s", cls: "seat", model: "m", cost: 1, kind: "turn" });
+		expect(new Ledger(dir).firstDay()).toBe(day0 - 86_400_000);
 	});
 });
