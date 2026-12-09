@@ -1512,3 +1512,15 @@ figure (832, 2026-11-08) predates later landings; this snapshot rebaselines it.
 scan and the resume path). The test tree's dispatch-reaching pi stubs share `testPi`
 (`tests/helpers/fake-pi.ts`, 30 files) instead of 29 inline copies. No area is flagged, so no
 strike.
+
+## Snapshot 2026-12-09 — WO-spend-why stage 2 (each spend row names its seat, role and work order)
+
+**growth.** From `2632b6c` to `2d03e4f`: `extensions/lib/spend-recorder.ts` 107 → 128 (`attributionFor`, the report sink); `extensions/lib/spend-pace/ledger.ts` 199 → 201 (the seat and role asserts); `extensions/spend-pace.ts` 211 → 214 (the second `onceReporter`, the gate test seam). No candidate extraction.
+
+**unification.** One row builder: `rg -n 'recordSpend\(' extensions --glob '*.ts'` → 2 lines, the definition (`ledger.ts`) and the one call in `spend()`. `attributionOf` has one caller (`spend-recorder.ts`), and the gate reads the recorder's class. The pi naming rule has one definition, `extensions/lib/peer-name.ts`; agent-chat imports it since its stage 0.4 (agent-chat `ee9c9f7`, `apps/chatd/names.ts` 138 → 116). No area is flagged, so no strike.
+
+## Snapshot 2026-12-10 — WO-sweep-due stage 2 (the rule that says a Fable sweep is due)
+
+**growth.** From `61bb647` to `528c63b`: `extensions/lib/spend-pace/sweep-due.ts` is new, 148 lines; `lean.ts` 156 → 160 (`fiveHourHotAt`); `config.ts` 92 → 104 (the four sweep constants). No candidate extraction.
+
+**unification.** One home per rule: `fiveHourHotAt` (lean.ts) serves the lean and the sweep gate's wake time; `floorMet` (sweep-due.ts) serves the gate and `opensAtOf`; `opusAllowedOf` has one definition and two callers. Review found the 5-hour and floor tests written twice in the first draft; the landing carries one each. No area is flagged, so no strike.
