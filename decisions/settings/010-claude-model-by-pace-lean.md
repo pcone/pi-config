@@ -25,3 +25,5 @@ date: 2026-12-05
 **Amended (owner, 2026-12-07, chat):** at 80% of Claude's 5-hour window, seats start no new Claude workers, even while pi is held. Asked: "what should happen at 80% of the 5-hour window? Pause new Claude workers (recommended) … or as now: only Opus stops". Answers: "Agree on recommended" ($m7g-FXBGzT4uyaTtim7L-ENGhRNne_5s_LSHypDlsgE), then "For both" ($VfRLRCK7Lief1DO0nVN9nksb0J1dOMI4O74H-jBRMx4) when asked whether it covered this question. The line adds `claude workers paused` (`docs/design/spend-pace.md` § Lean).
 
 **Holding now:** route by the lean and the Opus gate as above. At or over 80% of the 5-hour window, start no new Claude workers.
+
+**Superseded in part (owner 2026-12-09, thread `$LHTqnvQ65UI_M1OJG1bLpODLTtGCtTTKDfPkmpozZP4`, decision `settings/012`):** the 2026-12-05 suggestion that a seat make the owner run the Fable sweep after a lean-pi stretch is replaced by the due line (`docs/design/spend-pace.md` § Sweep due). The Opus and claude-workers rules stand.

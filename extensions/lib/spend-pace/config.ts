@@ -72,6 +72,18 @@ export const LEAN_BAND = 0.15;
 /** A window's elapsed fraction is read as at least this, so the start of a window cannot inflate a ratio. */
 export const LEAN_ELAPSED_FLOOR = 0.05;
 
+/** A repo's Fable sweep is due at this many code landings past its marker (docs/design/spend-pace.md § Sweep due). */
+export const SWEEP_DUE_LANDINGS = 40;
+
+/** The sweep gate's Claude 7-day ratio at or under which the gate's pace term is met. */
+export const SWEEP_PACE_MAX = 0.85;
+
+/** The sweep gate's floor: at least this percent of the 7-day quota left. Revisit: registry row `sweep-floor-review`. */
+export const SWEEP_WEEK_LEFT_MIN = 30;
+
+/** A started sweep whose last heartbeat is older than this reads abandoned. A bookkeeping default, not an owner ruling. */
+export const SWEEP_HEARTBEAT_MAX_MS = 6 * 3_600_000;
+
 /** A process waits for a peer's fetch this many polls of LOCK_POLL_MS, then gives up. */
 export const LOCK_WAIT_POLLS = 100;
 export const LOCK_POLL_MS = 100;
