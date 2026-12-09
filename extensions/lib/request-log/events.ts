@@ -5,6 +5,8 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+import { UnusableEnvPathError } from "../env-path.ts";
+
 /** The providers whose requests are logged (docs/design/model-proxy.md § Shape). */
 export const PACED_PROVIDERS: readonly string[] = ["opencode-go", "anthropic", "openrouter"];
 
@@ -17,8 +19,16 @@ export const BODY_FIELD_MAX = 200;
 /** The log files older than this many days are swept (`bin/scratch-sweep`). */
 export const LOG_RETENTION_DAYS = 14;
 
+/**
+ * `$PI_REQUEST_LOG_DIR`, else `~/.cache/pi-requests`; `bin/request-log --dir` bypasses both.
+ * A blank value throws naming it, never a relative directory: the write path reports that
+ * once and the request goes on (docs/design/model-proxy.md § Stage 1).
+ */
 export function requestLogDir(): string {
-	return process.env[REQUEST_LOG_DIR_ENV] || join(homedir(), ".cache", "pi-requests");
+	const dir = process.env[REQUEST_LOG_DIR_ENV];
+	if (dir === undefined) return join(homedir(), ".cache", "pi-requests");
+	if (dir.trim() === "") throw new UnusableEnvPathError(`${REQUEST_LOG_DIR_ENV} is set but empty`);
+	return dir;
 }
 
 export type StartEvent = {

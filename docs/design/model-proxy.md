@@ -19,6 +19,8 @@ Explanation: a local HTTP proxy in front of the providers was designed and dropp
 - `head`: `id`, `t`, `status`. On a 429 it adds the body's error `type` and `message`, cut to 200 characters, and any `retry-after` header as `retryAfter`.
 - `end`: `id`, `t`, `outcome`: `done` when the body is read to its end, `cancelled` when the reader stops early (pi-ai's SDKs do so after a stream's final event), `aborted` when the request's signal aborts, or `failed`, which adds the error's message as `error`.
 
+**Rule.** `$PI_REQUEST_LOG_DIR` unset is `~/.cache/pi-requests`. Set to empty or whitespace it is an error naming the variable, never a directory relative to cwd. Any other value is used unchanged.
+
 **Rule.** The wrapper never changes a request or a response, and never waits. A failure to write the log is reported once per process as an error notice, and the request goes on.
 
 **Rule.** `bin/request-log` reads the log and reports, per provider and per model: requests in flight (peak, and at each 429), the start rate over the last 1 s and 60 s at each 429, and 429s by hour of day. It counts quota 429s (pi-ai's non-retryable provider-limit pattern: `GoUsageLimitError`, `insufficient_quota`) apart from rate 429s.

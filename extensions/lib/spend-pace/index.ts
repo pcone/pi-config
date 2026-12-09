@@ -6,6 +6,8 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { UnusableEnvPathError } from "../env-path.ts";
+
 export * from "./config.ts";
 export * from "./pace.ts";
 export * from "./ledger.ts";
@@ -32,7 +34,7 @@ export * from "./cli.ts";
 export function spendPaceDir(): string {
 	const dir = process.env.SPEND_PACE_DIR;
 	if (dir === undefined) return join(homedir(), ".cache", "spend-pace");
-	if (dir.trim() === "") throw new Error("spend-pace: SPEND_PACE_DIR is set but empty");
+	if (dir.trim() === "") throw new UnusableEnvPathError("spend-pace: SPEND_PACE_DIR is set but empty");
 	return dir;
 }
 

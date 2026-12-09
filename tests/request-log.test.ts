@@ -5,12 +5,14 @@
  * Run: env -u LIVE_MODEL_TESTS bun test tests/request-log.test.ts
  */
 import { mkdtempSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { join } from "node:path";
 import { completeSimple, getModels } from "@earendil-works/pi-ai/compat";
-import { createLoggingFetch, pacedHosts } from "../extensions/lib/request-log/index.ts";
+import { createLoggingFetch, pacedHosts, requestLogDir } from "../extensions/lib/request-log/index.ts";
 import type { EndEvent, HeadEvent, StartEvent } from "../extensions/lib/request-log/index.ts";
 import { BODY, loadExtension, type Notice, readLog, startUpstream, tempLogDir, waitFor } from "./helpers/request-log-harness.ts";
+import { setEnvForRow } from "./helpers/subagent-env.ts";
 
 let up: ReturnType<typeof startUpstream>;
 let logDir: ReturnType<typeof tempLogDir>;
@@ -215,5 +217,24 @@ describe("pacedHosts", () => {
 	it("throws on a paced model with no usable baseUrl", () => {
 		expect(() => pacedHosts([{ provider: "anthropic", id: "b" }])).toThrow("anthropic/b has no baseUrl");
 		expect(() => pacedHosts([{ provider: "anthropic", id: "b", baseUrl: "nope" }])).toThrow("unparsable");
+	});
+});
+
+describe("requestLogDir — the PI_REQUEST_LOG_DIR rule", () => {
+	const BLANK = "PI_REQUEST_LOG_DIR is set but empty";
+
+	it("blank throws naming the variable; unset is the default; a set value is unchanged", () => {
+		const restore = setEnvForRow("PI_REQUEST_LOG_DIR", "");
+		try {
+			expect(() => requestLogDir()).toThrow(BLANK);
+			process.env.PI_REQUEST_LOG_DIR = "   ";
+			expect(() => requestLogDir()).toThrow(BLANK);
+			delete process.env.PI_REQUEST_LOG_DIR;
+			expect(requestLogDir()).toBe(join(homedir(), ".cache", "pi-requests"));
+			process.env.PI_REQUEST_LOG_DIR = "/tmp/x";
+			expect(requestLogDir()).toBe("/tmp/x");
+		} finally {
+			restore();
+		}
 	});
 });
