@@ -112,6 +112,9 @@ report before you proceed.
   the work order specifies is a plan mismatch, not a
   `deviations_from_spec` entry. A wrong-value path inside the bug class
   the work order targets is in scope, not a bug-triage handoff.
+- **A probe that checks behaviour lands as a row** (tfd R132). A
+  program you ran to see what the code does becomes a test before the
+  landing. A mutation run is not coverage and stays a probe.
 - **Spec gap, not a guess.** If behavior the tests don't cover is
   unclear and a decision is needed, report it as a plan mismatch;
   don't silently inherit the current code's behavior as the answer.
@@ -153,6 +156,9 @@ Each reviewer's task must include:
 (e) a **project-context digest** (see below),
 (f) your assumptions, your `deviations_from_spec` items, and any
     issues encountered during implementation.
+(g) the diff as `merge-base..tip` of what will land. Never exclude a
+    commit that lands, call a step behaviour-preserving, or name the
+    risk to check. State what the order says.
 
 Give the work order's path in the reviewer's task text, never as
 `workOrderPath`: a reviewer never owns an order, so a reviewer spawn that
