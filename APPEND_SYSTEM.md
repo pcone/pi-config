@@ -191,3 +191,5 @@ Sessions are unlimited. Never stop mid-task to suggest continuing in a new sessi
 Worktrees, clones, scripts, notes and anything else that must outlive the current task go under `~/Developer/`, with worktrees at `~/Developer/wt/<repo>-<name>`. The harness puts subagent worktrees at `~/Developer/wt/subagents/<repo>-<name>`; move one with `git worktree move` rather than recreating it. Remove a worktree with `git worktree remove` when its work lands.
 
 Scratch piles, notes and mutation copies go under `~/Developer/notes/<topic>`. `~/Developer/wt/` holds checkouts and nothing else: the session-start reaper reports each entry there as a worktree, clone or dir, so a note directory there is noise it never removes.
+
+**Nothing wipes `~/Developer/notes`, so keep it small** (owner 2026-12-09: "make sure those non committed dirs aren't misused for things that belong in the repo, and that large files aren't unnecessarily stored there"). Anything another session will need goes in its repo. A mutation copy or probe checkout is removed when its review ends. Build output, binaries and copies of files that live elsewhere stay out.
