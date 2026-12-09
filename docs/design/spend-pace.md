@@ -15,6 +15,8 @@ Normative statements are marked **Rule**. Other text explains a rule.
 
 **Rule.** Other providers record nothing.
 
+**Rule.** Every row names whom its spend was for: `seat`, `role` and `wo` (§ Ledger). The row is written with them; no session file or meta file is read later to fill them in.
+
 pi's cost is a list-price estimate from the model table, not the provider's billed figure.
 
 ## Ledger
@@ -30,6 +32,21 @@ The leading newline ends a crashed writer's fragment on its own line, so the fra
 **Rule.** Rows older than 90 days are removed by `bin/scratch-sweep`, one day file at a time, by the file's mtime. `recordSpend` names each file by its rows' UTC day, so mtime follows name order; a day file restored or touched out of order can leave a hole after `firstDay()`, which calibration reads as $0.
 
 `Ledger.firstDay()` is the UTC midnight of the oldest day file that remains, or `null` for an empty ledger.
+
+**Rule.** A row is `{t, sid, cls, model, cost, kind, seat, role, wo}`. `seat` and `role` are non-empty strings; `wo` is a work-order stem or `null`. `recordSpend` rejects a row without a `seat` or `role`.
+
+- `seat` is the seat the spend was for. A top-level session's seat is its peer name (`piPeerName`, `extensions/lib/peer-name.ts`): `PI_PEER_NAME` as given, else the session name slugged, else `pi-<session id>`. A subagent's seat is `PI_SPEND_SEAT`, which its dispatcher sets at spawn to the dispatcher's own seat, so a chain of subagents ends at one seat. A headless run's seat is its job.
+- `role` is the agent spec of a subagent (`PI_SPEND_ROLE`), the phase of a headless run, else the class (`seat` or `owner`) of a top-level session.
+- `wo` is the work order a subagent declared, or inherited from its dispatcher (`PI_SPEND_WORK_ORDER`). It is `null` for a top-level session and for a subagent with none.
+
+**Rule.** Two seats name a row whose attribution cannot be resolved. Each is written, never dropped:
+
+- `unattributed:unstamped`: a subagent (`PI_SUBAGENT_DEPTH` 1 or more) with no `PI_SPEND_SEAT`. Its dispatcher sent no stamp, which happens when it runs code from before the stamp existed. Its `role` is `subagent` and `wo` is `null`.
+- `unattributed:bad-name`: a top-level session whose name `piPeerName` rejects, because it slugs to nothing or runs past 64 characters. Its `role` is its class and `wo` is `null`.
+
+A row with either seat reports its cause once per process. The report shows each as its own bucket (`docs/design/spend-pace.md` § Owner surface).
+
+**Rule.** The attribution is read in one place, `extensions/lib/spend-attribution.ts`, and every row is written from it. Rows are not joined to session logs or metas afterwards, so the report reads the ledger alone.
 
 ## Readings and the anchor
 
@@ -76,7 +93,7 @@ The page reports whole percents, so today's use moves in steps of 1 and a fracti
 
 ## Classes and admission
 
-**Rule.** A request's class is `subagent` when `PI_SUBAGENT_DEPTH` is 1 or more. Otherwise it is `owner` when the input is typed (`source` interactive) or starts with `[owner, `, and `seat` otherwise. The class is set on input and held for the run. `agent_settled` resets it to `seat`.
+**Rule.** A request's class is `subagent` when `PI_SUBAGENT_DEPTH` is 1 or more. Otherwise it is `seat` when `PI_SPEND_SEAT` is set (a headless run, whatever its input). Otherwise it is `owner` when the input is typed (`source` interactive) or starts with `[owner, `, and `seat` otherwise. The input's class is set on input and held for the run. `agent_settled` resets it to `seat`. `classOf` (`extensions/lib/spend-attribution.ts`) is the one reader of this rule.
 
 **Rule.** The class table is `CLASSES` in `config.ts`, and `limitsFor(class, allowance)` in `pace.ts` turns it into the three thresholds that `admit`, the hold's status text and `status` all read. A request is held when today's use passes `allowance × dayFactor`, or the rolling or weekly use passes 100 × `capFraction`.
 

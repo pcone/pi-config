@@ -9,7 +9,7 @@ import { afterAll, describe, expect, it } from "bun:test";
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DAY_MS, Ledger, recordSpend } from "../extensions/lib/spend-pace/index.ts";
+import { DAY_MS, Ledger } from "../extensions/lib/spend-pace/index.ts";
 
 const roots: string[] = [];
 function tempDir(): string {
@@ -32,7 +32,7 @@ const attributed = (t: number, cost: number) => ({ ...six(t, cost), seat: "x", r
 describe("S3.0: the ledger's line variants", () => {
 	it("a pre-attribution row parses as legacy", () => {
 		const dir = tempDir();
-		recordSpend(dir, six(DAY0 + 1, 0.5));
+		appendFileSync(join(dir, "ledger", SEGMENT), line(six(DAY0 + 1, 0.5)));
 		const [p] = new Ledger(dir).parsed(DAY0, DAY0 + DAY_MS);
 		expect(p?.variant).toBe("legacy");
 		expect(p?.row).toEqual(six(DAY0 + 1, 0.5));

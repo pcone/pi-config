@@ -12,6 +12,7 @@ import { join } from "node:path";
 import type { ClassName } from "./config.ts";
 import { DAY_MS, utcDay, utcDayStart } from "./pace.ts";
 
+/** One row as written. `seat` and `role` are non-empty; `wo` is a work-order stem or null (docs/design/spend-pace.md § Ledger). */
 export interface SpendRow {
 	t: number;
 	sid: string;
@@ -19,27 +20,26 @@ export interface SpendRow {
 	model: string;
 	cost: number;
 	kind: string;
-}
-
-/** The seat of a subagent row whose dispatcher carries no seat stamp. Stage 2's writer uses it. */
-export const UNSTAMPED_SEAT = "unattributed:unstamped" as const;
-/** The seat of a row whose session name the pi naming rule rejects. Stage 2's writer uses it. */
-export const BAD_NAME_SEAT = "unattributed:bad-name" as const;
-
-/** A row with its attribution (`seat`, `role`, `wo`, § Mechanism of WO-spend-why). Stage 2 writes it. */
-export interface AttributedRow extends SpendRow {
 	seat: string;
 	role: string;
 	wo: string | null;
 }
+
+/** A row written before attribution: no `seat` key. Read only. */
+export type LegacyRow = Omit<SpendRow, "seat" | "role" | "wo">;
+
+/** The seat of a subagent row whose dispatcher sent no seat stamp. */
+export const UNSTAMPED_SEAT = "unattributed:unstamped" as const;
+/** The seat of a row whose session name the pi naming rule rejects. */
+export const BAD_NAME_SEAT = "unattributed:bad-name" as const;
 
 /** A line with the numeric `t` and `cost` every sum needs, whose other fields fail their variant's shape. */
 export type MalformedRow = { t: number; cost: number } & Record<string, unknown>;
 
 /** A parsed line. Torn lines (not JSON, or no numeric `t` or `cost`) are not a variant: the reader counts them. */
 export type Parsed =
-	| { variant: "attributed"; row: AttributedRow }
-	| { variant: "legacy"; row: SpendRow }
+	| { variant: "attributed"; row: SpendRow }
+	| { variant: "legacy"; row: LegacyRow }
 	| { variant: "malformed"; row: MalformedRow };
 
 const MAX_ROW_BYTES = 4096;
@@ -52,6 +52,8 @@ function segmentPath(dir: string, day: string): string {
 
 export function recordSpend(dir: string, row: SpendRow): void {
 	if (!Number.isFinite(row.cost)) throw new Error(`spend pace: non-finite ledger cost ${row.cost}`);
+	if (!row.seat) throw new Error("spend pace: ledger row has no seat");
+	if (!row.role) throw new Error("spend pace: ledger row has no role");
 	const buf = Buffer.from(`\n${JSON.stringify(row)}\n`);
 	if (buf.length > MAX_ROW_BYTES) throw new Error(`spend pace: ledger row is ${buf.length} bytes`);
 	mkdirSync(join(dir, "ledger"), { recursive: true });
@@ -87,10 +89,10 @@ function parseRow(line: string): Parsed | undefined {
 	}
 	const sixFields = isText(raw.sid) && isText(raw.cls) && isText(raw.model) && isText(raw.kind);
 	if (!("seat" in raw)) {
-		return sixFields ? { variant: "legacy", row: raw as SpendRow } : { variant: "malformed", row: raw as MalformedRow };
+		return sixFields ? { variant: "legacy", row: raw as LegacyRow } : { variant: "malformed", row: raw as MalformedRow };
 	}
 	const attributed = sixFields && isName(raw.seat) && isName(raw.role) && (raw.wo === null || isName(raw.wo));
-	return attributed ? { variant: "attributed", row: raw as AttributedRow } : { variant: "malformed", row: raw as MalformedRow };
+	return attributed ? { variant: "attributed", row: raw as SpendRow } : { variant: "malformed", row: raw as MalformedRow };
 }
 
 /** A process's view of the ledger. Each segment is read only from its last offset. */

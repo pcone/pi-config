@@ -167,12 +167,12 @@ describe("childAttribution has one caller", () => {
 });
 
 describe("the seat-and-work-order rule has one composer", () => {
-	it("is named by no extension file outside spend-attribution.ts", () => {
+	it("is named outside spend-attribution.ts only by the recorder, which calls attributionOf and never seatWoOf", () => {
 		const named = extensionSources()
 			.filter(([file]) => file !== "extensions/lib/spend-attribution.ts")
-			.map(([file, text]) => [file, text.match(COMPOSER_NAME)?.length ?? 0] as const)
-			.filter(([, n]) => n > 0);
-		expect(named).toEqual([]);
+			.map(([file, text]) => [file, [...new Set(text.match(COMPOSER_NAME) ?? [])].sort()] as const)
+			.filter(([, names]) => names.length > 0);
+		expect(named).toEqual([["extensions/lib/spend-recorder.ts", ["attributionOf"]]]);
 	});
 
 	it("the name match counts a call and an alias import, so the row above is not vacuous", () => {

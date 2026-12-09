@@ -219,7 +219,7 @@ describe("S2 row 6: two processes writing sum to the parts", () => {
 		const base = Date.parse("2026-12-04T12:00:00Z");
 		const code = (idx: number) =>
 			`const { recordSpend } = await import(${JSON.stringify(LEDGER_MODULE)});
-			for (let i = 0; i < 20; i++) recordSpend(${JSON.stringify(dir)}, { t: ${base} + ${idx} * 100 + i, sid: "p${idx}", cls: "seat", model: "m", cost: ${idx === 0 ? 0.01 : 0.02}, kind: "turn" });`;
+			for (let i = 0; i < 20; i++) recordSpend(${JSON.stringify(dir)}, { t: ${base} + ${idx} * 100 + i, sid: "00000000-0000-4000-8000-${String(idx).padStart(12, "0")}", seat: "fixture-seat", role: "seat", wo: null, cls: "seat", model: "m", cost: ${idx === 0 ? 0.01 : 0.02}, kind: "turn" });`;
 		const child = (idx: number) => Bun.spawn([process.execPath, "-e", code(idx)], { env: childEnv(), stdout: "ignore", stderr: "pipe" });
 		const procs = [child(0), child(1)];
 		const codes = await Promise.all(procs.map((p) => p.exited));

@@ -7,14 +7,14 @@
  * compaction-model.ts); each branch summary that ran on the session's opencode-go
  * model. A summary made by an extension is not recorded: its model is unknown here.
  *
- * The class of a request is set by its input and held for the run: subagent when
- * PI_SUBAGENT_DEPTH is 1 or more, owner for typed input and `[owner, ` mail, else seat.
+ * Each row names its seat, role and work order (docs/design/spend-pace.md § Ledger). The class
+ * of a request is the one `classOf` gives (spend-attribution.ts), set by its input and held for the run.
  */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { FLEET_COMPACTION_EVENT, FLEET_MODEL } from "./fleet-model.ts";
 import { GO_PROVIDER } from "./quota.ts";
-import { subagentDepth } from "./subagent-depth.ts";
-import { type ClassName, recordSpend, spendPaceDir } from "./spend-pace/index.ts";
+import { type Attribution, attributionOf, BadSessionName, classOf, UnstampedSubagent } from "./spend-attribution.ts";
+import { type ClassName, BAD_NAME_SEAT, recordSpend, spendPaceDir, UNSTAMPED_SEAT } from "./spend-pace/index.ts";
 
 const OWNER_MAIL = /^\[owner, /;
 
@@ -29,18 +29,39 @@ export interface Recorder {
 	currentClass(): ClassName;
 }
 
-/** Register the recording hooks on `pi`. The gate's hooks are the caller's. */
-export function installRecorder(pi: ExtensionAPI): Recorder {
+/**
+ * Register the recording hooks on `pi`. `report` receives each unresolvable seat's typed error
+ * (UnstampedSubagent or BadSessionName) as its row is written; the caller decides how to show it.
+ * The gate's hooks are the caller's.
+ */
+export function installRecorder(pi: ExtensionAPI, report: (err: Error) => void): Recorder {
 	let sid = "";
 	let seen = 0;
 	let runActive = false;
-	let cls: ClassName = "seat";
+	let cls: "seat" | "owner" = "seat";
 
 	const inputClass = (): ClassName => cls;
-	const currentClass = (): ClassName => (subagentDepth() >= 1 ? "subagent" : cls);
+	const currentClass = (): ClassName => classOf(process.env, cls);
 
+	/**
+	 * The row's attribution, and the error to report when the seat is unresolvable: such a row
+	 * carries one of the two unattributed seats. Any other throw propagates.
+	 */
+	function attributionFor(): { attribution: Attribution; unattributed: Error | null } {
+		try {
+			return { attribution: attributionOf({ env: process.env, sessionName: pi.getSessionName(), sid, inputClass: cls }), unattributed: null };
+		} catch (err) {
+			const seat = err instanceof UnstampedSubagent ? UNSTAMPED_SEAT : err instanceof BadSessionName ? BAD_NAME_SEAT : undefined;
+			if (seat === undefined || !(err instanceof Error)) throw err;
+			return { attribution: { seat, role: currentClass(), wo: null }, unattributed: err };
+		}
+	}
+
+	/** The row is written before the report, so a failing notice cannot drop the dollars. */
 	function spend(kind: SpendKind, t: number, model: string, cost: number): void {
-		recordSpend(spendPaceDir(), { t, sid, cls: currentClass(), model, cost, kind });
+		const { attribution, unattributed } = attributionFor();
+		recordSpend(spendPaceDir(), { t, sid, cls: currentClass(), model, cost, kind, ...attribution });
+		if (unattributed) report(unattributed);
 	}
 
 	/** Record the cache-refresh usage entries appended since the last scan. */
