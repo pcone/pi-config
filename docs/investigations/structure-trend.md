@@ -36,7 +36,7 @@ carries it. The two copied sentences (`:904`, `:1025`) become the constant, a ne
 
 **unification.** One home for each shared text or rule: `rg -n 'WAIT_USE_HINT' extensions` → 4 lines
 (`waits.ts:38`, the import, two uses); `rg -n 'holdReason\(' extensions/lib/spend-pace/hold.ts` → 3
-(definition and the two notice builders); `rg -n 'is still running' extensions` → 1 (`subagent-state.ts:703`,
+(definition and the two notice builders); `rg -n 'agentName \?\? "subagent"' extensions` → 1 (`subagent-state.ts:703`,
 the running-child reason). The `Wait` constructions are unchanged: `rg -n 'source: "(manual|derived)"( as const)?,'
 extensions ~/Developer/agent-chat/extensions` → 3 (`waits.ts`, `subagent-state.ts`, agent-chat `chat/index.ts`).
 
