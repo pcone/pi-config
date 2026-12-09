@@ -7,7 +7,8 @@ import { afterAll, describe, expect, it } from "bun:test";
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runCli, writeAnchor } from "../extensions/lib/spend-pace/index.ts";
+import { Ledger, runCli, writeAnchor } from "../extensions/lib/spend-pace/index.ts";
+import { buildReport, renderReport } from "../extensions/lib/spend-pace/report.ts";
 
 const roots: string[] = [];
 function tempDir(): string {
@@ -138,15 +139,16 @@ describe("S3c: each bucket shows its dollars, rows and sids; torn is outside the
 			'\n{"t":',
 			"\n",
 		];
-		const { code, out } = run(ledgerWith(lines), [...WINDOW, "--json"]);
+		const dir = ledgerWith(lines);
+		const { code, out } = run(dir, [...WINDOW, "--json"]);
 		expect(code).toBe(0);
 		const report = JSON.parse(out[0]!);
 		const bucket = (name: string) => report.buckets.find((b: any) => b.name === name);
-		expect(bucket("pre-attribution")).toEqual({ name: "pre-attribution", dollars: 0.5, rows: 1, sids: ["leg"] });
-		expect(bucket("unattributed:unstamped")).toEqual({ name: "unattributed:unstamped", dollars: 0.2, rows: 1, sids: ["u1"] });
-		expect(bucket("unattributed:bad-name")).toEqual({ name: "unattributed:bad-name", dollars: 0.3, rows: 1, sids: ["bn"] });
-		expect(bucket("no work order declared")).toEqual({ name: "no work order declared", dollars: 0.4, rows: 1, sids: ["s-nowo"] });
-		expect(bucket("malformed")).toEqual({ name: "malformed", dollars: 0.6, rows: 1, sids: ["m1"] });
+		expect(bucket("pre-attribution")).toEqual({ name: "pre-attribution", dollars: 0.5, rows: 1, sids: ["leg"], noSid: 0 });
+		expect(bucket("unattributed:unstamped")).toEqual({ name: "unattributed:unstamped", dollars: 0.2, rows: 1, sids: ["u1"], noSid: 0 });
+		expect(bucket("unattributed:bad-name")).toEqual({ name: "unattributed:bad-name", dollars: 0.3, rows: 1, sids: ["bn"], noSid: 0 });
+		expect(bucket("no work order declared")).toEqual({ name: "no work order declared", dollars: 0.4, rows: 1, sids: ["s-nowo"], noSid: 0 });
+		expect(bucket("malformed")).toEqual({ name: "malformed", dollars: 0.6, rows: 1, sids: ["m1"], noSid: 0 });
 		expect(report.leaves).toEqual([]);
 		expect(report.torn).toBe(1);
 		expect(report.malformedLines).toBe(1);
@@ -154,6 +156,38 @@ describe("S3c: each bucket shows its dollars, rows and sids; torn is outside the
 		expect(report.reconciled).toBe(true);
 		expect(report.total.dollars).toBeCloseTo(report.ledgerSum, 9);
 		expect(report.ledgerSum).toBeCloseTo(2.0, 9);
+		// M2: the text lists the sids of every non-empty bucket, as the JSON does.
+		const text = run(dir, WINDOW).out;
+		for (const b of report.buckets) {
+			if (b.sids.length > 0) expect(text).toContain(`    sids: ${b.sids.join(", ")}`);
+		}
+	});
+});
+
+describe("L1: a malformed row with no sid is listed as a count", () => {
+	it("the text shows (no sid) ×2 for two such rows", () => {
+		const noSid = (t: number, cost: number) => ({ t, cls: "seat", model: "m", cost, kind: "turn", seat: "y" });
+		const lines = [line(noSid(at("10:00"), 0.1)), line(noSid(at("10:01"), 0.2))];
+		const { out } = run(ledgerWith(lines), WINDOW);
+		expect(out).toContain("    sids: (no sid) ×2");
+	});
+});
+
+describe("M3: a ledger sum the lines do not reach is a MISMATCH", () => {
+	it("reconciled is false and the text says MISMATCH when the ledger sum is one dollar off", () => {
+		const dir = ledgerWith(S3A_LINES);
+		const from = Date.parse("2026-12-03T00:00:00Z");
+		const to = Date.parse("2026-12-05T00:00:00Z");
+		const ledger = new Ledger(dir);
+		const parsed = ledger.parsed(from, to);
+		const sum = ledger.sumBetween(from, to);
+		const input = { from, to, renewal: RENEWAL, parsed, torn: 0, malformedLines: 0 };
+		const agree = buildReport({ ...input, ledgerSum: sum });
+		expect(agree.reconciled).toBe(true);
+		expect(renderReport(agree)).toContain(`ledger sum  $${sum.toFixed(2)}  reconciled`);
+		const off = buildReport({ ...input, ledgerSum: sum + 1 });
+		expect(off.reconciled).toBe(false);
+		expect(renderReport(off)).toContain(`ledger sum  $${(sum + 1).toFixed(2)}  MISMATCH`);
 	});
 });
 

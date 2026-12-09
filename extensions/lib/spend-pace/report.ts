@@ -3,16 +3,10 @@
  * the window and the renewal. Every line lands in one leaf or one bucket, decided in `bucketOf`'s
  * order. The text and `--json` both render this one `Report`.
  */
-import type { Parsed } from "./ledger.ts";
+import { BAD_NAME_SEAT, type Parsed, UNSTAMPED_SEAT } from "./ledger.ts";
 import { paceDayStart } from "./pace.ts";
 
-export const BUCKET_NAMES = [
-	"pre-attribution",
-	"unattributed:unstamped",
-	"unattributed:bad-name",
-	"no work order declared",
-	"malformed",
-] as const;
+export const BUCKET_NAMES = ["pre-attribution", UNSTAMPED_SEAT, BAD_NAME_SEAT, "no work order declared", "malformed"] as const;
 export type BucketName = (typeof BUCKET_NAMES)[number];
 
 export interface Amount {
@@ -31,8 +25,10 @@ export interface Leaf extends Amount {
 
 export interface Bucket extends Amount {
 	name: BucketName;
-	/** Distinct sids in the bucket, sorted. */
+	/** Distinct string sids in the bucket, sorted. */
 	sids: string[];
+	/** Rows in the bucket with no string `sid`. Only malformed lines can have one. */
+	noSid: number;
 }
 
 export interface Report {
@@ -73,8 +69,8 @@ function bucketOf(p: Parsed): BucketName | undefined {
 	if (p.variant === "malformed") return "malformed";
 	if (p.variant === "legacy") return "pre-attribution";
 	const { seat, cls, wo } = p.row;
-	if (seat === "unattributed:unstamped") return "unattributed:unstamped";
-	if (seat === "unattributed:bad-name") return "unattributed:bad-name";
+	if (seat === UNSTAMPED_SEAT) return UNSTAMPED_SEAT;
+	if (seat === BAD_NAME_SEAT) return BAD_NAME_SEAT;
 	if (cls === "subagent" && wo === null) return "no work order declared";
 	return undefined;
 }
@@ -82,7 +78,7 @@ function bucketOf(p: Parsed): BucketName | undefined {
 export function buildReport(input: ReportInput): Report {
 	const leaves = new Map<string, Leaf>();
 	const buckets = new Map<BucketName, Bucket>(
-		BUCKET_NAMES.map((name) => [name, { name, dollars: 0, rows: 0, sids: [] }]),
+		BUCKET_NAMES.map((name) => [name, { name, dollars: 0, rows: 0, sids: [], noSid: 0 }]),
 	);
 	const sids = new Map<BucketName, Set<string>>(BUCKET_NAMES.map((name) => [name, new Set()]));
 	for (const p of input.parsed) {
@@ -91,7 +87,8 @@ export function buildReport(input: ReportInput): Report {
 			const b = buckets.get(name)!;
 			b.dollars += p.row.cost;
 			b.rows += 1;
-			if ("sid" in p.row && typeof p.row.sid === "string") sids.get(name)!.add(p.row.sid);
+			if (typeof p.row.sid === "string") sids.get(name)!.add(p.row.sid);
+			else b.noSid += 1;
 			continue;
 		}
 		if (p.variant !== "attributed") throw new Error(`spend report: a ${p.variant} line has no bucket`);
@@ -143,7 +140,8 @@ export function renderReport(report: Report): string[] {
 	out.push("buckets:");
 	for (const b of report.buckets) {
 		out.push(`  ${b.name}  ${money(b.dollars)}  ${b.rows} rows`);
-		if (b.name.startsWith("unattributed:") && b.sids.length > 0) out.push(`    sids: ${b.sids.join(", ")}`);
+		const listed = b.noSid > 0 ? [...b.sids, `(no sid) ×${b.noSid}`] : b.sids;
+		if (listed.length > 0) out.push(`    sids: ${listed.join(", ")}`);
 	}
 	out.push(`total  ${money(report.total.dollars)}  ${report.total.rows} rows (leaves and buckets)`);
 	out.push(`ledger sum  ${money(report.ledgerSum)}  ${report.reconciled ? "reconciled" : "MISMATCH"}`);

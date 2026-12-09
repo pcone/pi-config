@@ -21,6 +21,11 @@ export interface SpendRow {
 	kind: string;
 }
 
+/** The seat of a subagent row whose dispatcher carries no seat stamp. Stage 2's writer uses it. */
+export const UNSTAMPED_SEAT = "unattributed:unstamped" as const;
+/** The seat of a row whose session name the pi naming rule rejects. Stage 2's writer uses it. */
+export const BAD_NAME_SEAT = "unattributed:bad-name" as const;
+
 /** A row with its attribution (`seat`, `role`, `wo`, § Mechanism of WO-spend-why). Stage 2 writes it. */
 export interface AttributedRow extends SpendRow {
 	seat: string;

@@ -136,7 +136,9 @@ Explanation: the lift goes through a session because the owner is on chat and on
 
 **Rule.** `report` reads the ledger and the monthly renewal of `anchor.json`, nothing else. Its leaves and buckets must sum to the ledger's sum over the window (within 1e-9 dollars), or it exits 1. With no stored anchor it exits 1.
 
-**Buckets.** Each parsed line lands in one place, decided in this order: a malformed line (numeric `t` and `cost`, other fields fail their shape) goes to `malformed`; a line with no `seat` key goes to `pre-attribution`; a line whose `seat` is `unattributed:unstamped` or `unattributed:bad-name` goes to that bucket, with its sids listed; a subagent line with `wo: null` goes to `no work order declared`. Every other line is a leaf. A seat or owner line with `wo: null` is a leaf shown as `(the seat's own turns)`. Torn lines (not JSON, or no numeric `t` or `cost`) are counted apart and are outside the sums.
+**Buckets.** Each parsed line lands in one place, decided in this order: a malformed line (numeric `t` and `cost`, other fields fail their shape) goes to `malformed`; a line with no `seat` key goes to `pre-attribution`; a line whose `seat` is `unattributed:unstamped` or `unattributed:bad-name` goes to that bucket; a subagent line with `wo: null` goes to `no work order declared`. Every other line is a leaf. A seat or owner line with `wo: null` is a leaf shown as `(the seat's own turns)`. Torn lines (not JSON, or no numeric `t` or `cost`) are counted apart and are outside the sums.
+
+**Sids.** Each bucket lists its distinct sids, in the text and in `--json`. A malformed line with no string `sid` is counted as `(no sid) ×N` in its bucket's list.
 
 A lift ends at its `until`: the gate compares it, and the file may stay. A lift is at most `MAX_LIFT_MS` (7d). A longer duration is refused before anything is written, so no lift disables the gate for good.
 
