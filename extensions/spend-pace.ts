@@ -15,15 +15,13 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 type ExtensionUI = ExtensionContext["ui"];
-import { FLEET_COMPACTION_EVENT, FLEET_MODEL } from "./lib/fleet-model.ts";
 import { GO_PROVIDER } from "./lib/quota.ts";
-import { subagentDepth } from "./lib/subagent-depth.ts";
+import { installRecorder } from "./lib/spend-recorder.ts";
 import {
 	abortableSleep,
 	anchorIsStale,
 	ANCHOR_REFRESH_MS,
 	awaitAdmission,
-	type ClassName,
 	composePace,
 	gateFor,
 	type HoldIo,
@@ -31,7 +29,6 @@ import {
 	holdText,
 	type Pace,
 	postNotice,
-	recordSpend,
 	spendPaceDir,
 	HOLD_STATUS_KEY,
 	STATUS_KEY as STATUS,
@@ -43,8 +40,6 @@ import {
 	unarmedEpisode,
 } from "./lib/spend-pace/index.ts";
 import { refreshGoAnchor } from "./lib/spend-pace/source.ts";
-
-const OWNER_MAIL = /^\[owner, /;
 
 /** @internal Test seam: a row sets a `HoldIo` here to drive the clock and the waits. */
 export const HOLD_IO_KEY = "__pi_spend_pace_hold_io_v1__";
@@ -76,18 +71,13 @@ function onceReporter(notify: (ui: ExtensionUI, hasUI: boolean, text: string, le
 }
 
 export default function (pi: ExtensionAPI) {
-	let sid = "";
-	let seen = 0;
-	let runActive = false;
-	let cls: ClassName = "seat";
+	const recorder = installRecorder(pi);
 	let episode: UnarmedWhy | undefined;
 	/** Requests of this process waiting in the hold; the hold status clears when the last one ends. */
 	let held = 0;
 	let live: ExtensionContext | undefined;
 	let closed = false;
 	let timer: ReturnType<typeof setInterval> | undefined;
-
-	const currentClass = (): ClassName => (subagentDepth() >= 1 ? "subagent" : cls);
 
 	const faults = onceReporter(notify);
 
@@ -151,7 +141,7 @@ export default function (pi: ExtensionAPI) {
 		let holding = false;
 		try {
 			await awaitAdmission({
-				cls: currentClass(),
+				cls: recorder.currentClass(),
 				signal: ctx.signal,
 				io: holdIo(),
 				pace: (now) => currentPace(ctx, dir, now),
@@ -172,90 +162,13 @@ export default function (pi: ExtensionAPI) {
 		}
 	}
 
-	/** Record the cache-refresh usage entries appended since the last scan. */
-	function scanWarm(ctx: ExtensionContext): void {
-		const entries = ctx.sessionManager.getEntries();
-		const dir = spendPaceDir();
-		for (const e of entries.slice(seen)) {
-			if (e.type === "usage" && e.kind === "cache_warm" && e.provider === GO_PROVIDER) {
-				recordSpend(dir, {
-					t: Date.parse(e.timestamp),
-					sid,
-					cls: currentClass(),
-					model: e.model,
-					cost: e.usage.cost.total,
-					kind: "cache_warm",
-				});
-			}
-		}
-		seen = entries.length;
-	}
-
 	pi.on("session_start", (_event, ctx) => {
 		live = ctx;
-		sid = ctx.sessionManager.getSessionId();
-		seen = ctx.sessionManager.getEntries().length;
 		kick(ctx);
 		timer ??= setInterval(() => {
 			if (live) kick(live);
 		}, ANCHOR_REFRESH_MS);
 		timer.unref?.();
-	});
-
-	pi.on("input", (event) => {
-		const owner = event.source === "interactive" || OWNER_MAIL.test(event.text);
-		if (owner) cls = "owner";
-		else if (!runActive) cls = "seat";
-		return undefined;
-	});
-
-	pi.on("agent_start", () => {
-		runActive = true;
-	});
-
-	pi.on("message_end", (event) => {
-		const m = event.message;
-		if (m.role !== "assistant" || m.provider !== GO_PROVIDER) return;
-		recordSpend(spendPaceDir(), {
-			t: Date.now(),
-			sid,
-			cls: currentClass(),
-			model: m.model,
-			cost: m.usage.cost.total,
-			kind: "turn",
-		});
-	});
-
-	// The emitter is compaction-model.ts, inside a compaction: a failure to record must not fail it.
-	pi.events.on(FLEET_COMPACTION_EVENT, (data: unknown) => {
-		const event = data as { sessionId: string; usage?: { cost: { total: number } } };
-		if (event.sessionId !== sid || !event.usage) return;
-		const usage = event.usage;
-		try {
-			recordSpend(spendPaceDir(), {
-				t: Date.now(),
-				sid,
-				cls: currentClass(),
-				model: FLEET_MODEL,
-				cost: usage.cost.total,
-				kind: "compaction",
-			});
-		} catch (err) {
-			console.error(`spend pace: could not record a fleet compaction: ${err instanceof Error ? err.message : String(err)}`);
-		}
-	});
-
-	pi.on("session_tree", (event, ctx) => {
-		const summary = event.summaryEntry;
-		if (!summary?.usage || event.fromExtension || ctx.model?.provider !== GO_PROVIDER) return;
-		recordSpend(spendPaceDir(), {
-			t: Date.now(),
-			sid,
-			cls: currentClass(),
-			model: ctx.model.id,
-			cost: summary.usage.cost.total,
-			kind: "branch_summary",
-		});
 	});
 
 	// Held in the hold, a request waits and fails nothing; a fault in the gate admits it and says so once.
@@ -272,12 +185,12 @@ export default function (pi: ExtensionAPI) {
 
 	// A warm refresh is a request nobody asked for: it stops while this process's class is held.
 	pi.on("cache_warming_decision", (_event, ctx) => {
-		scanWarm(ctx);
+		recorder.scanWarm(ctx);
 		if (ctx.model?.provider !== GO_PROVIDER) return undefined;
 		try {
 			const dir = spendPaceDir();
 			const now = holdIo().now();
-			const gate = gateFor(composePace(dir, now, storedAnchor(dir, now)), currentClass(), now);
+			const gate = gateFor(composePace(dir, now, storedAnchor(dir, now)), recorder.currentClass(), now);
 			return gate.held ? { action: "stop" as const } : undefined;
 		} catch (err) {
 			faults.report("gate", ctx.ui, ctx.hasUI, err);
@@ -286,14 +199,10 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	pi.on("agent_settled", (_event, ctx) => {
-		runActive = false;
-		cls = "seat";
-		scanWarm(ctx);
 		kick(ctx);
 	});
 
 	pi.on("session_shutdown", (_event, ctx) => {
-		scanWarm(ctx);
 		closed = true;
 		if (timer) clearInterval(timer);
 		timer = undefined;

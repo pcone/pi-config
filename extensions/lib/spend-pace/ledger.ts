@@ -44,13 +44,13 @@ export function recordSpend(dir: string, row: SpendRow): void {
 
 interface Segment {
 	offset: number;
-	rows: { t: number; cost: number }[];
+	rows: SpendRow[];
 }
 
-function parseRow(line: string): { t: number; cost: number } | undefined {
+function parseRow(line: string): SpendRow | undefined {
 	try {
-		const row = JSON.parse(line) as { t?: unknown; cost?: unknown };
-		if (typeof row.t === "number" && typeof row.cost === "number") return { t: row.t, cost: row.cost };
+		const row = JSON.parse(line) as SpendRow;
+		if (typeof row.t === "number" && typeof row.cost === "number") return row;
 	} catch {
 		/* a torn row: counted by the caller */
 	}
@@ -74,8 +74,8 @@ export class Ledger {
 	}
 
 	/** Rows with `from <= t < to`. */
-	rows(from: number, to: number): { t: number; cost: number }[] {
-		const out: { t: number; cost: number }[] = [];
+	rows(from: number, to: number): SpendRow[] {
+		const out: SpendRow[] = [];
 		for (let day = utcDayStart(from); day < to; day += DAY_MS) {
 			for (const r of this.#segment(segmentPath(this.#dir, utcDay(day))).rows) {
 				if (r.t >= from && r.t < to) out.push(r);
