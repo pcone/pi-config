@@ -20,13 +20,16 @@ import {
 	describeBuildOutput,
 	disposeWorktreeBuildOutput,
 } from "../lib/build-output-reaper.ts";
-import { cargoTargetDirFor, subagentWorktreePath, UnusableWorktreeRootError } from "../lib/subagent-worktree.ts";
+import { cargoTargetDirFor, subagentWorktreePath } from "../lib/subagent-worktree.ts";
 import { PI_ASYNC_DEBUG, debugLog, git, type RunningSubagent } from "./index.ts";
 
 // ── Worktree isolation ────────────────────────────────────────────────────
 
 /** Create an isolated git worktree on a branch off the parent HEAD (or optional baseRef).
- *  Returns null if the cwd is not a git repo or worktree creation fails. */
+ *  Returns null only when the cwd is not a git repo — isolation is impossible
+ *  there. Every other failure throws, naming the git command and its stderr: a
+ *  dispatch that asked for isolation must not fall back to the caller's tree
+ *  (issue #41). */
 export async function createWorktree(
 	parentCwd: string,
 	sessionId: string,
@@ -41,117 +44,117 @@ export async function createWorktree(
 	carried?: CarriedSnapshot;
 } | null> {
 	const t0 = PI_ASYNC_DEBUG ? Date.now() : 0;
-	try {
-		const baseCommitRef = baseRef || "HEAD";
+	const baseCommitRef = baseRef || "HEAD";
 
-		// Run the two independent rev-parse calls concurrently.
-		// NOTE: `topLevelResult` is the git() RESULT OBJECT {stdout, stderr,
-		// exitCode}; the repo path string must be extracted via .stdout.trim()
-		// before passing it around. Passing the object as a path silently kills
-		// the carry overlay (spawn cwd invalid → best-effort catch swallows) —
-		// caught by real-dispatch E2E, not by the mirror tests.
-		const [topLevelResult, headResult] = await Promise.all([
-			git(["rev-parse", "--show-toplevel"], parentCwd),
-			git(["rev-parse", baseCommitRef], parentCwd),
-		]);
-		if (PI_ASYNC_DEBUG) debugLog(`createWorktree: rev-parse (parallel): ${Date.now() - t0}ms`);
+	// Run the two independent rev-parse calls concurrently.
+	// NOTE: `topLevelResult` is the git() RESULT OBJECT {stdout, stderr,
+	// exitCode}; the repo path string must be extracted via .stdout.trim()
+	// before passing it around. Passing the object as a path silently kills
+	// the carry overlay (spawn cwd invalid → best-effort catch swallows) —
+	// caught by real-dispatch E2E, not by the mirror tests.
+	const [topLevelResult, headResult] = await Promise.all([
+		git(["rev-parse", "--show-toplevel"], parentCwd),
+		git(["rev-parse", baseCommitRef], parentCwd),
+	]);
+	if (PI_ASYNC_DEBUG) debugLog(`createWorktree: rev-parse (parallel): ${Date.now() - t0}ms`);
 
-		if (topLevelResult.exitCode !== 0) return null;
-		if (headResult.exitCode !== 0) return null;
-		const parentHeadCommit = headResult.stdout.trim();
-		const topLevel = topLevelResult.stdout.trim();
-
-		const suffix = sessionId.slice(-12);
-		const branchName = `pi-subagent-${suffix}`;
-		// Never under os.tmpdir(): the daily cleaner and every reboot destroy
-		// trees that hold uncommitted work (decisions/subagents/0NN).
-		const repoName = path.basename(topLevel);
-		const worktreePath = subagentWorktreePath(repoName, suffix);
-		fs.mkdirSync(path.dirname(worktreePath), { recursive: true });
-
-		// Remove stale leftovers from a previous run with the same session id.
-		// `sessionId` is a fresh randomUUID slice per spawn and createWorktree is
-		// only called on fresh spawns (subagent_resume passes nulls), so there is
-		// normally nothing on disk to clean — skip the two git subprocesses when
-		// the directory does not exist. When it does, both independent best-effort
-		// cleanups still run concurrently, unchanged.
-		const tCleanup = PI_ASYNC_DEBUG ? Date.now() : 0;
-		if (fs.existsSync(worktreePath)) {
-			// Unlock first: a leftover from a previous crashed run carries OUR
-			// session id (the branch/path suffix is derived from it), so the lock
-			// is ours to drop — and `worktree remove --force` refuses a locked
-			// tree (R3-2), so the remove must wait for the unlock. Best-effort: a
-			// never-locked leftover still cleans up.
-			await git(["worktree", "unlock", worktreePath], parentCwd);
-			await Promise.allSettled([
-				git(["worktree", "remove", "--force", worktreePath], parentCwd),
-				git(["branch", "-D", branchName], parentCwd),
-			]);
-		}
-		if (PI_ASYNC_DEBUG) debugLog(`createWorktree: stale-cleanup (parallel): ${Date.now() - tCleanup}ms`);
-
-		// The carry status only reads the parent tree, so it can be fetched while
-		// the worktree materializes below. `git()` never rejects (it resolves with
-		// exitCode: 1 on spawn failure), so an unconsumed prefetch (worktree add
-		// failed, or the carry gate changed) cannot become an unhandled rejection.
-		const carryStatusPromise =
-			carryUncommitted && !baseRef
-				? git(["status", "--porcelain=v1", "-uall", "-z"], topLevel)
-				: undefined;
-
-		// worktree add must be last and fatal on failure.
-		const tAdd = PI_ASYNC_DEBUG ? Date.now() : 0;
-		const wtResult = await git(
-			["worktree", "add", worktreePath, "-b", branchName, parentHeadCommit],
-			parentCwd,
+	if (topLevelResult.exitCode !== 0) return null;
+	if (headResult.exitCode !== 0) {
+		throw new Error(
+			`git rev-parse ${baseCommitRef} failed in ${parentCwd} (exit ${headResult.exitCode}): ${headResult.stderr.trim() || "(no stderr)"}`,
 		);
-		if (PI_ASYNC_DEBUG) debugLog(`createWorktree: worktree add: ${Date.now() - tAdd}ms`);
-		if (wtResult.exitCode !== 0) return null;
-
-		// R3-2 (tfd process-controls, owner 2026-10-19): lock the tree as soon as
-		// it exists. git refuses `worktree remove --force` on a locked tree, so a
-		// hand reap of a live child cannot destroy its uncommitted work; the
-		// harness's own cleanup and reap paths unlock first. Best-effort — a
-		// missing lock degrades the protection, never the dispatch.
-		const lockResult = await git(
-			["worktree", "lock", "--reason", `pi-subagent ${sessionId}`, worktreePath],
-			parentCwd,
-		);
-		if (lockResult.exitCode !== 0) {
-			debugLog(`createWorktree: worktree lock failed (${lockResult.stderr.trim() || lockResult.exitCode}) — tree ${worktreePath} is unprotected`);
-		}
-
-		// Best-effort overlay of the parent's uncommitted state; a failure
-		// degrades to the plain HEAD-only worktree, never fails the dispatch.
-		// `carried` is present (possibly empty map) when the overlay ran,
-		// absent when skipped (carryUncommitted:false / baseRef) or when the
-		// overlay threw. In-memory only — no persistence.
-		let carried: CarriedSnapshot | undefined;
-		if (carryUncommitted && !baseRef) {
-			const tCarry = PI_ASYNC_DEBUG ? Date.now() : 0;
-			try {
-				carried = await carryUncommittedState(topLevel, worktreePath, carryStatusPromise);
-			} catch (e: any) {
-				debugLog(`createWorktree: carry failed — degrading to HEAD-only: ${e.message || e}`);
-			}
-			if (PI_ASYNC_DEBUG) debugLog(`createWorktree: carry: ${Date.now() - tCarry}ms`);
-		}
-
-		if (PI_ASYNC_DEBUG) debugLog(`createWorktree: total: ${Date.now() - t0}ms`);
-		return {
-			worktreePath,
-			branchName,
-			parentHeadCommit,
-			cargoTargetDir: cargoTargetDirFor(repoName),
-			...(carried !== undefined ? { carried } : {}),
-		};
-	} catch (e) {
-		// A bad PI_SUBAGENT_WT_ROOT is a configuration error, not a failed
-		// creation. `null` says "not a git repo / worktree add failed"; folding
-		// the override error into it would hide which path was wrong.
-		if (e instanceof UnusableWorktreeRootError) throw e;
-		return null;
 	}
+	const parentHeadCommit = headResult.stdout.trim();
+	const topLevel = topLevelResult.stdout.trim();
+
+	const suffix = sessionId.slice(-12);
+	const branchName = `pi-subagent-${suffix}`;
+	// Never under os.tmpdir(): the daily cleaner and every reboot destroy
+	// trees that hold uncommitted work (decisions/subagents/0NN).
+	const repoName = path.basename(topLevel);
+	const worktreePath = subagentWorktreePath(repoName, suffix);
+	fs.mkdirSync(path.dirname(worktreePath), { recursive: true });
+
+	// Remove stale leftovers from a previous run with the same session id.
+	// `sessionId` is a fresh randomUUID slice per spawn and createWorktree is
+	// only called on fresh spawns (subagent_resume passes nulls), so there is
+	// normally nothing on disk to clean — skip the two git subprocesses when
+	// the directory does not exist. When it does, both independent best-effort
+	// cleanups still run concurrently, unchanged.
+	const tCleanup = PI_ASYNC_DEBUG ? Date.now() : 0;
+	if (fs.existsSync(worktreePath)) {
+		// Unlock first: a leftover from a previous crashed run carries OUR
+		// session id (the branch/path suffix is derived from it), so the lock
+		// is ours to drop — and `worktree remove --force` refuses a locked
+		// tree (R3-2), so the remove must wait for the unlock. Best-effort: a
+		// never-locked leftover still cleans up.
+		await git(["worktree", "unlock", worktreePath], parentCwd);
+		await Promise.allSettled([
+			git(["worktree", "remove", "--force", worktreePath], parentCwd),
+			git(["branch", "-D", branchName], parentCwd),
+		]);
+	}
+	if (PI_ASYNC_DEBUG) debugLog(`createWorktree: stale-cleanup (parallel): ${Date.now() - tCleanup}ms`);
+
+	// The carry status only reads the parent tree, so it can be fetched while
+	// the worktree materializes below. `git()` never rejects (it resolves with
+	// exitCode: 1 on spawn failure), so an unconsumed prefetch (worktree add
+	// failed, or the carry gate changed) cannot become an unhandled rejection.
+	const carryStatusPromise =
+		carryUncommitted && !baseRef
+			? git(["status", "--porcelain=v1", "-uall", "-z"], topLevel)
+			: undefined;
+
+	// worktree add must be last and fatal on failure.
+	const tAdd = PI_ASYNC_DEBUG ? Date.now() : 0;
+	const wtResult = await git(
+		["worktree", "add", worktreePath, "-b", branchName, parentHeadCommit],
+		parentCwd,
+	);
+	if (PI_ASYNC_DEBUG) debugLog(`createWorktree: worktree add: ${Date.now() - tAdd}ms`);
+	if (wtResult.exitCode !== 0) {
+		throw new Error(
+			`git worktree add failed for branch ${branchName} at ${worktreePath} (exit ${wtResult.exitCode}): ${wtResult.stderr.trim() || "(no stderr)"}`,
+		);
+	}
+
+	// R3-2 (tfd process-controls, owner 2026-10-19): lock the tree as soon as
+	// it exists. git refuses `worktree remove --force` on a locked tree, so a
+	// hand reap of a live child cannot destroy its uncommitted work; the
+	// harness's own cleanup and reap paths unlock first. Best-effort — a
+	// missing lock degrades the protection, never the dispatch.
+	const lockResult = await git(
+		["worktree", "lock", "--reason", `pi-subagent ${sessionId}`, worktreePath],
+		parentCwd,
+	);
+	if (lockResult.exitCode !== 0) {
+		debugLog(`createWorktree: worktree lock failed (${lockResult.stderr.trim() || lockResult.exitCode}) — tree ${worktreePath} is unprotected`);
+	}
+
+	// Best-effort overlay of the parent's uncommitted state; a failure
+	// degrades to the plain HEAD-only worktree, never fails the dispatch.
+	// `carried` is present (possibly empty map) when the overlay ran,
+	// absent when skipped (carryUncommitted:false / baseRef) or when the
+	// overlay threw. In-memory only — no persistence.
+	let carried: CarriedSnapshot | undefined;
+	if (carryUncommitted && !baseRef) {
+		const tCarry = PI_ASYNC_DEBUG ? Date.now() : 0;
+		try {
+			carried = await carryUncommittedState(topLevel, worktreePath, carryStatusPromise);
+		} catch (e: any) {
+			debugLog(`createWorktree: carry failed — degrading to HEAD-only: ${e.message || e}`);
+		}
+		if (PI_ASYNC_DEBUG) debugLog(`createWorktree: carry: ${Date.now() - tCarry}ms`);
+	}
+
+	if (PI_ASYNC_DEBUG) debugLog(`createWorktree: total: ${Date.now() - t0}ms`);
+	return {
+		worktreePath,
+		branchName,
+		parentHeadCommit,
+		cargoTargetDir: cargoTargetDirFor(repoName),
+		...(carried !== undefined ? { carried } : {}),
+	};
 }
 
 /** Per-path snapshot of the carried state; the completion filter compares

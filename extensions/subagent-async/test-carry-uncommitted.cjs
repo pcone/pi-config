@@ -186,9 +186,9 @@ function gitSync(args, opts) {
 // cleanup, `git worktree add`, then the optional carry. The pieces under test
 // here are the overlay gate (`carryUncommitted && !baseRef`) and the
 // best-effort catch — a carry failure must never fail the dispatch, while a
-// `worktree add` failure must (returns null). Also returns the carried
-// CarriedSnapshot (present — possibly empty — when the overlay ran, absent
-// when skipped or when the overlay threw).
+// `worktree add` failure aborts the creation (thrown, as production does since
+// issue #41). Also returns the carried CarriedSnapshot (present — possibly
+// empty — when the overlay ran, absent when skipped or when the overlay threw).
 //
 // WIRING: production destructures the git() RESULT OBJECT and extracts the
 // path string via .stdout.trim(); this mirror does the same with the
@@ -239,8 +239,11 @@ async function createWorktreeMirror(parentCwd, sessionId, baseRef, carryUncommit
 	const carryStatusPromise = carryUncommitted && !baseRef ? gitStatusPorcelain(topLevel) : undefined;
 	try {
 		gitSync(["worktree", "add", worktreePath, "-b", branchName, headCommit], quiet);
-	} catch {
-		return null; // worktree add failure is fatal, like the real code
+	} catch (e) {
+		// Production throws here, naming the command, the branch and git's stderr
+		// (issue #41). This mirror runs git with its stdio ignored, so the exit is
+		// all it has to report.
+		throw new Error(`git worktree add failed for branch ${branchName} at ${worktreePath}: ${e.message}`);
 	}
 	// R3-2 lock, immediately after `worktree add`. The full lock/unlock/reap
 	// matrix lives in test-worktree-lock.cjs; here it exists so the teardown

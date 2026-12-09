@@ -1593,7 +1593,26 @@ export default function (pi: ExtensionAPI) {
 			}
 
 			if (params.isolate !== false) {
-				const wt = await createWorktree(cwd, sessionId, params.baseRef, params.carryUncommitted ?? true);
+				let wt: Awaited<ReturnType<typeof createWorktree>>;
+				try {
+					wt = await createWorktree(cwd, sessionId, params.baseRef, params.carryUncommitted ?? true);
+				} catch (e) {
+					// An unusable `PI_SUBAGENT_WT_ROOT` is a configuration error, not a failed
+					// creation: it keeps its own type and reaches the caller
+					// (extensions/lib/env-path.ts). Everything else aborts the dispatch,
+					// carrying git's own words: a dispatch that asked for isolation must not
+					// run in the caller's tree (issue #41).
+					rethrowIfUnusableEnvPath(e);
+					return {
+						content: [{
+							type: "text",
+							text:
+								`Worktree isolation failed — no subagent was spawned. ` +
+								`${e instanceof Error ? e.message : String(e)}`,
+						}],
+						isError: true,
+					};
+				}
 				if (wt) {
 					effectiveCwd = wt.worktreePath;
 					worktreePath = wt.worktreePath;
@@ -1609,7 +1628,7 @@ export default function (pi: ExtensionAPI) {
 						`If the task lists paths like \`/Users/<owner>/<parent-repo>/foo/bar.rs\`, strip the parent prefix and use \`foo/bar.rs\` as a repo-relative path. Never \`cd\` to an absolute parent-repo path — that bypasses isolation.\n\n` +
 						params.task;
 				} else {
-					isolationStatus = "\n(Worktree isolation unavailable — not a git repo or creation failed.)";
+					isolationStatus = "\n(Worktree isolation unavailable — not a git repo.)";
 				}
 			}
 
