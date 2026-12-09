@@ -22,7 +22,7 @@ date: 2026-12-09
 - `$uFVGHGAl4sjZTtmTXiI66dM-qOAFBribDsw0ScUdrAg`: "85% of pace *and* enough absolute remaining".
 - `$KzZnZzc6YRJKr6jSPXh-zh9g4U5SgigjBMn8NRL6B4w`: "Sounds good, and a sweep due but stopped by that rule should fire as soon as the rule is satisfied, or the next new weekly reset", to the proposals of a 30% floor, a due count of 40 code landings, and the due line as his go-ahead with a DM at start.
 
-Recorder's reading: "absolute remaining" means the week's Claude allowance left (100 minus used percent), not time left in the week. Sent to the owner for confirmation on 2026-12-09.
+Recorder's reading: "absolute remaining" means the week's Claude allowance left (100 minus used percent), not time left in the week. Confirmed by the owner 2026-12-09: "Quota left (recommended)." (`#owner-asks`, `$Jvs1cuHgZjbGq8gQ-t_LO0W9quxDXsbPxhzTnDxDvfg`, registry row SL7).
 
 **Rejected:** a script or timer that starts a Claude run. Decision `external-tools/013` forbids scripting or driving a `claude` process, so the integrator seat runs the sweep itself.
 

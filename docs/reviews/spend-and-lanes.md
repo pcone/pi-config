@@ -8,15 +8,15 @@ Owner questions from `work-orders/WO-spend-why.md`, `work-orders/WO-idle-lanes.m
 
 | id | priority | item | question-state | impl-state | ruled | revisit | asked-by | group |
 |----|----------|------|----------------|------------|-------|---------|----------|-------|
-| SL1 | blocking | How should a subagent's work order reach the spend ledger: through the path field and inheritance, a parse of its brief, or a new spawn parameter? (recommended: the path field, inherited, with the report measuring the gap) | open | not-started | — | — | vps-setup | — |
+| SL1 | — | How should a subagent's work order reach the spend ledger: through the path field and inheritance, a parse of its brief, or a new spawn parameter? (recommended: the path field, inherited, with the report measuring the gap) | answered | not-started | 2026-12-09 | — | — | — |
 | SL2 | soon | When the spend pace holds, what should a headless run do: record its spend without holding it, hold it only before it starts, or hold it like a seat mid-run? (recommended: record without holding, through a recorder-only extension) | open | not-started | — | — | vps-setup | — |
 | SL3 | soon | How long may a lane sit idle before chatd tells the integrator: 1 hour, 2 hours or 6 hours? (recommended: 2 hours) | open | not-started | — | — | vps-setup | — |
 | SL4 | later | Should anything restart a dead lane seat, or only report it so the owner restarts it? (recommended: report only) | open | not-started | — | — | vps-setup | — |
 | SL5 | soon | Should the proposed ruling stand: a seat stops its whole lane only for a wait marked lane-wide, and a wait on the owner's answer is never lane-wide? (recommended: the proposed ruling) | open | not-started | — | — | vps-setup | — |
 | SL6 | soon | Should the orchestrator's spend-pace hold rule take the drafted wording, which says a subagent killed by the harness is not held? (recommended: sign the draft) | open | not-started | — | — | vps-setup | — |
-| SL7 | blocking | What should the 30% floor for starting a Fable sweep be measured against: quota left in the week, or time left in the week? (recommended: quota left) | open | not-started | — | — | vps-setup | — |
+| SL7 | — | What should the 30% floor for starting a Fable sweep be measured against: quota left in the week, or time left in the week? (recommended: quota left) | answered | not-started | 2026-12-09 | — | — | — |
 | SL8 | later | Should the owner's Claude instructions drop the bullet that tells a seat to suggest the Fable sweep, now that the due line starts it? (recommended: remove the bullet) | open | not-started | — | — | vps-setup | — |
-| SL9 | blocking | Should idle-lanes stage 0 add one import line to the checkpoint extension, taking it from 1251 to 1252 lines, although that file is on the refactor-needed register? (recommended: accept the one import line) | open | not-started | — | — | vps-setup | — |
+| SL9 | — | Should idle-lanes stage 0 add one import line to the checkpoint extension, taking it from 1251 to 1252 lines, although that file is on the refactor-needed register? (recommended: accept the one import line) | answered | not-started | 2026-12-09 | — | — | — |
 
 ## SL1
 
@@ -52,6 +52,8 @@ Not asking: the report's layout.
 **Fresh read**: 2026-12-09 claude-haiku-5-5: How should a subagent's assigned order get recorded with its spend: use the existing path field and let children inherit it, also read the order from the brief, or add a new parameter?
 
 **Unblocks** Stages 1 and 2 of `work-orders/WO-spend-why.md`: the dispatch carries the attribution, and the ledger row names the seat.
+
+**Ruled 2026-12-09 (owner):** "(A) Use `workOrderPath` and inheritance, persist it, and let the report measure the gap (recommended)." (`#owner-asks`, `$AO75rTy2jzgUNib2ZIGLC0LA9OzJUwvnrFZwbGgddkM`). Carried by `work-orders/WO-spend-why.md` Q1.
 
 ## SL2
 
@@ -236,6 +238,8 @@ Not asking: the 85% pace limit.
 
 **Unblocks** The meaning of `SWEEP_WEEK_LEFT_MIN` in stage 2 of `agent-chat:work-orders/WO-sweep-due.md`. The rest of stage 2 does not wait.
 
+**Ruled 2026-12-09 (owner):** "Quota left (recommended)." (`#owner-asks`, `$Jvs1cuHgZjbGq8gQ-t_LO0W9quxDXsbPxhzTnDxDvfg`). The floor is `100 - used >= 30` of Claude's weekly allowance. Carried by `agent-chat:work-orders/WO-sweep-due.md` Q1 and `decisions/settings/012`.
+
 ## SL8
 
 **Question** Should the owner's Claude instructions drop the bullet that tells a seat to suggest the Fable sweep, now that the due line starts it?
@@ -295,3 +299,5 @@ Not asking: the rest of stage 0's patch in other files.
 **Fresh read**: 2026-12-09 claude-haiku-5-5: Accept one extra import name in the checkpoint file, even though the file is on the cleanup list, or hold the first idle-lanes stage until that cleanup lands.
 
 **Unblocks** Stage 0 of `work-orders/WO-idle-lanes.md`, and every later stage of it.
+
+**Ruled 2026-12-09 (owner):** "(A) Accept the one import line, since it adds no logic (recommended)." (`#owner-asks`, `$YSbPRsdijPmuakdjF2v9PM6wCOwh8iA8_lGzX11T4cY`). The override covers that one line only; `docs/investigations/structure-trend.md` records it on the `checkpoint.ts` row.

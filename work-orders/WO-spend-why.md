@@ -1,6 +1,6 @@
 # WO: spend, and why
 
-Slug-only until dispatch (`rules/work-order-numbering.md`). Status: **plan**, reworked 2026-12-09 after plan review, against pi-config `6ead08d` and agent-chat `main`. Line numbers are at those tips; call sites are also named by role. Stages 1 and 2 wait on Q1; stages 2b-i and 2b-ii wait on Q2; stages 0, 3, 4 and 5 wait on neither.
+Slug-only until dispatch (`rules/work-order-numbering.md`). Status: **plan**, reworked 2026-12-09 after plan review, against pi-config `6ead08d` and agent-chat `main`. Line numbers are at those tips; call sites are also named by role. Q1 is answered (A, owner 2026-12-09, registry row SL1); stages 2b-i and 2b-ii wait on Q2; stages 0, 3, 4 and 5 wait on neither.
 
 ## Rulings carried
 
@@ -117,7 +117,7 @@ Each stage is one implementer, one standard review, one commit per repo it touch
 
 Four commits, in order. 0.1 (pi-config): R1, plus a characterization row for the recorder's hook list. 0.2 (pi-config): R2, plus a row for the row shape on disk (every `kind` writes `{t,sid,cls,model,cost,kind}` and nothing else). 0.3 (pi-config): `extensions/lib/peer-name.ts` holds `piPeerName`, `slugName`, `validatePeerName`, `SESSION_ID`, `NAME_RE`, with unit rows, no caller yet. 0.4 (agent-chat, after 0.3 is on pi-config `main`): those four are deleted from `apps/chatd/names.ts`, which re-exports `slugName`, `validatePeerName` and `SESSION_ID` and calls `piPeerName`; every importer and `tests/chatd/names.test.ts` are unchanged. No row changed.
 
-### Stage 1: the dispatch carries the attribution (pi-config; waits on Q1)
+### Stage 1: the dispatch carries the attribution (pi-config; Q1 answered A)
 
 Commit 1.1: `spend-attribution.ts` (`classOf`, `attributionOf`, `childAttribution`, the env names), with unit rows and no caller. Commit 1.2: `rpc.ts`, `spawn.ts` (the one `childAttribution` call; a runtime assert that `woSource` and the dispatcher identity are present), `index.ts` (both call sites pass `woSource`; the new-spawn site persists `workOrder`), `recovery.ts` (`SpawnMetaFields.workOrder`), `tests/helpers/subagent-env.ts`. Nothing reads the variables yet, so the stage is inert.
 
@@ -212,7 +212,7 @@ Cost rows (measured at the stage 2 tip, in the completion report): ledger bytes 
 - **B. Also parse the work order out of the brief.** Covers the history at once. It would share the regexes that exist (`records.ts:120` `WO-\d{4}-\d{3}` on a basename; `watch-session-v2.ts:282` `\bWO-[A-Za-z0-9]+\b` on a task), which already disagree, and a brief that cites an earlier order would be read as the executed one.
 - **C. A new `subagent` parameter, `work_order`.** It duplicates `workOrderPath` ("the order this task executes") and adds tool surface.
 
-Stages 1 and 2 wait on this answer.
+**Answered 2026-12-09 (owner): A**, "(A) Use `workOrderPath` and inheritance, persist it, and let the report measure the gap (recommended)." (`#owner-asks`, `$AO75rTy2jzgUNib2ZIGLC0LA9OzJUwvnrFZwbGgddkM`; registry row SL1). Stages 1 and 2 are dispatchable.
 
 **Q2. What does the pace do to a headless run?** No doc settles it: `spend-pace.md` § Classes names classes for interactive and subagent processes, and § The hold has no case for a run a wall deadline kills. A held request waits up to `RELEASE_SPREAD_MS` after the hold clears; chat-review's wall is 45 min (`limits.ts` `WALL_MS`) and each run is capped at 30 + 50 model requests (`REQUEST_BUDGET`). A phase held past its deadline is killed, the run fails, and the owner gets the once-a-day failure DM naming a deadline, not a hold.
 - **D. Record, never hold, through a recorder-only extension (recommended).** § Headless runs: the recorder is its own module, the full extension uses it, and headless runs load `spend-record.ts` with no gate, footer, tick or cache-warm stop. One source for what is recorded, no mode flag, no hold can fail a run falsely, and the run starts no anchor fetch. It needs the class change of stage 2 (`classOf`), so a stamped run is `seat` and never `owner`. Cost: the R1 split, which stage 0 does anyway.
