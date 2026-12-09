@@ -9,10 +9,10 @@ Owner questions from `work-orders/WO-spend-why.md`, `work-orders/WO-idle-lanes.m
 | id | priority | item | question-state | impl-state | ruled | revisit | asked-by | group |
 |----|----------|------|----------------|------------|-------|---------|----------|-------|
 | SL1 | — | How should a subagent's work order reach the spend ledger: through the path field and inheritance, a parse of its brief, or a new spawn parameter? (recommended: the path field, inherited, with the report measuring the gap) | answered | not-started | 2026-12-09 | — | — | — |
-| SL2 | soon | When the spend pace holds, what should a headless run do: record its spend without holding it, hold it only before it starts, or hold it like a seat mid-run? (recommended: record without holding, through a recorder-only extension) | open | not-started | — | — | vps-setup | — |
-| SL3 | soon | How long may a lane sit idle before chatd tells the integrator: 1 hour, 2 hours or 6 hours? (recommended: 2 hours) | open | not-started | — | — | vps-setup | — |
+| SL2 | — | When the spend pace holds, what should a headless run do: record its spend without holding it, hold it only before it starts, or hold it like a seat mid-run? (recommended: record without holding, through a recorder-only extension) | answered | not-started | 2026-12-09 | — | — | — |
+| SL3 | — | How long may a lane sit idle before chatd tells the integrator: 1 hour, 2 hours or 6 hours? (recommended: 2 hours) | answered | not-started | 2026-12-09 | — | — | — |
 | SL4 | later | Should anything restart a dead lane seat, or only report it so the owner restarts it? (recommended: report only) | open | not-started | — | — | vps-setup | — |
-| SL5 | soon | Should the proposed ruling stand: a seat stops its whole lane only for a wait marked lane-wide, and a wait on the owner's answer is never lane-wide? (recommended: the proposed ruling) | open | not-started | — | — | vps-setup | — |
+| SL5 | — | Should the proposed ruling stand: a seat stops its whole lane only for a wait marked lane-wide, and a wait on the owner's answer is never lane-wide? (recommended: the proposed ruling) | answered | not-started | 2026-12-09 | — | — | — |
 | SL6 | soon | Should the orchestrator's spend-pace hold rule take the drafted wording, which says a subagent killed by the harness is not held? (recommended: sign the draft) | open | not-started | — | — | vps-setup | — |
 | SL7 | — | What should the 30% floor for starting a Fable sweep be measured against: quota left in the week, or time left in the week? (recommended: quota left) | answered | not-started | 2026-12-09 | — | — | — |
 | SL8 | later | Should the owner's Claude instructions drop the bullet that tells a seat to suggest the Fable sweep, now that the due line starts it? (recommended: remove the bullet) | open | not-started | — | — | vps-setup | — |
@@ -95,6 +95,8 @@ Not asking: the pace limits themselves.
 
 **Unblocks** Stages 2b-i and 2b-ii of `work-orders/WO-spend-why.md`: the recorder-only extension, and headless runs recording.
 
+**Ruled 2026-12-09 (owner):** "(D) Record, never hold, through a recorder-only extension (recommended)." (`#owner-asks`, `$5-p52TBB7lRg0gCvoU8wCeNeIIPR6RcyjKkI0N0cyzU`). Carried by `work-orders/WO-spend-why.md` Q2.
+
 ## SL3
 
 **Question** How long may a lane sit idle before chatd tells the integrator: 1 hour, 2 hours or 6 hours? The answer sets one constant and no code path.
@@ -122,6 +124,8 @@ Not asking: the wording of the mail.
 **Fresh read**: 2026-12-09 claude-haiku-5-5: After how many hours of no activity should a seat's report go to the merging seat: one, two or six?
 
 **Unblocks** Stage 5 of `work-orders/WO-idle-lanes.md`, the idle-lane feeder in agent-chat. `IDLE_LANE_AFTER_MS` takes its value from this answer.
+
+**Ruled 2026-12-09 (owner):** "2 hours (recommended)." (`#owner-asks`, `$G4-Say5pSru0FZjX5sLALgyq7OUEbY4O6PnegXKW6vU`). Carried by `work-orders/WO-idle-lanes.md` Q1.
 
 ## SL4
 
@@ -181,6 +185,8 @@ Not asking: the scope of the other wait kinds.
 **Fresh read**: 2026-12-09 claude-haiku-5-5: Either adopt the narrower stop rule, where only a block marked as affecting all work halts a session and an owner reply never does, or keep the current rule that any pending block halts it.
 
 **Unblocks** Stage 2 of `work-orders/WO-idle-lanes.md`, the scoped waits. It also amends `decisions/checkpoint/003`.
+
+**Ruled 2026-12-09 (owner):** "(A) Accept the proposed ruling (recommended)." (`#owner-asks`, `$M4RSd6qCrN5ioA8bOM7p4T51K4hB8npeE-kd0Lgb5tU`). Carried by `work-orders/WO-idle-lanes.md` § Sign-off item 2; stage 2 writes the supersession note on `decisions/checkpoint/003`.
 
 ## SL6
 

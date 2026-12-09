@@ -1,6 +1,6 @@
 # WO: spend, and why
 
-Slug-only until dispatch (`rules/work-order-numbering.md`). Status: **plan**, reworked 2026-12-09 after plan review, against pi-config `6ead08d` and agent-chat `main`. Line numbers are at those tips; call sites are also named by role. Q1 is answered (A, owner 2026-12-09, registry row SL1); stages 2b-i and 2b-ii wait on Q2; stages 0, 3, 4 and 5 wait on neither.
+Slug-only until dispatch (`rules/work-order-numbering.md`). Status: **plan**, reworked 2026-12-09 after plan review, against pi-config `6ead08d` and agent-chat `main`. Line numbers are at those tips; call sites are also named by role. Q1 is answered (A, owner 2026-12-09, registry row SL1); Q2 is answered (D, owner 2026-12-09, registry row SL2); stages 0, 3, 4 and 5 wait on neither.
 
 ## Rulings carried
 
@@ -129,11 +129,11 @@ Files: `ledger.ts` (the three fields; `recordSpend` asserts), `extensions/lib/sp
 
 `.env.test:13` sets `PI_SUBAGENT_DEPTH=1` for every `bun test`, and agent-chat links the file. A row that drives the extension scrubs it with `scrubSubagentEnv` (as the heartbeat row does) or stamps `PI_SPEND_*` itself. A row that does neither sees an unstamped subagent and its rows are `unattributed:unstamped`; S2i pins that. `.env.test` is not edited.
 
-### Stage 2b-i: the recorder-only extension (pi-config; waits on Q2; after stage 2)
+### Stage 2b-i: the recorder-only extension (pi-config; Q2 answered D; after stage 2)
 
 Files: `extensions/spend-record.ts` (calls the recorder), `docs/design/spend-pace.md` § Classes (a headless run records, as `seat`, and is never held), `bin/sibling-couplings` (`apps/headless-run/spawn.ts  stamps PI_SPEND_SEAT and PI_SPEND_ROLE that extensions/lib/spend-attribution.ts reads; loads extensions/spend-record.ts with -e`).
 
-### Stage 2b-ii: headless runs record (agent-chat; waits on Q2; after 2b-i is on pi-config `main`)
+### Stage 2b-ii: headless runs record (agent-chat; Q2 answered D; after 2b-i is on pi-config `main`)
 
 Files: `apps/headless-run/spawn.ts` (`phase`, the `-e`, the two variables), `apps/chat-review/run.ts:81` and `apps/disk-review/run.ts:90` (pass `phase`), `bin/sibling-couplings` (`extensions/spend-record.ts  loaded with -e by apps/headless-run/spawn.ts`; `extensions/lib/spend-attribution.ts  reads the PI_SPEND_* that apps/headless-run/spawn.ts stamps`), `docs/design/chat-review.md` and `disk-review.md` (one sentence each).
 
@@ -220,7 +220,7 @@ Cost rows (measured at the stage 2 tip, in the completion report): ledger bytes 
 - **B. Record and hold as class `seat`.** The same gate as an interactive seat (day 1.25, cap 0.90). A hold mid-run kills the run at the deadline and sends the failure DM; the failure text must then say a hold caused it.
 - **C. Record, hold only before the run.** The wrapper asks `gateFor` once at start and exits 0 without running (the due-gate stays due, so the next timer fire retries). Adds agent-chat's first call of the gate, a coupling in `bin/sibling-couplings`, and a second reading of "held".
 
-The class is `seat` in every option; a `job` class would add a row to `CLASSES` for no behaviour D needs. Stages 2b-i and 2b-ii wait on this answer.
+The class is `seat` in every option; a `job` class would add a row to `CLASSES` for no behaviour D needs. **Answered 2026-12-09 (owner): D**, "(D) Record, never hold, through a recorder-only extension (recommended)." (`#owner-asks`, `$5-p52TBB7lRg0gCvoU8wCeNeIIPR6RcyjKkI0N0cyzU`; registry row SL2).
 
 ## Deferred debt
 
