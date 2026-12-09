@@ -30,6 +30,7 @@ function sweepEnv(root: string, scratch: string) {
 		HEAVY_SCRATCH: scratch,
 		SWEEP_CARGO_TARGET: join(root, "cargo-target"),
 		PI_REQUEST_LOG_DIR: join(root, "pi-requests"),
+		SPEND_PACE_DIR: join(root, "spend-pace"),
 	});
 }
 
@@ -145,6 +146,26 @@ describe("bin/scratch-sweep — cache targets", () => {
 		ageHours(join(f.pi, "notes.txt"), 30 * 24);
 		expect(sweep(f).status).toBe(0);
 		expect(existsSync(join(f.pi, "notes.txt"))).toBe(true);
+	}, 20_000);
+
+	it("removes a spend ledger day 91 days old", () => {
+		const f = fixture();
+		const ledger = join(f.root, "spend-pace", "ledger");
+		mkdirSync(ledger, { recursive: true });
+		writeFileSync(join(ledger, "2026-09-09.jsonl"), "{}\n");
+		ageHours(join(ledger, "2026-09-09.jsonl"), 91 * 24);
+		expect(sweep(f).status).toBe(0);
+		expect(existsSync(join(ledger, "2026-09-09.jsonl"))).toBe(false);
+	}, 20_000);
+
+	it("keeps a spend ledger day 89 days old", () => {
+		const f = fixture();
+		const ledger = join(f.root, "spend-pace", "ledger");
+		mkdirSync(ledger, { recursive: true });
+		writeFileSync(join(ledger, "2026-09-11.jsonl"), "{}\n");
+		ageHours(join(ledger, "2026-09-11.jsonl"), 89 * 24);
+		expect(sweep(f).status).toBe(0);
+		expect(existsSync(join(ledger, "2026-09-11.jsonl"))).toBe(true);
 	}, 20_000);
 
 	it("says so for a missing cache dir and still sweeps the others", () => {

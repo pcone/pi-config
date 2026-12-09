@@ -45,6 +45,8 @@ TARGETS = [
            match=cache_dir, max_age=3 * DAY, depth=2),
     Target(path=lambda: env_path("PI_REQUEST_LOG_DIR", "~/.cache/pi-requests"),
            match=jsonl_file, max_age=14 * DAY, depth=0),
+    Target(path=lambda: os.path.join(env_path("SPEND_PACE_DIR", "~/.cache/spend-pace"), "ledger"),
+           match=jsonl_file, max_age=90 * DAY, depth=0),
 ]
 
 
