@@ -20,6 +20,7 @@ Owner questions from `work-orders/WO-spend-why.md`, `work-orders/WO-idle-lanes.m
 | SL10 | blocking | How does the headless spend recorder avoid recording a turn twice when a process loads both spend extensions? (recommended: never load both; the headless one refuses to start beside the full one) | open | not-started | — | — | vps-setup | — |
 | SL11 | soon | When the Claude rate-limits file exists but does not parse, should the lean and the sweep line show the error, or read it as no reading? (recommended: show the error) | open | not-started | — | — | vps-setup | — |
 | SL12 | soon | When a held class is held again within 15 s of its "no longer held" line, should it post a new start and end line, or stay silent inside the same episode? (recommended: a new pair per held run) | open | not-started | — | — | vps-setup | — |
+| SL13 | blocking | After a lane seat switches session, should chatd also count the subagents the seat's own process owns, so one started before the switch is not missed? (recommended: match the seat, adopting by its pid) | open | not-started | — | — | vps-setup | — |
 | sweep-floor-review | later | After the first Fable sweep, should the 30% quota-left floor for starting it (SL7, `settings/012`) stay, move or go? | deferred | not-started | — | The first sweep has logged its start and end 7-day use (tfd `docs/fable-sweeps.md`, stage 0 of `agent-chat:work-orders/WO-sweep-due.md`) | vps-setup | — |
 
 ## SL1
@@ -395,6 +396,35 @@ Not asking: the end line's text or the once-per-class rule across processes (sta
 **Reversibility** two-way — the marker key and its rows.
 
 **Confidence** medium; the case is reasoned from the code, not reproduced.
+
+## SL13
+
+**Question** chatd reads a lane seat's running subagents from disk, keyed by the seat's session id. After the seat switches session, chatd misses a subagent the seat started before the switch, although the seat still counts it. Should chatd also adopt the children the seat's own process owns?
+Not asking: how long a lane may sit idle (SL3) or which waits stop a lane (SL5).
+
+**Terms**
+- **disk wait source** — `diskDerivedWaits` (`extensions/lib/derived-waits.ts`), the reader chatd's idle-lane detector calls; it has a session id and no pid (`docs/design/checkpoint-waits.md`).
+- **session switch** — `checkpoint_fork` followed by `/go`: the same pi process continues under a new session id.
+- **adopt by pid** — the seat's own source counts a child whose `ownerPid` equals its process id (`decideRecoveryAdoption`).
+
+**Settled by** nothing. `work-orders/WO-idle-lanes.md` stage 4 specifies the session-id reader; the gap is pinned by the KNOWN GAP row in `tests/checkpoint-waits.test.ts`. Raised by the stage 4 review, 2026-12-10.
+
+**Example** delta starts a subagent, then forks and runs `/go`. The subagent runs for three hours. Two hours after delta's last turn, chatd finds no subagent under delta's new session id and mails charlie that delta is idle.
+
+**Options**
+
+- **Match the seat (recommended).** chatd also adopts children whose `ownerPid` is the seat's pi process id, as the seat does. chatd records that pid for watched sessions; whether lane seats carry it is checked in the stage. This changes the order's mechanism.
+  **Con:** chatd needs the seat's pid, and a stale pid after a restart must not adopt another process's children.
+- **Accept the gap.** Keep the session-id reader and document the miss.
+  **Con:** an occasional false idle mail after a fork.
+
+**Fresh read**: 2026-12-10 claude-haiku-5-5: The owner must decide whether chatd should also adopt the subagents its lane seat's own pi process owns (matched by pid), so a subagent started before a session switch (checkpoint_fork then /go) still counts; the recommended option is to match the seat, which needs chatd to record the seat's pid and guard against stale pids after a restart, and the alternative is to accept the gap and document the occasional false idle mail after a fork.
+
+**Unblocks** `work-orders/WO-idle-lanes.md` stage 5 (the idle mail).
+
+**Reversibility** two-way — the reader's adoption rule and its rows.
+
+**Confidence** medium; the case is reasoned from the code and pinned by the KNOWN GAP row, not seen live.
 
 ## sweep-floor-review
 
