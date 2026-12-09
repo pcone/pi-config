@@ -58,6 +58,18 @@ the ruling `bin/heavy` cannot enforce.
 environment, and a repo default of 3 would over-subscribe a 2-core CI runner. A running pi seat picks
 the new value up on restart, since the env is read at process start.
 
+## Tokens per core (owner, 2026-12-10, DM to vps-setup)
+
+**Superseded in part:** the fixed slot width above, and its 3x4 split on the box. charlie handed the owner's request to vps-setup (`$Gbcg1qm5ZMTesYVq6KmBu-HwbX4_90wxDkHq7ABcdHU`: "Yeah let's design something better for heavy work sharing"). A full tfd suite ran 312 s on 2 of 8 cores on an idle box, CPU-bound (`~/Developer/notes/suite-time/heavy-sharing-handoff.md`). vps-setup offered three options, recommending the first:
+
+- "**A: a token per core (recommended).** The 3 slots become 8 one-core tokens, kept in the same lock files. A job starts with one token and takes free ones as it widens. tfd's test runner asks before each extra worker and hands tokens back as it runs out of rows. A lone suite gets all 8 cores, and overlapping ones split them. The memory cap on heavy jobs stays. This supersedes your 3x4 ruling and tfd R110 (suite width = one slot's share)."
+- "**B: width fixed at start.**" A job keeps the tokens free at its start until it ends.
+- "**C: no cap.**" The kernel splits the cores.
+
+The owner (`$UYUBig_mRM85vFJ0QEjW-xBQWA82gxrq1fjzSs-loqo`): "Yeah a sounds good. Explain in more detail how this works when multiple jobs are looking for CPU space?"
+
+**Recorder's reading** (vps-setup, as explained to him in reply, not yet answered): two limits. At most 3 heavy jobs run at once, bounding memory. Separately there are 8 core tokens. Each job holds one token while it runs, and takes an extra token per additional worker only while it holds fewer than 8 ÷ (jobs running), returning it when that work ends. cargo takes its fair share at start. The usage log comes first (`work-orders/WO-heavy-usage-log.md`). Mechanism details are the order's, for review.
+
 ## Later
 
 2026-12-04: the slot's command also runs in heavy.slice (agent-chat work-orders/WO-box-isolation.md, owner 2026-12-04).
