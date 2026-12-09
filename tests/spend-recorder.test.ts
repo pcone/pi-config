@@ -27,7 +27,7 @@ function fakePi(): { pi: ExtensionAPI; hooks: string[]; events: string[] } {
 describe("the spend recorder's hook list", () => {
 	it("registers exactly its hooks and the fleet compaction event, and exports scanWarm and the input class", () => {
 		const { pi, hooks, events } = fakePi();
-		const handle = installRecorder(pi);
+		const handle = installRecorder(pi, () => undefined);
 		expect([...hooks].sort()).toEqual(
 			["agent_settled", "agent_start", "input", "message_end", "session_shutdown", "session_start", "session_tree"].sort(),
 		);

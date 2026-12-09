@@ -9,8 +9,7 @@
  * compaction-model.ts); each branch summary that ran on the session's opencode-go
  * model. A summary made by an extension is not recorded: its model is unknown here.
  *
- * The class of a request is set by its input and held for the run: subagent when
- * PI_SUBAGENT_DEPTH is 1 or more, owner for typed input and `[owner, ` mail, else seat.
+ * The class of a request is the recorder's (spend-recorder.ts, docs/design/spend-pace.md § Classes).
  */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
@@ -46,17 +45,21 @@ export const HOLD_IO_KEY = "__pi_spend_pace_hold_io_v1__";
 const REAL_IO: HoldIo = { now: () => Date.now(), sleep: abortableSleep, random: Math.random };
 const holdIo = (): HoldIo => ((globalThis as Record<string, unknown>)[HOLD_IO_KEY] as HoldIo | undefined) ?? REAL_IO;
 
-type FaultSource = "refresh" | "gate";
+/** @internal Test seam: a row sets a `gateFor` here to observe the class the gate is asked about. */
+export const GATE_KEY = "__pi_spend_pace_gate_v1__";
+const gateOf = (): typeof gateFor => ((globalThis as Record<string, unknown>)[GATE_KEY] as typeof gateFor | undefined) ?? gateFor;
+
+type FaultSource = "refresh" | "gate" | "attribution";
 
 /**
  * A fault is reported once per run of the same message. The refresh and the gate can fail
  * on the same cause: while either still fails, the run goes on and neither repeats it.
  */
-function onceReporter(notify: (ui: ExtensionUI, hasUI: boolean, text: string, level: "warning" | "error") => void) {
+function onceReporter(notify: (ui: ExtensionUI | undefined, hasUI: boolean, text: string, level: "warning" | "error") => void) {
 	let last: string | undefined;
 	const failing = new Set<FaultSource>();
 	return {
-		report(source: FaultSource, ui: ExtensionUI, hasUI: boolean, err: unknown): void {
+		report(source: FaultSource, ui: ExtensionUI | undefined, hasUI: boolean, err: unknown): void {
 			failing.add(source);
 			const text = `spend pace: ${err instanceof Error ? err.message : String(err)}`;
 			if (text === last) return;
@@ -71,7 +74,9 @@ function onceReporter(notify: (ui: ExtensionUI, hasUI: boolean, text: string, le
 }
 
 export default function (pi: ExtensionAPI) {
-	const recorder = installRecorder(pi);
+	const faults = onceReporter(notify);
+	const attribution = onceReporter(notify);
+	const recorder = installRecorder(pi, (err) => attribution.report("attribution", live?.ui, live?.hasUI === true, err));
 	let episode: UnarmedWhy | undefined;
 	/** Requests of this process waiting in the hold; the hold status clears when the last one ends. */
 	let held = 0;
@@ -79,11 +84,9 @@ export default function (pi: ExtensionAPI) {
 	let closed = false;
 	let timer: ReturnType<typeof setInterval> | undefined;
 
-	const faults = onceReporter(notify);
-
 	/** Show a notice on the UI captured when its refresh started: a ctx is stale once its session is replaced. */
-	function notify(ui: ExtensionUI, hasUI: boolean, text: string, level: "warning" | "error"): void {
-		if (hasUI) ui.notify(text, level);
+	function notify(ui: ExtensionUI | undefined, hasUI: boolean, text: string, level: "warning" | "error"): void {
+		if (hasUI && ui) ui.notify(text, level);
 		else console.warn(text);
 	}
 
@@ -190,7 +193,7 @@ export default function (pi: ExtensionAPI) {
 		try {
 			const dir = spendPaceDir();
 			const now = holdIo().now();
-			const gate = gateFor(composePace(dir, now, storedAnchor(dir, now)), recorder.currentClass(), now);
+			const gate = gateOf()(composePace(dir, now, storedAnchor(dir, now)), recorder.currentClass(), now);
 			return gate.held ? { action: "stop" as const } : undefined;
 		} catch (err) {
 			faults.report("gate", ctx.ui, ctx.hasUI, err);

@@ -1,6 +1,6 @@
 /**
  * The pi session's peer name (agent-chat docs/design/chat.md § Names). This module is the
- * one home of the pi rule; agent-chat's copy in apps/chatd/names.ts goes when it imports this.
+ * one home of the pi rule; agent-chat's apps/chatd/names.ts imports it.
  *
  * A peer name is 1–64 characters of `[A-Za-z0-9._-]` starting with a letter or digit.
  */

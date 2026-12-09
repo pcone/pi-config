@@ -73,6 +73,10 @@ function payload(monthlyPct: number) {
 	};
 }
 
+/** A UUID-shaped session id, as a pi session has (docs/design/spend-pace.md § Ledger). */
+const SID = "5f1c9b2e-7a3d-4c8e-9b1f-0a2d3e4f5a6b";
+const SEAT = "fixture-seat";
+
 describe("S2 unarmed: each cause names itself and holds nothing", () => {
 	it("no API key is unarmed: no key, no fetch", async () => {
 		const dir = tempDir();
@@ -167,7 +171,7 @@ describe("S3 composition: percent units, and the day's opening record", () => {
 	it("the ledger plays no part: spend recorded after the reading moves nothing", async () => {
 		const dir = tempDir();
 		const read = await refreshAnchor(dir, NOW - 30_000, async () => usage(52));
-		recordSpend(dir, { t: NOW - 20_000, sid: "s", cls: "seat", model: "m", cost: 50, kind: "turn" });
+		recordSpend(dir, { t: NOW - 20_000, sid: SID, seat: SEAT, role: "seat", wo: null, cls: "seat", model: "m", cost: 50, kind: "turn" });
 		const pace = composePace(dir, NOW, read);
 		expect(pace.armed && pace.state.todayUse).toBe(0);
 	});
@@ -252,7 +256,7 @@ describe("S2 calibration: implied dollars per percent from consecutive readings"
 	it("a monthly rise of 1 point over $2 of spend is $2.00 per percent; a reset pair and a flat pair are skipped", async () => {
 		const dir = tempDir();
 		const t0 = NOW;
-		recordSpend(dir, { t: t0 + 1_000, sid: "s", cls: "seat", model: "m", cost: 2.0, kind: "turn" });
+		recordSpend(dir, { t: t0 + 1_000, sid: SID, seat: SEAT, role: "seat", wo: null, cls: "seat", model: "m", cost: 2.0, kind: "turn" });
 		const history = [
 			{ at: t0, ...usage(52) },
 			{ at: t0 + 3_600_000, ...usage(53) },
@@ -267,7 +271,7 @@ describe("S2 calibration: implied dollars per percent from consecutive readings"
 	it("a pair that starts before the first surviving ledger day is skipped, not counted as $0", () => {
 		const dir = tempDir();
 		const day0 = Date.parse("2026-12-04T00:00:00Z");
-		recordSpend(dir, { t: day0 + 3_600_000 + 1_000, sid: "s", cls: "seat", model: "m", cost: 2.0, kind: "turn" });
+		recordSpend(dir, { t: day0 + 3_600_000 + 1_000, sid: SID, seat: SEAT, role: "seat", wo: null, cls: "seat", model: "m", cost: 2.0, kind: "turn" });
 		const history = [
 			{ at: day0 - 2 * 86_400_000, ...usage(52) },
 			{ at: day0 - 2 * 86_400_000 + 3_600_000, ...usage(53) },
@@ -294,8 +298,8 @@ describe("S2 calibration: implied dollars per percent from consecutive readings"
 		const dir = tempDir();
 		expect(new Ledger(dir).firstDay()).toBeNull();
 		const day0 = Date.parse("2026-12-04T00:00:00Z");
-		recordSpend(dir, { t: day0 + 5_000, sid: "s", cls: "seat", model: "m", cost: 1, kind: "turn" });
-		recordSpend(dir, { t: day0 - 86_400_000 + 5_000, sid: "s", cls: "seat", model: "m", cost: 1, kind: "turn" });
+		recordSpend(dir, { t: day0 + 5_000, sid: SID, seat: SEAT, role: "seat", wo: null, cls: "seat", model: "m", cost: 1, kind: "turn" });
+		recordSpend(dir, { t: day0 - 86_400_000 + 5_000, sid: SID, seat: SEAT, role: "seat", wo: null, cls: "seat", model: "m", cost: 1, kind: "turn" });
 		expect(new Ledger(dir).firstDay()).toBe(day0 - 86_400_000);
 	});
 

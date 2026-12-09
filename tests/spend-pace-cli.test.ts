@@ -52,6 +52,10 @@ function seed(dir: string, monthly: number, at = NOW): void {
 	});
 }
 
+/** A UUID-shaped session id, as a pi session has (docs/design/spend-pace.md § Ledger). */
+const SID = "5f1c9b2e-7a3d-4c8e-9b1f-0a2d3e4f5a6b";
+const SEAT = "fixture-seat";
+
 describe("S4 lift: the owner's say-so is required", () => {
 	it("without --owner-event it refuses, writes nothing, and exits 2", () => {
 		const dir = tempDir();
@@ -151,7 +155,7 @@ describe("S4 status", () => {
 		const dir = tempDir();
 		seed(dir, 52);
 		// The implied rates print only with a ledger day on disk (status reads firstDay()).
-		recordSpend(dir, { t: NOW, sid: "s", cls: "seat", model: "m", cost: 1, kind: "turn" });
+		recordSpend(dir, { t: NOW, sid: SID, seat: SEAT, role: "seat", wo: null, cls: "seat", model: "m", cost: 1, kind: "turn" });
 		const r = run(dir, ["status"], NOW + 30_000);
 		expect(r.code).toBe(0);
 		const keys = r.out.map((l) => l.split(":")[0]);

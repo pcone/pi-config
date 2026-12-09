@@ -30,7 +30,7 @@ import {
 	writeLift,
 } from "../extensions/lib/spend-pace/index.ts";
 
-import { childEnv } from "./helpers/subagent-env.ts";
+import { childEnv, scrubSubagentEnv } from "./helpers/subagent-env.ts";
 import { FLEET_COMPACTION_EVENT } from "../extensions/lib/fleet-model.ts";
 import { installRecorder } from "../extensions/lib/spend-recorder.ts";
 
@@ -50,6 +50,10 @@ afterAll(() => {
 const DAY0 = Date.parse("2026-12-04T00:00:00Z");
 const RESETS = Date.parse("2026-12-16T21:19:11Z");
 const NOW = Date.parse("2026-12-04T10:00:00Z");
+
+/** A UUID-shaped session id, as a pi session has (docs/design/spend-pace.md § Ledger). */
+const SID = "5f1c9b2e-7a3d-4c8e-9b1f-0a2d3e4f5a6b";
+const SEAT = "fixture-seat";
 
 describe("row 1: allowance, in percent of the month", () => {
 	it("surplus case: the worked example, 2026-12-04, is 4.0 percent", () => {
@@ -396,7 +400,7 @@ describe("row 4: ledger under concurrency", () => {
 			const code = `
 				const { recordSpend } = await import(${JSON.stringify(LEDGER_MODULE)});
 				for (let i = 0; i < ${PER}; i++) {
-					recordSpend(${JSON.stringify(dir)}, { t: ${DAY0 + 12 * 3_600_000} + ${idx} * 1000 + i, sid: "p${idx}", cls: "seat", model: "m", cost: 0.01, kind: "turn" });
+					recordSpend(${JSON.stringify(dir)}, { t: ${DAY0 + 12 * 3_600_000} + ${idx} * 1000 + i, sid: "00000000-0000-4000-8000-${String(idx).padStart(12, "0")}", seat: "fixture-seat", role: "seat", wo: null, cls: "seat", model: "m", cost: 0.01, kind: "turn" });
 				}`;
 			return Bun.spawn([process.execPath, "-e", code], { env: process.env, stdout: "ignore", stderr: "pipe" });
 		});
@@ -414,7 +418,7 @@ describe("row 4: ledger under concurrency", () => {
 
 	it("a torn row is skipped and counted, and the row after it is intact", () => {
 		const dir = tempDir();
-		const row = (t: number) => ({ t, sid: "s", cls: "seat" as const, model: "m", cost: 0.5, kind: "turn" });
+		const row = (t: number) => ({ t, sid: SID, seat: SEAT, role: "seat", wo: null, cls: "seat" as const, model: "m", cost: 0.5, kind: "turn" });
 		recordSpend(dir, row(DAY0 + 1));
 		const segment = join(dir, "ledger", "2026-12-04.jsonl");
 		appendFileSync(segment, '\n{"t":');
@@ -428,7 +432,7 @@ describe("row 4: ledger under concurrency", () => {
 		// Take the bytes recordSpend writes, then append them in two halves.
 		const full = (() => {
 			const src = tempDir();
-			recordSpend(src, { t: DAY0 + 1, sid: "s", cls: "seat", model: "m", cost: 0.5, kind: "turn" });
+			recordSpend(src, { t: DAY0 + 1, sid: SID, seat: SEAT, role: "seat", wo: null, cls: "seat", model: "m", cost: 0.5, kind: "turn" });
 			return readFileSync(join(src, "ledger", "2026-12-04.jsonl"));
 		})();
 		const dir = tempDir();
@@ -447,7 +451,7 @@ describe("row 4: ledger under concurrency", () => {
 	it("recordSpend rejects a non-finite cost and writes nothing", () => {
 		const dir = tempDir();
 		for (const cost of [Number.NaN, Number.POSITIVE_INFINITY]) {
-			expect(() => recordSpend(dir, { t: DAY0 + 1, sid: "s", cls: "seat", model: "m", cost, kind: "turn" })).toThrow(
+			expect(() => recordSpend(dir, { t: DAY0 + 1, sid: SID, seat: SEAT, role: "seat", wo: null, cls: "seat", model: "m", cost, kind: "turn" })).toThrow(
 				"non-finite",
 			);
 		}
@@ -456,7 +460,7 @@ describe("row 4: ledger under concurrency", () => {
 
 	it("the tail reader reads only the bytes appended since its last read", () => {
 		const dir = tempDir();
-		const row = (t: number) => ({ t, sid: "s", cls: "owner" as const, model: "m", cost: 0.25, kind: "turn" });
+		const row = (t: number) => ({ t, sid: SID, seat: SEAT, role: "owner", wo: null, cls: "owner" as const, model: "m", cost: 0.25, kind: "turn" });
 		recordSpend(dir, row(DAY0 + 1));
 		const segment = join(dir, "ledger", "2026-12-04.jsonl");
 		const ledger = new Ledger(dir);
@@ -509,28 +513,30 @@ describe("row 5: day-open", () => {
 describe("row 6: the ledger's rows as written", () => {
 	it("rows() returns sid, cls, kind and model as recorded", () => {
 		const dir = tempDir();
-		const row = { t: DAY0 + 1, sid: "s9", cls: "subagent" as const, model: "deepseek-v4.1-flash", cost: 0.75, kind: "cache_warm" };
+		const row = { t: DAY0 + 1, sid: SID, seat: SEAT, role: "implement", wo: "WO-spend-why", cls: "subagent" as const, model: "deepseek-v4.1-flash", cost: 0.75, kind: "cache_warm" };
 		recordSpend(dir, row);
 		expect(new Ledger(dir).rows(DAY0, DAY0 + DAY_MS)).toEqual([row]);
 	});
 
-	it("every kind the recorder writes has exactly the six fields", () => {
+	it("every kind the recorder writes has exactly the nine fields, attributed to the session's seat", () => {
 		const dir = tempDir();
 		const hooks = new Map<string, (...args: any[]) => unknown>();
 		const events = new Map<string, (...args: any[]) => unknown>();
 		const pi = {
 			on: (name: string, fn: (...args: any[]) => unknown) => hooks.set(name, fn),
 			events: { on: (name: string, fn: (...args: any[]) => unknown) => events.set(name, fn) },
+			getSessionName: () => "test-seat",
 		};
 		const restoreDir = process.env.SPEND_PACE_DIR;
 		process.env.SPEND_PACE_DIR = dir;
+		const restoreEnv = scrubSubagentEnv();
 		try {
 			let entries: unknown[] = [];
 			const ctx = {
 				sessionManager: { getSessionId: () => "sess-A", getEntries: () => entries },
 				model: { provider: "opencode-go", id: "deepseek-v4.1-flash" },
 			};
-			installRecorder(pi as any);
+			installRecorder(pi as any, () => undefined);
 			hooks.get("session_start")!({}, ctx);
 			hooks.get("message_end")!({
 				message: { role: "assistant", provider: "opencode-go", model: "deepseek-v4.1-flash", usage: { cost: { total: 0.1 } } },
@@ -549,6 +555,7 @@ describe("row 6: the ledger's rows as written", () => {
 			];
 			hooks.get("session_shutdown")!({}, ctx);
 		} finally {
+			restoreEnv();
 			if (restoreDir === undefined) delete process.env.SPEND_PACE_DIR;
 			else process.env.SPEND_PACE_DIR = restoreDir;
 		}
@@ -558,8 +565,9 @@ describe("row 6: the ledger's rows as written", () => {
 			.map((line) => JSON.parse(line) as Record<string, unknown>);
 		expect(rows.map((r) => r.kind).sort()).toEqual(["branch_summary", "cache_warm", "compaction", "turn"]);
 		for (const r of rows) {
-			expect(Object.keys(r).sort()).toEqual(["cls", "cost", "kind", "model", "sid", "t"]);
+			expect(Object.keys(r).sort()).toEqual(["cls", "cost", "kind", "model", "role", "seat", "sid", "t", "wo"]);
 			expect(r.sid).toBe("sess-A");
+			expect(r).toMatchObject({ seat: "test-seat", role: "seat", wo: null });
 		}
 	});
 });
