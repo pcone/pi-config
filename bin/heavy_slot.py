@@ -10,6 +10,7 @@ import contextlib
 import fcntl
 import json
 import os
+import secrets
 import shlex
 import shutil
 import sys
@@ -231,7 +232,10 @@ def slice_argv(cmd, read=read_cgroup, which=shutil.which):
         return list(cmd)
     if which("systemd-run") is None:
         raise RuntimeError(NO_SYSTEMD_RUN)
-    return ["systemd-run", "--user", "--scope", "--quiet", f"--slice={SLICE}", "--", *cmd]
+    # A named unit: systemd names an unnamed scope after the pid, so a process that is already a
+    # scope's main pid (bin/heavy re-execing itself) would collide with its own scope.
+    unit = f"heavy-{os.getpid()}-{secrets.token_hex(4)}"
+    return ["systemd-run", "--user", "--scope", "--quiet", f"--unit={unit}", f"--slice={SLICE}", "--", *cmd]
 
 
 def enter_slice(argv, read=read_cgroup, which=shutil.which):
