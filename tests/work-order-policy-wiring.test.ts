@@ -28,6 +28,7 @@ import { join } from "node:path";
 import subagentFactory, { metaPath, resolveRunningSession } from "../extensions/subagent-async/index.ts";
 import { scrubSubagentEnv } from "./helpers/subagent-env.ts";
 import { STANDIN_EPILOGUE } from "./helpers/standin-epilogue.ts";
+import { testPi } from "./helpers/fake-pi.ts";
 
 // The record type is internal to the extension; derive it from the accessor.
 type RunningSubagent = NonNullable<ReturnType<typeof resolveRunningSession>>;
@@ -40,14 +41,14 @@ const IMPLEMENT_REQUIREMENTS = ["implementation", "tests"];
 
 function createPiStub() {
 	const tools = new Map<string, any>();
-	const pi: any = {
+	const pi: any = testPi({
 		events: { emit: () => {} },
 		registerTool: (def: any) => tools.set(def.name, def),
 		registerCommand: () => {},
 		on: () => {},
 		sendUserMessage: () => {},
 		ui: { setStatus: () => {}, notify: () => {}, setWidget: () => {} },
-	};
+	});
 	return { pi, tools };
 }
 
@@ -272,4 +273,32 @@ describe("work-order skip flows through the real subagent boundary", () => {
 		},
 		15_000,
 	);
+});
+
+// The new-spawn site persists the resolved work order (WO-spend-why stage 1, S1f).
+describe("the spawn's meta records the resolved work order", () => {
+	const stamps = ["PI_SPEND_SEAT", "PI_SPEND_ROLE", "PI_SPEND_WORK_ORDER"] as const;
+	afterEach(() => {
+		for (const key of stamps) delete process.env[key];
+	});
+
+	const metaOf = (sid: string) => JSON.parse(readFileSync(metaPath(sid), "utf8"));
+
+	it("records the stem of a declared workOrderPath", async () => {
+		const { sid } = await spawn("declared", { workOrderPath: "bare-required.md" });
+		expect(metaOf(sid).workOrder).toBe("bare-required");
+	});
+
+	it("records the dispatcher's work order when the dispatch declares none", async () => {
+		process.env.PI_SPEND_SEAT = "owner-seat";
+		process.env.PI_SPEND_ROLE = "orchestrator";
+		process.env.PI_SPEND_WORK_ORDER = "WO-inherited";
+		const { sid } = await spawn("inherited");
+		expect(metaOf(sid).workOrder).toBe("WO-inherited");
+	});
+
+	it("records null when neither declares a work order", async () => {
+		const { sid } = await spawn("none");
+		expect(metaOf(sid).workOrder).toBeNull();
+	});
 });

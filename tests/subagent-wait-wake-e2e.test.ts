@@ -51,6 +51,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -281,7 +282,8 @@ async function runChain(opts: ChainOptions): Promise<ChainResult> {
 		PI_SUBAGENT_ALLOWLIST: "probe-mid,probe-leaf",
 		PI_OFFLINE: "1",
 	};
-	const args = ["--mode", "rpc", "--model", "faux/faux-1", "--session-id", `e2e-${opts.arm}-${Date.now()}`, "--tools", "subagent,wait,subagent_status"];
+	// A real pi session id is a UUID; piPeerName refuses any other id for an unnamed seat (seatWoOf, spend-attribution.ts).
+	const args = ["--mode", "rpc", "--model", "faux/faux-1", "--session-id", randomUUID(), "--tools", "subagent,wait,subagent_status"];
 	// `detached`: own process group, so the chain's grandchildren — in no other
 	// group we can reach — die with it, and a leaked `pi` per arm does not
 	// follow the suite around.

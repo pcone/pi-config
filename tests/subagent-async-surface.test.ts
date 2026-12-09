@@ -12,6 +12,7 @@
 
 import { describe, expect, it } from "bun:test";
 import subagentFactory, * as entry from "../extensions/subagent-async/index.ts";
+import { testPi } from "./helpers/fake-pi.ts";
 
 /** The pre-split registration surface (index.ts at 5771f56). */
 const TOOLS = [
@@ -93,14 +94,14 @@ const ENTRY_EXPORTS = [
 function register() {
 	const tools = new Map<string, any>();
 	const commands = new Map<string, any>();
-	const pi: any = {
+	const pi: any = testPi({
 		events: { emit: () => {} },
 		registerTool: (def: any) => tools.set(def.name, def),
 		registerCommand: (name: string, def: any) => commands.set(name, def),
 		on: () => {},
 		sendUserMessage: () => {},
 		ui: { setStatus: () => {}, notify: () => {}, setWidget: () => {} },
-	};
+	});
 	subagentFactory(pi);
 	return { tools, commands };
 }

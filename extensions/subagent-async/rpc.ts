@@ -11,6 +11,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import { type Attribution, SPEND_ROLE_ENV, SPEND_SEAT_ENV, SPEND_WORK_ORDER_ENV } from "../lib/spend-attribution.ts";
 import { MAX_ORCHESTRATOR_NESTING_DEPTH, nextSubagentDepth } from "../lib/subagent-depth.ts";
 import { debugLog, findRunningByQuery, type RunningSubagent } from "./index.ts";
 
@@ -237,6 +238,8 @@ export interface SubagentEnvConfig {
 	 *  elsewhere would build the tree a second time. */
 	cargoTargetDir: string | null;
 	depth: number;
+	/** The child's seat, role and work order (WO-spend-why). */
+	attribution: Attribution;
 }
 
 /**
@@ -286,6 +289,12 @@ export function buildSubagentEnv(config: SubagentEnvConfig): Record<string, stri
 		// (015/30). Always set — an inherited PI_PEER_NAME would make sibling
 		// subagents collide on one chat account.
 		PI_PEER_NAME: config.sessionId,
+		// Spend attribution (WO-spend-why): the child's rows name this seat, role and work order.
+		// No work order means the variable is absent, so an inherited one cannot survive
+		// (buildSubagentProcessEnv removes it from the parent copy).
+		[SPEND_SEAT_ENV]: config.attribution.seat,
+		[SPEND_ROLE_ENV]: config.attribution.role,
+		...(config.attribution.wo !== null ? { [SPEND_WORK_ORDER_ENV]: config.attribution.wo } : {}),
 	};
 }
 
@@ -301,7 +310,9 @@ export function buildSubagentProcessEnv(
 	config: Omit<SubagentEnvConfig, "depth">,
 	parentEnv: NodeJS.ProcessEnv = process.env,
 ): NodeJS.ProcessEnv {
-	return { ...parentEnv, ...buildSubagentEnv({ ...config, depth: nextSubagentDepth(parentEnv) }) };
+	const inherited: NodeJS.ProcessEnv = { ...parentEnv };
+	delete inherited[SPEND_WORK_ORDER_ENV];
+	return { ...inherited, ...buildSubagentEnv({ ...config, depth: nextSubagentDepth(parentEnv) }) };
 }
 
 // Decision 014 (+ 2026-10-07 ruling): one grammar for the work order's

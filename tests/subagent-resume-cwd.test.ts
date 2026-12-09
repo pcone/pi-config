@@ -18,6 +18,7 @@ import subagentFactory, {
 	validateResumeMeta,
 	writeMetaJson,
 } from "../extensions/subagent-async/index.ts";
+import { testPi } from "./helpers/fake-pi.ts";
 
 const dirs: string[] = [];
 const filesToClean: string[] = [];
@@ -153,14 +154,14 @@ describe("validateResumeMeta — stored cwd", () => {
 
 function createPiStub() {
 	const tools = new Map<string, any>();
-	const pi: any = {
+	const pi: any = testPi({
 		events: { emit: () => {} },
 		registerTool: (def: any) => tools.set(def.name, def),
 		registerCommand: () => {},
 		on: () => {},
 		sendUserMessage: () => {},
 		ui: { setStatus: () => {}, notify: () => {}, setWidget: () => {} },
-	};
+	});
 	return { pi, tools };
 }
 

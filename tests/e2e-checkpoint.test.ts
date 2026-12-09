@@ -42,6 +42,7 @@ import { PI_SUBAGENT_META_DIR_ENV } from "../extensions/lib/subagent-state.ts";
 import { childEnv, scrubSubagentEnv, setEnvForRow } from "./helpers/subagent-env.ts";
 import { disposeSessionLikeTheRuntime } from "./helpers/session-teardown.ts";
 import { LIVE } from "./helpers/live.ts";
+import { testPi } from "./helpers/fake-pi.ts";
 
 /**
  * The in-flight registry a row reads, through the same ambient override the
@@ -485,7 +486,7 @@ function makeCheckpointHarness() {
 	const sent: Array<{ text: string; options?: unknown }> = [];
 	const compactCalls: CompactSpyCall[] = [];
 	const notifications: Array<{ message: string; level: string }> = [];
-	const api = {
+	const api = testPi({
 		on: (event: string, handler: (event: any, ctx: any) => unknown) => {
 			const list = handlers.get(event) ?? [];
 			list.push(handler);
@@ -501,7 +502,7 @@ function makeCheckpointHarness() {
 			sent.push({ text, options });
 		},
 		appendEntry: (_customType: string, _data?: unknown) => {},
-	} as unknown as Parameters<typeof checkpointExtension>[0];
+	}) as unknown as Parameters<typeof checkpointExtension>[0];
 	checkpointExtension(api);
 
 	const makeCtx = (cwd: string, opts: HarnessCtxOptions = {}) => ({

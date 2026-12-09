@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import checkpointFactory from "../../extensions/checkpoint.ts";
 import { WAIT_ENTRY_TYPE, pendingWaits, type Wait } from "../../extensions/lib/waits.ts";
+import { testPi } from "./fake-pi.ts";
 
 interface Sent {
 	text: string;
@@ -62,7 +63,7 @@ export function makeHarness(sm: SessionManager, cwd: string): Harness {
 		setWidget: () => {},
 		clearStatus: () => {},
 	};
-	const pi: any = {
+	const pi: any = testPi({
 		events: { emit: () => {}, on: () => {} },
 		on: (event: string, handler: (e: any, ctx: any) => unknown) => {
 			const list = handlers.get(event) ?? [];
@@ -79,9 +80,8 @@ export function makeHarness(sm: SessionManager, cwd: string): Harness {
 		appendEntry: (customType: string, data?: unknown) => {
 			sm.appendCustomEntry(customType, data);
 		},
-		getSessionName: () => undefined,
 		ui,
-	};
+	});
 
 	const ctx: any = {
 		cwd,

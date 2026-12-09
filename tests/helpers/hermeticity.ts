@@ -8,7 +8,7 @@
 import { it, expect } from "bun:test";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
-import { SUBAGENT_ENV_VARS, childEnv } from "./subagent-env.ts";
+import { INJECTED_ENV_VARS, childEnv } from "./subagent-env.ts";
 
 export interface HermeticityOptions {
 	/** Directories walked for test files (rows 3, 4) and for spawn sites (row 4). */
@@ -35,7 +35,7 @@ export function hermeticityRows(opts: HermeticityOptions): void {
 		// nothing. `.env.test` supplies it; a real environment variable (a subagent's own run)
 		// wins over the file, so the value is checked for presence, not for the file's shape —
 		// except PI_IS_SUBAGENT, which the harness always sets to 1.
-		for (const key of SUBAGENT_ENV_VARS) {
+		for (const key of INJECTED_ENV_VARS) {
 			expect({ key, set: process.env[key] !== undefined }).toEqual({ key, set: true });
 		}
 		expect(process.env.PI_IS_SUBAGENT).toBe("1");

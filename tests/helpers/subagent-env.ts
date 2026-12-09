@@ -21,10 +21,20 @@
  * about the gate's behaviour rather than the ambient env.
  */
 
-/** The vars the harness injects into a subagent session. */
-export const SUBAGENT_ENV_VARS = ["PI_SUBAGENT_ALLOWLIST", "PI_SUBAGENT_DEPTH", "PI_IS_SUBAGENT"] as const;
+import { SPEND_ROLE_ENV, SPEND_SEAT_ENV, SPEND_WORK_ORDER_ENV } from "../../extensions/lib/spend-attribution.ts";
 
-/** Unset the three vars. `scrubSubagentEnv` is this plus a snapshot. */
+/** The vars `.env.test` injects into every run (the harness's own subagent vars). */
+export const INJECTED_ENV_VARS = ["PI_SUBAGENT_ALLOWLIST", "PI_SUBAGENT_DEPTH", "PI_IS_SUBAGENT"] as const;
+
+/** The vars a scrub clears: the injected ones, and the spend stamps a dispatch sets (WO-spend-why). */
+export const SUBAGENT_ENV_VARS = [
+	...INJECTED_ENV_VARS,
+	SPEND_SEAT_ENV,
+	SPEND_ROLE_ENV,
+	SPEND_WORK_ORDER_ENV,
+] as const;
+
+/** Unset the `SUBAGENT_ENV_VARS`. `scrubSubagentEnv` is this plus a snapshot. */
 export function unsetSubagentEnv(): void {
 	for (const key of SUBAGENT_ENV_VARS) delete process.env[key];
 }

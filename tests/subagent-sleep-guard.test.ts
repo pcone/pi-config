@@ -27,6 +27,7 @@ import subagentFactory, {
 } from "../extensions/subagent-async/index.ts";
 import { scrubSubagentEnv } from "./helpers/subagent-env.ts";
 import { STANDIN_EPILOGUE } from "./helpers/standin-epilogue.ts";
+import { testPi } from "./helpers/fake-pi.ts";
 
 type RunningSubagent = NonNullable<ReturnType<typeof resolveRunningSession>>;
 
@@ -96,14 +97,14 @@ const children: Child[] = [];
 function createPiStub() {
 	const tools = new Map<string, any>();
 	const delivered: string[] = [];
-	const pi: any = {
+	const pi: any = testPi({
 		events: { emit: () => {} },
 		registerTool: (def: any) => tools.set(def.name, def),
 		registerCommand: () => {},
 		on: () => {},
 		sendUserMessage: (text: string) => delivered.push(text),
 		ui: { setStatus: () => {}, notify: () => {}, setWidget: () => {} },
-	};
+	});
 	return { pi, tools, delivered };
 }
 

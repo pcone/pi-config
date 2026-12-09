@@ -29,6 +29,7 @@ import {
 	type RunningSubagent,
 } from "../extensions/subagent-async/sleep-guard.ts";
 import { WO_RECORD_STUB } from "./helpers/wo-record-stub.ts";
+import { testPi } from "./helpers/fake-pi.ts";
 
 const tmpDirs: string[] = [];
 const tmpFiles: string[] = [];
@@ -126,7 +127,7 @@ describe("the readers that take the same text stay honest", () => {
 	it("a reportless child's delivery names the earlier line as progress, never as a report", () => {
 		const sent: string[] = [];
 		_testSetLiveSessionCtx({ ui: { notify: () => {} }, sendUserMessage: (m: string) => sent.push(m) });
-		const pi = { sendUserMessage: (m: string) => sent.push(m), appendEntry: () => {} } as any;
+		const pi = testPi({ sendUserMessage: (m: string) => sent.push(m), appendEntry: () => {} }) as any;
 		try {
 			const rs = {
 				sessionId: "subagent-reportless",
@@ -182,7 +183,7 @@ describe("the readers that take the same text stay honest", () => {
 	it("a child that produced no text at all delivers that, not a blank", () => {
 		const sent: string[] = [];
 		_testSetLiveSessionCtx({ ui: { notify: () => {} }, sendUserMessage: (m: string) => sent.push(m) });
-		const pi = { sendUserMessage: (m: string) => sent.push(m), appendEntry: () => {} } as any;
+		const pi = testPi({ sendUserMessage: (m: string) => sent.push(m), appendEntry: () => {} }) as any;
 		try {
 			const rs = {
 				sessionId: "subagent-silent",

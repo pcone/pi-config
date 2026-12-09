@@ -62,6 +62,7 @@ import { childEnv, scrubSubagentEnv } from "./helpers/subagent-env.ts";
 import { removeSpawnArtifacts, waitUntilUntracked } from "./helpers/subagent-lifecycle.ts";
 import { isolateSubagentWorktrees } from "./helpers/subagent-wt-root.ts";
 import { LIVE } from "./helpers/live.ts";
+import { testPi } from "./helpers/fake-pi.ts";
 
 // The harness injects PI_SUBAGENT_* into every subagent; a row that spawns a
 // real child must not inherit a parent's allowlist or depth.
@@ -718,7 +719,7 @@ describe("the sampled, asynchronous commit observation", () => {
 describe("the delivered result carries the flag", () => {
 	it("W6b: deliverResult names turn_cap_reached and the dispatch's turn count", () => {
 		const sent: string[] = [];
-		const pi: any = { sendUserMessage: (m: string) => { sent.push(m); } };
+		const pi: any = testPi({ sendUserMessage: (m: string) => { sent.push(m); } });
 		_testSetLiveSessionCtx({ ui: { setStatus: () => {}, notify: () => {} } });
 		const rs = stubChild({
 			task: "test task",
@@ -1016,7 +1017,7 @@ function fakePi() {
 	const tools: Record<string, any> = {};
 	const sent: string[] = [];
 	const ui = { setStatus: () => {}, notify: () => {}, setWidget: () => {}, setEditorComponent: () => {} };
-	const pi: any = {
+	const pi: any = testPi({
 		events: { emit: () => {} },
 		registerTool: (t: any) => {
 			tools[t.name] = t;
@@ -1027,7 +1028,7 @@ function fakePi() {
 			sent.push(message);
 		},
 		ui,
-	};
+	});
 	subagentFactory(pi);
 	return { pi, tools, sent, ui };
 }

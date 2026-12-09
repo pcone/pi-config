@@ -29,6 +29,7 @@
 import { describe, expect, it } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
+import { testPi } from "./helpers/fake-pi.ts";
 
 const ENTRY = join(import.meta.dir, "..", "extensions", "subagent-async", "index.ts");
 
@@ -77,7 +78,7 @@ function stubRunningSubagent(agentName = "dup-agent"): any {
 }
 
 function stubPi(sent: string[]): any {
-	return { sendUserMessage: (message: string) => { sent.push(message); } };
+	return testPi({ sendUserMessage: (message: string) => { sent.push(message); } });
 }
 
 describe("the extension evaluated twice shares one runner state", () => {

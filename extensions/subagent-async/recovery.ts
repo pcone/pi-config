@@ -77,6 +77,19 @@ export interface SpawnMetaFields {
 	 *  convention so a resume can hand it straight back to `resolveTurnCap` —
 	 *  `0` is the disabled state. */
 	turnCap: number;
+	/** The resolved work order (declared or inherited), or `null` for none (WO-spend-why). */
+	workOrder: string | null;
+}
+
+/**
+ * The work order a meta carries: `null` is no order and a string is the order, as the spawn
+ * persists them. A key absent from a meta written before WO-spend-why stage 1 reads as no order
+ * (the order's Child attribution). Any other value is a corrupt meta, refused rather than read as none.
+ */
+export function readWorkOrder(meta: Record<string, unknown>, metaFile: string): string | null {
+	if (meta.workOrder === undefined || meta.workOrder === null) return null;
+	if (typeof meta.workOrder === "string") return meta.workOrder;
+	throw new Error(`meta ${metaFile}: workOrder must be a string, null or absent, got ${JSON.stringify(meta.workOrder)}`);
 }
 
 /**
@@ -454,6 +467,15 @@ export function recoverOrphanedSubagents(
 			// same single log read, `0` when the log could not be read.
 			const turns = s.turns;
 
+			// A corrupt work order refuses this session, as an unreadable meta does; the scan goes on.
+			let workOrder: string | null;
+			try {
+				workOrder = readWorkOrder(meta, path.join(sockDir, `pi-subagent-${sid}.meta.json`));
+			} catch (e) {
+				debugLog(`recovery: ${sid} meta refused: ${e instanceof Error ? e.message : String(e)}`);
+				continue;
+			}
+
 			const rs: RunningSubagent = {
 				proc: null as any,
 				sessionId: sid,
@@ -483,6 +505,7 @@ export function recoverOrphanedSubagents(
 				// the meta and the count continues the recorded one.
 				turnCap: resolveTurnCap(meta.turnCap),
 				turnsBefore: meta.turnsUsed ?? 0,
+				workOrder,
 				turnCapReached: false,
 				stall: {
 					stallTurns: 0,

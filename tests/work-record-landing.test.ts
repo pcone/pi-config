@@ -27,6 +27,7 @@ import { childEnv, scrubSubagentEnv } from "./helpers/subagent-env.ts";
 import { STANDIN_EPILOGUE } from "./helpers/standin-epilogue.ts";
 import { isolateSubagentWorktrees } from "./helpers/subagent-wt-root.ts";
 import { WO_RECORD_STUB } from "./helpers/wo-record-stub.ts";
+import { testPi } from "./helpers/fake-pi.ts";
 
 // R1 spawns isolated out of a temp `wo-landing-repo-*`; its worktree belongs
 // beside the temp repo, not in the real ~/Developer/wt/subagents, where it
@@ -190,14 +191,14 @@ function makeRepo({ script = true, ignoreRecords = false } = {}): string {
 function piStub() {
 	const sent: string[] = [];
 	const tools = new Map<string, any>();
-	const pi: any = {
+	const pi: any = testPi({
 		events: { emit: () => {} },
 		registerTool: (def: any) => tools.set(def.name, def),
 		registerCommand: () => {},
 		on: () => {},
 		sendUserMessage: (text: string) => sent.push(text),
 		ui: { setStatus: () => {}, notify: () => {}, setWidget: () => {}, clearStatus: () => {} },
-	};
+	});
 	return { pi, tools, sent };
 }
 

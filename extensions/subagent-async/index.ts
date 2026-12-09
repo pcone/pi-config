@@ -136,6 +136,7 @@ import {
 	recoveryRoots,
 	reportDeclaresOwnerAsks,
 	resolveTrackerKey,
+	readWorkOrder,
 	validateResumeMeta,
 	type RecoveryScanDeps,
 	type SpawnMetaFields,
@@ -618,6 +619,8 @@ export interface RunningSubagent {
 	// well-formed. Derived from the agent prompt, never a name list.
 	ownerAsksRequired?: boolean;
 	workRecord?: WorkRecord; // set when the spawn passed workOrderPath (decisions/work-order-records/001)
+	// The work order the spawn resolved (declared, inherited or persisted), for the meta (WO-spend-why).
+	workOrder: string | null;
 	recordNotes?: string[]; // record writes skipped for want of material, surfaced in status and the delivered result
 	// Record writes and close-time checks that failed (WO-2026-094 M3). Loud, not a note: the record is
 	// what survives of the dispatch, so a lost entry has to be visible in the status line.
@@ -1636,6 +1639,9 @@ export default function (pi: ExtensionAPI) {
 				parentHeadCommit,
 				cwd,
 				cargoTargetDir,
+				params.workOrderPath
+					? { kind: "declared", workOrderPath: params.workOrderPath }
+					: { kind: "inherit" }, // the work order this child's rows name (WO-spend-why)
 				undefined, // resumeSessionFile
 				params.review_policy,
 				// Full delivery payload: worktree-isolation preamble + (possibly
@@ -1698,6 +1704,7 @@ export default function (pi: ExtensionAPI) {
 			// Stored in the spawn's own input convention (`0` = disabled) so a
 			// resume hands it straight back to `resolveTurnCap`.
 			turnCap: Number.isFinite(resolvedTurnCap) ? resolvedTurnCap : 0,
+			workOrder: rs.workOrder,
 		}, { pid: process.pid, startToken: selfStartToken(), sessionId: ctx.sessionManager.getSessionId() }));
 
 			// Reviewer-spawn tracker: if the spawned agent is a declared reviewer
@@ -2002,6 +2009,7 @@ export default function (pi: ExtensionAPI) {
 				null, // parentHeadCommit
 				cwd,
 				null, // cargoTargetDir — resumed runs are not isolated
+				{ kind: "persisted", workOrder: readWorkOrder(resolvedMeta, metaPath(sid)) },
 				resolvedMeta.sessionFile, // resumeSessionFile
 				undefined, // reviewPolicy — a resume keeps the recorded gate
 				undefined, // promptMessage — the follow-up task is the whole prompt

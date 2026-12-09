@@ -81,6 +81,7 @@ import extension, {
 } from "../extensions/subagent-async/index.ts";
 import { stillRunning } from "../extensions/subagent-async/sleep-guard.ts";
 import { childEnv } from "./helpers/subagent-env.ts";
+import { testPi } from "./helpers/fake-pi.ts";
 
 // ── Environment helpers ────────────────────────────────────────────────────
 
@@ -234,14 +235,14 @@ function createPiStub() {
 	const sentMessages: string[] = [];
 	const tools = new Map<string, any>();
 	const commands = new Map<string, any>();
-	const pi: any = {
+	const pi: any = testPi({
 		events: { emit: () => {} },
 		registerTool: (def: any) => { tools.set(def.name, def); },
 		registerCommand: (name: string, def: any) => { commands.set(name, def); },
 		on: () => {},
 		sendUserMessage: (message: string) => { sentMessages.push(message); },
 		ui: { setStatus: () => {}, notify: () => {}, setWidget: () => {} },
-	};
+	});
 	return { pi, tools, commands, sentMessages };
 }
 

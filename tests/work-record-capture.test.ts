@@ -32,6 +32,7 @@ import subagentFactory, {
 } from "../extensions/subagent-async/index.ts";
 import { childEnv, scrubSubagentEnv } from "./helpers/subagent-env.ts";
 import { WO_RECORD_STUB } from "./helpers/wo-record-stub.ts";
+import { testPi } from "./helpers/fake-pi.ts";
 
 const WO_FILE = "work-orders/WO-2026-001-demo.md";
 const WO_ID = "WO-2026-001";
@@ -476,14 +477,14 @@ describe("readSessionExchange", () => {
 
 function stubPi(delivered: string[] = []) {
 	const tools = new Map<string, any>();
-	const pi: any = {
+	const pi: any = testPi({
 		events: { emit: () => {} },
 		registerTool: (def: any) => tools.set(def.name, def),
 		registerCommand: () => {},
 		on: () => {},
 		sendUserMessage: (text: string) => delivered.push(text),
 		ui: { setStatus: () => {}, notify: () => {}, setWidget: () => {} },
-	};
+	});
 	return { pi, tools };
 }
 

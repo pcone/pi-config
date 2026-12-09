@@ -1495,3 +1495,20 @@ live in agent-chat, where S2 recorded their sizes. No candidate extraction.
 `rg -n 'apps/chatd|extensions/(chat|owner-asks)/|helpers/(chatd|tuwunel)|external-tools/015'`
 over everything but `decisions/`, `work-orders/` and `docs/investigations/` → 10 lines, each an
 `agent-chat:` pointer or one of the two `settings.json` entries. No area is flagged, so no strike.
+
+## Snapshot 2026-12-09 — WO-spend-why stage 1 (the dispatch carries the child's attribution)
+
+**growth.** From `80fe15c` to the landing: `extensions/subagent-async/spawn.ts` 857 → 885;
+`spawnSubagent` 784 → 790 lines, its identity and attribution checks moved into
+`dispatchAttribution` (16 lines). `recovery.ts` 829 → 852 (`readWorkOrder`, the per-session
+refusal in the recovery scan). `rpc.ts` 347 → 358. `index.ts` 2365 → 2373.
+`extensions/lib/spend-attribution.ts` is new, 109 lines. The register's last `spawn.ts`
+figure (832, 2026-11-08) predates later landings; this snapshot rebaselines it.
+`spawnSubagent` stays the file's growth candidate; no further extraction is due at +6.
+
+**unification.** One composer: `rg -n 'seatWoOf|attributionOf|childAttribution' extensions
+--glob '!extensions/lib/spend-attribution.ts'` → 2 lines, the import and the one call in
+`spawn.ts`. One reader of a persisted work order (`readWorkOrder`, called from the recovery
+scan and the resume path). The test tree's dispatch-reaching pi stubs share `testPi`
+(`tests/helpers/fake-pi.ts`, 30 files) instead of 29 inline copies. No area is flagged, so no
+strike.

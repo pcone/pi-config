@@ -39,6 +39,7 @@ import { gitShim, withPathPrefix } from "./helpers/git-shim.ts";
 import { childEnv, scrubSubagentEnv, setEnvForRow } from "./helpers/subagent-env.ts";
 import { STANDIN_EPILOGUE } from "./helpers/standin-epilogue.ts";
 import { isolateSubagentWorktrees } from "./helpers/subagent-wt-root.ts";
+import { testPi } from "./helpers/fake-pi.ts";
 
 // Every tree this file would create lands in a temp base, never in the real
 // ~/Developer/wt/subagents (tests/helpers/subagent-wt-root.ts).
@@ -215,14 +216,14 @@ describe("C3 — a baseRef git cannot resolve fails the creation", () => {
 
 function createPiStub() {
 	const tools = new Map<string, any>();
-	const pi: any = {
+	const pi: any = testPi({
 		events: { emit: () => {} },
 		registerTool: (def: any) => tools.set(def.name, def),
 		registerCommand: () => {},
 		on: () => {},
 		sendUserMessage: () => {},
 		ui: { setStatus: () => {}, notify: () => {}, setWidget: () => {} },
-	};
+	});
 	return { pi, tools };
 }
 

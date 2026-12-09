@@ -49,6 +49,7 @@ import extension, {
 	updateFooter,
 } from "../extensions/subagent-async/index.ts";
 import { _testSetReaperHome } from "../extensions/lib/checkout-reaper.ts";
+import { testPi } from "./helpers/fake-pi.ts";
 
 // ── Stubs ──────────────────────────────────────────────────────────────────
 
@@ -97,14 +98,14 @@ function createPiStub(): Stub {
 	const tools = new Map<string, any>();
 	const sentMessages: string[] = [];
 	const piUi = createUiRecorder();
-	const pi: any = {
+	const pi: any = testPi({
 		events: { emit: () => {} },
 		registerTool: (def: any) => { tools.set(def.name, def); },
 		registerCommand: () => {},
 		on: (event: string, handler: any) => { handlers.set(event, handler); },
 		sendUserMessage: (message: string) => { sentMessages.push(message); },
 		ui: recorderUi(piUi),
-	};
+	});
 	return { pi, handlers, tools, sentMessages, piUi, ctxUi: createUiRecorder() };
 }
 
@@ -338,7 +339,7 @@ describe("subagent live-session lifetime (decision 026)", () => {
 
 	it("6: bumpStaleWatchdog skips the wake-up with no live session (live session sends once)", () => {
 		const sent: string[] = [];
-		const localPi: any = { sendUserMessage: (m: string) => { sent.push(m); } };
+		const localPi: any = testPi({ sendUserMessage: (m: string) => { sent.push(m); } });
 		const rs = stubRunningSubagent("stale-agent");
 		rs.progress.currentActivity = "wait"; // first branch: nested-wait wake-up
 		_testRunning.clear();
