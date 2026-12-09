@@ -137,7 +137,7 @@ async function spawnTicking(
 		getModel: () => undefined,
 		sessionManager: { getBranch: () => [], getEntries: () => [], getSessionId: () => "sess-held-heartbeat" },
 	};
-	_testSetLiveSessionCtx(ctx);
+	_testSetLiveSessionCtx(ctx, pi);
 	const res = await tools.get("subagent").execute(
 		"tc",
 		{ agent: "scout-code", task: "wait", cwd, isolate: false, review_policy: "skip", ...extra },

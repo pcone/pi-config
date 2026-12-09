@@ -92,12 +92,12 @@ describe("the extension evaluated twice shares one runner state", () => {
 		// `session_start` runs on the evaluation pi registered; the child's close
 		// handler runs in the module graph the siblings import. Setting through
 		// one and delivering through the other is exactly the field split.
-		dup._testSetLiveSessionCtx({ ui: {} });
 		const sent: string[] = [];
+		dup._testSetLiveSessionCtx({ ui: {} }, stubPi(sent));
 		const rs = stubRunningSubagent("dup-deliver-agent");
 
 		// The real close path's single delivery owner (index.ts re-export).
-		const path = plain.deliverCloseResult(stubPi(sent), rs, 0, "");
+		const path = plain.deliverCloseResult(rs, 0, "");
 
 		expect(path).toBe("deliver");
 		expect(sent.length).toBe(1);
@@ -124,7 +124,7 @@ describe("the extension evaluated twice shares one runner state", () => {
 		// never runs, so it has no `session_shutdown` handler to arrive through
 		// (decisions/subagents/052).
 		const ctx = { ui: {} };
-		dup._testSetLiveSessionCtx(ctx);
+		dup._testSetLiveSessionCtx(ctx, stubPi([]));
 		plain.clearLiveSession();
 		expect(dup._testLiveSessionCtx()).toBe(ctx);
 

@@ -167,7 +167,7 @@ async function spawnIsolated(cwd: string, opts: { steers?: string[] } = {}) {
 		getModel: () => ({ provider: "openrouter", id: "xiaomi/mimo-v2.6-flash" }),
 		sessionManager: { getBranch: () => [], getEntries: () => [], getSessionId: () => "sess-lock" },
 	};
-	_testSetLiveSessionCtx(ctx);
+	_testSetLiveSessionCtx(ctx, pi);
 
 	const res = await tools
 		.get("subagent")

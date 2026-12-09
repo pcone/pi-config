@@ -212,9 +212,9 @@ async function spawnAndClose(root: string, isolate: boolean) {
 		model: undefined,
 		sessionManager: { getBranch: () => [], getEntries: () => [], getSessionId: () => "session-wo-094" },
 	};
-	// Delivery is skipped when no live session ctx is set, and the close handler's record work is
-	// what these rows read; the hook mirrors the session_start lifecycle.
-	_testSetLiveSessionCtx(ctx);
+	// Delivery is skipped when no live session is set, and the close handler's record work is
+	// what these rows read; the hook mirrors the session_start lifecycle, API included.
+	_testSetLiveSessionCtx(ctx, pi);
 	const res = await tools.get("subagent").execute("tc", {
 		agent: "worker", task: "Do the work.", cwd: root, isolate, review_policy: "skip", workOrderPath: WO_FILE,
 	}, undefined, undefined, ctx);

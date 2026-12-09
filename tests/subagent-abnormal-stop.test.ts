@@ -192,9 +192,9 @@ describe("a child's abnormal terminal turn is labelled, not delivered as success
 		expect(t).toEqual({ outcome: "overflowed", footer: "Overflowed", prefix: "overflowed" });
 
 		// Site 1: the delivered prefix.
-		_testSetLiveSessionCtx(liveCtx());
 		const { pi, sent } = piStub();
-		deliverResult(pi, rs, 0);
+		_testSetLiveSessionCtx(liveCtx(), pi);
+		deliverResult(rs, 0);
 		expect(sent[0].split("\n")[0]).toBe(`[Subagent test-agent overflowed] — session: ${rs.sessionId}`);
 		expect(sent[0]).toContain("partial review — stopped at 3 of 6 files");
 
@@ -219,9 +219,9 @@ describe("a child's abnormal terminal turn is labelled, not delivered as success
 		const t = terminalOutcome(rs, 0);
 		expect(t).toEqual({ outcome: "errored", footer: "Errored", prefix: "errored" });
 
-		_testSetLiveSessionCtx(liveCtx());
 		const { pi, sent } = piStub();
-		deliverResult(pi, rs, 0);
+		_testSetLiveSessionCtx(liveCtx(), pi);
+		deliverResult(rs, 0);
 		expect(sent[0].split("\n")[0]).toBe(`[Subagent test-agent errored] — session: ${rs.sessionId}`);
 		expect(sent[0]).toContain("I could not reach the provider; here is what I found so far");
 
@@ -240,9 +240,9 @@ describe("a child's abnormal terminal turn is labelled, not delivered as success
 		const t = terminalOutcome(rs, 0);
 		expect(t).toEqual({ outcome: "aborted", footer: "Aborted", prefix: "aborted" });
 
-		_testSetLiveSessionCtx(liveCtx());
 		const { pi, sent } = piStub();
-		deliverResult(pi, rs, 0);
+		_testSetLiveSessionCtx(liveCtx(), pi);
+		deliverResult(rs, 0);
 		expect(sent[0].split("\n")[0]).toBe(`[Subagent test-agent aborted] — session: ${rs.sessionId}`);
 
 		expect(parseTerminalFooter(footerLine("Aborted", 3, 0))).toEqual({ word: "Aborted", turns: 3, exitCode: 0 });
@@ -260,9 +260,9 @@ describe("a child's abnormal terminal turn is labelled, not delivered as success
 			messages: [assistantMessage("stop", "the report")],
 		});
 
-		_testSetLiveSessionCtx(liveCtx());
 		const { pi, sent } = piStub();
-		deliverResult(pi, rs, 0);
+		_testSetLiveSessionCtx(liveCtx(), pi);
+		deliverResult(rs, 0);
 		expect(sent[0]).toBe(
 			[
 				`[Subagent test-agent finished] — session: ${rs.sessionId}`,
@@ -325,9 +325,9 @@ describe("the vocabulary holds for every outcome and every ending", () => {
 			const t = terminalOutcome(rs, exitCode);
 			expect(t).toEqual({ outcome: "killed", footer: "Killed", prefix: "killed" });
 
-			_testSetLiveSessionCtx(liveCtx());
 			const { pi, sent } = piStub();
-			deliverResult(pi, rs, exitCode);
+			_testSetLiveSessionCtx(liveCtx(), pi);
+			deliverResult(rs, exitCode);
 			expect(sent[0].split("\n")[0]).toBe(
 				`[Killed via progress-timeout — process terminated, work in this subagent is lost] — session: ${rs.sessionId}`,
 			);
@@ -422,9 +422,9 @@ function recoverWith(log: string | null): { firstLine: string; message: string }
 	);
 
 	const { pi, sent } = piStub();
-	_testSetLiveSessionCtx(liveCtx());
+	_testSetLiveSessionCtx(liveCtx(), pi);
 	const sockets: FakeSocket[] = [];
-	recoverOrphanedSubagents(pi as any, liveCtx(), {
+	recoverOrphanedSubagents(liveCtx(), {
 		dir,
 		selfPid: SELF_PID,
 		selfSessionId: SELF_SESSION,
@@ -611,7 +611,7 @@ async function spawnStandin(mode: "length" | "signalled" | "unknown") {
 		getModel: () => ({ provider: "openrouter", id: "xiaomi/mimo-v2.6-flash" }),
 		sessionManager: { getBranch: () => [], getEntries: () => [], getSessionId: () => SELF_SESSION },
 	};
-	_testSetLiveSessionCtx(ctx);
+	_testSetLiveSessionCtx(ctx, pi);
 
 	const res = await tools
 		.get("subagent")
@@ -718,9 +718,9 @@ describe("the terminal vocabulary has no safe default", () => {
 			progress: { ...turns(1), errors: ["e1", "e2", "e3"] },
 			messages: [assistantMessage("timeout", "?")],
 		});
-		_testSetLiveSessionCtx(liveCtx());
 		const { pi, sent } = piStub();
-		deliverResult(pi, rs, 0);
+		_testSetLiveSessionCtx(liveCtx(), pi);
+		deliverResult(rs, 0);
 		expect(sent[0]).toContain(`Errors: ${note}; e1; e2`);
 		// Called from two sites (the footer computation and the delivery), and the
 		// note is still there once.

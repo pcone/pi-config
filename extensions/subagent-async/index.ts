@@ -152,6 +152,7 @@ import {
 	armSilenceTimer,
 	deliverCloseResult,
 	deliverResult,
+	deliverToParent,
 	dispatchKillSignals,
 	reconcileSleepGuards,
 	stillRunning,
@@ -222,6 +223,7 @@ export { notifyChildDetached, updateFooter } from "./ui.ts";
 export {
 	deliverCloseResult,
 	deliverResult,
+	deliverToParent,
 	dispatchKillSignals,
 	terminalOutcome,
 } from "./sleep-guard.ts";
@@ -362,7 +364,7 @@ export const PI_ASYNC_DEBUG = process.env.PI_ASYNC_DEBUG === "1";
 // session id.
 
 import { isReviewRequirementKind, type ReviewRequirementKind } from "./agents.ts";
-import { runnerState, type SpawnEntry, type TrackerState } from "./process-state.ts";
+import { runnerState, type LiveSession, type SpawnEntry, type TrackerState } from "./process-state.ts";
 
 /** This evaluation's id. Two evaluations of this module in one process are
  *  distinguishable, so a late `session_shutdown` from a stale one cannot clear
@@ -683,30 +685,39 @@ export const running = runner.running;
 /** @internal test hook — allows tests to inject entries into the running map. */
 export const _testRunning = running;
 
-// ── Live-session ctx ───────────────────────────────────────────────────────
+// ── Live-session slot ───────────────────────────────────────────────────────
 //
-// The ctx of the currently-live pi session, or null when no session is live
-// (print-mode dispose, reload, quit). Async subagent callbacks — the child's
-// socket `data` handler, its process close handler, stale-turn timers —
-// outlive the turn that spawned them, so they must never use a captured
-// spawn-time ctx: pi invalidates it when the session ends and any `ctx.ui`
-// access then throws "This extension ctx is stale after session replacement
-// or reload", which crashes the process from inside a socket handler. Set in
-// `session_start`; cleared in `session_shutdown`, which pi emits BEFORE
-// `ExtensionRunner.invalidate` — see
-// decisions/subagents/026-subagent-events-after-session-disposal.md.
+// The ctx and API of the pi instance that owns the currently-live session, or
+// null when no session is live (print-mode dispose, reload, quit). Async
+// subagent callbacks — the child's socket `data` handler, its process close
+// handler, stale-turn timers — outlive the turn that spawned them, so they must
+// never use the ctx or API captured at spawn: pi invalidates both when the
+// session ends, and any use of them then throws "This extension ctx is stale
+// after session replacement or reload", which crashes the process from inside a
+// socket handler. A `/reload` also arms the new instance while the old one's
+// timers are still pending, so "is a session live" is not the question — "which
+// instance owns it" is. `setLiveSession` records both, deliveries read the slot
+// through `deliverToParent` (sleep-guard.ts) and send through the recorded API
+// only. Set in `session_start`; cleared in `session_shutdown`, which pi emits
+// BEFORE `ExtensionRunner.invalidate` — see
+// decisions/subagents/026-subagent-events-after-session-disposal.md, and BT6 in
+// docs/reviews/bug-triage.md for the reload case.
 //
 // Held in the shared registry, not on a module binding: this module can be
 // evaluated twice in one process, and only one evaluation's `session_start`
 // runs (the other's factory is never registered). A per-module binding leaves
 // the delivery path reading null in a process with a live session.
+export function liveSession(): LiveSession | null {
+	return runner.liveSession;
+}
+
 export function liveSessionCtx(): any {
 	return runner.liveSession?.ctx ?? null;
 }
 
-/** Record the live session's ctx as owned by this evaluation. */
-export function setLiveSession(ctx: any): void {
-	runner.liveSession = { ctx, owner: EVALUATION_ID };
+/** Record the live session's ctx and API as owned by this evaluation. */
+export function setLiveSession(ctx: any, api: ExtensionAPI): void {
+	runner.liveSession = { ctx, api, owner: EVALUATION_ID };
 }
 
 /** Drop the live-session ctx, unless another evaluation set it.
@@ -729,11 +740,24 @@ export function _testLiveSessionCtx(): any {
 	return liveSessionCtx();
 }
 
-/** @internal test hook — set/clear the live-session ctx without a real pi
- *  session. Mirrors the `session_start`/`session_shutdown` lifecycle for
- *  tests that exercise delivery against a live session. */
-export function _testSetLiveSessionCtx(ctx: any): void {
-	setLiveSession(ctx);
+/** @internal test hook — set/clear the live session without a real pi session.
+ *  Mirrors `session_start`/`session_shutdown` for tests that exercise delivery
+ *  against a live session: the slot needs the API too, so a row hands over the
+ *  stub it expects to receive the delivery. `null`/`undefined` clears. */
+export function _testSetLiveSessionCtx(ctx: any, api: any): void {
+	if (ctx === null || ctx === undefined) {
+		runner.liveSession = null;
+		return;
+	}
+	setLiveSession(ctx, api);
+}
+
+/** @internal test hook — install a live session owned by ANOTHER evaluation:
+ *  the state a `/reload` leaves behind, where this evaluation's timers are
+ *  still armed and the slot belongs to the instance that replaced it. No
+ *  production call path sets a foreign owner. */
+export function _testSetLiveSessionCtxFor(owner: string, ctx: any, api: any): void {
+	runner.liveSession = { ctx, api, owner };
 }
 
 // Active wait timer — set when `wait` is called with the optional `seconds`
@@ -1043,33 +1067,26 @@ export function formatToolAction(toolName: string, args: Record<string, any>): s
 /** Arm the stalled-turn watchdog for `rs`. Each assistant turn resets
  *  it via bumpStaleWatchdog; if it fires, a wake-up is delivered to the
  *  caller without killing the subagent — they decide whether to
- *  continue, inspect, or stop. The wake-up is skipped when no live session
- *  exists (the timer can outlive the spawning session; `pi` is invalidated
- *  with the ctx). Exported as an @internal test hook. */
-export function bumpStaleWatchdog(pi: ExtensionAPI, rs: RunningSubagent): void {
+ *  continue, inspect, or stop. The wake-up goes through `deliverToParent`,
+ *  which drops it, logged, when no session is live: the timer can outlive the
+ *  instance that armed it. Exported as an @internal test hook. */
+export function bumpStaleWatchdog(rs: RunningSubagent): void {
 	if (rs.staleTimer) clearTimeout(rs.staleTimer);
 	rs.staleTimer = setTimeout(() => {
 		rs.staleTimer = null;
 		// Skip if the subagent already finished between the timer fire
 		// and our callback running — completion delivers its own message.
 		if (rs.isDone || !running.has(rs.sessionId)) return;
-		// Post-turn async path: the spawning session may have ended while the
-		// child ran. pi invalidates its ExtensionAPI alongside the ctx, so
-		// `pi.sendUserMessage` below would throw uncaught from this timer.
-		// No live session → no receiver for a stall wake-up; skip.
-		if (!liveSessionCtx()) {
-			debugLog(`stale-watchdog: no live session — skipping wake-up for ${rs.sessionId}`);
-			return;
-		}
+		const what = `stale wake-up for ${rs.sessionId}`;
 		// If the subagent is parked in a nested wait (it dispatched a child
 		// and is blocked on it), the stall is expected — soften the message
 		// so the caller doesn't reach for subagent_stop prematurely. The
 		// signal: its last tool call was `wait`, so currentActivity === "wait"
 		// (formatToolAction falls through to the literal tool name).
 		if (rs.progress.currentActivity === "wait") {
-			pi.sendUserMessage(
+			deliverToParent(
 				`[Subagent waiting] ${rs.agentName} (${rs.sessionId.slice(-8)}) has not advanced a turn in ${SUBAGENT_STALE_TURN_MS / 60000} minutes, but appears parked in a nested wait (dispatched a child and is blocked on it). This is usually expected — use subagent_status to inspect; use subagent_stop only if it seems genuinely stuck.`,
-				{ deliverAs: "steer" },
+				what,
 			);
 			return;
 		}
@@ -1080,9 +1097,9 @@ export function bumpStaleWatchdog(pi: ExtensionAPI, rs: RunningSubagent): void {
 		// mid-bash-command (2026-08-08). The stage-2 silence timer (30 min) is
 		// still the backstop if the tool genuinely deadlocks.
 		if (rs.toolInFlight > 0) {
-			pi.sendUserMessage(
+			deliverToParent(
 				`[Subagent working] ${rs.agentName} (${rs.sessionId.slice(-8)}) has not advanced a turn in ${SUBAGENT_STALE_TURN_MS / 60000} minutes, but a tool call is still in flight. This is usually expected — use subagent_status to inspect; use subagent_stop only if it seems genuinely stuck.`,
-				{ deliverAs: "steer" },
+				what,
 			);
 			return;
 		}
@@ -1092,15 +1109,15 @@ export function bumpStaleWatchdog(pi: ExtensionAPI, rs: RunningSubagent): void {
 		// demonstrably alive; crying "stalled" here invited manual kills of
 		// healthy children (issue #1 family).
 		if (Date.now() - rs.lastActivityMs < STALL_SOFTEN_ACTIVITY_MS) {
-			pi.sendUserMessage(
+			deliverToParent(
 				`[Subagent streaming] ${rs.agentName} (${rs.sessionId.slice(-8)}) has not completed a turn in ${SUBAGENT_STALE_TURN_MS / 60000} minutes, but is still emitting activity (LLM response streaming or provider retries). This is usually expected under degraded provider latency — use subagent_status to inspect; use subagent_stop only if it seems genuinely stuck.`,
-				{ deliverAs: "steer" },
+				what,
 			);
 			return;
 		}
-		pi.sendUserMessage(
+		deliverToParent(
 			`[Subagent stalled] ${rs.agentName} (${rs.sessionId.slice(-8)}) has not advanced a turn in ${SUBAGENT_STALE_TURN_MS / 60000} minutes. The subagent is still running — use subagent_status to inspect progress or subagent_stop to terminate.`,
-			{ deliverAs: "steer" },
+			what,
 		);
 	}, SUBAGENT_STALE_TURN_MS);
 }
@@ -1119,10 +1136,10 @@ export default function (pi: ExtensionAPI) {
 	// ── Session lifecycle ──────────────────────────────────────────────
 
 	pi.on("session_start", async (_event, ctx) => {
-		// Track the live-session ctx before anything else can touch the UI.
-		// Every post-turn async path (footer, delivery, child-end notify,
+		// Track the live-session ctx and API before anything else can touch the
+		// UI. Every post-turn async path (footer, delivery, child-end notify,
 		// attach cleanup) reads this instead of a captured spawn-time ctx.
-		setLiveSession(ctx);
+		setLiveSession(ctx, pi);
 		try {
 			const agents = discoverAgents(ctx.cwd, "user").agents;
 			const agentNames = agents.map((agent) => agent.name).sort();
@@ -1138,7 +1155,7 @@ export default function (pi: ExtensionAPI) {
 		// Decision 027: the scan gates adoption on the spawning process's
 		// recorded identity, so a live foreign session's children are left
 		// alone. See `recoverOrphanedSubagents`.
-		try { recoverOrphanedSubagents(pi, ctx); } catch (e) {
+		try { recoverOrphanedSubagents(ctx); } catch (e) {
 			// The scan absorbs a torn socket, meta or log of its own; an unusable
 			// `PI_SUBAGENT_META_DIR` is not one of those and must abort the start
 			// rather than leave the pass on the box's real `/tmp` (WO-2026-099).
@@ -2126,18 +2143,10 @@ export default function (pi: ExtensionAPI) {
 				// running.size here is belt-and-braces in case the callback
 				// was already queued.
 				if (running.size === 0) return;
-				// Post-turn async path: the spawning session may have ended while
-				// the timer was pending. pi invalidates its ExtensionAPI alongside
-				// the ctx, so `pi.sendUserMessage` below would throw uncaught from
-				// this timer. No live session → no receiver for a wait wake-up.
-				if (!liveSessionCtx()) {
-					debugLog(`wait-timer: no live session — skipping wake-up`);
-					return;
-				}
 				const liveNames = [...running.values()].map((rs) => `${rs.agentName} (${rs.sessionId.slice(-8)})`);
-				pi.sendUserMessage(
+				deliverToParent(
 					`[wait timer] ${seconds}s elapsed — ${running.size} subagent${running.size === 1 ? "" : "s"} still running: ${liveNames.join(", ")}. If concerned about direction, use subagent_status to inspect or subagent_steer to redirect. If you trust the work, call wait() again with no argument to keep waiting.`,
-					{ deliverAs: "steer" },
+					"wait-timer wake-up",
 				);
 			});
 

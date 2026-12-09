@@ -168,7 +168,7 @@ async function spawnWithReport(report: string, extra: Record<string, unknown> = 
 		model: ({ provider: "openrouter", id: "xiaomi/mimo-v2.6-flash" }),
 		sessionManager: { getBranch: () => [], getEntries: () => [], getSessionId: () => "sess-owner-asks" },
 	};
-	_testSetLiveSessionCtx(ctx);
+	_testSetLiveSessionCtx(ctx, pi);
 
 	const res = await tools
 		.get("subagent")

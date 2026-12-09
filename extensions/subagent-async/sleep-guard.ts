@@ -14,7 +14,6 @@
  */
 
 import { type ChildProcess, spawn } from "node:child_process";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
 	EXITED_FOOTER_WORD,
 	OUTCOME_WORD,
@@ -33,7 +32,7 @@ import {
 	SLEEP_GUARD_HEARTBEAT_MS,
 	SLEEP_GUARD_SLACK_MS,
 	debugLog,
-	liveSessionCtx,
+	liveSession,
 	running,
 	type RunningSubagent,
 } from "./index.ts";
@@ -381,7 +380,7 @@ function killedMarker(rs: RunningSubagent): string | null {
  *  delivery. Returns which path ran so callers can log it. Exported as an
  *  @internal test hook so the mutual-exclusion contract can be exercised
  *  without spawning a real child process. */
-export function deliverCloseResult(pi: ExtensionAPI, rs: RunningSubagent, code: number | null, commitNote: string): "stop" | "deliver" {
+export function deliverCloseResult(rs: RunningSubagent, code: number | null, commitNote: string): "stop" | "deliver" {
 	if (rs.resolveOnStop) {
 		let stoppedText = deliveryText(rs.messages) + commitNote;
 		// Kill marker keyed on the kill source (subagent_kill tool vs
@@ -394,7 +393,7 @@ export function deliverCloseResult(pi: ExtensionAPI, rs: RunningSubagent, code: 
 		rs.resolveOnStop = null;
 		return "stop";
 	}
-	deliverResult(pi, rs, code, commitNote);
+	deliverResult(rs, code, commitNote);
 	return "deliver";
 }
 
@@ -413,23 +412,37 @@ function deliveryText(messages: any[]): string {
 	return progress ? `no final message; last progress: ${progress}` : "no final message; no progress text";
 }
 
+/** The one delivery funnel: the only code that sends a post-turn steer to the
+ *  parent, and the only reader of the live session's API.
+ *
+ *  A `/reload` replaces the extension instance and invalidates the old one's
+ *  API while the timers and child handlers the old one armed keep running.
+ *  The send therefore goes through the API in the live-session slot — the
+ *  instance that owns the session now — never through an instance captured
+ *  earlier. `worktree.ts` imports this through `index.ts`, so no delivery site
+ *  can reach a stale API at all.
+ *
+ *  An empty slot is a recorded answer, not an error: the child's own log and
+ *  session file still hold the output. Never retried — a drop is the answer for
+ *  that state, not a failure (decisions/subagents/026-…, and BT6 in
+ *  docs/reviews/bug-triage.md for the reload ruling). */
+export function deliverToParent(text: string, what: string): "delivered" | "no-live-session" {
+	const live = liveSession();
+	if (!live) {
+		debugLog(`deliverToParent: no live session — dropping ${what}`);
+		return "no-live-session";
+	}
+	live.api.sendUserMessage(text, { deliverAs: "steer" });
+	return "delivered";
+}
+
 /** Deliver the final result message to the parent — used by the
  *  close-handler `deliver` path (via `deliverCloseResult`) and by the
  *  recovered-session socket-close handler, which always delivers. Prepends
  *  the kill marker when `killedExplicitly` is set. Exported as an
  *  @internal test hook so the delivered-marker contract (WO-2026-043
- *  integration contract) can be exercised with a stub `ExtensionAPI`. */
-export function deliverResult(pi: ExtensionAPI, rs: RunningSubagent, exitCode: number | null, isolationNote?: string): void {
-	// No live session → the parent cannot receive the result. pi invalidates
-	// its ExtensionAPI alongside the ctx, so `pi.sendUserMessage` would throw
-	// from inside the child's close handler. Skip deliberately (not a
-	// try/catch): the child's own session file and
-	// /tmp/pi-subagent-<id>.log retain the full output.
-	// See decisions/subagents/026-subagent-events-after-session-disposal.md.
-	if (!liveSessionCtx()) {
-		debugLog(`deliverResult: no live session — dropping result for ${rs.sessionId} (output retained in ${rs.logPath})`);
-		return;
-	}
+ *  integration contract) can be exercised without a real child process. */
+export function deliverResult(rs: RunningSubagent, exitCode: number | null, isolationNote?: string): "delivered" | "no-live-session" {
 	const output = deliveryText(rs.messages);
 
 	// A kill (subagent_kill tool or decision 015 stage-2 progress-timeout)
@@ -465,5 +478,5 @@ export function deliverResult(pi: ExtensionAPI, rs: RunningSubagent, exitCode: n
 		.filter(Boolean)
 		.join("\n");
 
-	pi.sendUserMessage(message, { deliverAs: "steer" });
+	return deliverToParent(message, `result for ${rs.sessionId} (output retained in ${rs.logPath})`);
 }

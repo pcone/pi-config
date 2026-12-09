@@ -697,7 +697,7 @@ describe("deliverCloseResult (single owner of delivery)", () => {
 		dispatchKillSignals(rs, "kill-tool"); // flags set; kill marker must prepend
 		const sent: string[] = [];
 
-		const path = deliverCloseResult({ sendUserMessage: (m: string) => sent.push(m) } as any, rs, 0, "");
+		const path = deliverCloseResult(rs, 0, "");
 
 		expect(path).toBe("stop");
 		// Waiter resolved exactly once, with the kill marker prepended above the same text
@@ -710,23 +710,25 @@ describe("deliverCloseResult (single owner of delivery)", () => {
 	});
 
 	it("11: kill/completion path delivers exactly one user message carrying the kill marker", () => {
-		// A live session is required for delivery (decision 026).
-		_testSetLiveSessionCtx({ ui: {} });
+		// A live session is required for delivery (decision 026), and its API is
+		// the only delivery target.
 		const sent: string[] = [];
+		_testSetLiveSessionCtx({ ui: {} }, { sendUserMessage: (m: string) => sent.push(m) } as any);
 
 		// kill-tool via on a recovered (null-proc) session.
 		const rs = stubRunningSubagent(null);
 		dispatchKillSignals(rs, "kill-tool");
-		const path = deliverCloseResult({ sendUserMessage: (m: string) => sent.push(m) } as any, rs, 0, "");
+		const path = deliverCloseResult(rs, 0, "");
 		expect(path).toBe("deliver");
 		expect(sent.length).toBe(1);
 		expect(sent[0]!.startsWith(KILL_MARKER)).toBe(true);
 
 		// progress-timeout via uses the stage-2 marker family.
 		const sent2: string[] = [];
+		_testSetLiveSessionCtx({ ui: {} }, { sendUserMessage: (m: string) => sent2.push(m) } as any);
 		const rs2 = stubRunningSubagent(null);
 		dispatchKillSignals(rs2, "progress-timeout");
-		const path2 = deliverCloseResult({ sendUserMessage: (m: string) => sent2.push(m) } as any, rs2, 0, "");
+		const path2 = deliverCloseResult(rs2, 0, "");
 		expect(path2).toBe("deliver");
 		expect(sent2.length).toBe(1);
 		expect(sent2[0]!.startsWith(PROGRESS_MARKER)).toBe(true);
@@ -734,9 +736,10 @@ describe("deliverCloseResult (single owner of delivery)", () => {
 		// turn-limit via (gh #8 rework, review-tests r1 #1): the delivered
 		// marker family gains its own greppable variant — pin the string.
 		const sent3: string[] = [];
+		_testSetLiveSessionCtx({ ui: {} }, { sendUserMessage: (m: string) => sent3.push(m) } as any);
 		const rs3 = stubRunningSubagent(null);
 		dispatchKillSignals(rs3, "turn-limit");
-		const path3 = deliverCloseResult({ sendUserMessage: (m: string) => sent3.push(m) } as any, rs3, 0, "");
+		const path3 = deliverCloseResult(rs3, 0, "");
 		expect(path3).toBe("deliver");
 		expect(sent3.length).toBe(1);
 		expect(sent3[0]!.startsWith(TURN_LIMIT_MARKER)).toBe(true);

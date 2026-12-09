@@ -13,7 +13,6 @@
 import * as fs from "node:fs";
 import * as net from "node:net";
 import * as path from "node:path";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
 	type CommandRunner,
 	createReapBuildOutput,
@@ -426,7 +425,6 @@ export interface RecoveryScanDeps {
  * silently reading `/tmp`.
  */
 export function recoverOrphanedSubagents(
-	pi: ExtensionAPI,
 	ctx: any,
 	deps: RecoveryScanDeps = {},
 ): void {
@@ -617,7 +615,7 @@ export function recoverOrphanedSubagents(
 				});
 				rs.recordNotes = recordClose.notes;
 				rs.recordFailures = recordClose.failures;
-				deliverResult(pi, rs, recoveredExitCode, `\n[Isolation] Recovered from previous session.${recordClose.text}`);
+				deliverResult(rs, recoveredExitCode, `\n[Isolation] Recovered from previous session.${recordClose.text}`);
 				running.delete(sid);
 				updateFooter();
 			});

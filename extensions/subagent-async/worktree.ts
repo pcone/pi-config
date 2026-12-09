@@ -13,7 +13,6 @@ import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
 	type CommandRunner,
 	type BuildOutputReport,
@@ -21,7 +20,11 @@ import {
 	disposeWorktreeBuildOutput,
 } from "../lib/build-output-reaper.ts";
 import { cargoTargetDirFor, subagentWorktreePath } from "../lib/subagent-worktree.ts";
-import { PI_ASYNC_DEBUG, debugLog, git, type RunningSubagent } from "./index.ts";
+// `deliverToParent` comes through the entry point rather than from sleep-guard.ts:
+// sleep-guard already imports this module's text helpers, and a second edge back
+// would make the pair a cycle of its own (the one the extension already carries
+// is index.ts → worktree.ts → index.ts — `process-state.ts`).
+import { PI_ASYNC_DEBUG, debugLog, deliverToParent, git, type RunningSubagent } from "./index.ts";
 
 // ── Worktree isolation ────────────────────────────────────────────────────
 
@@ -551,9 +554,10 @@ export async function removeWorktreeTree(
 
 /** Post-delivery cleanup: remove the worktree directory and delete the branch
  *  when no changes were committed. Runs async after deliverResult; failures are
- *  logged and surfaced as a steer warning, never fatal. */
+ *  logged and surfaced as a steer warning, never fatal. The warning goes through
+ *  the `deliverToParent` funnel, so a cleanup that finishes after the spawning
+ *  instance was replaced still reaches the live one. */
 export async function postDeliveryCleanup(
-	pi: ExtensionAPI,
 	rs: RunningSubagent,
 	finalCommit: string,
 	hadChanges: boolean,
@@ -587,12 +591,10 @@ export async function postDeliveryCleanup(
 			? `the worktree is removed; branch \`${rs.isolationBranch}\` still exists`
 			: `worktree at ${worktreePath} may need manual removal`;
 	const pruned = buildOutput ? ` — build output: ${buildOutput}` : "";
-	try {
-		pi.sendUserMessage(
-			`[subagent ${rs.sessionId.slice(-8)}] warning: worktree cleanup failed: ${outcome.detail} — ${where}${pruned}`,
-			{ deliverAs: "steer" },
-		);
-	} catch { /* steer failed — nothing we can do */ }
+	deliverToParent(
+		`[subagent ${rs.sessionId.slice(-8)}] warning: worktree cleanup failed: ${outcome.detail} — ${where}${pruned}`,
+		`worktree cleanup warning for ${rs.sessionId}`,
+	);
 }
 
 export async function writeTempFile(name: string, content: string): Promise<{ dir: string; filePath: string }> {
