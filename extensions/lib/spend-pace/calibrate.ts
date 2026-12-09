@@ -17,9 +17,24 @@ export interface ImpliedRate {
 }
 
 /**
+ * A pair that starts before the first surviving ledger day: its days are swept, so
+ * its spend would read as 0. The one predicate for `impliedRates` and `skippedPairs`.
+ */
+function startsBeforeBound(prev: Anchor, firstDayMs: number): boolean {
+	return prev.at < firstDayMs;
+}
+
+/** Consecutive-reading pairs that start before `firstDayMs`. */
+export function skippedPairs(history: Anchor[], firstDayMs: number): number {
+	let n = 0;
+	for (let i = 1; i < history.length; i++) if (startsBeforeBound(history[i - 1]!, firstDayMs)) n++;
+	return n;
+}
+
+/**
  * Pairs of consecutive readings in one window period, with a percent rise. A pair
  * across a window reset is skipped: its percent change is not on one scale. A pair
- * that starts before `firstDayMs` is skipped: its days are swept, so its spend reads as 0.
+ * that starts before `firstDayMs` is skipped (see `startsBeforeBound`).
  */
 export function impliedRates(history: Anchor[], sumBetween: SumBetween, firstDayMs: number): ImpliedRate[] {
 	const out: ImpliedRate[] = [];
@@ -27,7 +42,7 @@ export function impliedRates(history: Anchor[], sumBetween: SumBetween, firstDay
 		for (let i = 1; i < history.length; i++) {
 			const prev = history[i - 1]!;
 			const cur = history[i]!;
-			if (prev.at < firstDayMs) continue;
+			if (startsBeforeBound(prev, firstDayMs)) continue;
 			const before = prev[window];
 			const after = cur[window];
 			if (!before || !after || before.resetsAtMs !== after.resetsAtMs) continue;

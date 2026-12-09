@@ -171,6 +171,7 @@ describe("S4 status", () => {
 			"episode",
 			"implied monthly",
 			"implied rolling",
+			"implied skipped",
 		]);
 		expect(r.out[0]).toContain("30s ago");
 		expect(r.out.find((l) => l.startsWith("day:"))).toBe("day: opened at 52%, 0% used today of 4.00% allowed");

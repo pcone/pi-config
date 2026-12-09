@@ -11,7 +11,7 @@
 import { CLASSES, MAX_LIFT_MS, RELEASE_SPREAD_MS, type ClassName } from "./config.ts";
 import { readAnchorHistory, storedAnchor } from "./anchor.ts";
 import { composePace } from "./compose.ts";
-import { impliedRates, planDollarsPerPercent } from "./calibrate.ts";
+import { impliedRates, planDollarsPerPercent, skippedPairs } from "./calibrate.ts";
 import { Ledger } from "./ledger.ts";
 import { limitsFor } from "./pace.ts";
 import { latestEpisode } from "./notice.ts";
@@ -113,7 +113,8 @@ function status(io: CliIo): number {
 		out("implied: no ledger rows");
 		return 0;
 	}
-	const rates = impliedRates(readAnchorHistory(dir), ledger.sumBetween, firstDay);
+	const history = readAnchorHistory(dir);
+	const rates = impliedRates(history, ledger.sumBetween, firstDay);
 	for (const window of ["monthly", "rolling"] as const) {
 		const rs = rates.filter((r) => r.window === window);
 		const dollars = rs.reduce((s, r) => s + r.ledgerDollars, 0);
@@ -121,6 +122,7 @@ function status(io: CliIo): number {
 		const measured = points > 0 ? `$${(dollars / points).toFixed(2)} per percent over ${points} points` : "no data";
 		out(`implied ${window}: ${measured}, plan $${planDollarsPerPercent(window).toFixed(2)} per percent`);
 	}
+	out(`implied skipped: ${skippedPairs(history, firstDay)} reading pairs before ${iso(firstDay)}`);
 	return 0;
 }
 

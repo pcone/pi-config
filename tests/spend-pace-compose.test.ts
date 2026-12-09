@@ -16,6 +16,7 @@ import {
 	recordSpend,
 	refreshAnchor,
 	refreshGoAnchor,
+	skippedPairs,
 	statusText,
 	unarmedEpisode,
 	writeLift,
@@ -275,6 +276,18 @@ describe("S2 calibration: implied dollars per percent from consecutive readings"
 		];
 		const monthly = impliedRates(history as any, new Ledger(dir).sumBetween, day0).filter((r) => r.window === "monthly");
 		expect(monthly.map((r) => [r.from, r.percentPoints, r.dollarsPerPercent])).toEqual([[day0 + 3_600_000, 1, 2.0]]);
+	});
+
+	it("skippedPairs counts pairs starting strictly before the bound; a pair starting at it is kept", () => {
+		const day0 = Date.parse("2026-12-04T00:00:00Z");
+		const history = [
+			{ at: day0 - 2 * 86_400_000, ...usage(52) },
+			{ at: day0 - 2 * 86_400_000 + 3_600_000, ...usage(53) },
+			{ at: day0, ...usage(54) },
+			{ at: day0 + 3_600_000, ...usage(55) },
+			{ at: day0 + 7_200_000, ...usage(56) },
+		];
+		expect(skippedPairs(history as any, day0)).toBe(2);
 	});
 
 	it("firstDay is null for an empty ledger and the UTC midnight of the oldest day file otherwise", () => {
