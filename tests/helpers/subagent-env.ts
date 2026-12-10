@@ -1,13 +1,16 @@
 /**
- * Ambient `PI_SUBAGENT_*` control for tests that drive the subagent tool gate.
+ * Ambient subagent control for tests that drive the subagent tool gate.
  *
  * The harness injects PI_SUBAGENT_ALLOWLIST / PI_SUBAGENT_DEPTH / PI_IS_SUBAGENT
  * into every subagent process, and the gate (extensions/subagent-async) reads
  * them: an inherited allowlist refuses the `implement`/`orchestrator` spawns a
  * boundary row is about, and an inherited depth counts against the nesting cap.
- * That env sensitivity is the feature under test, so the suite must not inherit
- * it (pi-config#9): a file whose rows are not about env control scrubs it in
- * `beforeAll`, and a row that *is* about env control sets the value it exercises.
+ * It also sets PI_PEER_NAME to the session id (README.md:37), so a suite run
+ * inside a named session hands that name to every child a test spawns, and
+ * sibling subagents collide on one chat account. That env sensitivity is the
+ * feature under test, so the suite must not inherit it (pi-config#9): a file
+ * whose rows are not about env control scrubs it in `beforeAll`, and a row that
+ * *is* about env control sets the value it exercises.
  *
  * A spawn that omits `env` gets whatever the runner's default is, and that
  * default changed under us: bun 1.3.11 handed the child the env snapshot taken at
@@ -16,9 +19,9 @@
  * which spreads the *live* env, so the child's env does not depend on which
  * runner ran us.
  *
- * The vars are injected into every run by `.env.test` (pi-config#22), so the scrub
- * is not a workaround for an inherited value: it is how a file says its rows are
- * about the gate's behaviour rather than the ambient env.
+ * The gate vars are injected into every run by `.env.test` (pi-config#22), so the
+ * scrub is not a workaround for an inherited value: it is how a file says its rows
+ * are about the gate's behaviour rather than the ambient env.
  */
 
 import { SPEND_ROLE_ENV, SPEND_SEAT_ENV, SPEND_WORK_ORDER_ENV } from "../../extensions/lib/spend-attribution.ts";
@@ -26,9 +29,13 @@ import { SPEND_ROLE_ENV, SPEND_SEAT_ENV, SPEND_WORK_ORDER_ENV } from "../../exte
 /** The vars `.env.test` injects into every run (the harness's own subagent vars). */
 export const INJECTED_ENV_VARS = ["PI_SUBAGENT_ALLOWLIST", "PI_SUBAGENT_DEPTH", "PI_IS_SUBAGENT"] as const;
 
-/** The vars a scrub clears: the injected ones, and the spend stamps a dispatch sets (WO-spend-why). */
+/**
+ * The vars a scrub clears: the injected gate vars, `PI_PEER_NAME`, and the spend
+ * stamps a dispatch sets (WO-spend-why).
+ */
 export const SUBAGENT_ENV_VARS = [
 	...INJECTED_ENV_VARS,
+	"PI_PEER_NAME",
 	SPEND_SEAT_ENV,
 	SPEND_ROLE_ENV,
 	SPEND_WORK_ORDER_ENV,
@@ -40,7 +47,7 @@ export function unsetSubagentEnv(): void {
 }
 
 /**
- * Snapshot the three vars, unset them, and return the restore to call from
+ * Snapshot the `SUBAGENT_ENV_VARS`, unset them, and return the restore to call from
  * `afterAll` (which bun runs even when a row failed). At row level the same
  * call brackets the value the row sets, so the file's scrubbed baseline comes
  * back afterwards instead of the harness's inherited one.
