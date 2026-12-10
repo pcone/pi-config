@@ -31,6 +31,7 @@ import {
 	holdText,
 	type Pace,
 	postNotice,
+	SPEND_PACE_LABEL,
 	spendPaceDir,
 	HOLD_STATUS_KEY,
 	STATUS_KEY as STATUS,
@@ -55,6 +56,17 @@ const gateOf = (): typeof gateFor => ((globalThis as Record<string, unknown>)[GA
 type FaultSource = "refresh" | "gate" | "attribution";
 
 /**
+ * The notice names this program once. A path override's throw carries {@link SPEND_PACE_LABEL}
+ * for a CLI reader, so that label is dropped here. A message that already names the program
+ * (`spend pace: …`, from a malformed day file or a ledger row) is left as it is: those
+ * notices keep their doubling, which is their text and not this rule's to rewrite.
+ */
+function noticeDetail(err: unknown): string {
+	const message = err instanceof Error ? err.message : String(err);
+	return message.startsWith(`${SPEND_PACE_LABEL}: `) ? message.slice(SPEND_PACE_LABEL.length + 2) : message;
+}
+
+/**
  * A fault is reported once per run of the same message. The refresh and the gate can fail
  * on the same cause: while either still fails, the run goes on and neither repeats it.
  */
@@ -64,7 +76,7 @@ function onceReporter(notify: (ui: ExtensionUI | undefined, hasUI: boolean, text
 	return {
 		report(source: FaultSource, ui: ExtensionUI | undefined, hasUI: boolean, err: unknown): void {
 			failing.add(source);
-			const text = `spend pace: ${err instanceof Error ? err.message : String(err)}`;
+			const text = `spend pace: ${noticeDetail(err)}`;
 			if (text === last) return;
 			last = text;
 			notify(ui, hasUI, text, "error");

@@ -259,6 +259,33 @@ describe("S2c: the notice reaches the seat's UI once, and the console never", ()
 	});
 });
 
+describe("the extension's notice names the program once", () => {
+	it("a blank SPEND_PACE_DIR is one error notice, with no doubled label", async () => {
+		const notes: Array<{ text: string; level: string }> = [];
+		const { pi, fire } = fakePi(undefined);
+		spendPace(pi);
+		const ctx = {
+			ui: { notify: (text: string, level: string) => notes.push({ text, level }), setStatus: () => undefined },
+			hasUI: true,
+			sessionManager: { getSessionId: () => SID, getEntries: () => [] },
+			model: { provider: GO_PROVIDER, id: MODEL },
+		};
+		const restore = setEnvForRow("SPEND_PACE_DIR", "");
+		try {
+			fire("session_start", {}, ctx);
+			// `session_start` kicks an async refresh; its rejection is what reports.
+			await Bun.sleep(0);
+			// The ledger's and the day file's own messages carry `spend pace: ` and keep their
+			// doubling (state.ts:20, ledger.ts:54). Only the override's CLI label is dropped here.
+			expect(notes).toHaveLength(1);
+			expect(notes[0]).toEqual({ text: "spend pace: SPEND_PACE_DIR is set but empty", level: "error" });
+		} finally {
+			restore();
+			fire("session_shutdown", {}, ctx);
+		}
+	});
+});
+
 describe("S2d: recordSpend refuses a row with no seat or no role", () => {
 	const base = {
 		t: Date.parse("2026-12-04T12:00:00Z"),
