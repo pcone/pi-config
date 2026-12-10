@@ -558,6 +558,12 @@ asserts the builder's return; `extensions/worktree-guard.test.mjs` sets both
 itself in every wiring row), and no in-suite child or SDK session that loads the
 guard off an ambient value.
 
+> **Superseded 2026-12-10** (bug-triage queue: "`tests/spend-pace-core.test.ts:521` red under any
+> runner carrying `PI_PEER_NAME`"): `SUBAGENT_ENV_VARS` also carries `PI_PEER_NAME`. The harness
+> sets it per session (README.md:37), so a file that scrubs hands its children no inherited name; a
+> file that never scrubs still does, which this change does not close. The worktree pair still stays
+> out, for the reasons above.
+
 Suite: 822 tests / 0 fail / 43 files bare and under injected `PI_SUBAGENT_*`
 (baseline in the same worktree 820/0; +2 rows — committed-tree counts; the main
 checkout reads +3 from another session's uncommitted `tests/auto-checkpoint.test.ts`
@@ -629,6 +635,8 @@ Test-side only; no strike (production untouched).
   **Both closed 2026-10-21** (entry above): the pin derives its file set, and
   the guard pair is confirmed a different class — the scrub set stays the three
   gate vars.
+  > **Superseded 2026-12-10:** the scrub set also carries `PI_PEER_NAME`; see
+  > the note in the boundary-pin entry above.
 
 ## 2026-10-21 — chunk: WO-2026-058 + WO-2026-059 test-infra pair (`a23e6d3..d03af90`)
 

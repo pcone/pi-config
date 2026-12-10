@@ -2,8 +2,9 @@
  * tests/helpers/subagent-env.ts — the one env-control helper the subagent-boundary
  * files share (pi-config#9).
  *
- * Two things are load-bearing enough to pin here rather than re-derive in the files
- * that import it: the scrub restores exactly what it found (including "was absent"),
+ * Three things are load-bearing enough to pin here rather than re-derive in the
+ * files that import it: the scrub set carries PI_PEER_NAME, a named session's
+ * chat name; the scrub restores exactly what it found (including "was absent");
  * and `childEnv()` carries the *live* env — including a variable set after the
  * process started, which is the value a spawn that omits `env` may not get. Which
  * default the runner uses for an omitted `env` is the runner's business and changed
@@ -14,7 +15,7 @@
 
 import { describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { SUBAGENT_ENV_VARS, childEnv, scrubSubagentEnv } from "./helpers/subagent-env.ts";
+import { SUBAGENT_ENV_VARS, childEnv, scrubSubagentEnv, unsetSubagentEnv } from "./helpers/subagent-env.ts";
 
 /** Run `bun -e <code>` and return its stdout; a dead spawn fails loudly. */
 function bunEval(code: string, env?: NodeJS.ProcessEnv): string {
@@ -59,6 +60,31 @@ describe("scrubSubagentEnv", () => {
 				else process.env[key] = value;
 			}
 		}
+	});
+
+	it("clears PI_PEER_NAME too, and the row restores everything both helpers unset", () => {
+		// A named session carries PI_PEER_NAME (README.md:37), so the scrub must clear it or every
+		// child of a scrubbing file inherits the session's chat name.
+		const saved = SUBAGENT_ENV_VARS.map((key) => [key, process.env[key]] as const);
+		try {
+			process.env.PI_PEER_NAME = "inherited-seat";
+			const restore = scrubSubagentEnv();
+			try {
+				expect(process.env.PI_PEER_NAME).toBeUndefined();
+			} finally {
+				restore();
+			}
+			expect(process.env.PI_PEER_NAME).toBe("inherited-seat");
+			unsetSubagentEnv();
+			expect(process.env.PI_PEER_NAME).toBeUndefined();
+		} finally {
+			for (const [key, value] of saved) {
+				if (value === undefined) delete process.env[key];
+				else process.env[key] = value;
+			}
+		}
+		// Both helpers unset the whole list: put back what each row found, not only PI_PEER_NAME.
+		for (const [key, value] of saved) expect({ key, value: process.env[key] }).toEqual({ key, value });
 	});
 });
 
