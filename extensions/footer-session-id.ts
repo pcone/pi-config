@@ -46,9 +46,11 @@ import {
 	quotaDescriptorFor,
 	renderQuotaSnapshot,
 	resetQuotaWarnings,
+	setQuotaWarnSink,
 	warnOnce,
 	type QuotaSnapshot,
 } from "./lib/quota.ts";
+import { type NotifyLevel, safeNotify } from "./lib/safe-notify.ts";
 import { spendPaceDir } from "./lib/spend-pace/index.ts";
 import { goFooterSnapshot } from "./lib/spend-pace/source.ts";
 
@@ -819,8 +821,9 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	function installFooter(ctx: unknown): void {
-		const c = ctx as { ui: { setFooter: (factory: FooterFactory) => void } };
+		const c = ctx as { ui: { setFooter: (factory: FooterFactory) => void; notify?(message: string, level?: NotifyLevel): void } };
 		c.ui.setFooter((tui, theme, footerData) => {
+			setQuotaWarnSink((text) => safeNotify(c, text, "warning"));
 			requestRenderRef = () => tui.requestRender();
 			const unsub = footerData.onBranchChange(() => tui.requestRender());
 			// Periodic refresh so the staleness indicator updates while the
@@ -877,6 +880,7 @@ export default function (pi: ExtensionAPI) {
 					cachedQuota = undefined;
 					quotaKeys.clear();
 					resetQuotaWarnings();
+					setQuotaWarnSink(undefined);
 					cachedBgRgb = undefined;
 					bgQueryStarted = false;
 				},
