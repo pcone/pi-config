@@ -479,13 +479,9 @@ describe("recoverOrphanedSubagents (decision 027)", () => {
 		tempDirs.push(dir);
 		const owner = { ownerPid: SELF_PID, ownerStartToken: "self" };
 		// Discovery sorts by mtime, newest first: the valid session is backdated so the corrupt one is reached first.
-		// A log body, so the triplet exists as three files before the backdate below.
-		writeTriplet(dir, "subagent-valid-wo", { agentName: "scout-code", task: "t", workOrder: "WO-x", ...owner }, "── Turn 1 ──\nfirst\n");
-		// Every file of the triplet: `mtimeMs` is the max of the sock and log mtimes
-		// (`subagent-discovery.ts:59-63`), so a backdated sock beside a fresh log
-		// ties the two sessions and leaves the order to `readdirSync`.
+		writeTriplet(dir, "subagent-valid-wo", { agentName: "scout-code", task: "t", workOrder: "WO-x", ...owner });
 		const old = new Date(Date.now() - 120_000);
-		for (const f of ["sock", "log", "meta.json"]) utimesSync(path.join(dir, `pi-subagent-subagent-valid-wo.${f}`), old, old);
+		for (const f of ["sock", "meta.json"]) utimesSync(path.join(dir, `pi-subagent-subagent-valid-wo.${f}`), old, old);
 		writeTriplet(dir, "subagent-corrupt-wo", { agentName: "scout-code", task: "t", workOrder: 5, ...owner });
 
 		const sockets: FakeSocket[] = [];

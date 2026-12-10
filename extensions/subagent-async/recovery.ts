@@ -18,7 +18,7 @@ import {
 	createReapBuildOutput,
 	describeBuildOutput,
 } from "../lib/build-output-reaper.ts";
-import { discoverSessions } from "../lib/subagent-discovery.ts";
+import { discoverSessions, type DiscoveredSession } from "../lib/subagent-discovery.ts";
 import {
 	decideRecoveryAdoption,
 	gatherSubagentDiskFacts,
