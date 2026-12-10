@@ -622,12 +622,23 @@ export function resetQuotaWarnings(): void {
 	warned.clear();
 }
 
+/** Where warnings go while a footer is installed. A raw stderr write lands in
+ *  the TUI's editor area and stays there, so the footer routes them to a notice. */
+let warnSink: ((text: string) => void) | undefined;
+
+/** Route quota warnings to `sink`; `undefined` (no UI) sends them to stderr. */
+export function setQuotaWarnSink(sink: ((text: string) => void) | undefined): void {
+	warnSink = sink;
+}
+
 /** Warn once per provider per process (exported so a caller that resolves a key
  *  outside the fetch path reports through the same dedupe). */
 export function warnOnce(provider: string, detail: string): void {
 	if (warned.has(provider)) return;
 	warned.add(provider);
-	console.warn(`[footer-session-id] ${provider} quota: ${detail}`);
+	const text = `[footer-session-id] ${provider} quota: ${detail}`;
+	if (warnSink) warnSink(text);
+	else console.warn(text);
 }
 
 /**
