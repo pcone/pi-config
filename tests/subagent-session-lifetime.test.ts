@@ -26,18 +26,26 @@
  *  6. The stale-turn watchdog timer skips its `pi.sendUserMessage` wake-up
  *     when no live session exists (and still sends on a live session).
  *  7. The `wait` tool's timer does the same.
- *  8. After a `/reload` (BT6): the result, the stale-turn wake-up, the wait
- *     timer and the worktree cleanup warning each reach the instance that owns
- *     the session now — through its API, exactly once — while the instance
- *     whose timers are still armed sends nothing. With no live slot each sends
- *     nothing and throws nothing.
+ *  8. After a `/reload` (BT6): the result, every stale-turn wake-up branch
+ *     (nested wait, tool in flight, streaming, stalled), the wait timer and the
+ *     worktree cleanup warning each reach the instance that owns the session
+ *     now — through its API, exactly once — while the instance whose timers are
+ *     still armed sends nothing. With no live slot each sends nothing and throws
+ *     nothing. A second `session_start` (the reload) refills the slot, so the
+ *     result reaches the instance that started last.
+ *  9. Shape: `sendUserMessage` is called in exactly one place in the extension —
+ *     inside `deliverToParent` — so a caller cannot grow its own send.
+ *
+ * Not covered: the funnel's drop log line. `debugLog` reads `PI_ASYNC_DEBUG` at
+ * module load, which this file's static import has already done; a row for it
+ * needs its own file. The behaviour is pinned by the `no-live-session` arms here.
  *
  * Run: bun test tests/subagent-session-lifetime.test.ts
  */
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, spyOn } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import extension, {
@@ -460,6 +468,31 @@ describe("subagent live-session lifetime (decision 026)", () => {
 		expect(deliver).toBeGreaterThan(cancel);
 	});
 
+	it("10b: the funnel is the extension's only send site", () => {
+		// Every behavioural row reaches the funnel through a caller, so a caller
+		// that grew its own send would bypass all of them. Pin the shape instead:
+		// across the extension's modules exactly one `sendUserMessage` call exists,
+		// in sleep-guard.ts, inside `deliverToParent`.
+		const dir = join(import.meta.dir, "..", "extensions", "subagent-async");
+		const calls: { file: string; index: number }[] = [];
+		for (const file of readdirSync(dir).filter((name) => name.endsWith(".ts"))) {
+			const source = readFileSync(join(dir, file), "utf8");
+			const call = /\.sendUserMessage\s*\(/g;
+			for (let hit = call.exec(source); hit; hit = call.exec(source)) {
+				calls.push({ file, index: hit.index });
+			}
+		}
+		expect(calls.map((c) => c.file)).toEqual(["sleep-guard.ts"]);
+
+		const sleepGuard = readFileSync(join(dir, "sleep-guard.ts"), "utf8");
+		const funnel = sleepGuard.indexOf("export function deliverToParent(");
+		expect(funnel).toBeGreaterThan(-1);
+		const funnelEnd = sleepGuard.indexOf("\n}\n", funnel);
+		expect(funnelEnd).toBeGreaterThan(funnel);
+		expect(calls[0]!.index).toBeGreaterThan(funnel);
+		expect(calls[0]!.index).toBeLessThan(funnelEnd);
+	});
+
 	// ── The reloaded seat (BT6, issue #42) ─────────────────────────────
 	//
 	// `/reload` replaces the extension instance: the new one's `session_start`
@@ -500,25 +533,27 @@ describe("subagent live-session lifetime (decision 026)", () => {
 		expect(stub.sentMessages).toEqual([]);
 	});
 
-	it("13: post-reload — the stale-turn wake-up reaches the live instance once; with no slot it sends nothing", () => {
+	/** Both arms of one stale-turn wake-up, for an `rs` parked in a given shape:
+	 *  with a foreign slot the wake-up reaches that API exactly once and the
+	 *  replaced instance sends nothing; with no slot at all it sends nothing and
+	 *  throws nothing. Returns nothing — the assertions are the contract. */
+	function staleWakeUpBothArms(rs: any, marker: string): void {
 		const foreignSends: string[] = [];
 		const foreign: any = testPi({ sendUserMessage: (m: string) => { foreignSends.push(m); } });
-		_testSetLiveSessionCtxFor("evaluation-loaded-by-the-reload", createCtx(stub.ctxUi), foreign);
-		stub.sentMessages.length = 0;
-		const rs = stubRunningSubagent("post-reload-stale-agent");
-		rs.progress.currentActivity = "wait"; // first branch: nested-wait wake-up
 		_testRunning.clear();
 		_testRunning.set(rs.sessionId, rs);
 
 		try {
+			_testSetLiveSessionCtxFor("evaluation-loaded-by-the-reload", createCtx(stub.ctxUi), foreign);
+			stub.sentMessages.length = 0;
 			installSetTimeoutSpy();
 			bumpStaleWatchdog(rs);
 			lastTimeoutCallback()();
 			expect(foreignSends.length).toBe(1);
-			expect(foreignSends[0]).toContain("[Subagent waiting] post-reload-stale-agent");
+			expect(foreignSends[0]).toContain(marker);
 			expect(stub.sentMessages).toEqual([]);
 
-			// No live slot at all: the same callback is still inert (no throw, no send).
+			// No live slot at all: the same callback is still inert.
 			_testSetLiveSessionCtx(null);
 			bumpStaleWatchdog(rs);
 			const deadCallback = lastTimeoutCallback();
@@ -527,7 +562,37 @@ describe("subagent live-session lifetime (decision 026)", () => {
 			expect(stub.sentMessages).toEqual([]);
 		} finally {
 			_testSetLiveSessionCtx(null);
+			_testRunning.clear();
 		}
+	}
+
+	it("13: post-reload — the nested-wait wake-up reaches the live instance once; with no slot it sends nothing", () => {
+		const rs = stubRunningSubagent("post-reload-stale-agent");
+		rs.progress.currentActivity = "wait"; // first branch: nested-wait wake-up
+		staleWakeUpBothArms(rs, "[Subagent waiting] post-reload-stale-agent");
+	});
+
+	it("13a: post-reload — the tool-in-flight wake-up reaches the live instance once; with no slot it sends nothing", () => {
+		const rs = stubRunningSubagent("post-reload-tool-agent");
+		rs.progress.currentActivity = "testing"; // not parked in a nested wait
+		rs.toolInFlight = 1; // second branch: a tool is mid-execution
+		staleWakeUpBothArms(rs, "[Subagent working] post-reload-tool-agent");
+	});
+
+	it("13b: post-reload — the streaming wake-up reaches the live instance once; with no slot it sends nothing", () => {
+		const rs = stubRunningSubagent("post-reload-streaming-agent");
+		rs.progress.currentActivity = "testing";
+		rs.toolInFlight = 0;
+		rs.lastActivityMs = Date.now(); // activity inside the softening window
+		staleWakeUpBothArms(rs, "[Subagent streaming] post-reload-streaming-agent");
+	});
+
+	it("13c: post-reload — the stalled wake-up reaches the live instance once; with no slot it sends nothing", () => {
+		const rs = stubRunningSubagent("post-reload-stalled-agent");
+		rs.progress.currentActivity = "testing";
+		rs.toolInFlight = 0;
+		rs.lastActivityMs = Date.now() - 2 * 60 * 1000; // well past STALL_SOFTEN_ACTIVITY_MS
+		staleWakeUpBothArms(rs, "[Subagent stalled] post-reload-stalled-agent");
 	});
 
 	it("14: post-reload — the wait timer's wake-up reaches the live instance once; with no slot it sends nothing", async () => {
@@ -560,7 +625,44 @@ describe("subagent live-session lifetime (decision 026)", () => {
 		}
 	});
 
-	it("15: the worktree cleanup warning goes through the funnel — once to the live instance, nothing with no slot", async () => {
+	it("15: a reload refills the slot — the result reaches the instance that started last", async () => {
+		// The real handler stamps whichever instance registered it, so a second
+		// registration of the extension is the second half of a `/reload`.
+		const first = createPiStub();
+		const second = createPiStub();
+		extension(first.pi);
+		extension(second.pi);
+		const firstCtx = createCtx(stub.ctxUi);
+		const secondCtx = createCtx(stub.ctxUi);
+
+		try {
+			await first.handlers.get("session_start")!({ type: "session_start", reason: "new" }, firstCtx);
+			await second.handlers.get("session_start")!({ type: "session_start", reason: "reload" }, secondCtx);
+			// Each start runs its own recovery pass, which can adopt children from
+			// /tmp; their late delivery is not this row's subject.
+			for (const rs of [..._testRunning.values()]) {
+				for (const socket of [...rs.sockClients]) {
+					try { socket.destroy(); } catch { /* best-effort */ }
+				}
+			}
+			_testRunning.clear();
+			await new Promise((resolve) => setTimeout(resolve, 10));
+			_testRunning.clear();
+			first.sentMessages.length = 0;
+			second.sentMessages.length = 0;
+
+			expect(_testLiveSessionCtx()).toBe(secondCtx);
+			const rs = stubRunningSubagent("refill-agent");
+			expect(deliverResult(rs, 0)).toBe("delivered");
+			expect(second.sentMessages.length).toBe(1);
+			expect(second.sentMessages[0]).toContain("[Subagent refill-agent finished]");
+			expect(first.sentMessages).toEqual([]);
+		} finally {
+			_testSetLiveSessionCtx(ctx, stub.pi);
+		}
+	});
+
+	it("16: the worktree cleanup warning goes through the funnel — once to the live instance, nothing with no slot", async () => {
 		// A removal that fails at its first step: the temp dir is not a git repo,
 		// so `git worktree unlock` fails and the steer warning is the only output.
 		const dir = mkdtempSync(join(tmpdir(), "pi-lifetime-cleanup-"));
