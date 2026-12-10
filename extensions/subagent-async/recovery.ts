@@ -432,20 +432,32 @@ export function recoverOrphanedSubagents(
 	// and the scan does not read the cargo home or the base — resolving them here
 	// would refuse a start over a root this function never touches.
 	const sockDir = deps.dir ?? subagentMetaDir();
+	// The pass's own span: the connect factory and the sock scan. Every per-session
+	// statement lives in the loop's own attempt below, so this catch cannot end a
+	// scan half-done (WO-triage-46).
+	let connect: (sockPath: string) => net.Socket;
+	let sessions: DiscoveredSession[];
 	try {
-		const connect = deps.connect ?? ((p: string) => net.createConnection(p));
+		connect = deps.connect ?? ((p: string) => net.createConnection(p));
 		// The tmp dir's SOCK scan, and only that (`socketsOnly`): no log-only
 		// arm, and no readdir, meta read or turn regex of its own (WO-2026-083).
 		// The ownership predicate stays here — discovery reports disk facts and
 		// carries no session identity — and `resolveSubagentMeta`'s meta glob is a
 		// separate question, not folded.
-		const sessions = discoverSessions({ dir: sockDir, socketsOnly: true }).filter((s) => s.running);
-		for (const s of sessions) {
-			recoverOneOrphan({ ctx, deps, sockDir, connect, session: s });
-		}
+		sessions = discoverSessions({ dir: sockDir, socketsOnly: true }).filter((s) => s.running);
 	} catch {
-		/* best-effort: one torn session is not the pass. The `try` cannot absorb an
-		 * unusable override — {@link subagentMetaDir} is resolved above it. */
+		/* best-effort: a torn scan is absorbed once for the pass. The `try` cannot
+		 * absorb an unusable override — {@link subagentMetaDir} is resolved above it. */
+		return;
+	}
+	for (const s of sessions) {
+		// One attempt per orphan: a throw handling one session is recorded and the
+		// scan goes on to the next (WO-triage-46).
+		try {
+			recoverOneOrphan({ ctx, deps, sockDir, connect, session: s });
+		} catch (e) {
+			debugLog(`recovery: ${s.id} not recovered: ${e instanceof Error ? e.message : String(e)}`);
+		}
 	}
 }
 
