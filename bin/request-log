@@ -4,12 +4,12 @@ import { requestLogDir } from "../extensions/lib/request-log/events.ts";
 import { buildReport, formatReport, readEvents } from "../extensions/lib/request-log/report.ts";
 
 const args = process.argv.slice(2);
-let dir = requestLogDir();
+let dir: string;
 if (args.length === 2 && args[0] === "--dir") dir = args[1] as string;
 else if (args.length > 0) {
 	console.error("usage: request-log [--dir <log dir>]");
 	process.exit(2);
-}
+} else dir = requestLogDir();
 
 const events = readEvents(dir);
 if (events.length === 0) console.log(`request-log: no events in ${dir}`);

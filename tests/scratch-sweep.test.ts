@@ -24,14 +24,18 @@ function ageHours(path: string, hours: number): void {
 	utimesSync(path, t, t);
 }
 
-/** Every target points under root, so a spawn never reads the real caches in $HOME. */
-function sweepEnv(root: string, scratch: string) {
-	return childEnv({
+/** Every target under root, so a spawn never reads the real caches in $HOME. */
+function targetOverrides(root: string, scratch: string) {
+	return {
 		HEAVY_SCRATCH: scratch,
 		SWEEP_CARGO_TARGET: join(root, "cargo-target"),
 		PI_REQUEST_LOG_DIR: join(root, "pi-requests"),
 		SPEND_PACE_DIR: join(root, "spend-pace"),
-	});
+	};
+}
+
+function sweepEnv(root: string, scratch: string) {
+	return childEnv(targetOverrides(root, scratch));
 }
 
 describe("bin/scratch-sweep — age rule", () => {
@@ -177,5 +181,59 @@ describe("bin/scratch-sweep — cache targets", () => {
 		expect(r.status).toBe(0);
 		expect(r.stdout).toContain(`${f.cargo} does not exist; nothing to sweep`);
 		expect(existsSync(join(f.pi, "old.jsonl"))).toBe(false);
+	}, 20_000);
+});
+
+describe("bin/scratch-sweep — the env override rule", () => {
+	/**
+	 * HOME is a temp root, so a default a blank or unset override resolves to lands
+	 * under it: the row cannot reach the box's real caches.
+	 */
+	function blankEnv(overrides: Record<string, string | undefined>) {
+		const root = realpathSync(mkdtempSync(join(tmpdir(), "sweep-test-")));
+		roots.push(root);
+		const scratch = join(root, "scratch");
+		mkdirSync(scratch);
+		return { root, env: childEnv({ HOME: root, ...targetOverrides(root, scratch), ...overrides }) };
+	}
+
+	it("exits non-zero naming PI_REQUEST_LOG_DIR when it is empty", () => {
+		const r = spawnSync(SWEEP, [], { encoding: "utf-8", env: blankEnv({ PI_REQUEST_LOG_DIR: "" }).env });
+		expect(r.status).not.toBe(0);
+		expect(r.stderr).toContain("scratch-sweep: PI_REQUEST_LOG_DIR is set but empty");
+	}, 20_000);
+
+	it("exits non-zero naming SWEEP_CARGO_TARGET when it is whitespace", () => {
+		const r = spawnSync(SWEEP, [], { encoding: "utf-8", env: blankEnv({ SWEEP_CARGO_TARGET: "   " }).env });
+		expect(r.status).not.toBe(0);
+		expect(r.stderr).toContain("scratch-sweep: SWEEP_CARGO_TARGET is set but empty");
+	}, 20_000);
+
+	it("exits non-zero naming SPEND_PACE_DIR when it is empty", () => {
+		const r = spawnSync(SWEEP, [], { encoding: "utf-8", env: blankEnv({ SPEND_PACE_DIR: "" }).env });
+		expect(r.status).not.toBe(0);
+		expect(r.stderr).toContain("scratch-sweep: SPEND_PACE_DIR is set but empty");
+	}, 20_000);
+
+	it("unset takes each target's default under $HOME", () => {
+		const { root, env } = blankEnv({ SWEEP_CARGO_TARGET: undefined, PI_REQUEST_LOG_DIR: undefined, SPEND_PACE_DIR: undefined });
+		const r = spawnSync(SWEEP, [], { encoding: "utf-8", env });
+		expect(r.status).toBe(0);
+		expect(r.stdout).toContain(`${join(root, ".cache", "cargo-target")} does not exist; nothing to sweep`);
+		expect(r.stdout).toContain(`${join(root, ".cache", "pi-requests")} does not exist; nothing to sweep`);
+		expect(r.stdout).toContain(`${join(root, ".cache", "spend-pace", "ledger")} does not exist; nothing to sweep`);
+	}, 20_000);
+
+	it("keeps the whitespace a set value carries, so a padded path is the path", () => {
+		const { root, env } = blankEnv({});
+		const padded = join(root, " cargo-target ");
+		mkdirSync(join(padded, "old", "debug"), { recursive: true });
+		writeFileSync(join(padded, "old", "debug", "x"), "x");
+		ageHours(join(padded, "old", "debug", "x"), 100);
+		ageHours(join(padded, "old", "debug"), 100);
+		ageHours(join(padded, "old"), 100);
+		const r = spawnSync(SWEEP, [], { encoding: "utf-8", env: { ...env, SWEEP_CARGO_TARGET: padded } });
+		expect(r.status).toBe(0);
+		expect(existsSync(join(padded, "old"))).toBe(false);
 	}, 20_000);
 });

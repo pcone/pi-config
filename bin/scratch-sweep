@@ -23,7 +23,14 @@ class Target(NamedTuple):
 
 
 def env_path(var, default):
-    return os.environ.get(var) or os.path.expanduser(default)
+    """The override, or `default` when the variable is unset. A variable set to blank is
+    an error naming it: no target has a blank meaning (README.md § heavy.slice)."""
+    value = os.environ.get(var)
+    if value is None:
+        return os.path.expanduser(default)
+    if not value.strip():
+        sys.exit(f"scratch-sweep: {var} is set but empty")
+    return value
 
 
 def any_entry(path):

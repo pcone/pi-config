@@ -23,6 +23,8 @@ pi's cost is a list-price estimate from the model table, not the provider's bill
 
 **Rule.** `$SPEND_PACE_DIR/ledger/<UTC day>.jsonl` is the only record of spend. `recordSpend` (`extensions/lib/spend-pace/ledger.ts`) is its only writer.
 
+**Rule.** `$SPEND_PACE_DIR` unset is `~/.cache/spend-pace`. Set to empty or whitespace it is an error naming the variable, never an empty or cwd-relative directory. Any other value is used unchanged.
+
 **Rule.** A row is one `O_APPEND` write of `\n<json>\n`, under 4 KB. A non-finite cost is rejected before any write.
 
 **Rule.** The reader consumes through the last newline. A row still being written waits in the file until its newline lands.

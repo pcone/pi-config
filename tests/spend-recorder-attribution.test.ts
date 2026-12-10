@@ -4,7 +4,7 @@
  * row's env and session name are set exactly. S2i, the unscrubbed run, is spend-pace-unstamped.test.ts.
  */
 import { afterAll, describe, expect, it } from "bun:test";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -256,6 +256,57 @@ describe("S2c: the notice reaches the seat's UI once, and the console never", ()
 		expect(notes[0]!.text).toContain("PI_SPEND_SEAT");
 		expect(warns).toEqual([]);
 		expect(rowsIn(dir).map((r) => r.seat)).toEqual([UNSTAMPED_SEAT, UNSTAMPED_SEAT]);
+	});
+});
+
+describe("the extension's notice names the program once", () => {
+	it("a blank SPEND_PACE_DIR is one error notice, with no doubled label", async () => {
+		const notes: Array<{ text: string; level: string }> = [];
+		const { pi, fire } = fakePi(undefined);
+		spendPace(pi);
+		const ctx = {
+			ui: { notify: (text: string, level: string) => notes.push({ text, level }), setStatus: () => undefined },
+			hasUI: true,
+			sessionManager: { getSessionId: () => SID, getEntries: () => [] },
+			model: { provider: GO_PROVIDER, id: MODEL },
+		};
+		const restore = setEnvForRow("SPEND_PACE_DIR", "");
+		try {
+			fire("session_start", {}, ctx);
+			// `session_start` kicks an async refresh; its rejection is what reports.
+			await Bun.sleep(0);
+			expect(notes).toHaveLength(1);
+			expect(notes[0]).toEqual({ text: "spend pace: SPEND_PACE_DIR is set but empty", level: "error" });
+		} finally {
+			restore();
+			fire("session_shutdown", {}, ctx);
+		}
+	});
+
+	it("a corrupt anchor.json is one notice, with no doubled label", async () => {
+		const dir = tempDir();
+		writeFileSync(join(dir, "anchor.json"), "{}");
+		const notes: Array<{ text: string; level: string }> = [];
+		const { pi, fire } = fakePi(undefined);
+		spendPace(pi);
+		const ctx = {
+			ui: { notify: (text: string, level: string) => notes.push({ text, level }), setStatus: () => undefined },
+			hasUI: true,
+			modelRegistry: { getApiKeyForProvider: async () => "sk-test" },
+			sessionManager: { getSessionId: () => SID, getEntries: () => [] },
+			model: { provider: GO_PROVIDER, id: MODEL },
+		};
+		const restore = setEnvForRow("SPEND_PACE_DIR", dir);
+		try {
+			fire("session_start", {}, ctx);
+			await Bun.sleep(20);
+			// `anchor.ts` throws its own `spend pace: …`; the notice carries the label once.
+			expect(notes).toHaveLength(1);
+			expect(notes[0]).toEqual({ text: `spend pace: anchor.json has no \`at\`: ${join(dir, "anchor.json")}`, level: "error" });
+		} finally {
+			restore();
+			fire("session_shutdown", {}, ctx);
+		}
 	});
 });
 
