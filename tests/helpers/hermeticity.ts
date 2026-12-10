@@ -6,26 +6,27 @@
  */
 
 import { it, expect } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
-import { INJECTED_ENV_VARS, childEnv } from "./subagent-env.ts";
+import { INJECTED_ENV_VARS, childEnv, scrubSubagentEnv, setEnvForRow } from "./subagent-env.ts";
 
 export interface HermeticityOptions {
-	/** Directories walked for test files (rows 3, 4) and for spawn sites (row 4). */
+	/** Directories walked for test files (rows 4, 5) and for spawn sites (row 5). */
 	roots: string[];
 	/** Relative paths in failure messages are relative to this. */
 	base: string;
-	/** The calling test file: row 3 does not scan it, and row 4's messages label it `<fixture>`. */
+	/** The calling test file: row 4 does not scan it, and row 5's messages label it `<fixture>`. */
 	self: string;
-	/** Row 3: the number of billed-call files must reach this. */
+	/** Row 4: the number of billed-call files must reach this. */
 	billedFloor: number;
-	/** Row 3: files that must be among the billed-call files. */
+	/** Row 4: files that must be among the billed-call files. */
 	requiredBilled: string[];
-	/** Row 4: the number of files with spawn sites must reach this. */
+	/** Row 5: the number of files with spawn sites must reach this. */
 	spawnFloor: number;
 }
 
-/** Registers the five hermeticity rows. Call inside a `describe`. */
+/** Registers the six hermeticity rows. Call inside a `describe`. */
 export function hermeticityRows(opts: HermeticityOptions): void {
 	const { roots, self, billedFloor, requiredBilled, spawnFloor } = opts;
 	const ctx = { base: opts.base, self };
@@ -51,6 +52,40 @@ export function hermeticityRows(opts: HermeticityOptions): void {
 			PI_SUBAGENT_DEPTH: process.env.PI_SUBAGENT_DEPTH ?? "1",
 		});
 		expect(childEnv({ PI_IS_SUBAGENT: undefined }).PI_IS_SUBAGENT).toBeUndefined();
+	});
+
+	it("a spawned child carries PI_PEER_NAME unless an override or a scrub removes it", () => {
+		// The harness sets PI_PEER_NAME in every subagent process (README.md:37), so a suite run
+		// inside a named session leaks the name to every child a file that does not scrub it
+		// spawns. Three spawns separate the paths: `childEnv({ PI_PEER_NAME: undefined })` deletes
+		// the live value; a plain `childEnv()` still carries it, which pins the spread; and a
+		// `scrubSubagentEnv()` before the plain call removes it, which pins the scrub set. The
+		// override spawn catches a broken `undefined` deletion, the scrubbed spawn a scrub set that
+		// no longer names PI_PEER_NAME.
+		const peerNameSeenByChild = (env: NodeJS.ProcessEnv): string | undefined => {
+			const run = spawnSync(process.execPath, ["-e", "process.stdout.write(process.env.PI_PEER_NAME ?? '<unset>')"], {
+				encoding: "utf8",
+				timeout: 30_000,
+				env,
+			});
+			expect(run.error).toBeUndefined();
+			expect(run.status).toBe(0);
+			const name = run.stdout.trim();
+			return name === "<unset>" ? undefined : name;
+		};
+		const restoreRow = setEnvForRow("PI_PEER_NAME", "inherited-seat");
+		try {
+			expect(peerNameSeenByChild(childEnv({ PI_PEER_NAME: undefined }))).toBeUndefined();
+			expect(peerNameSeenByChild(childEnv())).toBe("inherited-seat");
+			const restoreScrub = scrubSubagentEnv();
+			try {
+				expect(peerNameSeenByChild(childEnv())).toBeUndefined();
+			} finally {
+				restoreScrub();
+			}
+		} finally {
+			restoreRow();
+		}
 	});
 
 	it("every file that makes billed model calls scrubs the gate env", () => {

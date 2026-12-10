@@ -6,11 +6,11 @@
  * them: an inherited allowlist refuses the `implement`/`orchestrator` spawns a
  * boundary row is about, and an inherited depth counts against the nesting cap.
  * It also sets PI_PEER_NAME to the session id (README.md:37), so a suite run
- * inside a named session hands that name to every child a test spawns, and
- * sibling subagents collide on one chat account. That env sensitivity is the
- * feature under test, so the suite must not inherit it (pi-config#9): a file
- * whose rows are not about env control scrubs it in `beforeAll`, and a row that
- * *is* about env control sets the value it exercises.
+ * inside a named session hands that name to every child a file that does not
+ * scrub it spawns, and sibling subagents collide on one chat account. That env
+ * sensitivity is the feature under test, so the suite must not inherit it
+ * (pi-config#9): a file whose rows are not about env control scrubs it in
+ * `beforeAll`, and a row that *is* about env control sets the value it exercises.
  *
  * A spawn that omits `env` gets whatever the runner's default is, and that
  * default changed under us: bun 1.3.11 handed the child the env snapshot taken at
