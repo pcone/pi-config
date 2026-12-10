@@ -10,6 +10,7 @@
  *
  * Logic: `extensions/lib/seat-sync.ts`. Design: `docs/design/seat-sync.md`.
  */
+import { warn } from "./lib/safe-notify.ts";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { applyReport, seatScope, syncSeat, type SeatReport, type SeatUi } from "./lib/seat-sync.ts";
 
@@ -55,7 +56,7 @@ async function runSync(ctx: ExtensionContext, root: string): Promise<void> {
 		// Detached, so an unhandled rejection here would take the session with it.
 		// The only way out of `syncSeat` is a broken git contract or a bug: say so
 		// loudly rather than leave the checkout unsynced and silent.
-		console.warn(`[seat-sync] ${(err as Error).message}`);
+		warn(`[seat-sync] ${(err as Error).message}`);
 		report = {
 			outcome: "blocked",
 			reason: (err as Error).message,
@@ -71,6 +72,6 @@ async function runSync(ctx: ExtensionContext, root: string): Promise<void> {
 		// The report path is the last place a stale ctx can still throw, and this
 		// task's rejection would be unhandled: pi installs no handler for it, and
 		// Bun exits 1 on one. Losing the report is bad; killing the session is worse.
-		console.warn(`[seat-sync] report failed: ${(err as Error).message}\n${report.warning ?? report.status ?? report.reason}`);
+		warn(`[seat-sync] report failed: ${(err as Error).message}\n${report.warning ?? report.status ?? report.reason}`);
 	}
 }

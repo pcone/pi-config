@@ -21,7 +21,7 @@
  */
 import { statSync } from "node:fs";
 import { join, sep } from "node:path";
-import { liveUi, safeNotify } from "./safe-notify.ts";
+import { liveUi, safeNotify, warn } from "./safe-notify.ts";
 import { fetchCheckout } from "./git-fetch.ts";
 import { runGit } from "./git-run.ts";
 
@@ -319,7 +319,7 @@ export function applyReport(ctx: SeatUi, report: SeatReport, debug: boolean): vo
 			safeNotify({ ui }, report.warning, "warning");
 			setStatus(report.status, "warning");
 		} else {
-			console.warn(report.warning);
+			warn(report.warning);
 		}
 	} else if (hasUI) {
 		// An up-to-date or skipped checkout clears the note: it describes this
@@ -330,5 +330,5 @@ export function applyReport(ctx: SeatUi, report: SeatReport, debug: boolean): vo
 	if (!debug) return;
 	const line = `[seat-sync] ${report.outcome}: ${report.reason}; commands: ${report.commands.join(" ; ") || "none"}`;
 	if (hasUI) safeNotify({ ui }, line, "info");
-	else console.warn(line);
+	else warn(line);
 }

@@ -11,6 +11,7 @@
  *
  * The class of a request is the recorder's (spend-recorder.ts, docs/design/spend-pace.md § Classes).
  */
+import { warn } from "./lib/safe-notify.ts";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 type ExtensionUI = ExtensionContext["ui"];
@@ -89,7 +90,7 @@ export default function (pi: ExtensionAPI) {
 	/** Show a notice on the UI captured when its refresh started: a ctx is stale once its session is replaced. */
 	function notify(ui: ExtensionUI | undefined, hasUI: boolean, text: string, level: "warning" | "error"): void {
 		if (hasUI && ui) ui.notify(text, level);
-		else console.warn(text);
+		else warn(text);
 	}
 
 	/**

@@ -10,6 +10,7 @@
  * Each row names its seat, role and work order (docs/design/spend-pace.md § Ledger). The class
  * of a request is the one `classOf` gives (spend-attribution.ts), set by its input and held for the run.
  */
+import { warn } from "./safe-notify.ts";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { FLEET_COMPACTION_EVENT, FLEET_MODEL } from "./fleet-model.ts";
 import { GO_PROVIDER } from "./quota.ts";
@@ -104,7 +105,7 @@ export function installRecorder(pi: ExtensionAPI, report: (err: Error) => void):
 		try {
 			spend("compaction", Date.now(), FLEET_MODEL, event.usage.cost.total);
 		} catch (err) {
-			console.error(`spend pace: could not record a fleet compaction: ${err instanceof Error ? err.message : String(err)}`);
+			warn(`spend pace: could not record a fleet compaction: ${err instanceof Error ? err.message : String(err)}`, "error");
 		}
 	});
 

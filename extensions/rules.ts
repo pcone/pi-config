@@ -14,6 +14,7 @@
  * Design: docs/design/rules.md
  */
 
+import { warn } from "./lib/safe-notify.ts";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -128,7 +129,7 @@ export function parseFrontmatter(content: string): {
   if (fm.paths) {
     const negated = fm.paths.filter((p) => p.startsWith("!"));
     if (negated.length > 0) {
-      console.warn(
+      warn(
         `[rules] Negation patterns not supported in v1, stripping: ${negated.join(", ")}`,
       );
       fm.paths = fm.paths.filter((p) => !p.startsWith("!"));
@@ -301,7 +302,7 @@ function discoverRules(
         }
       }
     } else {
-      console.warn(`[rules] --rule path not found: ${resolved}`);
+      warn(`[rules] --rule path not found: ${resolved}`);
     }
   }
 
@@ -375,7 +376,7 @@ export default function rulesExtension(pi: ExtensionAPI) {
     if (announce && ctx?.hasUI) {
       ctx.ui.notify(text, "warning");
     } else {
-      console.warn(text);
+      warn(text);
     }
   };
 
@@ -450,7 +451,7 @@ export default function rulesExtension(pi: ExtensionAPI) {
       if (!fresh) {
         if (!dropped.has(rule.name)) {
           dropped.add(rule.name);
-          console.warn(
+          warn(
             `[rules] Rule "${rule.name}" no longer loads from ${rule.filePath}; not injecting it.`,
           );
         }
