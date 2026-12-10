@@ -312,6 +312,21 @@ describe("S4 status", () => {
 	});
 });
 
+describe("the entry script resolves the directory before its own handler", () => {
+	it("a blank SPEND_PACE_DIR exits non-zero with the one-line message in stderr", async () => {
+		// The resolution is the argument, so the throw is uncaught and Bun's dump carries the
+		// message line; this pins that the message is there and the exit is non-zero.
+		const spawn = Bun.spawn([process.execPath, BIN, "status"], {
+			env: { ...childEnv(), SPEND_PACE_DIR: "" },
+			stdout: "pipe",
+			stderr: "pipe",
+		});
+		const [status, err] = await Promise.all([spawn.exited, new Response(spawn.stderr).text()]);
+		expect(status).not.toBe(0);
+		expect(err).toContain("spend-pace: SPEND_PACE_DIR is set but empty");
+	}, 20_000);
+});
+
 describe("S4 the entry script", () => {
 	it("bin/spend-pace lift writes the override in SPEND_PACE_DIR, and refuses without an event", async () => {
 		const dir = tempDir();

@@ -55,15 +55,25 @@ const gateOf = (): typeof gateFor => ((globalThis as Record<string, unknown>)[GA
 
 type FaultSource = "refresh" | "gate" | "attribution";
 
+/** The notice's own label. The lib's messages spell the same words (`spend pace: …`). */
+const NOTICE_PREFIX = "spend pace";
+
 /**
- * The notice names this program once. A path override's throw carries {@link SPEND_PACE_LABEL}
- * for a CLI reader, so that label is dropped here. A message that already names the program
- * (`spend pace: …`, from a malformed day file or a ledger row) is left as it is: those
- * notices keep their doubling, which is their text and not this rule's to rewrite.
+ * The spellings a message may already carry: the CLI's hyphenated label (the
+ * `$SPEND_PACE_DIR` override's, {@link SPEND_PACE_LABEL}) and the lib's own label
+ * (`spend pace: …`, from the anchor, the day file, the ledger, the pace and the notices).
+ */
+const PROGRAM_PREFIXES = [`${SPEND_PACE_LABEL}: `, `${NOTICE_PREFIX}: `] as const;
+
+/**
+ * The notice names the program once: a message that already carries either spelling has
+ * that prefix dropped, so {@link NOTICE_PREFIX} is the only label in the notice. A message
+ * that carries neither is shown as it is.
  */
 function noticeDetail(err: unknown): string {
 	const message = err instanceof Error ? err.message : String(err);
-	return message.startsWith(`${SPEND_PACE_LABEL}: `) ? message.slice(SPEND_PACE_LABEL.length + 2) : message;
+	for (const prefix of PROGRAM_PREFIXES) if (message.startsWith(prefix)) return message.slice(prefix.length);
+	return message;
 }
 
 /**
@@ -76,7 +86,7 @@ function onceReporter(notify: (ui: ExtensionUI | undefined, hasUI: boolean, text
 	return {
 		report(source: FaultSource, ui: ExtensionUI | undefined, hasUI: boolean, err: unknown): void {
 			failing.add(source);
-			const text = `spend pace: ${noticeDetail(err)}`;
+			const text = `${NOTICE_PREFIX}: ${noticeDetail(err)}`;
 			if (text === last) return;
 			last = text;
 			notify(ui, hasUI, text, "error");

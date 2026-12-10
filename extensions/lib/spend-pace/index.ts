@@ -23,6 +23,9 @@ export * from "./lean.ts";
 export * from "./sweep-due.ts";
 export * from "./cli.ts";
 
+/** The program label a `$SPEND_PACE_DIR` failure carries, and the label the extension's notice strips. */
+export const SPEND_PACE_LABEL = "spend-pace";
+
 /**
  * `$SPEND_PACE_DIR`, else `~/.cache/spend-pace`.
  *
@@ -31,9 +34,6 @@ export * from "./cli.ts";
  * chose. The rule is `envOverride`'s (`extensions/lib/env-path.ts`).
  * Rule: docs/design/spend-pace.md § Ledger.
  */
-/** The program label a `$SPEND_PACE_DIR` failure carries, and the prefix the extension's notice strips. */
-export const SPEND_PACE_LABEL = "spend-pace";
-
 export function spendPaceDir(): string {
 	return envOverride("SPEND_PACE_DIR", join(homedir(), ".cache", "spend-pace"), SPEND_PACE_LABEL);
 }
