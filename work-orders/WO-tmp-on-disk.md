@@ -18,7 +18,8 @@
 
 - **O1 (owner, root).**
   - `sudo systemctl mask tmp.mount`.
-  - `/etc/tmpfiles.d/tmp.conf` holding `q /tmp 1777 root root cm:12h` (it overrides `/usr/lib/tmpfiles.d/tmp.conf`'s `10d`).
+  - `/etc/tmpfiles.d/tmp.conf` holding `q /tmp 1777 root root cm:12h` and `q /var/tmp 1777 root root 30d`. It replaces `/usr/lib/tmpfiles.d/tmp.conf` whole, so it repeats that file's `/var/tmp` line unchanged.
+  - The steps are scripted: `sudo sh ~/Developer/notes/vps-setup/tmp-on-disk-o1.sh`.
   - `sudo systemctl edit systemd-tmpfiles-clean.timer` with `[Timer]`, `OnUnitActiveSec=`, `OnUnitActiveSec=1h`.
   - Reboot. A reboot ends every pi seat and Claude Code session; vps-setup restarts the seats afterwards.
 - **S1 (after O1).** One scratch dir:
