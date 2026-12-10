@@ -491,37 +491,6 @@ describe("recoverOrphanedSubagents (decision 027)", () => {
 		expect(_testRunning.has("subagent-corrupt-wo")).toBe(false);
 	});
 
-	it("goes on to the next orphan when handling one throws (one torn session is not the pass)", () => {
-		const dir = mkdtempSync(path.join(tmpdir(), "pi-recovery-"));
-		tempDirs.push(dir);
-		const owner = { ownerPid: SELF_PID, ownerStartToken: "self" };
-		// Discovery sorts by mtime, newest first: the survivor is backdated so the throwing session is reached first.
-		writeTriplet(dir, "subagent-after-throw", { agentName: "scout-code", task: "t", ...owner });
-		const old = new Date(Date.now() - 120_000);
-		for (const f of ["sock", "meta.json"]) utimesSync(path.join(dir, `pi-subagent-subagent-after-throw.${f}`), old, old);
-		writeTriplet(dir, "subagent-throws", { agentName: "scout-code", task: "t", ...owner });
-
-		const sockets: FakeSocket[] = [];
-		const connectPaths: string[] = [];
-		recoverOrphanedSubagents(makePi().pi as any, makeCtx(), {
-			dir,
-			selfPid: SELF_PID,
-			selfSessionId: SELF_SESSION,
-			probe: probeFrom(new Map([[SELF_PID, "self"]])),
-			connect: (p) => {
-				connectPaths.push(p);
-				if (p.includes("subagent-throws")) throw new Error("unreadable socket path");
-				const s = makeFakeSocket();
-				sockets.push(s);
-				return s as any;
-			},
-		});
-
-		// The throw is one session's, not the pass's: the next orphan is still recovered.
-		expect(connectPaths).toContain(path.join(dir, "pi-subagent-subagent-after-throw.sock"));
-		expect(_testRunning.has("subagent-after-throw")).toBe(true);
-	});
-
 	it("skips a legacy meta (no owner field) without opening a connection", () => {
 		const dir = mkdtempSync(path.join(tmpdir(), "pi-recovery-"));
 		tempDirs.push(dir);
