@@ -25,7 +25,11 @@
  *     close handler delivers the recovered result; live foreign, legacy, and
  *     malformed metas are skipped without opening a connection; a dead listener
  *     is dropped and its stale sock unlinked; an already-tracked sid is not
- *     re-adopted; the connect path is asserted.
+ *     re-adopted; the connect path is asserted. A throw handling one session is
+ *     recorded through `debugLog` and the next orphan still connects, exactly
+ *     once each (no retry); the record is the order's line, naming the session
+ *     and the error. A discovery throw is absorbed: no rethrow, no connection
+ *     (one torn scan is not the pass).
  *  5. The real `session_start` handler is driven end-to-end (real socket server
  *     in an injected temp dir) and adopts a self-owned orphan — pins the
  *     handler→scan wiring, not just the registration.
@@ -59,6 +63,10 @@ import extension, {
 } from "../extensions/subagent-async/index.ts";
 import { _testSetReaperHome } from "../extensions/lib/checkout-reaper.ts";
 import { PI_SUBAGENT_META_DIR_ENV, SUBAGENT_TMP_DIR, subagentMetaDir } from "../extensions/lib/subagent-state.ts";
+import * as discovery from "../extensions/lib/subagent-discovery.ts";
+// The record spy: a namespace `spyOn` replaces `debugLog` for the whole module
+// graph, which is how the pass's per-session line becomes observable.
+import * as subagentAsync from "../extensions/subagent-async/index.ts";
 import { PI_SUBAGENT_CARGO_HOME_ENV, PI_SUBAGENT_WT_ROOT_ENV } from "../extensions/lib/subagent-worktree.ts";
 import { UnusableEnvPathError } from "../extensions/lib/env-path.ts";
 import { setEnvForRow } from "./helpers/subagent-env.ts";
@@ -471,9 +479,13 @@ describe("recoverOrphanedSubagents (decision 027)", () => {
 		tempDirs.push(dir);
 		const owner = { ownerPid: SELF_PID, ownerStartToken: "self" };
 		// Discovery sorts by mtime, newest first: the valid session is backdated so the corrupt one is reached first.
-		writeTriplet(dir, "subagent-valid-wo", { agentName: "scout-code", task: "t", workOrder: "WO-x", ...owner });
+		// A log body, so the triplet exists as three files before the backdate below.
+		writeTriplet(dir, "subagent-valid-wo", { agentName: "scout-code", task: "t", workOrder: "WO-x", ...owner }, "── Turn 1 ──\nfirst\n");
+		// Every file of the triplet: `mtimeMs` is the max of the sock and log mtimes
+		// (`subagent-discovery.ts:59-63`), so a backdated sock beside a fresh log
+		// ties the two sessions and leaves the order to `readdirSync`.
 		const old = new Date(Date.now() - 120_000);
-		for (const f of ["sock", "meta.json"]) utimesSync(path.join(dir, `pi-subagent-subagent-valid-wo.${f}`), old, old);
+		for (const f of ["sock", "log", "meta.json"]) utimesSync(path.join(dir, `pi-subagent-subagent-valid-wo.${f}`), old, old);
 		writeTriplet(dir, "subagent-corrupt-wo", { agentName: "scout-code", task: "t", workOrder: 5, ...owner });
 
 		const sockets: FakeSocket[] = [];
@@ -489,6 +501,143 @@ describe("recoverOrphanedSubagents (decision 027)", () => {
 		expect(connectPaths).toEqual([path.join(dir, "pi-subagent-subagent-valid-wo.sock")]);
 		expect(_testRunning.has("subagent-valid-wo")).toBe(true);
 		expect(_testRunning.has("subagent-corrupt-wo")).toBe(false);
+	});
+
+	it("goes on to the next orphan when handling one throws (one torn session is not the pass)", () => {
+		const dir = mkdtempSync(path.join(tmpdir(), "pi-recovery-"));
+		tempDirs.push(dir);
+		const owner = { ownerPid: SELF_PID, ownerStartToken: "self" };
+		// Discovery sorts by mtime, newest first: the survivor is backdated so the throwing session is reached first.
+		// A log body, so the triplet exists as three files before the backdate below.
+		writeTriplet(dir, "subagent-after-throw", { agentName: "scout-code", task: "t", ...owner }, "── Turn 1 ──\nfirst\n");
+		// The whole triplet: a backdated sock beside a fresh log ties the two
+		// sessions on `mtimeMs` and leaves the order to `readdirSync`.
+		const old = new Date(Date.now() - 120_000);
+		for (const f of ["sock", "log", "meta.json"]) utimesSync(path.join(dir, `pi-subagent-subagent-after-throw.${f}`), old, old);
+		writeTriplet(dir, "subagent-throws", { agentName: "scout-code", task: "t", ...owner });
+
+		const connectPaths: string[] = [];
+		const log = spyOn(subagentAsync, "debugLog");
+		let logged: string[] = [];
+		try {
+			recoverOrphanedSubagents(makeCtx(), {
+				dir,
+				selfPid: SELF_PID,
+				selfSessionId: SELF_SESSION,
+				probe: probeFrom(new Map([[SELF_PID, "self"]])),
+				connect: (p) => {
+					connectPaths.push(p);
+					if (p.includes("subagent-throws")) throw new Error("unreadable socket path");
+					return makeFakeSocket() as any;
+				},
+			});
+			// Read before `mockRestore`: a Bun mock reports no calls once restored.
+			logged = log.mock.calls.map((c) => String(c[0]));
+		} finally {
+			log.mockRestore();
+		}
+
+		// The throw is one session's, not the pass's: the next orphan is still
+		// recovered — exactly once each (no retry: a second attempt at the broken
+		// session would show up here), and the session that threw is not tracked.
+		expect(connectPaths).toEqual([
+			path.join(dir, "pi-subagent-subagent-throws.sock"),
+			path.join(dir, "pi-subagent-subagent-after-throw.sock"),
+		]);
+		expect(_testRunning.has("subagent-after-throw")).toBe(true);
+		expect(_testRunning.has("subagent-throws")).toBe(false);
+		// And the failure is recorded, not swallowed: the order's line, naming the
+		// session and the error's own message — once, and for the throwing session
+		// only (a line emitted for every session would pass a bare `toContain`).
+		expect(logged.filter((line) => line.includes("not recovered"))).toEqual([
+			"recovery: subagent-throws not recovered: unreadable socket path",
+		]);
+	});
+
+	it("absorbs a torn scan: a discovery that throws yields no rethrow and no connection", () => {
+		const dir = mkdtempSync(path.join(tmpdir(), "pi-recovery-"));
+		tempDirs.push(dir);
+		writeTriplet(dir, "subagent-unscanned", { agentName: "scout-code", task: "t", ownerPid: SELF_PID, ownerStartToken: "self" });
+
+		let connectCalls = 0;
+		// The outer `try` still spans the pass's discovery and connect factory. A
+		// torn metas dir cannot reach it (`discoverSessions` absorbs its own
+		// readdir), so the scan itself is what throws here.
+		const torn = spyOn(discovery, "discoverSessions").mockImplementation(() => {
+			throw new Error("torn scan");
+		});
+		try {
+			expect(() =>
+				recoverOrphanedSubagents(makeCtx(), {
+					dir,
+					selfPid: SELF_PID,
+					selfSessionId: SELF_SESSION,
+					connect: () => {
+						connectCalls++;
+						return makeFakeSocket() as any;
+					},
+				}),
+			).not.toThrow();
+		} finally {
+			torn.mockRestore();
+		}
+
+		expect(connectCalls).toBe(0);
+		expect(_testRunning.size).toBe(0);
+	});
+
+	it("absorbs a throw before the dial too: the attempt is the whole body, not just connect", () => {
+		const dir = mkdtempSync(path.join(tmpdir(), "pi-recovery-"));
+		tempDirs.push(dir);
+		const owner = { ownerPid: SELF_PID, ownerStartToken: "self" };
+		// The survivor is this process's, so adoption short-circuits before the
+		// probe; the other session's owner is foreign, so its adoption asks the
+		// probe — and that is where this one throws, before any connect.
+		writeTriplet(dir, "subagent-after-probe-throw", { agentName: "scout-code", task: "t", ...owner }, "── Turn 1 ──\nfirst\n");
+		const old = new Date(Date.now() - 120_000);
+		for (const f of ["sock", "log", "meta.json"]) utimesSync(path.join(dir, `pi-subagent-subagent-after-probe-throw.${f}`), old, old);
+		// A `parentSessionId` other than ours, so adoption reaches the liveness
+		// probe (`subagent-state.ts:186-190`) instead of short-circuiting legacy.
+		writeTriplet(dir, "subagent-probe-throws", {
+			agentName: "scout-code",
+			task: "t",
+			ownerPid: 999002,
+			ownerStartToken: "foreign",
+			parentSessionId: "another-session",
+		});
+
+		const connectPaths: string[] = [];
+		const log = spyOn(subagentAsync, "debugLog");
+		let logged: string[] = [];
+		try {
+			recoverOrphanedSubagents(makeCtx(), {
+				dir,
+				selfPid: SELF_PID,
+				selfSessionId: SELF_SESSION,
+				probe: {
+					exists: () => {
+						throw new Error("probe exploded");
+					},
+					startToken: () => "foreign",
+					isZombie: () => false,
+				},
+				connect: (p) => {
+					connectPaths.push(p);
+					return makeFakeSocket() as any;
+				},
+			});
+			logged = log.mock.calls.map((c) => String(c[0]));
+		} finally {
+			log.mockRestore();
+		}
+
+		// One attempt, whole body: the throw needs no `connect` to happen, and the
+		// survivor is still recovered.
+		expect(connectPaths).toEqual([path.join(dir, "pi-subagent-subagent-after-probe-throw.sock")]);
+		expect(_testRunning.has("subagent-after-probe-throw")).toBe(true);
+		expect(logged.filter((line) => line.includes("not recovered"))).toEqual([
+			"recovery: subagent-probe-throws not recovered: probe exploded",
+		]);
 	});
 
 	it("skips a legacy meta (no owner field) without opening a connection", () => {

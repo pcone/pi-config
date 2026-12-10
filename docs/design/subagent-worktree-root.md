@@ -33,11 +33,13 @@ where every pi process on the machine keeps its running children's sockets,
 logs and metas. `UnusableWorktreeRootError` is the worktree base's own name for
 the failure; the other two throw `UnusableEnvPathError`, which it extends.
 
-Absorb-all paths do not keep the failure. `recoverOrphanedSubagents` swallows a
-torn socket, log or metas dir — one broken child must not stop the pass — and
-resolves the metas dir before that `try`, so the scan's own catch cannot reach
-the override. A rejected `session_start` is the intended outcome: the
-alternative is a pass reading `/tmp` after its override failed.
+The pass absorbs a torn scan, and records what it cannot recover. One `try`
+covers the connect factory and the sock scan, so a torn scan costs the pass once
+and one broken child never stops the loop; each session's attempt is its own
+`try`, whose failure `debugLog` records as `recovery: <sid> not recovered:
+<message>` before the loop moves on. The metas dir is resolved before both, so
+neither catch can reach the override. A rejected `session_start` is the intended
+outcome: the alternative is a pass reading `/tmp` after its override failed.
 
 The three roots are named once, by `recoveryRoots()` in
 `extensions/subagent-async/recovery.ts`, which resolves all of them or throws.
