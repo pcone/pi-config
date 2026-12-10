@@ -53,6 +53,15 @@ describe("spendPaceDir — the SPEND_PACE_DIR rule", () => {
 		}
 	});
 
+	it("a relative path is used unchanged", () => {
+		const restore = setEnvForRow("SPEND_PACE_DIR", "rel/ledger");
+		try {
+			expect(spendPaceDir()).toBe("rel/ledger");
+		} finally {
+			restore();
+		}
+	});
+
 	it("a path with surrounding whitespace is returned unchanged, not trimmed", () => {
 		const restore = setEnvForRow("SPEND_PACE_DIR", " /tmp/x ");
 		try {

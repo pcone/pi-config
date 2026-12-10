@@ -4,8 +4,8 @@
  *
  * Run: env -u LIVE_MODEL_TESTS bun test tests/request-log.test.ts
  */
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { join } from "node:path";
 import { completeSimple, getModels } from "@earendil-works/pi-ai/compat";
@@ -243,7 +243,18 @@ describe("requestLogDir — the PI_REQUEST_LOG_DIR rule", () => {
 		}
 	});
 
+	it("a relative value is used unchanged", () => {
+		const restore = setEnvForRow("PI_REQUEST_LOG_DIR", "rel/logs");
+		try {
+			expect(requestLogDir()).toBe("rel/logs");
+		} finally {
+			restore();
+		}
+	});
+
 	it("a blank override is reported once and the request still succeeds", async () => {
+		const home = mkdtempSync(join(tmpdir(), "request-log-home-"));
+		const restoreHome = setEnvForRow("HOME", home);
 		const restore = setEnvForRow("PI_REQUEST_LOG_DIR", "");
 		try {
 			ext = loadExtension(up.host, notices);
@@ -258,6 +269,8 @@ describe("requestLogDir — the PI_REQUEST_LOG_DIR rule", () => {
 			expect(notices[0]?.text).toContain("PI_REQUEST_LOG_DIR is set but empty");
 		} finally {
 			restore();
+			restoreHome();
+			rmSync(home, { recursive: true, force: true });
 		}
 	});
 });

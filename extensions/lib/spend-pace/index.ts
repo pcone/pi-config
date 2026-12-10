@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { UnusableEnvPathError } from "../env-path.ts";
+import { envOverride } from "../env-path.ts";
 
 export * from "./config.ts";
 export * from "./pace.ts";
@@ -28,14 +28,11 @@ export * from "./cli.ts";
  *
  * A variable set but blank is an error, never an empty path: `""` names the cwd, so
  * the ledger, its reader and `bin/spend-pace status` would look somewhere nobody
- * chose. `bin/scratch-sweep`'s `env_path` and `requestLogDir` are the rule's other two producers.
+ * chose. The rule is `envOverride`'s (`extensions/lib/env-path.ts`).
  * Rule: docs/design/spend-pace.md § Ledger.
  */
 export function spendPaceDir(): string {
-	const dir = process.env.SPEND_PACE_DIR;
-	if (dir === undefined) return join(homedir(), ".cache", "spend-pace");
-	if (dir.trim() === "") throw new UnusableEnvPathError("spend-pace: SPEND_PACE_DIR is set but empty");
-	return dir;
+	return envOverride("SPEND_PACE_DIR", join(homedir(), ".cache", "spend-pace"), "spend-pace");
 }
 
 /** The `bin/spend-pace` of the checkout this module is loaded from. */

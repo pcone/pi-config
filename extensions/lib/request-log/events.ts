@@ -5,7 +5,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-import { UnusableEnvPathError } from "../env-path.ts";
+import { envOverride } from "../env-path.ts";
 
 /** The providers whose requests are logged (docs/design/model-proxy.md § Shape). */
 export const PACED_PROVIDERS: readonly string[] = ["opencode-go", "anthropic", "openrouter"];
@@ -25,10 +25,7 @@ export const LOG_RETENTION_DAYS = 14;
  * once and the request goes on (docs/design/model-proxy.md § Stage 1).
  */
 export function requestLogDir(): string {
-	const dir = process.env[REQUEST_LOG_DIR_ENV];
-	if (dir === undefined) return join(homedir(), ".cache", "pi-requests");
-	if (dir.trim() === "") throw new UnusableEnvPathError(`${REQUEST_LOG_DIR_ENV} is set but empty`);
-	return dir;
+	return envOverride(REQUEST_LOG_DIR_ENV, join(homedir(), ".cache", "pi-requests"));
 }
 
 export type StartEvent = {
