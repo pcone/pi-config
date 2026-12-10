@@ -44,7 +44,11 @@
  *    which makes it a LOWER BOUND: a site reached through a renamed helper
  *    (`const run = promisify(execFile)`) is not seen. Row 3 is a lower bound the same way.
  * 5. The static detector fires on a bare spawn and clears an explicit env — the row's own
- *    self-test, so a scanner that sees nothing cannot pass row 4.
+ *    self-test, so a scanner that sees nothing cannot pass row 4. It reads a trailing comma
+ *    (`spawnSync(cmd, args, { env: childEnv() },)`) as punctuation, not as an empty argument,
+ *    keeps an elided first argument in place so the options object stays second
+ *    (`spawnSync(, { env })` is cleared, not repaired), and still reports a spawn with no
+ *    options object or options without `env` (pi-config#44).
  *
  * Not covered here: PI_SUBAGENT_WORKTREE / PI_SUBAGENT_PARENT_CWD
  * (extensions/worktree-guard.ts:298-299) are a different class, read once at extension load inside

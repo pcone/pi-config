@@ -45,7 +45,11 @@ export function hermeticityRows(opts: HermeticityOptions): void {
 		expect(process.env.NODE_ENV).toBe("test"); // bun test sets it, which is the hazard
 		expect(childEnv().NODE_ENV).toBeUndefined();
 		// An explicit override is a caller's choice, and one that is not NODE_ENV still lands.
-		expect(childEnv({ PI_IS_SUBAGENT: undefined })).toMatchObject({ PI_SUBAGENT_DEPTH: "1" });
+		// The depth is carried through, not pinned to `.env.test`'s value: a depth-2 subagent run
+		// inherits `"2"`, and a literal reds it on a correct tree (pi-config#45).
+		expect(childEnv({ PI_IS_SUBAGENT: undefined })).toMatchObject({
+			PI_SUBAGENT_DEPTH: process.env.PI_SUBAGENT_DEPTH ?? "1",
+		});
 		expect(childEnv({ PI_IS_SUBAGENT: undefined }).PI_IS_SUBAGENT).toBeUndefined();
 	});
 
@@ -72,18 +76,42 @@ export function hermeticityRows(opts: HermeticityOptions): void {
 		expect(paths.flatMap((path) => spawnSiteProblems(ctx, path))).toEqual([]);
 	});
 
-	it("the spawn-env detector fires on a bare spawn and clears an explicit env", () => {
+	it("the spawn-env detector fires on a bare spawn, clears an explicit env, and reads a trailing comma as punctuation", () => {
 		const bare = `import { spawnSync } from "node:child_process";\nspawnSync("bun", ["test"]);\n`;
 		const bareArgs = `import { execFileSync } from "node:child_process";\nexecFileSync("git", ["init"], { cwd: repo });\n`;
 		const commentOnly = `// spawnSync("bun", ["test"]) in a comment is not a call site\nconst x = 1;\n`;
 		const explicit = `import { execFileSync } from "node:child_process";\nexecFileSync("git", ["init"], { cwd: repo, env: childEnv() });\n`;
 		const bunSpawn = `Bun.spawn(["true"], { env: childEnv() });\n`;
+		// A trailing comma is punctuation, not an argument (pi-config#44). The comment after the
+		// comma is blanked as code, so it is not an argument either.
+		const trailingComma = `import { execFileSync } from "node:child_process";\nexecFileSync("git", ["init"], { env: childEnv() },);\n`;
+		const trailingCommaTwo = `import { execFileSync } from "node:child_process";\nexecFileSync("git", ["init"], { cwd: repo, env: childEnv() },);\n`;
+		const trailingCommaComment = `import { execFileSync } from "node:child_process";\nexecFileSync("git", ["init"], { env: childEnv() }, // why the explicit env\n);\n`;
+		// The rule is toothless-proof: dropping the trailing comma must not silence a real
+		// missing `env`, so the two failures are checked by their messages.
+		const bareTrailingComma = `import { spawnSync } from "node:child_process";\nspawnSync("bun", ["test"],);\n`;
+		const optionsTrailingComma = `import { execFileSync } from "node:child_process";\nexecFileSync("git", ["init"], { cwd: repo },);\n`;
+		// Only the final piece is dropped, so an elided first argument leaves the options object
+		// in second place: `f(,b)` is not silently repaired (pi-config#44).
+		const elisionReported = `import { spawnSync } from "node:child_process";\nspawnSync(, { cwd: repo });\n`;
+		const elisionCleared = `import { spawnSync } from "node:child_process";\nspawnSync(, { env: childEnv() });\n`;
 
-		expect(spawnSiteProblems(ctx, self, bare)).toHaveLength(1);
-		expect(spawnSiteProblems(ctx, self, bareArgs)).toHaveLength(1);
+		expect(spawnSiteProblems(ctx, self, bare)).toEqual([expect.stringContaining("no options object")]);
+		expect(spawnSiteProblems(ctx, self, bareArgs)).toEqual([expect.stringContaining("options omit `env`")]);
 		expect(spawnSiteProblems(ctx, self, commentOnly)).toEqual([]);
 		expect(spawnSiteProblems(ctx, self, explicit)).toEqual([]);
 		expect(spawnSiteProblems(ctx, self, bunSpawn)).toEqual([]);
+		expect(spawnSiteProblems(ctx, self, trailingComma)).toEqual([]);
+		expect(spawnSiteProblems(ctx, self, trailingCommaTwo)).toEqual([]);
+		expect(spawnSiteProblems(ctx, self, trailingCommaComment)).toEqual([]);
+		expect(spawnSiteProblems(ctx, self, bareTrailingComma)).toEqual([expect.stringContaining("no options object")]);
+		expect(spawnSiteProblems(ctx, self, optionsTrailingComma)).toEqual([
+			expect.stringContaining("options omit `env`"),
+		]);
+		expect(spawnSiteProblems(ctx, self, elisionReported)).toEqual([
+			expect.stringContaining("options omit `env`"),
+		]);
+		expect(spawnSiteProblems(ctx, self, elisionCleared)).toEqual([]);
 	});
 }
 
@@ -258,7 +286,10 @@ function callSites(source: string): CallSite[] {
 					start = i + 1;
 				}
 			}
-			args.push(source.slice(open + 1 + start, close));
+			// A final piece that holds no code is a trailing comma (`f(a,)`), or a comment after
+			// one, not an argument: kept, it reads as an options object the call does not have.
+			// Only the final piece — `f(,b)` keeps its empty first argument (pi-config#44).
+			if (interior.slice(start).trim() !== "") args.push(source.slice(open + 1 + start, close));
 			sites.push({ index: match.index ?? 0, args });
 		}
 	}
