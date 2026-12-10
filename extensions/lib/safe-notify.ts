@@ -28,6 +28,20 @@ export function safeNotify(
 	} catch { /* ctx stale after reload */ }
 }
 
+/** Installed by the footer while a TUI is up; `undefined` clears it. */
+let warnSink: ((text: string, level: NotifyLevel) => void) | undefined;
+
+export function setWarnSink(sink: ((text: string, level: NotifyLevel) => void) | undefined): void {
+	warnSink = sink;
+}
+
+/** Use this, not `console`: a raw write under the TUI stays in the editor area. */
+export function warn(text: string, level: NotifyLevel = "warning"): void {
+	if (warnSink) warnSink(text, level);
+	else if (level === "error") console.error(text);
+	else console.warn(text);
+}
+
 /**
  * The UI surface, or null when the ctx is stale.
  *

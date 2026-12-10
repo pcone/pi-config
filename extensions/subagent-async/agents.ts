@@ -2,6 +2,7 @@
  * Agent discovery and configuration
  */
 
+import { warn } from "../lib/safe-notify.ts";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { CONFIG_DIR_NAME, getAgentDir, parseFrontmatter } from "@earendil-works/pi-coding-agent";
@@ -189,7 +190,7 @@ function loadAgentsFromDirUncached(dir: string, source: "user" | "project"): Age
 			.filter(Boolean);
 		const withLevel = rawAllowedModels?.filter((m) => splitModelSpec(m).level !== undefined) ?? [];
 		if (withLevel.length > 0) {
-			console.warn(
+			warn(
 				`[subagent-async] Agent "${frontmatter.name}" lists ${withLevel.join(", ")} in allowedModels ` +
 					`with a :level suffix. allowedModels takes bare provider/id entries; the level comes from ` +
 					`the seat. They will be ignored.`,
@@ -210,7 +211,7 @@ function loadAgentsFromDirUncached(dir: string, source: "user" | "project"): Age
 			if (RECOGNISED_REVIEWER_KINDS.has(rawReviewerKind)) {
 				reviewerKind = rawReviewerKind as ReviewerKind;
 			} else {
-				console.warn(
+				warn(
 					`[subagent-async] Agent "${frontmatter.name}" declares unknown reviewer_kind "${rawReviewerKind}". ` +
 						`Recognised values: ${[...RECOGNISED_REVIEWER_KINDS].join(", ")}. Treating as no reviewerKind.`,
 				);
@@ -245,7 +246,7 @@ function loadAgentsFromDirUncached(dir: string, source: "user" | "project"): Age
 				}
 			}
 			if (notRequireable.length > 0) {
-				console.warn(
+				warn(
 					`[subagent-async] Agent "${frontmatter.name}" lists ${notRequireable.join(", ")} ` +
 						`in requires_parent_reviewers, which accepts post-implementation kinds only ` +
 						`(plan is a review phase, not a gate). Requireable kinds: ` +
@@ -253,7 +254,7 @@ function loadAgentsFromDirUncached(dir: string, source: "user" | "project"): Age
 				);
 			}
 			if (unknown.length > 0) {
-				console.warn(
+				warn(
 					`[subagent-async] Agent "${frontmatter.name}" declares unknown reviewer kind(s) ` +
 						`in requires_parent_reviewers: ${unknown.join(", ")}. Recognised values: ` +
 						`${REVIEW_REQUIREMENT_KINDS.join(", ")}. They will be ignored.`,

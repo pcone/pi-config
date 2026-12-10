@@ -16,6 +16,7 @@
  * Pricing assumes 96% cache hit, 99/1 input/output split.
  */
 
+import { warn } from "../lib/safe-notify.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { execSync } from "node:child_process";
@@ -609,7 +610,7 @@ export default async function (pi: ExtensionAPI) {
     try {
       const cache = await getOrFetchCache(ctx);
       if (!cache) {
-        console.log("[model-tiers] No OpenRouter API key found — skipping");
+        warn("[model-tiers] No OpenRouter API key found — skipping", "info");
         return;
       }
       const scored = scoreModels(cache.benchmarks, cache.models);
@@ -636,7 +637,7 @@ export default async function (pi: ExtensionAPI) {
         pi.appendEntry("model-tiers", { content: renderTable(frontier) });
       }
     } catch (err) {
-      console.log(`[model-tiers] Error: ${(err as Error).message}`);
+      warn(`[model-tiers] Error: ${(err as Error).message}`, "info");
     }
   });
 
@@ -666,7 +667,7 @@ export default async function (pi: ExtensionAPI) {
 
         pi.appendEntry("model-tiers", { content });
       } catch (err) {
-        console.log(`[model-tiers] /tiers-open error: ${(err as Error).message}`);
+        warn(`[model-tiers] /tiers-open error: ${(err as Error).message}`, "info");
       }
     },
   });
@@ -700,7 +701,7 @@ export default async function (pi: ExtensionAPI) {
 
         pi.appendEntry("model-tiers", { content });
       } catch (err) {
-        console.log(`[model-tiers] /tiers error: ${(err as Error).message}`);
+        warn(`[model-tiers] /tiers error: ${(err as Error).message}`, "info");
       }
     },
   });

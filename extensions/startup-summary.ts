@@ -1,3 +1,4 @@
+import { warn } from "./lib/safe-notify.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 const STARTUP_SUMMARY_EVENT = "pi-config:startup-summary-item";
@@ -46,7 +47,7 @@ export default function startupSummaryExtension(pi: ExtensionAPI): void {
 		if (ctx.hasUI) {
 			ctx.ui.notify(text, "info");
 		} else {
-			console.log(text);
+			warn(text, "info");
 		}
 	});
 }

@@ -5,7 +5,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import footer from "../extensions/footer-session-id.ts";
-import { resetQuotaWarnings, setQuotaWarnSink, warnOnce } from "../extensions/lib/quota.ts";
+import { resetQuotaWarnings, warnOnce } from "../extensions/lib/quota.ts";
+import { setWarnSink } from "../extensions/lib/safe-notify.ts";
 
 type Factory = (tui: unknown, theme: unknown, data: unknown) => { dispose?: () => void };
 
@@ -36,7 +37,7 @@ describe("quota warning sink", () => {
 	});
 	afterEach(() => {
 		console.warn = realWarn;
-		setQuotaWarnSink(undefined);
+		setWarnSink(undefined);
 		delete process.env.PI_IS_SUBAGENT;
 	});
 

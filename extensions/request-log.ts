@@ -9,7 +9,7 @@
  */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { createLoggingFetch, logWriter, pacedHosts, unwrapFetch } from "./lib/request-log/index.ts";
-import { safeNotify } from "./lib/safe-notify.ts";
+import { safeNotify, warn } from "./lib/safe-notify.ts";
 
 export default function (pi: ExtensionAPI) {
 	let live: ExtensionContext | undefined;
@@ -19,7 +19,7 @@ export default function (pi: ExtensionAPI) {
 	const report = (err: Error): void => {
 		const text = `request log: ${err.message}`;
 		if (live) safeNotify(live, text, "error");
-		else console.warn(text);
+		else warn(text);
 	};
 
 	// A reload runs this factory again: wrap the fetch under the old wrapper, not the wrapper.
