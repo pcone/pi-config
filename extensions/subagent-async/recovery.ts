@@ -18,7 +18,7 @@ import {
 	createReapBuildOutput,
 	describeBuildOutput,
 } from "../lib/build-output-reaper.ts";
-import { discoverSessions } from "../lib/subagent-discovery.ts";
+import { discoverSessions, type DiscoveredSession } from "../lib/subagent-discovery.ts";
 import {
 	decideRecoveryAdoption,
 	gatherSubagentDiskFacts,
@@ -432,202 +432,231 @@ export function recoverOrphanedSubagents(
 	// and the scan does not read the cargo home or the base — resolving them here
 	// would refuse a start over a root this function never touches.
 	const sockDir = deps.dir ?? subagentMetaDir();
+	// The pass's own span: the connect factory and the sock scan. Every per-session
+	// statement lives in the loop's own attempt below, so this catch cannot end a
+	// scan half-done (WO-triage-46).
+	let connect: (sockPath: string) => net.Socket;
+	let sessions: DiscoveredSession[];
 	try {
-		const connect = deps.connect ?? ((p: string) => net.createConnection(p));
+		connect = deps.connect ?? ((p: string) => net.createConnection(p));
 		// The tmp dir's SOCK scan, and only that (`socketsOnly`): no log-only
 		// arm, and no readdir, meta read or turn regex of its own (WO-2026-083).
 		// The ownership predicate stays here — discovery reports disk facts and
 		// carries no session identity — and `resolveSubagentMeta`'s meta glob is a
 		// separate question, not folded.
-		const sessions = discoverSessions({ dir: sockDir, socketsOnly: true }).filter((s) => s.running);
-		for (const s of sessions) {
-			const { id: sid, sockPath, logPath, meta } = s;
-			if (running.has(sid)) continue; // already tracked
-
-			// An unreadable or missing meta is not a session we can attribute. The
-			// predicate would answer the same (`skip-legacy`), but the explicit skip
-			// is what keeps the sock file: only a failed `connect` unlinks.
-			if (!meta) continue;
-
-			// Decision 027: adopt only if the owner is this process (session
-			// reload / new in the same process) or the owner process is gone.
-			const adoption = decideRecoveryAdoption(meta, {
-				selfPid: deps.selfPid,
-				selfSessionId: deps.selfSessionId ?? ctx.sessionManager.getSessionId(),
-				probe: deps.probe,
-			});
-			if (adoption !== "adopt") {
-				debugLog(`recovery: ${adoption} for ${sid} (ownerPid=${meta?.ownerPid ?? "none"})`);
-				continue;
-			}
-
-			// Turns as discovery counted them: the same turn-header lines from the
-			// same single log read, `0` when the log could not be read.
-			const turns = s.turns;
-
-			// A corrupt work order refuses this session, as an unreadable meta does; the scan goes on.
-			let workOrder: string | null;
-			try {
-				workOrder = readWorkOrder(meta, path.join(sockDir, `pi-subagent-${sid}.meta.json`));
-			} catch (e) {
-				debugLog(`recovery: ${sid} meta refused: ${e instanceof Error ? e.message : String(e)}`);
-				continue;
-			}
-
-			const rs: RunningSubagent = {
-				proc: null as any,
-				sessionId: sid,
-				agentName: meta.agentName || "?",
-				task: meta.task || "?",
-				cwd: meta.cwd || ctx.cwd,
-				startedAt: meta.startedAt || Date.now(),
-				progress: { turns, filesRead: new Set(), filesModified: new Set(), errors: [], currentActivity: "recovered" },
-				messages: [],
-				stdin: null,
-				resolveOnStop: null,
-				isDone: false,
-				procExited: false,
-				// Classified from the log footer the dead session wrote — see
-				// `readTerminalFooter` in the close handler below.
-				recoveredFooterWord: null,
-				// Recovered subagents are re-attached to a fresh pi
-				// session; the kill flag never applies (the previous
-				// session died, not killed). Initialize to false to
-				// satisfy the RunningSubagent interface contract.
-				// `stoppedExplicitly` is likewise N/A on recovery.
-				killedExplicitly: false,
-				stoppedExplicitly: false,
-				turnNudged: false,
-				// Decision 046: display-only on a recovered handle — the turn accounting
-				// runs in the child's own spawning process, not here. The cap comes from
-				// the meta and the count continues the recorded one.
-				turnCap: resolveTurnCap(meta.turnCap),
-				turnsBefore: meta.turnsUsed ?? 0,
-				workOrder,
-				turnCapReached: false,
-				stall: {
-					stallTurns: 0,
-					stallSteered: false,
-					// A recovered handle watches nothing: the accounting ran in the
-					// child's spawning process (decision 046).
-					stallObserved: false,
-					lastTip: null,
-					pending: null,
-					foldedTurn: meta.turnsUsed ?? 0,
-					inFlight: false,
-				},
-				toolInFlight: 0,
-				logPath,
-				logLines: [],
-				stderrLines: [],
-				watchHandle: null,
-				sockPath,
-				sockServer: null as any,
-				sockClients: new Set(),
-				worktreePath: meta.worktreePath || null,
-				isolationBranch: meta.isolationBranch || null,
-				parentHeadCommit: meta.parentHeadCommit || null,
-				parentCwd: meta.parentCwd || ctx.cwd,
-				workRecord: meta.workRecord && openRecordContext(meta.workRecord),
-				// Recovered (orphan-reattached) subagents don't carry the
-				// parent's tracker key from the metadata file. Use a stable
-				// pid fallback so re-attached sessions don't pollute the
-				// live tracker's view. If we had a `parentSessionId` field
-				// in the meta file, we'd use it here instead.
-				parentTrackerKey: getParentTrackerKey(ctx),
-				ownerAsksRequired: reportDeclaresOwnerAsks(meta.systemPrompt),
-				reviewParentRequirements: undefined,
-				usageStats: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, latestCacheHitRate: undefined },
-				carried: null,
-				staleTimer: null,
-				lastActivityMs: Date.now(),
-				silenceTimer: null,
-				silenceTimeoutMs: 0,
-				killedVia: null,
-			};
-
-			// Monitor via socket — when it closes, subagent exited.
-			// The socket may already be dead (previous pi died without
-			// cleanup), in which case connect() fails with ECONNREFUSED.
-			// Without an `error` handler that event becomes an
-			// uncaughtException and crashes the new pi session.
-			const sock = connect(sockPath);
-			// Decision 027 liveness hygiene: a recovery connection must NEVER
-			// pin the event loop, or `pi -p` hangs until the recovered child
-			// exits. unref is unconditional — a recovered child is not this
-			// process's own work (the spawn-time handles stay ref'd on
-			// purpose; see decision 027).
-			sock.unref();
-			let connected = false;
-			sock.on("connect", () => {
-				connected = true;
-			});
-			sock.on("error", () => {
-				rs.sockClients.delete(sock);
-				if (connected) return; // socket lived, then died — close handler will run
-				// Orphan: previous session left a sock file behind with no listener.
-				// Clean up and skip live tracking.
-				try {
-					fs.unlinkSync(sockPath);
-				} catch {
-					/* already gone */
-				}
-				running.delete(sid);
-				updateFooter();
-			});
-			sock.on("close", async () => {
-				rs.sockClients.delete(sock);
-				if (!connected) return; // orphan already handled in error handler
-				rs.isDone = true;
-				// Read final output from log
-				let finalOutput = "(no output)";
-				// The footer is this path's only terminal evidence: the child's
-				// messages never reached this process. Its word and exit code
-				// classify the run exactly as the live close handler would have
-				// (WO-2026-078 N4). A log with no footer records no ending at all, so
-				// there is likewise no evidence of a finished run: `null` (not
-				// pre-078's assumed exit 0) leaves the classification to the exit
-				// code, which then says "terminated, not exited".
-				let recoveredExitCode: number | null = null;
-				try {
-					const log = fs.readFileSync(logPath, "utf-8");
-					const footer = readTerminalFooter(log);
-					if (footer) {
-						rs.progress.turns = footer.turns;
-						rs.recoveredFooterWord = footer.word;
-						recoveredExitCode = footer.exitCode;
-						finalOutput = log.split("── ").pop()?.trim() || finalOutput;
-					}
-				} catch {}
-				// The recovered child's messages never reached this process; its session file has them.
-				// A recovered run runs no pre-commit steps, so it commits the record it appended itself and
-				// then runs the same close-time check a normal close runs — owner ruling Q-094-a
-				// (`work-orders/WO-2026-094-record-appends-land-where-committed.md#Q-094-a`, 2026-11-08).
-				// The commit carries the record files only; the rest of the tree is the reap's business.
-				const recordClose = closeWorkRecord(rs.workRecord, {
-					implementerKey: meta.piSessionId ?? sid,
-					readFinal: () => sessionFinalText(meta.sessionFile),
-					commit: (record) => (record ? commitRecordEntries(record) : []),
-					mustBeCommitted: true,
-					// The recovered session is about to leave the running map, so the meta is where a
-					// status query still reads the outcome from (WO-2026-094 M3).
-					persist: (failures) => updateMetaAt(path.join(sockDir, `pi-subagent-${sid}.meta.json`), { recordFailures: failures }),
-				});
-				rs.recordNotes = recordClose.notes;
-				rs.recordFailures = recordClose.failures;
-				deliverResult(rs, recoveredExitCode, `\n[Isolation] Recovered from previous session.${recordClose.text}`);
-				running.delete(sid);
-				updateFooter();
-			});
-
-			rs.sockClients.add(sock);
-			running.set(sid, rs);
-			updateFooter();
-		}
+		sessions = discoverSessions({ dir: sockDir, socketsOnly: true }).filter((s) => s.running);
 	} catch {
-		/* best-effort: one torn session is not the pass. The `try` cannot absorb an
-		 * unusable override — {@link subagentMetaDir} is resolved above it. */
+		/* best-effort: a torn scan is absorbed once for the pass. The `try` cannot
+		 * absorb an unusable override — {@link subagentMetaDir} is resolved above it. */
+		return;
 	}
+	for (const s of sessions) {
+		// One attempt per orphan: a throw handling one session is recorded and the
+		// scan goes on to the next (WO-triage-46).
+		try {
+			recoverOneOrphan({ ctx, deps, sockDir, connect, session: s });
+		} catch (e) {
+			debugLog(`recovery: ${s.id} not recovered: ${e instanceof Error ? e.message : String(e)}`);
+		}
+	}
+}
+
+/**
+ * One orphan's re-attach, the whole of what the scan does per session: adopt it,
+ * open the socket, and hand it to the close handler that delivers its result.
+ * The pass calls this once per discovered session (WO-triage-46).
+ */
+function recoverOneOrphan(args: {
+	ctx: any;
+	deps: RecoveryScanDeps;
+	/** The scan dir and the connect factory, resolved once per pass. */
+	sockDir: string;
+	connect: (sockPath: string) => net.Socket;
+	session: DiscoveredSession;
+}): void {
+	const { ctx, deps, sockDir, connect, session: s } = args;
+	const { id: sid, sockPath, logPath, meta } = s;
+	if (running.has(sid)) return; // already tracked
+
+	// An unreadable or missing meta is not a session we can attribute. The
+	// predicate would answer the same (`skip-legacy`), but the explicit skip
+	// is what keeps the sock file: only a failed `connect` unlinks.
+	if (!meta) return;
+
+	// Decision 027: adopt only if the owner is this process (session
+	// reload / new in the same process) or the owner process is gone.
+	const adoption = decideRecoveryAdoption(meta, {
+		selfPid: deps.selfPid,
+		selfSessionId: deps.selfSessionId ?? ctx.sessionManager.getSessionId(),
+		probe: deps.probe,
+	});
+	if (adoption !== "adopt") {
+		debugLog(`recovery: ${adoption} for ${sid} (ownerPid=${meta?.ownerPid ?? "none"})`);
+		return;
+	}
+
+	// Turns as discovery counted them: the same turn-header lines from the
+	// same single log read, `0` when the log could not be read.
+	const turns = s.turns;
+
+	// A corrupt work order refuses this session, as an unreadable meta does; the scan goes on.
+	let workOrder: string | null;
+	try {
+		workOrder = readWorkOrder(meta, path.join(sockDir, `pi-subagent-${sid}.meta.json`));
+	} catch (e) {
+		debugLog(`recovery: ${sid} meta refused: ${e instanceof Error ? e.message : String(e)}`);
+		return;
+	}
+
+	const rs: RunningSubagent = {
+		proc: null as any,
+		sessionId: sid,
+		agentName: meta.agentName || "?",
+		task: meta.task || "?",
+		cwd: meta.cwd || ctx.cwd,
+		startedAt: meta.startedAt || Date.now(),
+		progress: { turns, filesRead: new Set(), filesModified: new Set(), errors: [], currentActivity: "recovered" },
+		messages: [],
+		stdin: null,
+		resolveOnStop: null,
+		isDone: false,
+		procExited: false,
+		// Classified from the log footer the dead session wrote — see
+		// `readTerminalFooter` in the close handler below.
+		recoveredFooterWord: null,
+		// Recovered subagents are re-attached to a fresh pi
+		// session; the kill flag never applies (the previous
+		// session died, not killed). Initialize to false to
+		// satisfy the RunningSubagent interface contract.
+		// `stoppedExplicitly` is likewise N/A on recovery.
+		killedExplicitly: false,
+		stoppedExplicitly: false,
+		turnNudged: false,
+		// Decision 046: display-only on a recovered handle — the turn accounting
+		// runs in the child's own spawning process, not here. The cap comes from
+		// the meta and the count continues the recorded one.
+		turnCap: resolveTurnCap(meta.turnCap),
+		turnsBefore: meta.turnsUsed ?? 0,
+		workOrder,
+		turnCapReached: false,
+		stall: {
+			stallTurns: 0,
+			stallSteered: false,
+			// A recovered handle watches nothing: the accounting ran in the
+			// child's spawning process (decision 046).
+			stallObserved: false,
+			lastTip: null,
+			pending: null,
+			foldedTurn: meta.turnsUsed ?? 0,
+			inFlight: false,
+		},
+		toolInFlight: 0,
+		logPath,
+		logLines: [],
+		stderrLines: [],
+		watchHandle: null,
+		sockPath,
+		sockServer: null as any,
+		sockClients: new Set(),
+		worktreePath: meta.worktreePath || null,
+		isolationBranch: meta.isolationBranch || null,
+		parentHeadCommit: meta.parentHeadCommit || null,
+		parentCwd: meta.parentCwd || ctx.cwd,
+		workRecord: meta.workRecord && openRecordContext(meta.workRecord),
+		// Recovered (orphan-reattached) subagents don't carry the
+		// parent's tracker key from the metadata file. Use a stable
+		// pid fallback so re-attached sessions don't pollute the
+		// live tracker's view. If we had a `parentSessionId` field
+		// in the meta file, we'd use it here instead.
+		parentTrackerKey: getParentTrackerKey(ctx),
+		ownerAsksRequired: reportDeclaresOwnerAsks(meta.systemPrompt),
+		reviewParentRequirements: undefined,
+		usageStats: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, latestCacheHitRate: undefined },
+		carried: null,
+		staleTimer: null,
+		lastActivityMs: Date.now(),
+		silenceTimer: null,
+		silenceTimeoutMs: 0,
+		killedVia: null,
+	};
+
+	// Monitor via socket — when it closes, subagent exited.
+	// The socket may already be dead (previous pi died without
+	// cleanup), in which case connect() fails with ECONNREFUSED.
+	// Without an `error` handler that event becomes an
+	// uncaughtException and crashes the new pi session.
+	const sock = connect(sockPath);
+	// Decision 027 liveness hygiene: a recovery connection must NEVER
+	// pin the event loop, or `pi -p` hangs until the recovered child
+	// exits. unref is unconditional — a recovered child is not this
+	// process's own work (the spawn-time handles stay ref'd on
+	// purpose; see decision 027).
+	sock.unref();
+	let connected = false;
+	sock.on("connect", () => {
+		connected = true;
+	});
+	sock.on("error", () => {
+		rs.sockClients.delete(sock);
+		if (connected) return; // socket lived, then died — close handler will run
+		// Orphan: previous session left a sock file behind with no listener.
+		// Clean up and skip live tracking.
+		try {
+			fs.unlinkSync(sockPath);
+		} catch {
+			/* already gone */
+		}
+		running.delete(sid);
+		updateFooter();
+	});
+	sock.on("close", async () => {
+		rs.sockClients.delete(sock);
+		if (!connected) return; // orphan already handled in error handler
+		rs.isDone = true;
+		// Read final output from log
+		let finalOutput = "(no output)";
+		// The footer is this path's only terminal evidence: the child's
+		// messages never reached this process. Its word and exit code
+		// classify the run exactly as the live close handler would have
+		// (WO-2026-078 N4). A log with no footer records no ending at all, so
+		// there is likewise no evidence of a finished run: `null` (not
+		// pre-078's assumed exit 0) leaves the classification to the exit
+		// code, which then says "terminated, not exited".
+		let recoveredExitCode: number | null = null;
+		try {
+			const log = fs.readFileSync(logPath, "utf-8");
+			const footer = readTerminalFooter(log);
+			if (footer) {
+				rs.progress.turns = footer.turns;
+				rs.recoveredFooterWord = footer.word;
+				recoveredExitCode = footer.exitCode;
+				finalOutput = log.split("── ").pop()?.trim() || finalOutput;
+			}
+		} catch {}
+		// The recovered child's messages never reached this process; its session file has them.
+		// A recovered run runs no pre-commit steps, so it commits the record it appended itself and
+		// then runs the same close-time check a normal close runs — owner ruling Q-094-a
+		// (`work-orders/WO-2026-094-record-appends-land-where-committed.md#Q-094-a`, 2026-11-08).
+		// The commit carries the record files only; the rest of the tree is the reap's business.
+		const recordClose = closeWorkRecord(rs.workRecord, {
+			implementerKey: meta.piSessionId ?? sid,
+			readFinal: () => sessionFinalText(meta.sessionFile),
+			commit: (record) => (record ? commitRecordEntries(record) : []),
+			mustBeCommitted: true,
+			// The recovered session is about to leave the running map, so the meta is where a
+			// status query still reads the outcome from (WO-2026-094 M3).
+			persist: (failures) => updateMetaAt(path.join(sockDir, `pi-subagent-${sid}.meta.json`), { recordFailures: failures }),
+		});
+		rs.recordNotes = recordClose.notes;
+		rs.recordFailures = recordClose.failures;
+		deliverResult(rs, recoveredExitCode, `\n[Isolation] Recovered from previous session.${recordClose.text}`);
+		running.delete(sid);
+		updateFooter();
+	});
+
+	rs.sockClients.add(sock);
+	running.set(sid, rs);
+	updateFooter();
 }
 
 /** The reap's deps: a scan's, with the session id required. The caller names
