@@ -99,20 +99,14 @@ the strongest After block names the test row that will prove it: failing today,
 green on landing. Prefer one complete small program over fragments; composition
 is where understanding breaks.
 
-## Writing rules (ISO 24495-1, operationalized)
+## Writing rules
 
-The standard defines plain language by reader outcome. These checks apply them:
+Write each brief's prose to the `explain` skill (`skills/explain/SKILL.md` §§ 1–7), the one writing guide
+for owner-facing text (owner 2026-12-11). Two rules are specific to briefs:
 
-1. **State the audience and assumed knowledge, and keep the line honest.** Every
-   term it names must be one the audience actually has — check the project
-   glossary when there is one. A term that is neither audience-known nor defined
-   at first use is a defect wherever it appears, audience line included.
-2. **Findable — fixed skeleton, informative headings.** Same order every time;
-   the reader builds a scanning habit.
-3. **Usable — every ask is a decision question with a recommended default,
-   marked `DECIDE` or `FYI`.** If no default exists, say so and say why.
-4. **Never trade precision for plainness.** Keep conditions, numbers, and
-   qualifiers; compress the framing, not the facts.
+1. **Fixed skeleton, informative headings.** Same order every time; the reader builds a scanning habit.
+2. **Every ask is a decision question with a recommended default, marked `DECIDE` or `FYI`.** If no
+   default exists, say so and say why.
 
 ## Reader test
 

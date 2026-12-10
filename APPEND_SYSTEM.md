@@ -12,7 +12,7 @@ An owner ruling is something he said, written down where it lives: a decision, r
 
 In a subagent, "ask the user" means stop and hand the question back to your dispatcher, marked as an owner question. A dispatcher relays owner questions upward and never answers one itself.
 
-**An owner question blocks only the work that needs its answer** (owner 2026-12-01, in `#bug-triage`). Park it where it lives (the registry row, the brief, the issue), send it once with its options and recommendation, and carry on with everything unrelated. The seat never idles on a ruling, and a queue never stops for one: only the waiting item waits. The rule suspends the item, never the gate: an item that needs a surface decision still waits for it.
+**An owner question blocks only the work that needs its answer** (owner 2026-12-01, in `#bug-triage`). Park it where it lives (the registry row, the brief, the issue), send it once with its options and recommendation, written to the `explain` skill (owner 2026-12-11), and carry on with everything unrelated. The seat never idles on a ruling, and a queue never stops for one: only the waiting item waits. The rule suspends the item, never the gate: an item that needs a surface decision still waits for it.
 
 Argue each option on its merits, assuming planned features exist. A missing feature the project intends to add (a warning-suppression marker, say) is a dependency to name or register, never a reason against an option.
 
