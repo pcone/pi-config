@@ -11,7 +11,7 @@ Owner questions on the model routes. The item table is the list; each open item 
 | MR1 | later | Should the cheap model route cap how many output tokens a request may ask for, or leave it uncapped, and should the error name the remaining balance? (recommended: cap it and name the balance) | open | not-started | — | — | pi-01a18bfd-6d15-71e2-8aca-ce95f67d87ae | — |
 | MR2 | later | On a rate-limit error: retry a fixed number of times, do not retry, or retry everything except a plan-quota block? (recommended: retry except a plan-quota block) | open | not-started | — | — | pi-01a18bfd-6d15-71e2-8aca-ce95f67d87ae | — |
 
-## MR1
+## MR1 — Output-token cap on the cheap route
 
 **Question** Should the cheap route cap how many output tokens a reply may ask for, or ask for everything and fail when the balance is thin? A request reserves its prompt plus its output tokens before it runs, so a large ask against a small balance fails partway through a long reply. No work is dispatched on this yet.
 Not asking: the cap's value and the wording of the error.
@@ -53,7 +53,7 @@ Within one call the credit the account could cover fell 34591 → 29350 tokens. 
 **Fresh read**: 2026-12-04 claude-haiku-5-5: Should the low-cost model setup limit how long one answer may be so a small remaining credit still covers it, or let every request ask for the full length and fail when credit runs short, and should the failure message say how much credit is left?
 **Unblocks** Nothing — documentation only: no provider error in any session log for six hours.
 
-## MR2
+## MR2 — Retry policy on rate-limit errors
 
 **Question** Should a rate-limited reply keep the retries the tool already makes, drop them, or keep them except when the provider has blocked the account until its plan window resets? The tool retries a failed reply three times with a doubling backoff by default, and that backoff is not shared between sessions, so parallel sessions retry together. The retry policy for rate-limit errors waits on this answer.
 Not asking: which sessions take it, or whether the retry loop moves out of the tool.

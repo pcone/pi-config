@@ -132,7 +132,7 @@ Not asking: the wording of the mail.
 
 **Ruled 2026-12-09 (owner):** "2 hours (recommended)." (`#owner-asks`, `$G4-Say5pSru0FZjX5sLALgyq7OUEbY4O6PnegXKW6vU`). Carried by `work-orders/WO-idle-lanes.md` Q1.
 
-## SL4
+## SL4 — Restarting a dead lane seat
 
 **Question** Should anything restart a dead lane seat, or only report it so the owner restarts it?
 Not asking: the format of the detector's mail.
@@ -193,7 +193,7 @@ Not asking: the scope of the other wait kinds.
 
 **Ruled 2026-12-09 (owner):** "(A) Accept the proposed ruling (recommended)." (`#owner-asks`, `$M4RSd6qCrN5ioA8bOM7p4T51K4hB8npeE-kd0Lgb5tU`). Carried by `work-orders/WO-idle-lanes.md` § Sign-off item 2; stage 2 writes the supersession note on `decisions/checkpoint/003`.
 
-## SL6
+## SL6 — Wording of the spend-pace hold rule
 
 **Question** Should the orchestrator's spend-pace hold rule take the drafted wording, which says a subagent killed by the harness is not held?
 Not asking: the wording of the other bullets in that section.
@@ -251,7 +251,7 @@ Not asking: the 85% pace limit.
 
 **Ruled 2026-12-09 (owner):** "Quota left (recommended)." (`#owner-asks`, `$Jvs1cuHgZjbGq8gQ-t_LO0W9quxDXsbPxhzTnDxDvfg`). The floor is `100 - used >= 30` of Claude's weekly allowance. Carried by `agent-chat:work-orders/WO-sweep-due.md` Q1 and `decisions/settings/012`.
 
-## SL8
+## SL8 — The Fable-sweep suggestion bullet
 
 **Question** Should the owner's Claude instructions drop the bullet that tells a seat to suggest the Fable sweep, now that the due line starts it?
 Not asking: the sweep's floor or its cadence.
@@ -343,7 +343,7 @@ Not asking: what the headless recorder records (stage 2's rows, unchanged).
 
 **Ruled 2026-12-10 (owner):** "Agree" (`#owner-asks`, `$jJuUT-SdpxJdbJtWYFVlVxuEo40rF1CTWfEeMOrmAko` relaying his reply in thread `$y16-mW5ePYOnAbs5eQnp3yuPcZHj7UEButPmYVd1fss`), to the recommended option: never load both. The headless extension throws at load beside the full one; the `WeakMap` goes.
 
-## SL11
+## SL11 — An unparseable Claude rate-limits file
 
 **Question** When `~/.claude/rate-limits.json` exists but is not JSON, or has no numeric `at`, what should its readers say?
 Not asking: what a missing file means (no reading, unchanged).
@@ -371,7 +371,7 @@ Not asking: what a missing file means (no reading, unchanged).
 
 **Confidence** high on the current behaviour (code and row read).
 
-## SL12
+## SL12 — A re-hold within 15 s of release
 
 **Question** A class that is held again within 15 s of its "no longer held" line joins the same hold episode, so it posts no new "are held" line and no second end line. Should each held run post its own pair?
 Not asking: the end line's text or the once-per-class rule across processes (stage 1, landed).
