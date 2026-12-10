@@ -459,7 +459,7 @@ export async function spawnSubagent(
 			// 5-minute window — otherwise a subagent that finishes a long tool and
 			// is mid-LLM-call when the (old-deadline) timer fires would get a false
 			// "stalled" notice. (The turn's own message_end also re-arms.)
-			bumpStaleWatchdog(pi, rs);
+			bumpStaleWatchdog(rs);
 			const summary = pendingToolCalls.get(event.toolCallId) || event.toolName || "tool";
 			pendingToolCalls.delete(event.toolCallId);
 			if (event.isError) {
@@ -492,7 +492,7 @@ export async function spawnSubagent(
 			bumpActivity(rs);
 			// A held child completes no turn, so the stalled-turn wake would fire on it: its tick restarts that window too.
 			if (isSpendPaceHeartbeat(event)) {
-				bumpStaleWatchdog(pi, rs);
+				bumpStaleWatchdog(rs);
 				applyHoldStatus(event.statusText);
 			}
 		}
@@ -539,7 +539,7 @@ export async function spawnSubagent(
 			if (msg.role === "assistant") {
 				rs.progress.turns++;
 				// Reset stalled-turn watchdog — fresh progress means no wake-up needed.
-				bumpStaleWatchdog(pi, rs);
+				bumpStaleWatchdog(rs);
 				// Decision 015: an assistant message is activity too. (Role-gated
 				// here rather than in the raw-type classifier — a user-message
 				// message_end must not count.)
@@ -847,13 +847,13 @@ export async function spawnSubagent(
 		// DELIVER: the result reaches the parent now.
 		// No double delivery: resolveOnStop and deliverResult are mutually
 		// exclusive — see deliverCloseResult (the single delivery owner).
-		const deliveryPath = deliverCloseResult(pi, rs, code, commitNote + recordText);
+		const deliveryPath = deliverCloseResult(rs, code, commitNote + recordText);
 		if (PI_ASYNC_DEBUG) debugLog(`deliverResult (${deliveryPath}): ${Date.now() - tDeliver}ms`);
 
 		// POST-DELIVERY: worktree removal and branch cleanup. Fire-and-forget —
 		// must not block the close handler, and failures are surfaced as steer
 		// warnings, never fatal.
-		postDeliveryCleanup(pi, rs, finalCommit, hadChanges).catch((e) => {
+		postDeliveryCleanup(rs, finalCommit, hadChanges).catch((e) => {
 			debugLog(`postDeliveryCleanup: unhandled rejection: ${e instanceof Error ? e.message : String(e)}`);
 		});
 	});
@@ -875,7 +875,7 @@ export async function spawnSubagent(
 
 	// Arm the stalled-turn watchdog — the subagent is now running and
 	// will reset the timer on every assistant turn.
-	bumpStaleWatchdog(pi, rs);
+	bumpStaleWatchdog(rs);
 
 	// Arm the stage-2 silence-kill timer (decision 015) — kills a child
 	// silent for `silenceTimeoutMs` (no-op when disabled).

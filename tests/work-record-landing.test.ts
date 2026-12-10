@@ -118,6 +118,12 @@ afterAll(() => {
 });
 
 afterEach(async () => {
+	// The session this row faked has ended: clear the live slot before the next
+	// row installs its own, so a delivery still in flight from a finished child
+	// (the async worktree cleanup's warning, say) is dropped, logged, rather than
+	// landing on the next row's stub. Production's `session_shutdown` does the
+	// same clear.
+	_testSetLiveSessionCtx(null);
 	for (const sid of spawned.splice(0)) {
 		const rs = resolveRunningSession(sid);
 		if (rs) {
@@ -212,9 +218,9 @@ async function spawnAndClose(root: string, isolate: boolean) {
 		model: undefined,
 		sessionManager: { getBranch: () => [], getEntries: () => [], getSessionId: () => "session-wo-094" },
 	};
-	// Delivery is skipped when no live session ctx is set, and the close handler's record work is
-	// what these rows read; the hook mirrors the session_start lifecycle.
-	_testSetLiveSessionCtx(ctx);
+	// Delivery is skipped when no live session is set, and the close handler's record work is
+	// what these rows read; the hook mirrors the session_start lifecycle, API included.
+	_testSetLiveSessionCtx(ctx, pi);
 	const res = await tools.get("subagent").execute("tc", {
 		agent: "worker", task: "Do the work.", cwd: root, isolate, review_policy: "skip", workOrderPath: WO_FILE,
 	}, undefined, undefined, ctx);
@@ -223,9 +229,12 @@ async function spawnAndClose(root: string, isolate: boolean) {
 	const sid = match[1];
 	spawned.push(sid);
 
+	// This child's own delivery, not merely the first message: a delivery still in
+	// flight from another row's child would otherwise end the wait early.
+	const delivered = () => sent.some((m) => m.includes(sid));
 	const deadline = Date.now() + 30_000;
-	while (sent.length === 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 25));
-	expect(sent.length).toBeGreaterThan(0);
+	while (!delivered() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 25));
+	expect(delivered()).toBe(true);
 	const meta = JSON.parse(fs.readFileSync(metaPath(sid), "utf-8"));
 	return { sid, sent: sent.join("\n"), spawnText: String(res.content[0].text), meta, tools, ctx };
 }

@@ -127,7 +127,7 @@ async function spawnSilent(extra: Record<string, unknown>): Promise<Child> {
 		getModel: () => undefined,
 		sessionManager: { getBranch: () => [], getEntries: () => [], getSessionId: () => "sess-sleep-guard" },
 	};
-	_testSetLiveSessionCtx(ctx);
+	_testSetLiveSessionCtx(ctx, pi);
 
 	const res = await tools.get("subagent").execute(
 		"tc",

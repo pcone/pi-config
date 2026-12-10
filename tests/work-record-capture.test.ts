@@ -566,9 +566,8 @@ describe("recovery completes the record from the recovered session file", () => 
 		const { pi, tools } = stubPi(delivered);
 		subagentFactory(pi); // the tools a user's status query reaches for
 		const sock = new FakeSock();
-		_testSetLiveSessionCtx(stubCtx(root));
+		_testSetLiveSessionCtx(stubCtx(root), pi);
 		recoverOrphanedSubagents(
-			pi,
 			{ cwd: root, sessionManager: { getSessionId: () => "session-under-test" } } as any,
 			{ dir, connect: () => sock as any, selfPid: process.pid },
 		);

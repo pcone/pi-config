@@ -23,8 +23,13 @@
  * reaches it could otherwise drop a ctx another one set. See
  * `setLiveSession`/`clearLiveSession` in `index.ts` and
  * `decisions/subagents/052-duplicate-extension-evaluation.md`.
+ *
+ * It carries the instance's API beside the ctx because a `/reload` replaces
+ * both: a delivery must reach the instance that owns the session now, through
+ * its own `sendUserMessage` (BT6 in `docs/reviews/bug-triage.md`).
  */
 
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { ReviewerKind } from "./agents.ts";
 import type { RunningSubagent } from "./index.ts";
 
@@ -44,12 +49,21 @@ export interface TrackerState {
 	reviewCapReached: boolean;
 }
 
+/** The pi instance that owns the live session: its ctx, its API, and the
+ *  evaluation that set them. `owner` is the evaluation id
+ *  (`clearLiveSession` compares it); the API is the one delivery sends through. */
+export interface LiveSession {
+	ctx: any;
+	api: ExtensionAPI;
+	owner: string;
+}
+
 export interface RunnerState {
 	/** Every child this process is running, keyed by subagent session id. */
 	running: Map<string, RunningSubagent>;
-	/** The live pi session's ctx and the evaluation that set it, or null when
-	 *  no session is live. */
-	liveSession: { ctx: any; owner: string } | null;
+	/** The instance that owns the live session, or null when no session is
+	 *  live. */
+	liveSession: LiveSession | null;
 	/** The pending `wait(seconds)` timer, at most one per process. */
 	activeWaitTimer: ReturnType<typeof setTimeout> | null;
 	attachedSessionId: string | null;

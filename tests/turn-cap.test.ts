@@ -508,7 +508,7 @@ describe("turnCapStep: the executed action", () => {
 			delivered = text;
 		};
 
-		expect(deliverCloseResult({} as any, rs, 0)).toBe("stop");
+		expect(deliverCloseResult(rs, 0, "")).toBe("stop");
 		expect(delivered).toStartWith("[Killed via turn-cap — process terminated");
 	});
 });
@@ -720,7 +720,7 @@ describe("the delivered result carries the flag", () => {
 	it("W6b: deliverResult names turn_cap_reached and the dispatch's turn count", () => {
 		const sent: string[] = [];
 		const pi: any = testPi({ sendUserMessage: (m: string) => { sent.push(m); } });
-		_testSetLiveSessionCtx({ ui: { setStatus: () => {}, notify: () => {} } });
+		_testSetLiveSessionCtx({ ui: { setStatus: () => {}, notify: () => {} } }, pi);
 		const rs = stubChild({
 			task: "test task",
 			progress: progressStub(4),
@@ -729,7 +729,7 @@ describe("the delivered result carries the flag", () => {
 			messages: [{ role: "assistant", content: [{ type: "text", text: "partial" }], stopReason: "stop" }],
 		});
 
-		deliverResult(pi, rs, 0);
+		deliverResult(rs, 0);
 
 		expect(sent).toHaveLength(1);
 		expect(sent[0]).toContain("turn_cap_reached: true | turns_used: 152");
@@ -1008,10 +1008,10 @@ describe("a resume carries the cap and the turn count over", () => {
 
 /**
  * The `ExtensionAPI` the factory registers against. Every tool-surface row uses
- * this one: the close handler delivers through the spawn-time `pi`, so a fake
- * without `sendUserMessage` throws from inside the child's close path — in the
- * full suite that lands after the row that caused the close has finished, and
- * reds whatever row happens to be running.
+ * this one, and records it as the live session's API, so the close handler
+ * delivers through it: a fake without `sendUserMessage` throws from inside the
+ * child's close path — in the full suite that lands after the row that caused
+ * the close has finished, and reds whatever row happens to be running.
  */
 function fakePi() {
 	const tools: Record<string, any> = {};
@@ -1033,22 +1033,23 @@ function fakePi() {
 	return { pi, tools, sent, ui };
 }
 
-/** The ctx a tool call runs under, with a live session so delivery reaches `sent`. */
-function liveCtx(root: string, ui: Record<string, unknown>) {
+/** The ctx a tool call runs under, with a live session and its API so delivery
+ *  reaches `sent`. */
+function liveCtx(root: string, ui: Record<string, unknown>, api: any) {
 	const ctx: any = {
 		cwd: root,
 		sessionManager: { getSessionId: () => `turn-cap-test-${randomUUID()}` },
 		getModel: () => undefined,
 		ui,
 	};
-	_testSetLiveSessionCtx(ctx);
+	_testSetLiveSessionCtx(ctx, api);
 	return ctx;
 }
 
 /** Spawn a real child through the extension's own tool surface. */
 function harness(root: string) {
-	const { tools, sent, ui } = fakePi();
-	return { tools, sent, ctx: liveCtx(root, ui) };
+	const { pi, tools, sent, ui } = fakePi();
+	return { tools, sent, ctx: liveCtx(root, ui, pi) };
 }
 
 /** Let every settled promise's continuations run — the observation is async. */

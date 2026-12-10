@@ -98,3 +98,25 @@ still resets module attach state); and the stale-turn watchdog and `wait` timers
 skip their wake-ups with no live session while still sending on a live one. The
 lifecycle is exercised through the real captured
 `session_start`/`session_shutdown` handlers.
+
+## Superseded in part — 2026-12-09 (BT6, pi-config#42)
+
+This decision's guarantee holds: no post-turn path uses a captured `ctx` or API,
+and a delivery with no live session is dropped, logged, never thrown.
+
+"Is a session live" was not the whole question. A `/reload` leaves the session
+live in a *new* extension instance while the old instance's timers and child
+handlers keep running. The new instance's `session_start` refills the shared
+slot, the old instance's guard therefore passed, and its send went through the
+API it was constructed with — invalidated by the reload — so the process died on
+`uncaughtException` "This extension ctx is stale after session replacement or
+reload" (issue #42; the seat sat dead for about 22 hours). Ruling BT6
+(`docs/reviews/bug-triage.md`, owner "Agree"): the result reaches the live
+instance.
+
+What holds now: the slot carries `{ ctx, api, owner }`; `deliverToParent`
+(`extensions/subagent-async/sleep-guard.ts`) is the one send site and reads the
+API from the slot, never a captured one; `deliverResult`, the four stale-turn
+wake-ups, the `wait` timer and `postDeliveryCleanup` all route through it, so
+`postDeliveryCleanup`'s try/catch and its direct `pi.sendUserMessage` are gone.
+`work-orders/WO-triage-42-reload-delivery.md` carries the change and its rows.

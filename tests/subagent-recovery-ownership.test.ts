@@ -358,10 +358,10 @@ describe("recoverOrphanedSubagents (decision 027)", () => {
 		);
 
 		const { pi, sent } = makePi();
-		_testSetLiveSessionCtx(makeCtx());
+		_testSetLiveSessionCtx(makeCtx(), pi);
 		const sockets: FakeSocket[] = [];
 		const connectPaths: string[] = [];
-		recoverOrphanedSubagents(pi as any, makeCtx(), {
+		recoverOrphanedSubagents(makeCtx(), {
 			dir,
 			selfPid: SELF_PID,
 			selfSessionId: SELF_SESSION,
@@ -418,9 +418,9 @@ describe("recoverOrphanedSubagents (decision 027)", () => {
 		);
 
 		const { pi, sent } = makePi();
-		_testSetLiveSessionCtx(makeCtx());
+		_testSetLiveSessionCtx(makeCtx(), pi);
 		const sockets: FakeSocket[] = [];
-		recoverOrphanedSubagents(pi as any, makeCtx(), {
+		recoverOrphanedSubagents(makeCtx(), {
 			dir,
 			selfPid: SELF_PID,
 			selfSessionId: SELF_SESSION,
@@ -454,7 +454,7 @@ describe("recoverOrphanedSubagents (decision 027)", () => {
 		});
 
 		let connectCalls = 0;
-		recoverOrphanedSubagents(makePi().pi as any, makeCtx(), {
+		recoverOrphanedSubagents(makeCtx(), {
 			dir,
 			selfPid: SELF_PID,
 			selfSessionId: SELF_SESSION,
@@ -478,7 +478,7 @@ describe("recoverOrphanedSubagents (decision 027)", () => {
 
 		const sockets: FakeSocket[] = [];
 		const connectPaths: string[] = [];
-		recoverOrphanedSubagents(makePi().pi as any, makeCtx(), {
+		recoverOrphanedSubagents(makeCtx(), {
 			dir,
 			selfPid: SELF_PID,
 			selfSessionId: SELF_SESSION,
@@ -497,7 +497,7 @@ describe("recoverOrphanedSubagents (decision 027)", () => {
 		writeTriplet(dir, "subagent-legacy", { agentName: "scout-code", task: "t" });
 
 		let connectCalls = 0;
-		recoverOrphanedSubagents(makePi().pi as any, makeCtx(), {
+		recoverOrphanedSubagents(makeCtx(), {
 			dir,
 			selfPid: SELF_PID,
 			selfSessionId: SELF_SESSION,
@@ -520,7 +520,7 @@ describe("recoverOrphanedSubagents (decision 027)", () => {
 		});
 
 		const sockets: FakeSocket[] = [];
-		recoverOrphanedSubagents(makePi().pi as any, makeCtx(), {
+		recoverOrphanedSubagents(makeCtx(), {
 			dir,
 			selfPid: SELF_PID,
 			selfSessionId: SELF_SESSION,
@@ -546,7 +546,7 @@ describe("recoverOrphanedSubagents (decision 027)", () => {
 		});
 
 		const sockets: FakeSocket[] = [];
-		recoverOrphanedSubagents(makePi().pi as any, makeCtx(), {
+		recoverOrphanedSubagents(makeCtx(), {
 			dir,
 			selfPid: SELF_PID,
 			selfSessionId: SELF_SESSION,
@@ -571,7 +571,7 @@ describe("recoverOrphanedSubagents (decision 027)", () => {
 		writeFileSync(`${base}.meta.json`, "{not json");
 
 		let connectCalls = 0;
-		recoverOrphanedSubagents(makePi().pi as any, makeCtx(), {
+		recoverOrphanedSubagents(makeCtx(), {
 			dir,
 			selfPid: SELF_PID,
 			selfSessionId: SELF_SESSION,
@@ -590,7 +590,7 @@ describe("recoverOrphanedSubagents (decision 027)", () => {
 		_testRunning.set(sid, {} as any);
 
 		let connectCalls = 0;
-		recoverOrphanedSubagents(makePi().pi as any, makeCtx(), {
+		recoverOrphanedSubagents(makeCtx(), {
 			dir,
 			selfPid: SELF_PID,
 			selfSessionId: SELF_SESSION,
@@ -691,7 +691,7 @@ describe("recoverOrphanedSubagents — discovery fold (WO-2026-083)", () => {
 
 		const sockets: FakeSocket[] = [];
 		const connectPaths: string[] = [];
-		recoverOrphanedSubagents(makePi().pi as any, makeCtx(), {
+		recoverOrphanedSubagents(makeCtx(), {
 			dir,
 			selfPid: SELF_PID,
 			selfSessionId: SELF_SESSION,
@@ -723,7 +723,7 @@ describe("recoverOrphanedSubagents — discovery fold (WO-2026-083)", () => {
 		writeFileSync(`${base}.log`, "── Turn 1 ──\n");
 
 		let connectCalls = 0;
-		recoverOrphanedSubagents(makePi().pi as any, makeCtx(), {
+		recoverOrphanedSubagents(makeCtx(), {
 			dir,
 			selfPid: SELF_PID,
 			selfSessionId: SELF_SESSION,
@@ -762,7 +762,7 @@ describe("recoverOrphanedSubagents — discovery fold (WO-2026-083)", () => {
 
 		const sockets: FakeSocket[] = [];
 		expect(() =>
-			recoverOrphanedSubagents(makePi().pi as any, makeCtx(), {
+			recoverOrphanedSubagents(makeCtx(), {
 				dir,
 				selfPid: SELF_PID,
 				selfSessionId: SELF_SESSION,
@@ -800,7 +800,7 @@ describe("recoverOrphanedSubagents — discovery fold (WO-2026-083)", () => {
 		);
 
 		let connectCalls = 0;
-		recoverOrphanedSubagents(makePi().pi as any, makeCtx(), {
+		recoverOrphanedSubagents(makeCtx(), {
 			dir,
 			selfPid: SELF_PID,
 			selfSessionId: SELF_SESSION,
@@ -867,7 +867,7 @@ describe("the metas dir is process-wide (WO-2026-099)", () => {
 				expect(() => subagentMetaDir()).toThrow(message);
 				// The scan refuses before its swallow-all `try`: resolution is hoisted,
 				// so the rule is pinned here and the catch cannot reach it.
-				expect(() => recoverOrphanedSubagents(makePi().pi as any, makeCtx(), { selfPid: SELF_PID })).toThrow(message);
+				expect(() => recoverOrphanedSubagents(makeCtx(), { selfPid: SELF_PID })).toThrow(message);
 			} finally {
 				restore();
 			}

@@ -126,8 +126,8 @@ describe("the readers that take the same text stay honest", () => {
 
 	it("a reportless child's delivery names the earlier line as progress, never as a report", () => {
 		const sent: string[] = [];
-		_testSetLiveSessionCtx({ ui: { notify: () => {} }, sendUserMessage: (m: string) => sent.push(m) });
 		const pi = testPi({ sendUserMessage: (m: string) => sent.push(m), appendEntry: () => {} }) as any;
+		_testSetLiveSessionCtx({ ui: { notify: () => {} } }, pi);
 		try {
 			const rs = {
 				sessionId: "subagent-reportless",
@@ -144,7 +144,7 @@ describe("the readers that take the same text stay honest", () => {
 				killedVia: null,
 				logPath: "/tmp/none.log",
 			} as unknown as RunningSubagent;
-			deliverResult(pi, rs, 0);
+			deliverResult(rs, 0);
 			expect(sent).toHaveLength(1);
 			expect(sent[0]).toContain(
 				"no final message; last progress: Committing the green work first, then I'll write the record.",
@@ -173,7 +173,7 @@ describe("the readers that take the same text stay honest", () => {
 			logPath: "/tmp/none.log",
 			resolveOnStop: (t?: string) => resolved.push(t ?? ""),
 		} as unknown as RunningSubagent;
-		deliverCloseResult({ sendUserMessage: () => {} } as any, rs, 0, "");
+		deliverCloseResult(rs, 0, "");
 		expect(resolved).toHaveLength(1);
 		expect(resolved[0]).toBe(
 			"no final message; last progress: Committing the green work first, then I'll write the record.",
@@ -182,8 +182,8 @@ describe("the readers that take the same text stay honest", () => {
 
 	it("a child that produced no text at all delivers that, not a blank", () => {
 		const sent: string[] = [];
-		_testSetLiveSessionCtx({ ui: { notify: () => {} }, sendUserMessage: (m: string) => sent.push(m) });
 		const pi = testPi({ sendUserMessage: (m: string) => sent.push(m), appendEntry: () => {} }) as any;
+		_testSetLiveSessionCtx({ ui: { notify: () => {} } }, pi);
 		try {
 			const rs = {
 				sessionId: "subagent-silent",
@@ -197,7 +197,7 @@ describe("the readers that take the same text stay honest", () => {
 				killedVia: null,
 				logPath: "/tmp/none.log",
 			} as unknown as RunningSubagent;
-			deliverResult(pi, rs, 0);
+			deliverResult(rs, 0);
 			expect(sent[0]).toContain("no final message; no progress text");
 		} finally {
 			_testSetLiveSessionCtx(null);

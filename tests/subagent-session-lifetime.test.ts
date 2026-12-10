@@ -26,13 +26,26 @@
  *  6. The stale-turn watchdog timer skips its `pi.sendUserMessage` wake-up
  *     when no live session exists (and still sends on a live session).
  *  7. The `wait` tool's timer does the same.
+ *  8. After a `/reload` (BT6): the result, every stale-turn wake-up branch
+ *     (nested wait, tool in flight, streaming, stalled), the wait timer and the
+ *     worktree cleanup warning each reach the instance that owns the session
+ *     now — through its API, exactly once — while the instance whose timers are
+ *     still armed sends nothing. With no live slot each sends nothing and throws
+ *     nothing. A second `session_start` (the reload) refills the slot, so the
+ *     result reaches the instance that started last.
+ *  9. Shape: `sendUserMessage` is called in exactly one place in the extension —
+ *     inside `deliverToParent` — so a caller cannot grow its own send.
+ *
+ * Not covered: the funnel's drop log line. `debugLog` reads `PI_ASYNC_DEBUG` at
+ * module load, which this file's static import has already done; a row for it
+ * needs its own file. The behaviour is pinned by the `no-live-session` arms here.
  *
  * Run: bun test tests/subagent-session-lifetime.test.ts
  */
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, spyOn } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import extension, {
@@ -41,6 +54,7 @@ import extension, {
 	_testRunning,
 	_testSetAttachState,
 	_testSetLiveSessionCtx,
+	_testSetLiveSessionCtxFor,
 	bumpStaleWatchdog,
 	clearActiveWait,
 	detach,
@@ -48,8 +62,10 @@ import extension, {
 	notifyChildDetached,
 	updateFooter,
 } from "../extensions/subagent-async/index.ts";
+import { postDeliveryCleanup } from "../extensions/subagent-async/worktree.ts";
 import { _testSetReaperHome } from "../extensions/lib/checkout-reaper.ts";
 import { testPi } from "./helpers/fake-pi.ts";
+import { stubRunningSubagent } from "./helpers/running-subagent.ts";
 
 // ── Stubs ──────────────────────────────────────────────────────────────────
 
@@ -81,6 +97,10 @@ interface Stub {
 	handlers: Map<string, (event: any, ctx: any) => Promise<any> | any>;
 	tools: Map<string, any>;
 	sentMessages: string[];
+	/** The options each send carried: the delivery option is part of the
+	 *  contract (`deliverAs: "steer"`), and a stub that took only the text would
+	 *  let a dropped argument pass every row. */
+	sentOptions: any[];
 	/** The `pi.ui` surface — NOT used by the guarded post-turn paths, but a
 	 *  faithful stub API and a place to prove nothing leaks to it. */
 	piUi: UiRecorder;
@@ -97,16 +117,17 @@ function createPiStub(): Stub {
 	const handlers = new Map<string, (event: any, ctx: any) => Promise<any> | any>();
 	const tools = new Map<string, any>();
 	const sentMessages: string[] = [];
+	const sentOptions: any[] = [];
 	const piUi = createUiRecorder();
 	const pi: any = testPi({
 		events: { emit: () => {} },
 		registerTool: (def: any) => { tools.set(def.name, def); },
 		registerCommand: () => {},
 		on: (event: string, handler: any) => { handlers.set(event, handler); },
-		sendUserMessage: (message: string) => { sentMessages.push(message); },
+		sendUserMessage: (message: string, options?: any) => { sentMessages.push(message); sentOptions.push(options); },
 		ui: recorderUi(piUi),
 	});
-	return { pi, handlers, tools, sentMessages, piUi, ctxUi: createUiRecorder() };
+	return { pi, handlers, tools, sentMessages, sentOptions, piUi, ctxUi: createUiRecorder() };
 }
 
 /** A ctx stub backed by the given UI recorder. */
@@ -118,44 +139,8 @@ function createCtx(recorder: UiRecorder): any {
 	};
 }
 
-/** RunningSubagent-shaped stub, just enough for the footer / delivery /
- *  notify / detach / timer paths. */
-function stubRunningSubagent(agentName = "test-agent"): any {
-	return {
-		proc: null,
-		sessionId: `subagent-${randomUUID()}`,
-		agentName,
-		task: "test task",
-		cwd: "/tmp",
-		startedAt: Date.now(),
-		progress: { turns: 3, filesRead: new Set(), filesModified: new Set(), errors: [], currentActivity: "testing" },
-		messages: [],
-		stdin: null,
-		resolveOnStop: null,
-		isDone: false,
-		killedExplicitly: false,
-		stoppedExplicitly: false,
-		turnNudged: false,
-		logPath: `/tmp/pi-subagent-test-${randomUUID()}.log`,
-		logLines: [],
-		stderrLines: [],
-		watchHandle: null,
-		sockPath: "",
-		sockServer: null,
-		sockClients: new Set(),
-		worktreePath: null,
-		isolationBranch: null,
-		parentHeadCommit: null,
-		parentCwd: "/tmp",
-		parentTrackerKey: "test",
-		usageStats: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, latestCacheHitRate: undefined },
-		staleTimer: null,
-		lastActivityMs: Date.now(),
-		silenceTimer: null,
-		silenceTimeoutMs: 0,
-		killedVia: null,
-	};
-}
+/** `stubRunningSubagent` (shared with the drop-log row, which runs in its own
+ *  process) lives in `tests/helpers/running-subagent.ts`. */
 
 // ── Timer spy ──────────────────────────────────────────────────────────────
 //
@@ -266,7 +251,7 @@ describe("subagent live-session lifetime (decision 026)", () => {
 		stub.sentMessages.length = 0;
 		const rs = stubRunningSubagent("deliver-agent");
 
-		deliverResult(stub.pi as any, rs, 0);
+		deliverResult(rs, 0);
 
 		expect(stub.sentMessages.length).toBe(1);
 		expect(stub.sentMessages[0]).toContain("[Subagent deliver-agent finished]");
@@ -321,7 +306,7 @@ describe("subagent live-session lifetime (decision 026)", () => {
 		const sentBefore = stub.sentMessages.length;
 
 		expect(() => updateFooter()).not.toThrow();
-		expect(() => deliverResult(stub.pi as any, rs, 0)).not.toThrow();
+		expect(deliverResult(rs, 0)).toBe("no-live-session");
 		expect(() => notifyChildDetached(rs)).not.toThrow();
 		expect(() => detach()).not.toThrow();
 
@@ -345,17 +330,18 @@ describe("subagent live-session lifetime (decision 026)", () => {
 		_testRunning.clear();
 		_testRunning.set(rs.sessionId, rs);
 
-		// Live session → the nested-wait wake-up still fires.
-		_testSetLiveSessionCtx(ctx);
+		// Live session → the nested-wait wake-up still fires, through that
+		// session's API.
+		_testSetLiveSessionCtx(ctx, localPi);
 		installSetTimeoutSpy();
-		bumpStaleWatchdog(localPi, rs);
+		bumpStaleWatchdog(rs);
 		lastTimeoutCallback()();
 		expect(sent.length).toBe(1);
 		expect(sent[0]).toContain("[Subagent waiting] stale-agent");
 
 		// No live session → the same callback is inert (no throw, no send).
 		_testSetLiveSessionCtx(null);
-		bumpStaleWatchdog(localPi, rs);
+		bumpStaleWatchdog(rs);
 		const deadCallback = lastTimeoutCallback();
 		expect(() => deadCallback()).not.toThrow();
 		expect(sent.length).toBe(1);
@@ -369,7 +355,7 @@ describe("subagent live-session lifetime (decision 026)", () => {
 		expect(waitTool).toBeDefined();
 
 		// Live session → the timer fires a "still running" wake-up.
-		_testSetLiveSessionCtx(ctx);
+		_testSetLiveSessionCtx(ctx, stub.pi);
 		installSetTimeoutSpy();
 		stub.sentMessages.length = 0;
 		await waitTool.execute("call-1", { seconds: 30 });
@@ -391,7 +377,7 @@ describe("subagent live-session lifetime (decision 026)", () => {
 		// leaves the real timer to run: a completion arrives and the close
 		// handler cancels the timer, so the "still running" steer it would have
 		// sent never arrives.
-		_testSetLiveSessionCtx(ctx);
+		_testSetLiveSessionCtx(ctx, stub.pi);
 		const rs = stubRunningSubagent("cancel-agent");
 		_testRunning.clear();
 		_testRunning.set(rs.sessionId, rs);
@@ -418,7 +404,7 @@ describe("subagent live-session lifetime (decision 026)", () => {
 	});
 
 	it("9: a second arm replaces the first, so one wait leaves one timer", async () => {
-		_testSetLiveSessionCtx(ctx);
+		_testSetLiveSessionCtx(ctx, stub.pi);
 		const rs = stubRunningSubagent("rearm-agent");
 		_testRunning.clear();
 		_testRunning.set(rs.sessionId, rs);
@@ -450,5 +436,255 @@ describe("subagent live-session lifetime (decision 026)", () => {
 		const deliver = source.indexOf("deliverCloseResult(", closeHandler);
 		expect(cancel).toBeGreaterThan(closeHandler);
 		expect(deliver).toBeGreaterThan(cancel);
+	});
+
+	it("10b: the funnel is the extension's only send site", () => {
+		// Every behavioural row reaches the funnel through a caller, so a caller
+		// that grew its own send would bypass all of them. Pin the shape instead:
+		// across the extension's modules exactly one `sendUserMessage` call exists,
+		// in sleep-guard.ts, inside `deliverToParent`.
+		//
+		// A text scan sees only the literal call form. It cannot see
+		// `pi["sendUserMessage"]`, an alias (`const send = api.sendUserMessage`), or
+		// `.bind` — write those instead and this row goes blind.
+		const dir = join(import.meta.dir, "..", "extensions", "subagent-async");
+		const calls: { file: string; index: number }[] = [];
+		for (const file of readdirSync(dir).filter((name) => name.endsWith(".ts"))) {
+			const source = readFileSync(join(dir, file), "utf8");
+			const call = /\.sendUserMessage\s*\(/g;
+			for (let hit = call.exec(source); hit; hit = call.exec(source)) {
+				calls.push({ file, index: hit.index });
+			}
+		}
+		expect(calls.map((c) => c.file)).toEqual(["sleep-guard.ts"]);
+
+		const sleepGuard = readFileSync(join(dir, "sleep-guard.ts"), "utf8");
+		const funnel = sleepGuard.indexOf("export function deliverToParent(");
+		expect(funnel).toBeGreaterThan(-1);
+		const funnelEnd = sleepGuard.indexOf("\n}\n", funnel);
+		expect(funnelEnd).toBeGreaterThan(funnel);
+		expect(calls[0]!.index).toBeGreaterThan(funnel);
+		expect(calls[0]!.index).toBeLessThan(funnelEnd);
+	});
+
+	// ── The reloaded seat (BT6, issue #42) ─────────────────────────────
+	//
+	// `/reload` replaces the extension instance: the new one's `session_start`
+	// refills the slot, the old one's timers and child handlers keep running.
+	// Every row below installs a slot owned by ANOTHER evaluation — the state no
+	// test could reach before `_testSetLiveSessionCtxFor` — and asserts the
+	// delivery reaches that instance's API, exactly once, without throwing.
+	//
+	// Each arm restores the empty slot itself: a foreign owner survives
+	// `clearLiveSession` (by design), so leaving one behind would be visible to
+	// the next file in this worker.
+
+	it("11: post-reload — a completed child's result arrives once, through the live instance's API, and the replaced instance sends nothing", () => {
+		const foreignSends: string[] = [];
+		const foreignOptions: any[] = [];
+		const foreign: any = testPi({
+			sendUserMessage: (m: string, options?: any) => { foreignSends.push(m); foreignOptions.push(options); },
+		});
+		_testSetLiveSessionCtxFor("evaluation-loaded-by-the-reload", createCtx(stub.ctxUi), foreign);
+		stub.sentMessages.length = 0;
+		const rs = stubRunningSubagent("post-reload-agent");
+
+		try {
+			expect(deliverResult(rs, 0)).toBe("delivered");
+			expect(foreignSends.length).toBe(1);
+			expect(foreignSends[0]).toContain("[Subagent post-reload-agent finished]");
+			expect(foreignSends[0]).toContain(`session: ${rs.sessionId}`);
+			expect(foreignOptions).toEqual([{ deliverAs: "steer" }]);
+			// The instance whose timers are still armed does not send at all.
+			expect(stub.sentMessages).toEqual([]);
+		} finally {
+			_testSetLiveSessionCtx(null);
+		}
+	});
+
+	it("12: a stale instance with no live slot delivers nothing and throws nothing — the drop is an answer", () => {
+		_testSetLiveSessionCtx(null);
+		stub.sentMessages.length = 0;
+		const rs = stubRunningSubagent("no-slot-agent");
+
+		expect(deliverResult(rs, 0)).toBe("no-live-session");
+		expect(stub.sentMessages).toEqual([]);
+	});
+
+	/** Both arms of one stale-turn wake-up, for an `rs` parked in a given shape:
+	 *  with a foreign slot the wake-up reaches that API exactly once and the
+	 *  replaced instance sends nothing; with no slot at all it sends nothing and
+	 *  throws nothing. Returns nothing — the assertions are the contract. */
+	function staleWakeUpBothArms(rs: any, marker: string): void {
+		const foreignSends: string[] = [];
+		const foreignOptions: any[] = [];
+		const foreign: any = testPi({
+			sendUserMessage: (m: string, options?: any) => { foreignSends.push(m); foreignOptions.push(options); },
+		});
+		_testRunning.clear();
+		_testRunning.set(rs.sessionId, rs);
+
+		try {
+			_testSetLiveSessionCtxFor("evaluation-loaded-by-the-reload", createCtx(stub.ctxUi), foreign);
+			stub.sentMessages.length = 0;
+			installSetTimeoutSpy();
+			bumpStaleWatchdog(rs);
+			lastTimeoutCallback()();
+			expect(foreignSends.length).toBe(1);
+			expect(foreignSends[0]).toContain(marker);
+			expect(foreignOptions).toEqual([{ deliverAs: "steer" }]);
+			expect(stub.sentMessages).toEqual([]);
+
+			// No live slot at all: the same callback is still inert.
+			_testSetLiveSessionCtx(null);
+			bumpStaleWatchdog(rs);
+			const deadCallback = lastTimeoutCallback();
+			expect(() => deadCallback()).not.toThrow();
+			expect(foreignSends.length).toBe(1);
+			expect(stub.sentMessages).toEqual([]);
+		} finally {
+			_testSetLiveSessionCtx(null);
+			_testRunning.clear();
+		}
+	}
+
+	it("13: post-reload — the nested-wait wake-up reaches the live instance once; with no slot it sends nothing", () => {
+		const rs = stubRunningSubagent("post-reload-stale-agent");
+		rs.progress.currentActivity = "wait"; // first branch: nested-wait wake-up
+		staleWakeUpBothArms(rs, "[Subagent waiting] post-reload-stale-agent");
+	});
+
+	it("13a: post-reload — the tool-in-flight wake-up reaches the live instance once; with no slot it sends nothing", () => {
+		const rs = stubRunningSubagent("post-reload-tool-agent");
+		rs.progress.currentActivity = "testing"; // not parked in a nested wait
+		rs.toolInFlight = 1; // second branch: a tool is mid-execution
+		staleWakeUpBothArms(rs, "[Subagent working] post-reload-tool-agent");
+	});
+
+	it("13b: post-reload — the streaming wake-up reaches the live instance once; with no slot it sends nothing", () => {
+		const rs = stubRunningSubagent("post-reload-streaming-agent");
+		rs.progress.currentActivity = "testing";
+		rs.toolInFlight = 0;
+		rs.lastActivityMs = Date.now(); // activity inside the softening window
+		staleWakeUpBothArms(rs, "[Subagent streaming] post-reload-streaming-agent");
+	});
+
+	it("13c: post-reload — the stalled wake-up reaches the live instance once; with no slot it sends nothing", () => {
+		const rs = stubRunningSubagent("post-reload-stalled-agent");
+		rs.progress.currentActivity = "testing";
+		rs.toolInFlight = 0;
+		rs.lastActivityMs = Date.now() - 2 * 60 * 1000; // well past STALL_SOFTEN_ACTIVITY_MS
+		staleWakeUpBothArms(rs, "[Subagent stalled] post-reload-stalled-agent");
+	});
+
+	it("14: post-reload — the wait timer's wake-up reaches the live instance once; with no slot it sends nothing", async () => {
+		const rs = stubRunningSubagent("post-reload-wait-agent");
+		_testRunning.clear();
+		_testRunning.set(rs.sessionId, rs);
+		const waitTool = stub.tools.get("wait");
+		const foreignSends: string[] = [];
+		const foreignOptions: any[] = [];
+		const foreign: any = testPi({
+			sendUserMessage: (m: string, options?: any) => { foreignSends.push(m); foreignOptions.push(options); },
+		});
+
+		try {
+			_testSetLiveSessionCtxFor("evaluation-loaded-by-the-reload", createCtx(stub.ctxUi), foreign);
+			stub.sentMessages.length = 0;
+			installSetTimeoutSpy();
+			await waitTool.execute("call-1", { seconds: 30 });
+			lastTimeoutCallback()();
+			expect(foreignSends.length).toBe(1);
+			expect(foreignSends[0]).toContain("[wait timer] 30s elapsed");
+			expect(foreignOptions).toEqual([{ deliverAs: "steer" }]);
+			expect(stub.sentMessages).toEqual([]);
+
+			// No live slot at all: the timer is inert.
+			_testSetLiveSessionCtx(null);
+			await waitTool.execute("call-2", { seconds: 30 });
+			const deadCallback = lastTimeoutCallback();
+			expect(() => deadCallback()).not.toThrow();
+			expect(foreignSends.length).toBe(1);
+			expect(stub.sentMessages).toEqual([]);
+		} finally {
+			_testSetLiveSessionCtx(null);
+		}
+	});
+
+	it("15: a reload refills the slot — the result reaches the instance that started last", async () => {
+		// The real handler stamps whichever instance registered it, so a second
+		// registration of the extension is the second half of a `/reload`.
+		const first = createPiStub();
+		const second = createPiStub();
+		extension(first.pi);
+		extension(second.pi);
+		const firstCtx = createCtx(stub.ctxUi);
+		const secondCtx = createCtx(stub.ctxUi);
+
+		try {
+			await first.handlers.get("session_start")!({ type: "session_start", reason: "new" }, firstCtx);
+			await second.handlers.get("session_start")!({ type: "session_start", reason: "reload" }, secondCtx);
+			// Each start runs its own recovery pass, which can adopt children from
+			// /tmp; their late delivery is not this row's subject.
+			for (const rs of [..._testRunning.values()]) {
+				for (const socket of [...rs.sockClients]) {
+					try { socket.destroy(); } catch { /* best-effort */ }
+				}
+			}
+			_testRunning.clear();
+			await new Promise((resolve) => setTimeout(resolve, 10));
+			_testRunning.clear();
+			first.sentMessages.length = 0;
+			first.sentOptions.length = 0;
+			second.sentMessages.length = 0;
+			second.sentOptions.length = 0;
+
+			expect(_testLiveSessionCtx()).toBe(secondCtx);
+			const rs = stubRunningSubagent("refill-agent");
+			expect(deliverResult(rs, 0)).toBe("delivered");
+			expect(second.sentMessages.length).toBe(1);
+			expect(second.sentMessages[0]).toContain("[Subagent refill-agent finished]");
+			expect(second.sentOptions).toEqual([{ deliverAs: "steer" }]);
+			expect(first.sentMessages).toEqual([]);
+		} finally {
+			_testSetLiveSessionCtx(ctx, stub.pi);
+		}
+	});
+
+	it("16: the worktree cleanup warning goes through the funnel — once to the live instance, nothing with no slot", async () => {
+		// A removal that fails at its first step: the temp dir is not a git repo,
+		// so `git worktree unlock` fails and the steer warning is the only output.
+		const dir = mkdtempSync(join(tmpdir(), "pi-lifetime-cleanup-"));
+		const cleanupRs = (agentName: string) => {
+			const rs = stubRunningSubagent(agentName);
+			rs.worktreePath = join(dir, "gone");
+			rs.isolationBranch = `subagent/${agentName}`;
+			rs.parentHeadCommit = "0".repeat(40);
+			rs.parentCwd = dir;
+			return rs;
+		};
+
+		try {
+			const foreignSends: string[] = [];
+			const foreignOptions: any[] = [];
+			const foreign: any = testPi({
+				sendUserMessage: (m: string, options?: any) => { foreignSends.push(m); foreignOptions.push(options); },
+			});
+			_testSetLiveSessionCtxFor("evaluation-loaded-by-the-reload", createCtx(stub.ctxUi), foreign);
+			const rs = cleanupRs("cleanup-agent");
+			await postDeliveryCleanup(rs, "0".repeat(40), false);
+			expect(foreignSends.length).toBe(1);
+			expect(foreignSends[0]).toContain("warning: worktree cleanup failed");
+			expect(foreignOptions).toEqual([{ deliverAs: "steer" }]);
+
+			// No live slot: the removal still fails, and nothing is sent or thrown.
+			_testSetLiveSessionCtx(null);
+			const deadRs = cleanupRs("no-slot-cleanup-agent");
+			await expect(postDeliveryCleanup(deadRs, "0".repeat(40), false)).resolves.toBeUndefined();
+			expect(foreignSends.length).toBe(1);
+		} finally {
+			_testSetLiveSessionCtx(null);
+			rmSync(dir, { recursive: true, force: true });
+		}
 	});
 });
