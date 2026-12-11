@@ -209,7 +209,7 @@ function piStub() {
 }
 
 /** Spawn through the real tool and wait for the close handler's delivery. */
-async function spawnAndClose(root: string, isolate: boolean) {
+async function spawnAndClose(root: string, isolate: boolean, extra: Record<string, unknown> = {}) {
 	const { pi, tools, sent } = piStub();
 	subagentFactory(pi);
 	const ctx: any = {
@@ -222,7 +222,7 @@ async function spawnAndClose(root: string, isolate: boolean) {
 	// what these rows read; the hook mirrors the session_start lifecycle, API included.
 	_testSetLiveSessionCtx(ctx, pi);
 	const res = await tools.get("subagent").execute("tc", {
-		agent: "worker", task: "Do the work.", cwd: root, isolate, review_policy: "skip", workOrderPath: WO_FILE,
+		agent: "worker", task: "Do the work.", cwd: root, isolate, review_policy: "skip", workOrderPath: WO_FILE, ...extra,
 	}, undefined, undefined, ctx);
 	const match = /session: (subagent-[0-9a-f-]+)/.exec(String(res.content[0].text));
 	if (!match) throw new Error(`spawn returned no session id:\n${res.content[0].text}`);
@@ -243,6 +243,26 @@ async function spawnAndClose(root: string, isolate: boolean) {
 function committedRecord(root: string, branch: string): string {
 	return gitQuiet(root, ["show", `${branch}:${RECORD_FILE}`]);
 }
+
+describe("R4 — a spawn whose baseRef predates the order (pi-config#51)", () => {
+	it("writes the dispatch record from the parent checkout, where the order was read", async () => {
+		// The order is committed on the parent's HEAD and absent from `baseRef`: a reserve-then-
+		// dispatch in which the isolation worktree forks from a tree that never held it. The tool
+		// reads the order from the parent (index.ts, workOrderPath); the record seed must read the
+		// same file, not re-resolve it against the worktree.
+		const root = makeRepo();
+		fs.rmSync(path.join(root, WO_FILE));
+		git(root, ["add", "-A"]);
+		git(root, ["commit", "-q", "-m", "before the order"]);
+		const baseRef = git(root, ["rev-parse", "HEAD"]);
+		fs.writeFileSync(path.join(root, WO_FILE), `# ${WO_ID} — demo\n\nbody\n`);
+		git(root, ["add", "-A"]);
+		git(root, ["commit", "-q", "-m", "reserve the order"]);
+		const { spawnText, meta } = await spawnAndClose(root, true, { baseRef });
+		expect(spawnText).not.toContain("RECORD FAILURE");
+		expect(meta.workRecord).toEqual({ cwd: meta.worktreePath, woId: WO_ID });
+	}, 120_000);
+});
 
 describe("R1 — an isolated spawn's record is in the branch's committed tree", () => {
 	it("writes the dispatch and the completion into the worktree, which the harness commits", async () => {
