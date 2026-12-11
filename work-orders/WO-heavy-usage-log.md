@@ -58,6 +58,8 @@ Each row shows the revert or mutation that turns it red.
 
 ## Stage 2 (not dispatched)
 
+Written as `work-orders/WO-heavy-sharing.md` (2026-12-12), which carries the items below.
+
 Status: stage 1 landed 2026-12-10 (`d4722d2`). Stage 2 builds the sharing the owner ruled on 2026-12-10 (`decisions/external-tools/010-heavy-job-slots.md` § Tokens per core, § A memory gate replaces the job count): one token per core, a fair share of 8 ÷ (jobs running), and a gate on the heavy jobs' memory in place of the job count. The memory threshold is set from the log (§ A memory gate, recorder's reading).
 
 Carried into stage 2:
