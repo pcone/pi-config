@@ -326,6 +326,29 @@ describe("rule (B): a work-orders id no live ref holds", () => {
 		expect(r.code).toBe(0);
 	});
 
+	it("passes a rebased side branch whose range brings in an id the mainline already landed", () => {
+		// The push's own commits add no order file: the rebase brought in the mainline commit that
+		// landed WO-2026-840 through a commit other than the rival ref's, so the id looks "added by
+		// this push" and the rival looks like a second reservation of it. Neither is true.
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "rival840");
+		const rivalTip = commitWo("WO-2026-840", "theta");
+		git("checkout", "-q", "main");
+		const landed = commitWo("WO-2026-840", "squash");
+		git("checkout", "-q", "-b", "lane840", base);
+		fs.mkdirSync(path.join(repo, "work-orders", "records"), { recursive: true });
+		fs.writeFileSync(path.join(repo, "work-orders", "records", "WO-2026-556.md"), "# record\n");
+		git("add", "-A");
+		git("commit", "-q", "-m", "the lane's own record, no order file");
+		const oldTip = git("rev-parse", "HEAD");
+		git("rebase", "-q", "main");
+		const tip = git("rev-parse", "HEAD");
+		expect(rivalTip).not.toBe(landed);
+		const r = runHook([line("refs/heads/lane840", tip, "refs/heads/lane840", oldTip)]);
+		expect(r.code).toBe(0);
+		git("checkout", "-q", "main");
+	});
+
 	it("refuses a renumbered file that lands on a held id", () => {
 		// M1: the reserve step renumbers by renaming. The source has to exist at the remote tip
 		// for this to be a rename at all, so the row pushes twice: the branch first holds its own
