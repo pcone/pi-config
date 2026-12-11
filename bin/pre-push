@@ -10,9 +10,10 @@
 #     strands its commits with no line to judge. That was WO-2026-102's first push; refusing
 #     when HEAD is detached off the mainline is the owner's ruling (2026-11-19, Q-103-a).
 # (B) A push may not add a work-orders/ id that a live ref of an unrelated line already holds
-#     (rules/work-order-numbering.md). "Adds" is measured against the ref's old tip, or for a
-#     new ref against the commits no other ref holds; a ref this push descends from is not a
-#     rival, so a merge landing its branch's ids is not refused.
+#     (rules/work-order-numbering.md). "Adds" is the paths added by commits this push carries and
+#     no other live ref holds, the ref's old tip excluded; a rebase onto the mainline therefore
+#     adds nothing it merely inherited, and a ref this push descends from is not a rival, so a
+#     merge landing its branch's ids is not refused.
 # (C) A push that moves the mainline must keep its previous tip on the pushed tip's first-parent
 #     line: a direct commit on it, or a merge made from it. Git takes a merge of the old tip into
 #     local work as a fast-forward, so only this rule refuses it. The same rule covers the other
@@ -180,14 +181,17 @@ added_ids=$(
     while read -r local_ref local_sha remote_ref remote_sha; do
         [ -z "${remote_ref:-}" ] && continue
         [ "$local_sha" = "$zero" ] && continue   # a delete adds nothing
-        if [ "$remote_sha" = "$zero" ]; then
-            git log --no-renames --format= --name-only --diff-filter=A "$local_sha" \
-                --not $others -- work-orders/ \
-                || die "cannot read the commits of $local_ref."
-        else
-            git diff --no-renames --name-only --diff-filter=A "$remote_sha" "$local_sha" -- work-orders/ \
-                || die "cannot diff $remote_ref ($remote_sha) against $local_sha."
-        fi
+        # One measure for both ref shapes: the paths added by commits this push introduces, which
+        # are those it carries and no other live ref holds. A range alone (`old..new`) is not that
+        # set: a rebase brings the mainline's commits in, so an order the mainline already landed
+        # would read as this push's add, and a live ref still holding the commit it landed through
+        # as a rival (pi-config#50). The old tip is excluded by sha too, because a pushed-from
+        # elsewhere tip need not be a ref in this clone.
+        exclude=()
+        [ "$remote_sha" = "$zero" ] || exclude=("$remote_sha")
+        git log --no-renames --format= --name-only --diff-filter=A "$local_sha" \
+            --not "${exclude[@]}" $others -- work-orders/ \
+            || die "cannot read the commits of $local_ref."
     done <<< "$pushed"
 ) || exit 1
 
