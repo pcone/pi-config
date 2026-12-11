@@ -11,7 +11,7 @@ Owner questions from `work-orders/WO-spend-why.md`, `work-orders/WO-idle-lanes.m
 | SL1 | — | How should a subagent's work order reach the spend ledger: through the path field and inheritance, a parse of its brief, or a new spawn parameter? (recommended: the path field, inherited, with the report measuring the gap) | answered | not-started | 2026-12-09 | — | — | — |
 | SL2 | — | When the spend pace holds, what should a headless run do: record its spend without holding it, hold it only before it starts, or hold it like a seat mid-run? (recommended: record without holding, through a recorder-only extension) | answered | not-started | 2026-12-09 | — | — | — |
 | SL3 | — | How long may a lane sit idle before chatd tells the integrator: 1 hour, 2 hours or 6 hours? (recommended: 2 hours) | answered | not-started | 2026-12-09 | — | — | — |
-| SL4 | later | Should anything restart a dead lane seat, or only report it so the owner restarts it? (recommended: report only) | open | not-started | — | — | vps-setup | — |
+| SL4 | — | Should anything restart a dead lane seat, or only report it so the owner restarts it? (recommended: report only) (ruled: report only; land the detector's mail stage soon) | answered | not-started | 2026-12-11 | — | — | — |
 | SL5 | — | Should the proposed ruling stand: a seat stops its whole lane only for a wait marked lane-wide, and a wait on the owner's answer is never lane-wide? (recommended: the proposed ruling) | answered | not-started | 2026-12-09 | — | — | — |
 | SL6 | — | Should the orchestrator's spend-pace hold rule take the drafted wording, which says a subagent killed by the harness is not held? (recommended: sign the draft) | answered | not-started | 2026-12-11 | — | vps-setup | — |
 | SL7 | — | What should the 30% floor for starting a Fable sweep be measured against: quota left in the week, or time left in the week? (recommended: quota left) | answered | not-started | 2026-12-09 | — | — | — |
@@ -157,6 +157,8 @@ Not asking: the format of the detector's mail.
 **Fresh read**: 2026-12-09 claude-haiku-5-5: Should a dead session in a pane be restarted by an automatic service, or should only the owner be told and restart it by hand?
 
 **Unblocks** Nothing — documentation only. The order says this question blocks nothing; a yes would need its own work order.
+
+**Ruled 2026-12-11 (owner):** "Yeah agree" (DM, `$OEFlikcceSLSjXVZSYyuZZMZdtGfEN3H1sU8m0I_jMc`), to charlie's recommendation: report only now, by landing the detector's mail stage soon; an automatic restart of a crashed seat becomes its own work order if crashes recur. Asked after the three tfd lanes died together on 2026-12-10 (the stale-ctx crash fixed in `f087fe6`) and sat offline 31 hours unnoticed. Recorder's note on a future restarter's guard: pi writes `~/.pi/agent/crashes.json` only on an uncaught exception, never on a deliberate quit, so a fresh entry there separates a crash from a seat the owner stopped. Carried by `work-orders/WO-idle-lanes.md` stage 5.
 
 ## SL5
 
