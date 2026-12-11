@@ -82,6 +82,17 @@ The owner (`$tHOZjAzCPYR6ffzmidwCv6oZ1_fMWI1e1jcyrpt6gF0`): "Yeah a sounds good.
 
 **Recorder's reading:** the 12 GB figure was an example ("say"); the threshold is set from the usage log. Removing the `/tmp` RAM disk is the owner's own root step (`systemctl mask tmp.mount`).
 
+## The gate is per job kind (owner, 2026-12-12, DM to vps-setup)
+
+**Superseded in part:** the single threshold in the section above. The owner (`$54YPueOA-F7mhhINMgTeTgHqEu73QNth0jC3M4wmJHM`): "Rather than having to assume any heavy job could use 10gb, can we look into unique identification of jobs and remembering peak memory usage for them". The logged peak (`memory.peak`) counts page cache, so it overstated every job. vps-setup offered:
+
+- "**A (recommended):** log the corrected memory now, let a few days build up, then switch the memory check to per-kind peaks, with the budget set from that data. The core sharing doesn't depend on any of this and can go ahead now."
+- "**B:** keep the single 10 GB limit, measured correctly."
+
+The owner (`$SaThD6W_Enpa1a7lDtlOSAoWTcNxMRahWKzJKsBQSc8`): "A".
+
+**Recorder's reading:** a kind is the repo plus the program plus its subcommand. A new job starts while the slice's process memory plus its kind's remembered peak fits a budget. Mechanism and stages: `work-orders/WO-heavy-sharing.md`.
+
 ## Later
 
 2026-12-04: the slot's command also runs in heavy.slice (agent-chat work-orders/WO-box-isolation.md, owner 2026-12-04).
