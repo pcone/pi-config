@@ -105,8 +105,8 @@ describe("parseCmdline", () => {
 });
 
 // Real rows: a fixture dir whose preload calls heavyEntry, and whose test prints
-// its slot and cgroup. The child env drops HEAVY_SLOT_HELD so the fixture re-enters,
-// and sets HEAVY_SLOTS=32 so it does not queue behind the slot this run holds or other sessions.
+// its slot and cgroup. The child env drops HEAVY_SLOT_HELD so the fixture re-enters, and sets HOME
+// to a temp dir so its core tokens and usage line stay out of the machine-wide ~/.cache/heavy-slots.
 const tmp = mkdtempSync(join(tmpdir(), "heavy-entry-probe-"));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
@@ -133,7 +133,7 @@ function runProbe(): string {
 	const env: Record<string, string | undefined> = {
 		...process.env,
 		XDG_RUNTIME_DIR: `/run/user/${process.getuid?.()}`,
-		HEAVY_SLOTS: "32",
+		HOME: mkdtempSync(join(tmp, "home-")),
 	};
 	delete env[ENV_HELD];
 	const r = Bun.spawnSync([process.execPath, "test", "probe.test.ts"], {

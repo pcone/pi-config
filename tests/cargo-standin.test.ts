@@ -306,6 +306,8 @@ function cargoKit(dir: string, shared: string) {
 		env: childEnv({
 			PATH: [BIN, dirname(REAL_CARGO ?? ""), ...SYSTEM_DIRS].join(":"),
 			CARGO_TARGET_DIR: shared,
+			// libtest prints a test's name inline, ahead of its output, at one thread: `printed` reads line starts.
+			RUST_TEST_THREADS: "4",
 			HEAVY_SLOT_HELD: "1",
 			XDG_RUNTIME_DIR: USER_RUNTIME,
 		}),

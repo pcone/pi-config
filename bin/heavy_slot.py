@@ -1,6 +1,8 @@
-"""Machine-wide heavy-job slots (decisions/external-tools/010-heavy-job-slots.md).
+"""Machine-wide heavy-job core tokens (decisions/external-tools/010-heavy-job-slots.md, work-orders/WO-heavy-sharing.md).
 
-slot() holds one of HEAVY_SLOTS exclusive flock() locks for its with-block.
+slot() holds core tokens, exclusive flock() locks on `core-<i>.lock` files, for its with-block.
+A job starts with its fair share of the HEAVY_CORES tokens, and widen()/narrow() move that share.
+Each job also holds `jobs/job-<pid>.lock` for its life, which is what counts the running jobs.
 The kernel drops a lock when its holder dies, so no lock goes stale.
 The slice step (slice_argv, enter_slice) runs a command in heavy.slice with
 TMPDIR on disk (README.md § heavy.slice).
@@ -10,69 +12,66 @@ import contextlib
 import fcntl
 import json
 import os
+import re
 import secrets
 import shlex
 import shutil
+import subprocess
 import sys
+import threading
 import time
 
 ENV_HELD = "HEAVY_SLOT_HELD"
+ENV_CORES = "HEAVY_CORES"
+ENV_CORES_HELD = "HEAVY_CORES_HELD"
+JOB_THREAD_ENVS = ("CARGO_BUILD_JOBS", "RUST_TEST_THREADS")
 POLL_SECONDS = 0.5
+SAMPLE_SECONDS = 1.0
 CMD_WIDTH = 60
 SLICE = "heavy.slice"
 CGROUP_FILE = "/proc/self/cgroup"
 NO_SYSTEMD_RUN = "heavy: systemd-run not found; refusing to run outside heavy.slice"
+NO_REPO = "(no repo)"
 
 
 def _slot_dir():
     return os.path.join(os.path.expanduser("~"), ".cache", "heavy-slots")
 
 
-def _slot_count():
-    raw = os.environ.get("HEAVY_SLOTS", "1")
+def _core_count():
+    raw = os.environ.get(ENV_CORES, "1")
     try:
         n = int(raw)
     except ValueError:
         n = 0
     if n < 1:
-        sys.exit(f"heavy: HEAVY_SLOTS must be a positive integer, got {raw!r}")
+        sys.exit(f"heavy: {ENV_CORES} must be a positive integer, got {raw!r}")
     return n
 
 
-def _holder_line(slots, now):
-    """One line naming the longest-running holder, or a fallback when none has an info file."""
-    holders = []
-    for i in range(slots):
-        try:
-            with open(_info_path(i)) as f:
-                info = json.load(f)
-        except (OSError, ValueError):
-            continue
-        holders.append((info["start"], i, info))
-    if not holders:
-        return f"heavy: waiting for a slot out of {slots}, holders unknown"
-    _, i, info = min(holders)
-    cmd = shlex.join(info["command"])
-    if len(cmd) > CMD_WIDTH:
-        cmd = cmd[: CMD_WIDTH - 1] + "…"
-    elapsed = int(now - info["start"])
-    cwd = info["cwd"].replace(os.path.expanduser("~"), "~", 1)
-    return (
-        f"heavy: waiting for slot {i}, held by pid {info['pid']} "
-        f"({cmd}, {elapsed // 60}m{elapsed % 60:02d}s, {cwd})"
-    )
+def _core_path(i):
+    return os.path.join(_slot_dir(), f"core-{i}.lock")
 
 
-def _lock_path(i):
-    return os.path.join(_slot_dir(), f"slot-{i}.lock")
+def _jobs_dir():
+    return os.path.join(_slot_dir(), "jobs")
 
 
-def _info_path(i):
-    return os.path.join(_slot_dir(), f"slot-{i}.info")
+def _job_path(pid):
+    return os.path.join(_jobs_dir(), f"job-{pid}.lock")
 
 
 def _usage_path():
     return os.path.join(_slot_dir(), "usage.jsonl")
+
+
+def _append_usage(line):
+    # No except: an unlogged run must fail, not pass silently.
+    usage = os.open(_usage_path(), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+    try:
+        os.write(usage, (json.dumps(line) + "\n").encode())
+    finally:
+        os.close(usage)
 
 
 CGROUP_ROOT = "/sys/fs/cgroup"
@@ -110,83 +109,432 @@ def _mem_peak(cgroup):
         return int(f.read())
 
 
-def _acquire(slots, command, report_every):
-    """Return (index, lock fd) for the first free slot, waiting and reporting until one is free."""
+def _anon(cgroup):
+    """The cgroup's process memory, `anon` in memory.stat: page cache is not counted."""
+    path = os.path.join(cgroup, "memory.stat")
+    with open(path) as f:
+        for line in f:
+            key, value = line.split()
+            if key == "anon":
+                return int(value)
+    raise RuntimeError(f"heavy: no anon line in {path}")
+
+
+class _AnonSampler(threading.Thread):
+    """Keeps the largest `anon` the cgroup shows, read once at start and then every SAMPLE_SECONDS."""
+
+    def __init__(self, cgroup):
+        super().__init__(daemon=True)
+        self.cgroup = cgroup
+        self.peak = _anon(cgroup)  # raises here, naming the path, before the job starts
+        self.error = None
+        self.stopped = threading.Event()
+
+    def run(self):
+        try:
+            while not self.stopped.wait(SAMPLE_SECONDS):
+                self.peak = max(self.peak, _anon(self.cgroup))
+        except BaseException as err:  # re-raised by finish() in the job's thread
+            self.error = err
+
+    def finish(self):
+        self.stopped.set()
+        self.join()
+        if self.error is not None:
+            raise self.error
+        return self.peak
+
+
+# --- job kind (WO-heavy-sharing § Mechanism 5) ---------------------------------------------
+
+INTERPRETER = re.compile(r"python[0-9.]*|node")
+# Programs whose first non-flag argument is a subcommand that names the work, with the arguments that count.
+SUBCOMMANDS = {
+    "cargo": lambda arg: True,
+    "bun": lambda arg: arg in {"test", "run", "build", "install", "x"},
+}
+ENV_VALUE_FLAGS = {"-u", "--unset", "-C", "--chdir"}
+
+
+def _git(cwd, *args):
+    done = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True)
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
+def _repo_name(cwd):
+    """The repo's name from its origin URL, shared by every worktree; NO_REPO outside a git repo."""
+    common = _git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    if common is None:
+        return NO_REPO
+    url = _git(cwd, "config", "--get", "remote.origin.url")
+    if url:
+        name = re.split(r"[/:]", url.rstrip("/"))[-1]
+    else:  # no origin: the main checkout's directory, which every worktree shares
+        name = os.path.basename(os.path.dirname(common) if os.path.basename(common) == ".git" else common)
+    return name.removesuffix(".git")
+
+
+def _program_kind(argv):
+    args = list(argv)
+    if not args:
+        raise ValueError("heavy: job_kind of an empty command")
+    if os.path.basename(args[0]) == "env":
+        i = 1
+        while i < len(args) and (args[i].startswith("-") or "=" in args[i]):
+            i += 2 if args[i] in ENV_VALUE_FLAGS else 1
+        args = args[i:] or ["env"]
+    program = os.path.basename(args[0])
+    rest = args[1:]
+    if INTERPRETER.fullmatch(program):
+        for j, arg in enumerate(rest):
+            if arg == "-c":
+                return f"{program} -c"
+            if arg == "-m" and j + 1 < len(rest):
+                return rest[j + 1]
+            if not arg.startswith("-"):
+                return os.path.basename(arg)
+        return program
+    rule = SUBCOMMANDS.get(program)
+    if rule:
+        sub = next((a for a in rest if not a.startswith(("-", "+"))), None)
+        if sub is not None and rule(sub):
+            return f"{program} {sub}"
+    return program
+
+
+def job_kind(argv, cwd):
+    """The job's kind: its repo, its program and the program's subcommand, e.g. `tfd: cargo clippy`.
+
+    Paths, test names and flags are dropped, so the same work in two worktrees of one repo is one kind.
+    The log and the memory gate both name a job by this function (WO-heavy-sharing § Mechanism 5).
+    """
+    return f"{_repo_name(cwd)}: {_program_kind(argv)}"
+
+
+# --- running jobs and their dead holders (WO-heavy-sharing § Mechanism 2, 7) ----------------
+
+
+def _flock_dead(path):
+    """The fd holding path's lock when its holder is dead; None while held or when the file is gone."""
+    try:
+        fd = os.open(path, os.O_RDWR)
+    except FileNotFoundError:
+        return None
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(fd)
+        return None
+    if not _is_path(fd, path):
+        os.close(fd)
+        return None
+    return fd
+
+
+def _is_path(fd, path):
+    """True when path still names the file fd holds: a prober unlinks a dead job's file under its lock."""
+    try:
+        return os.stat(path).st_ino == os.fstat(fd).st_ino
+    except FileNotFoundError:
+        return False
+
+
+def _read_info(path):
+    """The job's info dict; empty while its holder has locked the file but not yet written it."""
+    with open(path) as f:
+        text = f.read()
+    return json.loads(text) if text else {}
+
+
+def _reap(pid, info, own, live_scopes):
+    """Kill what a dead job left in its scope, and log one `reaped` line naming the killed pids.
+
+    The scope is left alone when it is this process's own or a live job's: a live holder
+    shares it (WO-heavy-sharing § Prohibitions).
+    """
+    scope = info.get("cgroup")
+    if scope is None or scope == own or scope in live_scopes:
+        return
+    try:
+        with open(os.path.join(scope, "cgroup.procs")) as f:
+            pids = [int(p) for p in f.read().split()]
+    except FileNotFoundError:  # systemd removed the empty scope
+        return
+    if not pids:
+        return
+    with open(os.path.join(scope, "cgroup.kill"), "w") as f:
+        f.write("1")
+    _append_usage({
+        "start": time.time(),
+        "pid": pid,
+        "cwd": info["cwd"],
+        "command": info["command"],
+        "kind": info["kind"],
+        "scope": scope,
+        "killed_pids": pids,
+        "outcome": "reaped",
+    })
+
+
+def _live_jobs(own):
+    """The running jobs' info (each with its `pid`), after removing dead jobs' files and reaping their scopes."""
+    live, dead = [], []
+    for name in sorted(os.listdir(_jobs_dir())):
+        match = re.fullmatch(r"job-(\d+)\.lock", name)
+        if match is None:
+            continue
+        path = os.path.join(_jobs_dir(), name)
+        fd = _flock_dead(path)
+        if fd is not None:
+            dead.append((int(match[1]), path, fd))
+            continue
+        try:
+            live.append({**_read_info(path), "pid": int(match[1])})
+        except FileNotFoundError:  # it ended between the probe and the read
+            continue
+    live_scopes = {j["cgroup"] for j in live if j.get("cgroup")}
+    for pid, path, fd in dead:
+        try:
+            info = _read_info(path)
+            if info:
+                _reap(pid, info, own, live_scopes)
+            os.unlink(path)
+        finally:
+            os.close(fd)
+    return live
+
+
+def _register(info):
+    """Take this job's lock and write its info; returns the fd. The lock lives as long as the job."""
+    path = _job_path(info["pid"])
+    while True:
+        fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
+        fcntl.flock(fd, fcntl.LOCK_EX)  # waits out a prober holding a dead job's file of the same pid
+        if _is_path(fd, path):
+            break
+        os.close(fd)
+    os.ftruncate(fd, 0)
+    os.write(fd, json.dumps(info).encode())
+    return fd
+
+
+def _holder_line(cores, now, own):
+    """One line naming the longest-running job, or a fallback when none has written its info."""
+    holders = [j for j in _live_jobs(own) if "start" in j]
+    if not holders:
+        return f"heavy: waiting for a core out of {cores}, holders unknown"
+    info = min(holders, key=lambda j: j["start"])
+    cmd = shlex.join(info["command"])
+    if len(cmd) > CMD_WIDTH:
+        cmd = cmd[: CMD_WIDTH - 1] + "…"
+    elapsed = int(now - info["start"])
+    cwd = info["cwd"].replace(os.path.expanduser("~"), "~", 1)
+    return (
+        f"heavy: waiting for a core out of {cores}, longest holder pid {info['pid']} "
+        f"({cmd}, {elapsed // 60}m{elapsed % 60:02d}s, {cwd})"
+    )
+
+
+# --- core tokens (WO-heavy-sharing § Mechanism 1, 3, 4) -------------------------------------
+
+
+def _take_token(cores):
+    """(index, fd) of a free core token, or None when all are held."""
+    for i in range(cores):
+        fd = os.open(_core_path(i), os.O_RDWR | os.O_CREAT, 0o644)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            os.close(fd)
+            continue
+        return i, fd
+    return None
+
+
+def _acquire(cores, own, report_every):
+    """The first token, waiting and reporting until one is free."""
+    _live_jobs(own)  # reaps what dead jobs left before this one waits on their cores
     last_report = None
     while True:
-        for i in range(slots):
-            fd = os.open(_lock_path(i), os.O_RDWR | os.O_CREAT, 0o644)
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                os.close(fd)
-                continue
-            return i, fd
+        token = _take_token(cores)
+        if token is not None:
+            return token
         now = time.time()
         if last_report is None or now - last_report >= report_every:
-            print(_holder_line(slots, now), file=sys.stderr, flush=True)
+            print(_holder_line(cores, now, own), file=sys.stderr, flush=True)
             last_report = now
         time.sleep(POLL_SECONDS)
 
 
+def _share(cores, running):
+    return max(1, cores // running)
+
+
+class _Job:
+    """The tokens one slot() holds, which widen() and narrow() move."""
+
+    def __init__(self, cores, own):
+        self.cores = cores
+        self.own = own
+        self.tokens = []
+        self.cores_max = 0
+        self.lock = threading.Lock()
+
+    def add(self, token):
+        self.tokens.append(token)
+        self.cores_max = max(self.cores_max, len(self.tokens))
+
+    def release_all(self):
+        for _, fd in self.tokens:
+            os.close(fd)
+        self.tokens = []
+
+
+_JOB = None
+
+
+def _current_job(what):
+    if _JOB is None:
+        raise RuntimeError(f"heavy: {what}() needs a slot() held by this process")
+    return _JOB
+
+
+def widen():
+    """Take one more free core token when the job holds fewer than its share; whether it did."""
+    job = _current_job("widen")
+    with job.lock:
+        share = _share(job.cores, len(_live_jobs(job.own)))
+        if len(job.tokens) >= share:
+            return False
+        token = _take_token(job.cores)
+        if token is None:
+            return False
+        job.add(token)
+        return True
+
+
+def narrow():
+    """Return one core token. The job keeps the token it was admitted with."""
+    job = _current_job("narrow")
+    with job.lock:
+        if len(job.tokens) < 2:
+            raise RuntimeError("heavy: narrow() would release the job's last core token")
+        _, fd = job.tokens.pop()
+        os.close(fd)
+
+
+def _set_env(updates):
+    """Set environ entries; returns the previous values for _restore_env."""
+    previous = {k: os.environ.get(k) for k in updates}
+    os.environ.update(updates)
+    return previous
+
+
+def _restore_env(previous):
+    for key, value in previous.items():
+        if value is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = value
+
+
+def _outcome(exc):
+    if exc is None:
+        return "ok"
+    if isinstance(exc, SystemExit):
+        code = exc.code
+        if code is None or code == 0:
+            return "ok"
+        return f"exit {code}" if isinstance(code, int) else "exit 1"
+    return "raised"
+
+
 @contextlib.contextmanager
 def slot(command, *, report_every=60):
-    """Hold a heavy-job slot for the with-block; yields its index.
+    """Hold a heavy job's core tokens for the with-block; yields the index of the first.
 
-    `command` is the argv list recorded in the holder's info file. When
+    `command` is the argv list recorded in the job's info file. When
     HEAVY_SLOT_HELD is already set, the caller holds a slot: yield None and
-    take none. Child processes started inside the block inherit HEAVY_SLOT_HELD.
-    On exit a slot holder appends one usage line; a nested call writes none.
+    take none. Child processes started inside the block inherit HEAVY_SLOT_HELD,
+    HEAVY_CORES_HELD, CARGO_BUILD_JOBS and RUST_TEST_THREADS, the last three set to
+    the tokens held at start. On exit a holder appends one usage line; a nested call writes none.
     """
+    global _JOB
     if ENV_HELD in os.environ:
         yield None
         return
     start = time.time()
-    os.makedirs(_slot_dir(), exist_ok=True)
-    slots = _slot_count()
+    os.makedirs(_jobs_dir(), exist_ok=True)
+    cores = _core_count()
     cgroup = _job_cgroup()  # refuses before waiting
-    i, fd = _acquire(slots, command, report_every)
+    cwd = os.getcwd()
+    pid = os.getpid()
+    kind = job_kind(command, cwd)
+    first = _acquire(cores, cgroup, report_every)
+    job = _Job(cores, cgroup)
+    job.add(first)
     acquired = time.time()
     load1 = os.getloadavg()[0]
-    user0, sys0 = _cpu(cgroup)
-    pid = os.getpid()
-    cwd = os.getcwd()
-    info = _info_path(i)
-    outcome = "raised"
+    job_lock = None
+    sampler = None
+    previous_env = {}
+    exc = None
     try:
-        with open(info, "w") as f:
-            json.dump({"pid": pid, "command": list(command), "start": acquired, "cwd": cwd}, f)
-        os.environ[ENV_HELD] = str(i)
+        job_lock = _register({"pid": pid, "kind": kind, "command": list(command), "cwd": cwd, "start": acquired, "cgroup": cgroup})
+        running = len(_live_jobs(cgroup))  # counts this job: its lock is held
+        for _ in range(_share(cores, running) - 1):
+            token = _take_token(cores)
+            if token is None:
+                break
+            job.add(token)
+        cores_start = len(job.tokens)
+        user0, sys0 = _cpu(cgroup)
+        if cgroup is not None:
+            sampler = _AnonSampler(cgroup)
+            sampler.start()
+        previous_env = _set_env({
+            ENV_HELD: str(first[0]),
+            ENV_CORES_HELD: str(cores_start),
+            **{name: str(cores_start) for name in JOB_THREAD_ENVS},
+        })
+        _JOB = job
         try:
-            yield i
-            outcome = "ok"
+            yield first[0]
+        except BaseException as err:
+            exc = err
+            raise
         finally:
-            del os.environ[ENV_HELD]
-            os.unlink(info)
+            _JOB = None
+            _restore_env(previous_env)
+            previous_env = {}
+            anon_peak = None if sampler is None else sampler.finish()
             user1, sys1 = _cpu(cgroup)
-            line = {
+            _append_usage({
                 "start": start,
                 "waited_s": acquired - start,
                 "held_s": time.time() - acquired,
                 "user_s": None if cgroup is None else user1 - user0,
                 "sys_s": None if cgroup is None else sys1 - sys0,
                 "mem_peak_bytes": _mem_peak(cgroup),
-                "slots": slots,
-                "slot": i,
+                "anon_peak_bytes": anon_peak,
                 "load1": load1,
                 "pid": pid,
                 "cwd": cwd,
                 "command": list(command),
-                "outcome": outcome,
-            }
-            # No except: an unlogged run must fail, not pass silently.
-            usage = os.open(_usage_path(), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
-            try:
-                os.write(usage, (json.dumps(line) + "\n").encode())
-            finally:
-                os.close(usage)
+                "kind": kind,
+                "cores_start": cores_start,
+                "cores_max": job.cores_max,
+                "jobs_at_start": running,
+                "outcome": _outcome(exc),
+            })
     finally:
-        os.close(fd)
+        _restore_env(previous_env)
+        if sampler is not None:
+            sampler.stopped.set()
+        if job_lock is not None:
+            os.unlink(_job_path(pid))
+            os.close(job_lock)
+        job.release_all()
 
 
 def scratch_path():

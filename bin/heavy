@@ -1,5 +1,5 @@
 #!/usr/bin/env -S python3 -I
-"""Run a command holding one machine-wide heavy-job slot.
+"""Run a command holding its share of the machine-wide heavy-job core tokens.
 
 Usage: heavy -- <cmd> [args...]
 
@@ -23,8 +23,8 @@ def main(argv):
         return 2
     cmd = argv[1:]
     try:
-        # The wrapper joins the job's scope before taking the slot, so the slot's usage line reads one cgroup holding every descendant.
-        enter_slice([sys.executable, "-I", os.path.abspath(__file__), *argv])  # refuses before waiting for a slot
+        # The wrapper joins the job's scope before taking its tokens, so the usage line reads one cgroup holding every descendant.
+        enter_slice([sys.executable, "-I", os.path.abspath(__file__), *argv])  # refuses before waiting for a token
     except RuntimeError as err:
         print(err, file=sys.stderr)
         return 2
