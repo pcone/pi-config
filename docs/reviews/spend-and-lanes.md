@@ -13,13 +13,13 @@ Owner questions from `work-orders/WO-spend-why.md`, `work-orders/WO-idle-lanes.m
 | SL3 | — | How long may a lane sit idle before chatd tells the integrator: 1 hour, 2 hours or 6 hours? (recommended: 2 hours) | answered | not-started | 2026-12-09 | — | — | — |
 | SL4 | later | Should anything restart a dead lane seat, or only report it so the owner restarts it? (recommended: report only) | open | not-started | — | — | vps-setup | — |
 | SL5 | — | Should the proposed ruling stand: a seat stops its whole lane only for a wait marked lane-wide, and a wait on the owner's answer is never lane-wide? (recommended: the proposed ruling) | answered | not-started | 2026-12-09 | — | — | — |
-| SL6 | soon | Should the orchestrator's spend-pace hold rule take the drafted wording, which says a subagent killed by the harness is not held? (recommended: sign the draft) | open | not-started | — | — | vps-setup | — |
+| SL6 | — | Should the orchestrator's spend-pace hold rule take the drafted wording, which says a subagent killed by the harness is not held? (recommended: sign the draft) | answered | not-started | 2026-12-11 | — | vps-setup | — |
 | SL7 | — | What should the 30% floor for starting a Fable sweep be measured against: quota left in the week, or time left in the week? (recommended: quota left) | answered | not-started | 2026-12-09 | — | — | — |
 | SL8 | later | Should the owner's Claude instructions drop the bullet that tells a seat to suggest the Fable sweep, now that the due line starts it? (recommended: remove the bullet) | open | not-started | — | — | vps-setup | — |
 | SL9 | — | Should idle-lanes stage 0 add one import line to the checkpoint extension, taking it from 1251 to 1252 lines, although that file is on the refactor-needed register? (recommended: accept the one import line) | answered | not-started | 2026-12-09 | — | — | — |
 | SL10 | — | How does the headless spend recorder avoid recording a turn twice when a process loads both spend extensions? (recommended: never load both; the headless one refuses to start beside the full one) | answered | not-started | 2026-12-10 | — | vps-setup | — |
-| SL11 | soon | When the Claude rate-limits file exists but does not parse, should the lean and the sweep line show the error, or read it as no reading? (recommended: show the error) | open | not-started | — | — | vps-setup | — |
-| SL12 | soon | When a held class is held again within 15 s of its "no longer held" line, should it post a new start and end line, or stay silent inside the same episode? (recommended: a new pair per held run) | open | not-started | — | — | vps-setup | — |
+| SL11 | — | When the Claude rate-limits file exists but does not parse, should the lean and the sweep line show the error, or read it as no reading? (recommended: show the error) | answered | not-started | 2026-12-11 | — | vps-setup | — |
+| SL12 | — | When a held class is held again within 15 s of its "no longer held" line, should it post a new start and end line, or stay silent inside the same episode? (recommended: a new pair per held run) | answered | not-started | 2026-12-11 | — | vps-setup | — |
 | SL13 | — | After a lane seat switches session, should chatd also count the subagents the seat's own process owns, so one started before the switch is not missed? (recommended: match the seat, adopting by its pid) | answered | not-started | 2026-12-10 | — | vps-setup | — |
 | sweep-floor-review | later | After the first Fable sweep, should the 30% quota-left floor for starting it (SL7, `settings/012`) stay, move or go? | deferred | not-started | — | The first sweep has logged its start and end 7-day use (tfd `docs/fable-sweeps.md`, stage 0 of `agent-chat:work-orders/WO-sweep-due.md`) | vps-setup | — |
 
@@ -222,6 +222,8 @@ Not asking: the wording of the other bullets in that section.
 
 **Unblocks** Stage 3 of `work-orders/WO-idle-lanes.md`: the kill rule's text and its three test pins.
 
+**Ruled 2026-12-11 (owner):** "(A) Sign the drafted wording (recommended)." (`#owner-asks`, `$h3BGf5fYxOA4ZADWvw3xl_aOUqTMmYMjU9L8AmcFnHk`, thread `$oxcTByUxY1l_FSEWNmikNZefPrKFFNie5sEil1HoHj0`). The draft in `work-orders/WO-idle-lanes.md` § Sign-off, item 3 replaces the first bullet of `APPEND_ORCHESTRATE.md` § Subagents in stage 3.
+
 ## SL7
 
 **Question** What should the 30% floor for starting a Fable sweep be measured against: quota left in the week, or time left in the week? The floor is one of the three conditions for a sweep to start.
@@ -371,6 +373,8 @@ Not asking: what a missing file means (no reading, unchanged).
 
 **Confidence** high on the current behaviour (code and row read).
 
+**Ruled 2026-12-11 (owner):** "Show the error (recommended)." (`#owner-asks`, `$ejIydb6jj_Y155pPO04n92hxIlqInYBVv_aP_6FHttU`, thread `$6djYbtAmak4yumS57kdw9t0BwRK8_JzaX2jmEhUpbmw`). A file that exists and does not parse, or has no numeric `at`, is an error naming the file; the readers print `unknown (<file>: <error>)`; a missing file stays no reading. Carrier: `work-orders/WO-idle-lanes.md` stage 6.
+
 ## SL12 — A re-hold within 15 s of release
 
 **Question** A class that is held again within 15 s of its "no longer held" line joins the same hold episode, so it posts no new "are held" line and no second end line. Should each held run post its own pair?
@@ -398,6 +402,8 @@ Not asking: the end line's text or the once-per-class rule across processes (sta
 **Reversibility** two-way — the marker key and its rows.
 
 **Confidence** medium; the case is reasoned from the code, not reproduced.
+
+**Ruled 2026-12-11 (owner):** "A new pair per held run (recommended)." (`#owner-asks`, `$loUGPhvfj2R4_JHOXqEr4_8Ir6N5EpUd3iF8IGkkc1M`, thread `$gKUtqjjHxGU6vVkBTfmfpNTbkSNFjZbQpiLZJcpffZE`). The start line and the end marker are keyed by the held run, not the episode. Carrier: `work-orders/WO-idle-lanes.md` stage 6.
 
 ## SL13
 

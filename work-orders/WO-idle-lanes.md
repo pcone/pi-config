@@ -1,6 +1,6 @@
 # WO: idle lanes
 
-Slug-only until dispatch (`rules/work-order-numbering.md`). Status: **plan**, 2026-12-09, against pi-config `ce04686` and agent-chat `fb71687`. Line numbers are at those tips; call sites are also named by role. Reworked 2026-12-09 after plan review (REJECT_AND_REWORK, targeted). Stages 0, 1 and 4 wait on nothing. Stage 2 waits on the owner's answer to sign-off item 2. Stage 3 waits on item 3. Stage 5 waits on Q1. Q2 blocks nothing.
+Slug-only until dispatch (`rules/work-order-numbering.md`). Status: **plan**, 2026-12-09, against pi-config `ce04686` and agent-chat `fb71687`. Line numbers are at those tips; call sites are also named by role. Reworked 2026-12-09 after plan review (REJECT_AND_REWORK, targeted). Stages 0, 1 and 4 wait on nothing. Stage 2 waits on the owner's answer to sign-off item 2. Stage 3's item 3 is signed (owner 2026-12-11, SL6). Stage 5 waits on Q1. Q2 blocks nothing.
 
 ## Rulings carried
 
@@ -129,11 +129,15 @@ One reviewable commit each; stage 0 is two commits if the tests need their own.
 
 **Stage 2 (pi-config): scoped waits.** § B. Sign-off item 2 is signed (owner 2026-12-09, SL5). Also `decisions/checkpoint/003`: a superseded note citing that answer (not the "Agree"); `docs/design/checkpoint-waits.md` (Kinds, the scope table, § How a wait clears, the kickoff text); README `wait_for` line; the item/lane sentence in `WAIT_USE_HINT`; `inFlightWaits`' return type becomes `DerivedWait[]`, and stage 2 edits `derived-waits.ts` (if stage 4 has landed) to match; a decision record `decisions/sessions/007-idle-lanes.md` (scope, the rejected derived hold wait, the detector's home and rejected alternatives); the `checkpoint.ts` structure-trend snapshot.
 
-**Stage 3 (pi-config): the kill rule.** `killedMarker` text, its copy and the three named test pins; `APPEND_ORCHESTRATE.md` text. Waits on sign-off item 3.
+**Stage 3 (pi-config): the kill rule.** `killedMarker` text, its copy and the three named test pins; `APPEND_ORCHESTRATE.md` text. Sign-off item 3 is signed (owner 2026-12-11, SL6).
 
 **Stage 4 (pi-config): the detector's data.** `LANES` beside `INTEGRATORS`; `releaseSettledAt` in `notice.ts`; `DECLARED_DERIVED`, `registerWaitSource`'s check and `registerDiskSource` in `waits.ts`; `derived-waits.ts` (`DISK_COLLECTORS`, `registerTableSource`, `diskDerivedWaits`), with `subagent-async` registering through it. Waits on nothing, and does not depend on stage 2: `inFlightWaits` returns the pre-scope `Wait[]` until stage 2 changes it. Lands before stage 5.
 
 **Stage 5 (agent-chat): the nudge module and the idle feeder.** `apps/chatd/integrator-nudge.ts` (timer, `#ops` failure line, once-only state `dev.pi.integrator_nudges`, resolve and `systemDm`; a feeder registers `{ id, run(now) }` returning `{ items: { repo, key, stamp, text }[], live: string[] }`); `apps/chatd/idle-lanes.ts` (the feeder, with `IDLE_LANE_AFTER_MS`, whose value waits on Q1); wiring in `daemon.ts` (a `Deps` test seam for the pass interval, the clock and the spend-pace directory, as `diskPassMs`); `docs/design/chat.md` § Integrator nudges and § Idle lanes; `tests/chatd/integrator-nudge.test.ts`, `tests/chatd/idle-lanes.test.ts`. Waits on stage 4 pushed and on Q1. Order against `WO-sweep-due`: if sweep-due lands first, its stage 5 carries the extraction of `integrator-nudge.ts` and this stage rebases onto it, adding only the idle feeder (and the `dev.pi.integrator_nudges` state it already uses); if this stage lands first, sweep-due's stage 5 adds its detector to this module and adds no timer, no state key and no send of its own. Whichever lands second re-runs the other's feeder rows against the shared module.
+
+**Stage 6 (pi-config): two follow-ups ruled 2026-12-11.** Added after stages 0-5 were planned; each is one function and its rows.
+- SL11: `readClaudeLimits` (`extensions/lib/spend-pace/lean.ts`) throws, naming the file and the error, when the file exists but does not parse or has no numeric `at`. The lean, `bin/spend-pace status` and agent-chat's sweep-due line print `unknown (<file>: <error>)`; a missing file stays no reading. The row in `tests/spend-pace-cli.test.ts` that pins the old reading splits into a missing-file row and an error row.
+- SL12: the start line and the `ended-<cls>` marker are keyed by the held run, not the episode, so a re-hold within `EPISODE_GAP_MS` posts its own "are held" and end lines. A new row holds, clears and re-holds within 15 s and asserts two pairs.
 
 **SL13 (owner 2026-12-10):** the disk wait source also adopts a child whose `ownerPid` is the seat's pi process id, as the seat's own source does (`decideRecoveryAdoption`), so a child started before a session switch counts. The KNOWN GAP row in `tests/checkpoint-waits.test.ts` flips to a row requiring it. Stage 5 first finds where chatd gets the seat's pid; a pid whose process is gone, or is not that seat's pi process, adopts nothing.
 
@@ -220,12 +224,12 @@ Stage 5 (`tests/chatd/integrator-nudge.test.ts` for the shared rows, `tests/chat
 
 1. **`IDLE_LANE_AFTER_MS`**: Q1.
 2. **Whole-lane stops** (signed by the owner 2026-12-09: "(A) Accept the proposed ruling (recommended).", `#owner-asks`, `$M4RSd6qCrN5ioA8bOM7p4T51K4hB8npeE-kd0Lgb5tU`; registry row SL5). Ruling: "a seat stops its whole lane only for a wait marked lane-wide; a wait on your answer can never be lane-wide". It narrows decision 003 ruling 1 ("`continue` unset continues only when no wait is pending"; owner 2026-11-02): after stage 2 only a lane wait stops it. `sessions/006` (2026-12-01) already rules that an owner question suspends only its item, but it does not rule on `continue`, and "Agree" (2026-12-09) approved the plan's shape, not this narrowing; so 003 is not touched until the owner answers. Plan-added parts that ride on the same answer: a running child and an unanswered `expectReply` stay lane-scoped; `restart` waits are lane only; `peer` and `other` waits may be either; a pre-order `owner` wait replays as an item wait labelled by its reason. If the owner declines, stage 2 does not land and the kickoff-wording fix ("start nothing that depends on it") has no scope to stand on.
-3. **`APPEND_ORCHESTRATE.md` § Subagents, spend-pace hold bullet.** Draft, replacing the first bullet:
+3. **`APPEND_ORCHESTRATE.md` § Subagents, spend-pace hold bullet** (signed by the owner 2026-12-11: "(A) Sign the drafted wording (recommended).", `#owner-asks`, `$h3BGf5fYxOA4ZADWvw3xl_aOUqTMmYMjU9L8AmcFnHk`; registry row SL6). Replaces the first bullet:
 
    > - Do not kill a held subagent, and do not re-dispatch it. A subagent is held only while `subagent_status` shows `Held by spend pace:`. One the harness killed (`[Killed via progress-timeout …]` after 429 retries, a timeout, a turn cap) ended: it is not held and not paused. Re-dispatch it when its work is still wanted; a dispatch made during a hold waits like any other request.
    > - Whether a hold is on comes from `spend-pace status` (`held now`), never from `last held … ago`. When it says no class is held, start the work. Do not record a hold as a wait: held requests wait in the gate, and a wait you record yourself is yours to clear.
 
-   Why: delta read a progress-timeout kill as held work and read a 12-hour-old "last held" as a live hold. Owner-ruled text; nothing lands until the owner signs the wording.
+   Why: delta read a progress-timeout kill as held work and read a 12-hour-old "last held" as a live hold. Owner-ruled text: land it verbatim.
 
 ## Owner questions
 
