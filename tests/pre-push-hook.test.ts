@@ -31,6 +31,12 @@ const REAL_AWK = execFileSync("sh", ["-c", "command -v awk"], {
 	encoding: "utf-8",
 	env: { ...process.env },
 }).trim();
+/** `awk -W traditional` must run and drop intervals, or the shim row cannot fail on mawk's regex. */
+const TRADITIONAL_AWK = spawnSync(
+	REAL_AWK,
+	["-W", "traditional", 'BEGIN { exit ("0123456789012345678901234567890123456789" ~ /^[0-9a-f]{40}$/) }'],
+	{ encoding: "utf-8" },
+).status === 0;
 const ZERO = "0".repeat(40);
 
 let repo = "";
@@ -883,7 +889,7 @@ describe("rule (B): a work-orders id no live ref holds", () => {
 		branchAt("rival909", rivalTip);
 		git("reset", "-q", "--hard", base);
 		const head = commitWo("WO-2026-909", "dup");
-		const r = runHookWithProgram("awk", failingOnArgument("awk", REAL_AWK, "^[0-9a-f]{40}$"), [
+		const r = runHookWithProgram("awk", failingOnArgument("awk", REAL_AWK, "length($1) == 40"), [
 			line("refs/heads/main", head, "refs/heads/main", base),
 		]);
 		expect(r.status).toBe(1);
@@ -1146,8 +1152,8 @@ describe("rule (B): a work-orders id no live ref holds", () => {
 	});
 
 	it("passes a record in a subdirectory of records/ that a rival added", () => {
-		// An exclusion spelled `work-orders/records/*.md` covers only direct children, so the
-		// nested record reads as an order on both sides and refuses this push.
+		// A bare `*` in a git pathspec spans `/`, so `*.md` excludes this nested record too. Only
+		// `:(glob,exclude)work-orders/records/*.md` misses it, and then it reads as an order.
 		const base = git("rev-parse", "HEAD");
 		git("checkout", "-q", "-b", "wo956rival", base);
 		commitPath("work-orders/records/sub/WO-2026-956.md", "rival");
@@ -1219,6 +1225,72 @@ describe("rule (B): a work-orders id no live ref holds", () => {
 		git("checkout", "-q", "main");
 		const head = commitRecord("WO-2026-961", "landing on a created ref");
 		const r = runHook([line("refs/heads/wo961new", head, "refs/heads/wo961new", ZERO)]);
+		expect(r).toMatchObject({ code: 0, stderr: "" });
+	});
+
+	it.skipIf(!TRADITIONAL_AWK)("refuses a rival's id under an awk with no interval expressions", () => {
+		// A `{40}` header classifier matches nothing in mawk -W traditional, or in Debian's mawk
+		// 1.3.3: every held path is read as a header, so every rival claim drops and the push
+		// is allowed. The shim puts this box's awk in that mode.
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "wo965rival", base);
+		commitWo("WO-2026-965", "rival");
+		git("checkout", "-q", "main");
+		const head = commitWo("WO-2026-965", "the push's own order");
+		const lines = [line("refs/heads/main", head, "refs/heads/main", base)];
+		const r = runHookWithProgram("awk", `#!/bin/bash\nexec ${REAL_AWK} -W traditional "$@"\n`, lines);
+		expect(r.status).toBe(1);
+		expect(r.stderr).toContain("WO-2026-965 is already held by wo965rival");
+	});
+
+	it("refuses an order under records-2026/ whose id a rival holds", () => {
+		// The exclusion is the directory `records/`. Excluding `records*` instead drops this
+		// path on the push side too, so the rival's claim goes unmatched.
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "wo966rival", base);
+		commitWo("WO-2026-966", "rival");
+		git("checkout", "-q", "main");
+		const head = commitPath("work-orders/records-2026/WO-2026-966.md", "the push's own order");
+		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
+		expect(r.code).toBe(1);
+		expect(r.stderr).toContain("WO-2026-966 is already held by wo966rival");
+	});
+
+	it("passes an order whose id a rival holds only as a bare filename", () => {
+		// A claim carries `-` or `.` after the id: `work-orders/WO-2026-967` alone is not the
+		// rival's `WO-2026-967-demo.md`. Matching the id alone refuses this push.
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "wo967rival", base);
+		commitPath("work-orders/WO-2026-967", "rival");
+		git("checkout", "-q", "main");
+		const head = commitWo("WO-2026-967", "the push's own order");
+		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
+		expect(r).toMatchObject({ code: 0, stderr: "" });
+	});
+
+	it("refuses a quoted push order path whose id a rival holds plainly", () => {
+		// git quotes non-ASCII in `--name-only`, so the tree/walk side reads
+		// `"work-orders/WO-2026-968-caf\\303\\251.md"` here. A `^work-orders/` guard on that
+		// side drops the push's id and lets the rival's claim through.
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "wo968rival", base);
+		commitWo("WO-2026-968", "rival");
+		git("checkout", "-q", "main");
+		const head = commitPath("work-orders/WO-2026-968-café.md", "the push's own order");
+		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
+		expect(r.code).toBe(1);
+		expect(r.stderr).toContain("WO-2026-968 is already held by wo968rival");
+	});
+
+	it("passes a rival's .txt record that the prefix exclusion covers", () => {
+		// A `*.md` exclusion would read this path as an order on both sides. A bare `*` spans `/`,
+		// so the nested-path row does not tell the two exclusions apart; this suffix does.
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "wo969rival", base);
+		commitPath("work-orders/records/WO-2026-969.txt", "rival");
+		git("checkout", "-q", "main");
+		const head = commitPath("work-orders/records/WO-2026-969.txt", "landing");
+		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
 		expect(r).toMatchObject({ code: 0, stderr: "" });
 	});
 });

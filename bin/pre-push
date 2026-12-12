@@ -180,14 +180,9 @@ fi
 # `#!/usr/bin/env bash` finds macOS's /bin/bash 3.2. The exclusions are `$base_not` and `$others`,
 # one string each, split on purpose, and empty when there is nothing to exclude.
 
-# The one path list every read below takes: the enforced set's paths, under work-orders/
-# outside work-orders/records/; a path still needs a full id to count. The records dir is
-# tfd's, written by `tfd: scripts/wo_record.py`; a record there reserves no id. One string,
-# not three: a read that dropped the exclusion would put records back into its answer while
-# the other reads stayed right. The walk's exclusion is defence-in-depth: the verdict
-# consumes `comm -12`, and the tree read already excludes records.
-# The exclusion is a directory prefix, not a `*.md` glob: a record in a subdirectory of
-# records/ must stay out too.
+# The one path list every read below takes: paths under work-orders/ outside records/, where a
+# path still needs a full id. A record reserves none (tfd: scripts/wo_record.py). The exclusion is
+# a prefix so it covers records of any name, not just `*.md`.
 wo_pathspec='work-orders/ :!work-orders/records/'
 
 others=
@@ -277,8 +272,9 @@ held_adds=$(git log --branches --remotes --tags --no-renames --diff-filter=A --n
 # bytes (`"work-orders/WO-2026-955-caf\303\251.md"`): a guard on `^work-orders/` would drop
 # that rival's claim and fail open, so the path lines are the ones without a sha first field.
 # A path holding one space has two fields, so `NF == 2` mistakes it for a header and loses it.
+# `%S` is never empty for --branches --remotes --tags: every listed commit has a ref, so a blank ref drops the pair instead of printing `$1` as a bare ref.
 held_pairs=$(printf '%s\n' "$held_adds" | awk '
-    $1 ~ /^[0-9a-f]{40}$/ { commit = $1; ref = $2; next }
+    length($1) == 40 && $1 ~ /^[0-9a-f]+$/ { commit = $1; ref = $2; next }
     NF { print commit "\t" ref "\t" $0 }') \
     || die "cannot pair the work-order paths with the live refs that add them."
 
