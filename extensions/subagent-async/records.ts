@@ -120,10 +120,12 @@ export interface ParentWorkOrder {
 	blob: string;
 }
 
-/** `git hash-object -- <relativePath>` run in `cwd`: the blob git stores for that file, with the
- *  checkout's clean filter and eol conversion applied. The path, not the bytes read, is what both
- *  sides of the dispatch-tree check hash, so an eol repo (`text eol=crlf`, `core.autocrlf`) gives
- *  one blob for one file in every checkout, and it is a blob the repository holds (pi-config#51). */
+/** `git hash-object -- <relativePath>` run in `cwd`: the blob git would store for that content,
+ *  clean filter and eol conversion applied — `HEAD:<order>` when the copy is clean, and no
+ *  commit's blob when it is dirty. The path is what both sides of the dispatch-tree check hash,
+ *  so each checkout applies its own clean filter and an eol repo (`text eol=crlf`,
+ *  `core.autocrlf`) compares its CRLF working copy against the tree's rather than against a blob
+ *  the repository holds nowhere (pi-config#51). */
 function hashObjectAt(
 	cwd: string,
 	relativePath: string,
@@ -229,7 +231,7 @@ export function dispatchTreeRefusal(
 	return (
 		`workOrderPath ${order.relativePath}: in ${where}, ${tree.problem}. ` +
 		`Spawn aborted — the tree must hold the order the parent read: commit it and cut from a base that contains it, ` +
-		`or omit baseRef and leave carryUncommitted on so the spawn carries the parent's copy.${leaked}`
+		`or omit baseRef and turn carryUncommitted on so the spawn carries the parent's copy.${leaked}`
 	);
 }
 

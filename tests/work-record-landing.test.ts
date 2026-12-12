@@ -277,25 +277,29 @@ function subagentTool(root: string) {
 	return { execute, sent, tools, ctx };
 }
 
-/** Wait for a child's whole close: its delivery, then the tree cleanup the close handler runs
- *  after it. A row that returns between the two leaves a cleanup warning on the next row's stub.
- *  Returns whether the tree (when it had one) went; a cleanup that no longer removes it is a
+/** Wait for a child's close: its delivery, then the removal of the tree the close handler takes
+ *  down after it. Returns whether both happened, so a delivery that stops arriving reds the row
+ *  here rather than on a neighbour's stub, and a cleanup that no longer removes the tree is a
  *  regression, not a slower row. Both waits are bounded, so a child whose close never comes
- *  leaves the row to fail on its own assertions instead of stalling the file. */
+ *  leaves the row to fail on its own assertions instead of stalling the file.
+ *  The cleanup warning is not waited for: `postDeliveryCleanup` emits it after the tree is gone
+ *  (worktree.ts), so a late one lands past this wait — afterEach clears the live session, which
+ *  drops it instead of letting it reach the next row. */
 async function settleChild(sid: string, sent: string[]): Promise<boolean> {
 	// This child's own delivery, not merely the first message: a delivery still in flight from
 	// another row's child would otherwise end the wait early.
 	const delivered = () => sent.some((m) => m.includes(sid));
 	const deadline = Date.now() + 30_000;
 	while (!delivered() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 25));
+	const gotDelivery = delivered();
 	const metaFile = metaPath(sid);
 	const tree = fs.existsSync(metaFile)
 		? JSON.parse(fs.readFileSync(metaFile, "utf-8")).worktreePath
 		: undefined;
-	if (typeof tree !== "string" || !tree) return true;
+	if (typeof tree !== "string" || !tree) return gotDelivery;
 	const cleanDeadline = Date.now() + 20_000;
 	while (fs.existsSync(tree) && Date.now() < cleanDeadline) await new Promise((r) => setTimeout(r, 25));
-	return !fs.existsSync(tree);
+	return gotDelivery && !fs.existsSync(tree);
 }
 
 /** Spawn through the real tool and wait for the close handler's delivery. */
@@ -314,7 +318,7 @@ async function spawnAndClose(root: string, isolate: boolean, extra: Record<strin
 
 /** Spawn through the real tool and return its own text. A refused spawn starts no child, so
  *  there is no session and nothing to wait for. A regression that lets the spawn start leaves a
- *  live child, and its whole close — delivery and cleanup warning — is waited for here so the
+ *  live child; `settleChild` waits for its delivery and the removal of its tree here, so the
  *  neighbour never reds on this row's child. */
 async function spawnRefused(root: string, params: Record<string, unknown>) {
 	const { execute, sent } = subagentTool(root);
@@ -374,7 +378,7 @@ function committedRecord(root: string, branch: string): string {
 	return gitQuiet(root, ["show", `${branch}:${RECORD_FILE}`]);
 }
 
-describe("R4 — a baseRef that does not hold the order is refused (pi-config#51)", () => {
+describe("pi-config#51 — the dispatch tree holds the order the parent read", () => {
 	it("refuses a baseRef that predates the order, naming it, the tree and the base", async () => {
 		// Owner ruling 2026-12-12 (pi-config#51): the child reads the order from the tree it runs
 		// in, so a tree cut from a ref that never held it must not run. The pinned row asserted the
@@ -428,6 +432,31 @@ describe("R4 — a baseRef that does not hold the order is refused (pi-config#51
 		const { text, sent } = await spawnRefused(root, { isolate: true, baseRef });
 
 		expect(text).toContain(`its copy is blob ${baseBlob}, not the parent's ${parentBlob}`);
+		expect(text).toContain("Spawn aborted");
+		expect(text).not.toContain("session: subagent-");
+		expect(sent).toBe("");
+		expectNothingLeftBehind(root, text, before);
+	}, 120_000);
+
+	it("refuses a baseRef whose copy of the order is not a file", async () => {
+		// A directory at the order path is the shape a stray mkdir leaves: the path exists, so a
+		// check by existence would pass, but the child can read no order out of it.
+		const root = makeRepo();
+		fs.rmSync(path.join(root, WO_FILE));
+		fs.mkdirSync(path.join(root, WO_FILE));
+		fs.writeFileSync(path.join(root, WO_FILE, "x"), "not the order\n");
+		git(root, ["add", "-A"]);
+		git(root, ["commit", "-q", "-m", "a directory at the order path"]);
+		const baseRef = git(root, ["rev-parse", "HEAD"]);
+		fs.rmSync(path.join(root, WO_FILE), { recursive: true, force: true });
+		fs.writeFileSync(path.join(root, WO_FILE), `# ${WO_ID} — demo\n\nbody\n`);
+		git(root, ["add", "-A"]);
+		git(root, ["commit", "-q", "-m", "the order as the parent reads it"]);
+		const before = treesUnderRoot();
+
+		const { text, sent } = await spawnRefused(root, { isolate: true, baseRef });
+
+		expect(text).toContain(`the tree's ${WO_FILE} is not a file`);
 		expect(text).toContain("Spawn aborted");
 		expect(text).not.toContain("session: subagent-");
 		expect(sent).toBe("");
@@ -588,17 +617,20 @@ describe("R4 — a baseRef that does not hold the order is refused (pi-config#51
 
 describe("the refusal text (decisions/subagents/058)", () => {
 	it("says to unlock a tree whose removal failed before removing it by hand", () => {
-		// The tree stage is the one no spawn path can drive into (git refuses the branch delete,
-		// not the remove), so its sentence is pinned on the composer: a failed remove re-locks the
-		// tree (worktree.ts), and a reader told to remove it without unlocking would be stuck.
+		// No fixture path drives this stage into a removal that fails (git refuses the branch
+		// delete, not the remove), so its sentence is pinned on the composer (worktree.ts:510
+		// returns it on an I/O failure): a failed remove re-locks the tree, and a reader told to
+		// remove it without unlocking would be stuck.
 		const text = dispatchTreeRefusal(
 			{ relativePath: WO_FILE, absolutePath: `/wt/${WO_FILE}`, text: "", blob: "a".repeat(40) },
 			{ path: "/wt/repo", base: "b".repeat(40), problem: `the tree holds no ${WO_FILE}` },
 			{ stage: "remove", detail: "git worktree remove failed: exit 1", worktreePath: "/wt/repo-x", branch: "pi-subagent-x" },
 		);
+		expect(text).toContain("(remove: git worktree remove failed: exit 1)");
 		expect(text).toContain("unlock it with `git worktree unlock /wt/repo-x`");
 		expect(text).toContain("then remove it and branch `pi-subagent-x` by hand");
 		expect(text).toContain("cut from a base that contains it");
+		expect(text).toContain("turn carryUncommitted on");
 	});
 });
 
