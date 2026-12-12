@@ -9,9 +9,10 @@
 #     "Everything up-to-date" and reports success, so a landing made from a detached HEAD
 #     strands its commits with no line to judge. That was WO-2026-102's first push; refusing
 #     when HEAD is detached off the mainline is the owner's ruling (2026-11-19, Q-103-a).
-# (B) A push may not add a work-orders/ id that a live ref of an unrelated line already holds
-#     (rules/work-order-numbering.md). The two git facts this file applies: a pushed tip's tree
-#     gains the path over where that ref was, and a commit this push alone carries adds it.
+# (B) A push may not add a path under work-orders/ outside work-orders/records/ that carries a
+#     full id and whose id a live ref of an unrelated line already holds
+#     (rules/work-order-numbering.md). That is the enforced set; a landing record under
+#     work-orders/records/ reserves nothing, so all three reads this rule makes take that set.
 # (C) A push that moves the mainline must keep its previous tip on the pushed tip's first-parent
 #     line: a direct commit on it, or a merge made from it. Git takes a merge of the old tip into
 #     local work as a fast-forward, so only this rule refuses it. The same rule covers the other
@@ -28,11 +29,15 @@
 # tracks the worktree; measure across commits by copying the file out first. `bin/setup` installs it.
 #
 # Narrow on purpose: a push carrying no mainline ref passes the landing rules silently (a side
-# branch, a keep ref, a restore), and rule (B) reads only work-orders/ paths the push adds.
+# branch, a keep ref, a restore), and rule (B) reads only enforced-set paths the push adds.
 # `git push --no-verify` bypasses the hook, as git intends. What no clone can see: a claim in
 # another session's detached HEAD or in a ref nobody has fetched.
 set -u
 
+# The gate reads SHA-1 object names. In a SHA-256 repo a push that adds an order path reaches
+# the pairing guard with 64-hex ids that match no header, which refuses it. An earlier stage can
+# answer first: a created mainline ref has 64 zeros for `old`, so rule (C) has no previous tip
+# to judge.
 zero=0000000000000000000000000000000000000000
 
 # Every git call here fails hard. A gate that treats an unreadable ref as "nothing to refuse"
@@ -178,6 +183,11 @@ fi
 # No arrays here: an empty `[@]` expansion aborts under `set -u` before bash 4.4, and this file's
 # `#!/usr/bin/env bash` finds macOS's /bin/bash 3.2. The exclusions are `$base_not` and `$others`,
 # one string each, split on purpose, and empty when there is nothing to exclude.
+
+# One pathspec for the enforced set summarised in rule (B) above. The exclusion is a prefix so it
+# covers records of any name, not just `*.md`.
+wo_pathspec='work-orders/ :!work-orders/records/'
+
 others=
 others_read=0
 empty_tree=
@@ -194,13 +204,13 @@ added_ids=$(
             base_not=   # the ref was nowhere, so there is no old tip to exclude
         fi
         tree_adds=$(git diff --no-renames --name-only --diff-filter=A "$base" "$local_sha" \
-            -- work-orders/) || die "cannot diff $local_ref ($base) against $local_sha."
-        # Cheap first: a push gaining no WO- path never lists refs or walks commits.
+            -- $wo_pathspec) || die "cannot diff $local_ref ($base) against $local_sha."
+        # Cheap first: a push gaining no order path never lists refs or walks commits.
         case "$tree_adds" in *WO-*) : ;; *) continue ;; esac
         if [ "$others_read" = 0 ]; then
             # The commits live refs hold that this push does not carry: a commit another ref holds is
             # not one this push introduces, so the walk below answers nothing for it. Read once, and
-            # only when a pushed tip's tree shows a work-orders/ path, so an ordinary push pays
+            # only when a pushed tip's tree shows an order path, so an ordinary push pays
             # nothing.
             #
             # One stage per read, each status checked, never one pipeline: a stage inside a pipeline
@@ -221,7 +231,7 @@ added_ids=$(
         not_args="--not $base_not $others"
         [ -n "$base_not$others" ] || not_args=
         walk_adds=$(git log -c --no-renames --format= --name-only --diff-filter=A "$local_sha" \
-            $not_args -- work-orders/) || die "cannot read the commits of $local_ref."
+            $not_args -- $wo_pathspec) || die "cannot read the commits of $local_ref."
         # Paths both measures name, over sorted input, so a path either side omits is out. Every
         # stage the decision reads is checked: a filter that fails prints nothing, and an empty list
         # is the same answer as "no path", so a broken `sort` or `comm` aborts here. `printf | sort`
@@ -250,7 +260,7 @@ case $? in
 esac
 ids=$(printf '%s\n' "$id_hits" | sort -u) || die "cannot sort the work-order ids this push adds."
 
-# Every work-orders/ path a live ref ever added, with the commit and the ref that added it, in
+# Every enforced-set path a live ref ever added, with the commit and the ref that added it, in
 # one process: `--source` names the ref, `--all` covers heads, remotes and tags. This replaces a
 # per-ref `ls-tree` walk that cost 42 s in a 607-ref repo (tfd) and 12 s even after deduping by
 # tree — a gate nobody can afford to leave on.
@@ -258,12 +268,33 @@ ids=$(printf '%s\n' "$id_hits" | sort -u) || die "cannot sort the work-order ids
 # a tooling worktree leaves behind (tfd's validator materialises one per push), and a scratch
 # checkout is not a line anyone claims an id on.
 held_adds=$(git log --branches --remotes --tags --no-renames --diff-filter=A --name-only \
-    --format='%H %S' -- work-orders/) || die "cannot read the work-orders history of the live refs."
+    --format='%H %S' -- $wo_pathspec) || die "cannot read the work-orders history of the live refs."
 # A filter that fails prints nothing, and an empty table skips every path: an id a rival holds
 # would be allowed silently. The status is `awk`'s, the last stage of the pipeline.
+# A header is `%H %S`, so its first field is the commit sha. Git quotes a path with non-ASCII
+# bytes (`"work-orders/WO-2026-955-caf\303\251.md"`): a guard on `^work-orders/` would drop
+# that rival's claim and fail open, so the path lines are the ones without a sha first field.
+# A path holding one space has two fields, so `NF == 2` mistakes it for a header and loses it.
+# `%S` is never empty for --branches --remotes --tags: every listed commit has a ref. If it ever
+# is, the guard below refuses instead of dropping the pair.
+# `printf` sends one blank line for an empty table, so the END guard counts records with fields.
 held_pairs=$(printf '%s\n' "$held_adds" | awk '
-    NF == 2 { commit = $1; ref = ($2 == "" ? $1 : $2); next }
-    /^work-orders\// { print commit "\t" ref "\t" $0 }') \
+    length($1) == 40 && $1 ~ /^[0-9a-f]+$/ {
+        if (NF < 2) {
+            print "pre-push: a held header carries no ref: " $0 > "/dev/stderr"
+            failed = 1
+            exit 2
+        }
+        headers++
+        commit = $1; ref = $2; next
+    }
+    NF { rows++; print commit "\t" ref "\t" $0 }
+    END {
+        if (!failed && rows > 0 && headers == 0) {
+            print "pre-push: no held header paired; the object names are not SHA-1?" > "/dev/stderr"
+            exit 3
+        }
+    }') \
     || die "cannot pair the work-order paths with the live refs that add them."
 
 # A commit this push descends from is lineage, not a rival: a merge landing its branch's ids, or

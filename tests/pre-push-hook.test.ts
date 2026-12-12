@@ -31,7 +31,29 @@ const REAL_AWK = execFileSync("sh", ["-c", "command -v awk"], {
 	encoding: "utf-8",
 	env: { ...process.env },
 }).trim();
+/** `awk -W traditional` must run and drop intervals, or the shim row cannot fail on mawk's regex. */
+const TRADITIONAL_AWK = spawnSync(
+	REAL_AWK,
+	["-W", "traditional", 'BEGIN { exit ("0123456789012345678901234567890123456789" ~ /^[0-9a-f]{40}$/) }'],
+	{ encoding: "utf-8", env: { ...process.env } },
+).status === 0;
 const ZERO = "0".repeat(40);
+/** SHA-256 objects are not this gate's format; the row that needs them skips where unsupported. */
+const SHA256_GIT = (() => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pre-push-sha256-probe-"));
+	try {
+		execFileSync("git", ["init", "-q", "--object-format=sha256"], {
+			cwd: dir,
+			encoding: "utf-8",
+			env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" },
+		});
+		return true;
+	} catch {
+		return false;
+	} finally {
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+})();
 
 let repo = "";
 
@@ -47,12 +69,33 @@ function git(...args: string[]): string {
 	return gitIn(repo, ...args);
 }
 
+/** Commits work-orders paths together, for claim shapes other than a plain order or record. */
+function commitPathsIn(dir: string, relPaths: string[], note = ""): string {
+	for (const relPath of relPaths) {
+		const full = path.join(dir, relPath);
+		fs.mkdirSync(path.dirname(full), { recursive: true });
+		fs.writeFileSync(full, `# ${note || relPath}\n`);
+	}
+	gitIn(dir, "add", "-A");
+	gitIn(dir, "commit", "-q", "-m", `add ${relPaths.join(", ")} ${note}`);
+	return gitIn(dir, "rev-parse", "HEAD");
+}
+
+function commitPaths(relPaths: string[], note = ""): string {
+	return commitPathsIn(repo, relPaths, note);
+}
+
+function commitPath(relPath: string, note = ""): string {
+	return commitPaths([relPath], note);
+}
+
 function commitWo(id: string, note = ""): string {
-	fs.mkdirSync(path.join(repo, "work-orders"), { recursive: true });
-	fs.writeFileSync(path.join(repo, "work-orders", `${id}-demo.md`), `# demo ${note}\n`);
-	git("add", "-A");
-	git("commit", "-q", "-m", `add ${id} ${note}`);
-	return git("rev-parse", "HEAD");
+	return commitPath(`work-orders/${id}-demo.md`, note);
+}
+
+/** A landing record, `work-orders/records/<id>.md`: a record of an order, not a claim on an id. */
+function commitRecord(id: string, note = ""): string {
+	return commitPath(`work-orders/records/${id}.md`, note);
 }
 
 function runHook(lines: string[], cwd = repo): { code: number; stderr: string; stdout: string } {
@@ -116,13 +159,25 @@ function branchAt(name: string, from: string) {
 	git("branch", "-f", name, from);
 }
 
+/** An independent repo with one commit and its own mainline config. */
+function freshRepo(objectFormat?: string): string {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pre-push-fresh-"));
+	try {
+		const format = objectFormat ? [`--object-format=${objectFormat}`] : [];
+		gitIn(dir, "init", "-q", "-b", "main", ...format);
+		gitIn(dir, "config", "pi.mainline", "main");
+		fs.writeFileSync(path.join(dir, "README.md"), "x\n");
+		gitIn(dir, "add", "-A");
+		gitIn(dir, "commit", "-q", "-m", "init");
+		return dir;
+	} catch (e) {
+		fs.rmSync(dir, { recursive: true, force: true });
+		throw e;
+	}
+}
+
 beforeAll(() => {
-	repo = fs.mkdtempSync(path.join(os.tmpdir(), "pre-push-"));
-	git("init", "-q", "-b", "main");
-	git("config", "pi.mainline", "main");
-	fs.writeFileSync(path.join(repo, "README.md"), "x\n");
-	git("add", "-A");
-	git("commit", "-q", "-m", "init");
+	repo = freshRepo();
 });
 
 afterAll(() => {
@@ -867,7 +922,7 @@ describe("rule (B): a work-orders id no live ref holds", () => {
 		branchAt("rival909", rivalTip);
 		git("reset", "-q", "--hard", base);
 		const head = commitWo("WO-2026-909", "dup");
-		const r = runHookWithProgram("awk", failingOnArgument("awk", REAL_AWK, "NF == 2"), [
+		const r = runHookWithProgram("awk", failingOnArgument("awk", REAL_AWK, "length($1) == 40"), [
 			line("refs/heads/main", head, "refs/heads/main", base),
 		]);
 		expect(r.status).toBe(1);
@@ -1073,6 +1128,294 @@ describe("rule (B): a work-orders id no live ref holds", () => {
 		const r = runHook([line("refs/heads/lane870", tip, "refs/heads/lane870", oldTip)]);
 		git("checkout", "-q", "main");
 		expect(r).toMatchObject({ code: 0, stderr: "" });
+	});
+
+	it("passes a push that adds only a landing record a live ref also added", () => {
+		// pi-config#53: `work-orders/records/<id>.md` is a record of a landing, not a claim on the
+		// id. The order file is on the mainline and the rival ref added the same record path, so a
+		// record read as a claim refuses this push and names a ref that reserved nothing.
+		commitWo("WO-2026-952", "the order, on the mainline");
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "wo952rival");
+		commitRecord("WO-2026-952", "rival");
+		git("checkout", "-q", "main");
+		const head = commitRecord("WO-2026-952", "landing");
+		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
+		expect(r).toMatchObject({ code: 0, stderr: "" });
+	});
+
+	it("passes a push that adds only a landing record whose id an order file holds", () => {
+		// The missing half of pi-config#53: the rival holds the id as an order, not a record, so
+		// the held table names it. Only this push's path is a record: dropping the tree and walk
+		// exclusions lets that path become an id and refuses the push with the rival's ref.
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "wo954rival", base);
+		commitWo("WO-2026-954", "rival");
+		git("checkout", "-q", "main");
+		const head = commitRecord("WO-2026-954", "landing");
+		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
+		expect(r).toMatchObject({ code: 0, stderr: "" });
+	});
+
+	it("passes an order file whose id a live ref holds only as a landing record", () => {
+		// The other half of pi-config#53: a record reserves nothing, so it may not refuse an order
+		// file either. This is the row that makes the rule "records never claim", not merely
+		// "record paths are not matched": the push's own add is an order path, and the only rival
+		// path carrying the id is a record.
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "wo953rival");
+		commitRecord("WO-2026-953", "rival");
+		git("checkout", "-q", "main");
+		const head = commitWo("WO-2026-953", "the push's own order");
+		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
+		expect(r).toMatchObject({ code: 0, stderr: "" });
+	});
+
+	it("refuses a rival's non-ASCII order path, which git quotes in --name-only", () => {
+		// A `^work-orders/` guard on the held path misses the quoted
+		// `"work-orders/WO-2026-955-caf\\303\\251.md"` line, so the rival reserves nothing.
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "wo955rival", base);
+		commitPath("work-orders/WO-2026-955-café.md", "rival");
+		git("checkout", "-q", "main");
+		const head = commitWo("WO-2026-955", "the push's own order");
+		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
+		expect(r.code).toBe(1);
+		expect(r.stderr).toContain("WO-2026-955 is already held by wo955rival");
+	});
+
+	it("passes a record in a subdirectory of records/ that a rival added", () => {
+		// A bare `*` in a git pathspec spans `/`, so `*.md` excludes this nested record too. Only
+		// `:(glob,exclude)work-orders/records/*.md` misses it, and then it reads as an order.
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "wo956rival", base);
+		commitPath("work-orders/records/sub/WO-2026-956.md", "rival");
+		git("checkout", "-q", "main");
+		const head = commitPath("work-orders/records/sub/WO-2026-956.md", "landing");
+		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
+		expect(r).toMatchObject({ code: 0, stderr: "" });
+	});
+
+	it("refuses a rival's order path holding one space", () => {
+		// `NF == 2` reads the held path `work-orders/WO-2026-957-demo a.md` as a `%H %S`
+		// header, so the path is lost and the rival reserves nothing.
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "wo957rival", base);
+		commitPath("work-orders/WO-2026-957-demo a.md", "rival");
+		git("checkout", "-q", "main");
+		const head = commitWo("WO-2026-957", "the push's own order");
+		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
+		expect(r.code).toBe(1);
+		expect(r.stderr).toContain("WO-2026-957 is already held by wo957rival");
+	});
+
+	it("refuses a mixed push whose held order id is in the same push as a record", () => {
+		// The record allowance is per path, not per push: an early exit on seeing a record
+		// would let the order file in this push through.
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "wo958rival", base);
+		commitWo("WO-2026-958", "rival");
+		git("checkout", "-q", "main");
+		const head = commitPaths(
+			["work-orders/records/WO-2026-958.md", "work-orders/WO-2026-958-landing.md"],
+			"mixed push",
+		);
+		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
+		expect(r.code).toBe(1);
+		expect(r.stderr).toContain("WO-2026-958 is already held by wo958rival");
+	});
+
+	it("refuses a nested order path this push adds whose id a rival holds", () => {
+		// A match on the basename alone would miss work-orders/archive/WO-2026-959.md.
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "wo959rival", base);
+		commitWo("WO-2026-959", "rival");
+		git("checkout", "-q", "main");
+		const head = commitPath("work-orders/archive/WO-2026-959.md", "the push's own order");
+		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
+		expect(r.code).toBe(1);
+		expect(r.stderr).toContain("WO-2026-959 is already held by wo959rival");
+	});
+
+	it("refuses an order file whose id a rival holds only in a nested path", () => {
+		// The held table must read the rival's whole path, not only its basename.
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "wo960rival", base);
+		commitPath("work-orders/archive/WO-2026-960.md", "rival");
+		git("checkout", "-q", "main");
+		const head = commitWo("WO-2026-960", "the push's own order");
+		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
+		expect(r.code).toBe(1);
+		expect(r.stderr).toContain("WO-2026-960 is already held by wo960rival");
+	});
+
+	it("passes a created ref adding only a record whose id a rival's order holds", () => {
+		// Against the empty tree, every file in the tip is an add: the record exclusion has
+		// to hold there too, or this push claims the rival's id.
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "wo961rival", base);
+		commitWo("WO-2026-961", "rival");
+		git("checkout", "-q", "main");
+		const head = commitRecord("WO-2026-961", "landing on a created ref");
+		const r = runHook([line("refs/heads/wo961new", head, "refs/heads/wo961new", ZERO)]);
+		expect(r).toMatchObject({ code: 0, stderr: "" });
+	});
+
+	it.skipIf(!TRADITIONAL_AWK)("refuses a rival's id under an awk with no interval expressions", () => {
+		// A `{40}` header classifier matches nothing in mawk -W traditional, or in Debian's mawk
+		// 1.3.3: every held path is read as a header, so every rival claim drops and the push
+		// is allowed. The shim puts this box's awk in that mode.
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "wo965rival", base);
+		commitWo("WO-2026-965", "rival");
+		git("checkout", "-q", "main");
+		const head = commitWo("WO-2026-965", "the push's own order");
+		const lines = [line("refs/heads/main", head, "refs/heads/main", base)];
+		const r = runHookWithProgram("awk", `#!/bin/bash\nexec ${REAL_AWK} -W traditional "$@"\n`, lines);
+		expect(r.status).toBe(1);
+		expect(r.stderr).toContain("WO-2026-965 is already held by wo965rival");
+	});
+
+	it("refuses an order under records-2026/ whose id a rival holds", () => {
+		// The exclusion is the directory `records/`. Excluding `records*` instead drops this
+		// path on the push side too, so the rival's claim goes unmatched.
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "wo966rival", base);
+		commitWo("WO-2026-966", "rival");
+		git("checkout", "-q", "main");
+		const head = commitPath("work-orders/records-2026/WO-2026-966.md", "the push's own order");
+		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
+		expect(r.code).toBe(1);
+		expect(r.stderr).toContain("WO-2026-966 is already held by wo966rival");
+	});
+
+	it("passes an order whose id a rival holds only as a bare filename", () => {
+		// A claim carries `-` or `.` after the id: `work-orders/WO-2026-967` alone is not the
+		// rival's `WO-2026-967-demo.md`. Matching the id alone refuses this push.
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "wo967rival", base);
+		commitPath("work-orders/WO-2026-967", "rival");
+		git("checkout", "-q", "main");
+		const head = commitWo("WO-2026-967", "the push's own order");
+		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
+		expect(r).toMatchObject({ code: 0, stderr: "" });
+	});
+
+	it("refuses a quoted push order path whose id a rival holds plainly", () => {
+		// git quotes non-ASCII in `--name-only`, so the tree/walk side reads
+		// `"work-orders/WO-2026-968-caf\\303\\251.md"` here. A `^work-orders/` guard on that
+		// side drops the push's id and lets the rival's claim through.
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "wo968rival", base);
+		commitWo("WO-2026-968", "rival");
+		git("checkout", "-q", "main");
+		const head = commitPath("work-orders/WO-2026-968-café.md", "the push's own order");
+		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
+		expect(r.code).toBe(1);
+		expect(r.stderr).toContain("WO-2026-968 is already held by wo968rival");
+	});
+
+	it("passes a rival's .txt record that the prefix exclusion covers", () => {
+		// A `*.md` exclusion would read this path as an order on both sides. A bare `*` spans `/`,
+		// so the nested-path row does not tell the two exclusions apart; this suffix does.
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "wo969rival", base);
+		commitPath("work-orders/records/WO-2026-969.txt", "rival");
+		git("checkout", "-q", "main");
+		const head = commitPath("work-orders/records/WO-2026-969.txt", "landing");
+		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
+		expect(r).toMatchObject({ code: 0, stderr: "" });
+	});
+
+	it("refuses a held header with no ref instead of dropping its path and allowing the push", () => {
+		// An empty `%S` leaves a 40-hex line with no ref. The old pairing printed `sha\t\tpath`,
+		// and the reader's `IFS=$'\t' read` collapsed the tabs and dropped the path: the rival's
+		// claim went unmatched and the push was allowed. The shim fakes only the held log.
+		const base = git("rev-parse", "HEAD");
+		const head = commitWo("WO-2026-970", "the push's own order");
+		const sha = "a".repeat(40);
+		const heldLog = `#!/bin/bash
+for a in "$@"; do
+  case "$a" in
+    --branches)
+      printf '%s\\n%s\\n' '${sha}' 'work-orders/WO-2026-970-x.md'
+      exit 0 ;;
+  esac
+done
+exec ${REAL_GIT} "$@"
+`;
+		const r = runHookWithProgram("git", heldLog, [
+			line("refs/heads/main", head, "refs/heads/main", base),
+		]);
+		expect(r.status).toBe(1);
+		expect(r.stderr).toContain(`pre-push: a held header carries no ref: ${sha}`);
+		expect(r.stderr).toContain(
+			"pre-push: cannot pair the work-order paths with the live refs that add them.",
+		);
+		expect(r.stderr).toContain("Push aborted; nothing was checked.");
+		expect(r.stderr).not.toContain("NOT LANDED");
+	});
+
+	it("keeps the header's refusal when a held path precedes a bare 40-hex header", () => {
+		// A real log puts its `%H %S` header first; a shim can put the path first and then a bare
+		// sha, so `rows` is set when the header fails. Without `failed`, END's exit 3 overrides
+		// the header's exit 2 and prints the wrong diagnosis for this shape.
+		const base = git("rev-parse", "HEAD");
+		const head = commitWo("WO-2026-973", "the push's own order");
+		const sha = "b".repeat(40);
+		const heldLog = `#!/bin/bash
+for a in "$@"; do
+  case "$a" in
+    --branches)
+      printf '%s\\n%s\\n' 'work-orders/WO-2026-973-x.md' '${sha}'
+      exit 0 ;;
+  esac
+done
+exec ${REAL_GIT} "$@"
+`;
+		const r = runHookWithProgram("git", heldLog, [
+			line("refs/heads/main", head, "refs/heads/main", base),
+		]);
+		expect(r.status).toBe(1);
+		expect(r.stderr).toContain(`pre-push: a held header carries no ref: ${sha}`);
+		expect(r.stderr).not.toContain("no held header paired");
+	});
+
+	it.skipIf(!SHA256_GIT)("refuses a SHA-256 repo where no 40-hex header can pair", () => {
+		// Every held line is a 64-hex sha that the classifier reads as a path, so no rival claim
+		// pairs with a ref. Before the END guard the reader dropped those paths and allowed the push.
+		const dir = freshRepo("sha256");
+		try {
+			const base = gitIn(dir, "rev-parse", "HEAD");
+			gitIn(dir, "checkout", "-q", "-b", "rival971", base);
+			commitPathsIn(dir, ["work-orders/WO-2026-971-rival.md"], "rival");
+			gitIn(dir, "checkout", "-q", "main");
+			const head = commitPathsIn(dir, ["work-orders/WO-2026-971-demo.md"], "the push's own order");
+			const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)], dir);
+			expect(r.code).toBe(1);
+			expect(r.stderr).toContain(
+				"pre-push: no held header paired; the object names are not SHA-1?",
+			);
+			expect(r.stderr).toContain("Push aborted; nothing was checked.");
+			expect(r.stderr).not.toContain("NOT LANDED");
+		} finally {
+			fs.rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	it("allows an order push in a repo with no held adds", () => {
+		// `printf '%s\n' "$held_adds"` sends one blank line for an empty table. An END guard on
+		// `NR` alone would refuse a push whose only order is on a detached commit no ref holds.
+		const dir = freshRepo();
+		try {
+			const base = gitIn(dir, "rev-parse", "HEAD");
+			gitIn(dir, "checkout", "-q", "--detach", base);
+			const head = commitPathsIn(dir, ["work-orders/WO-2026-972-demo.md"], "the push's own order");
+			const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)], dir);
+			expect(r).toMatchObject({ code: 0, stderr: "" });
+		} finally {
+			fs.rmSync(dir, { recursive: true, force: true });
+		}
 	});
 });
 
