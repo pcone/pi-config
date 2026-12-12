@@ -103,12 +103,12 @@ function failingSort(pattern: string): string {
  * A shim for `name` that exits 2 when one of its arguments contains `marker`, and runs the real
  * program otherwise: a stage that fails only on its own invocation.
  *
- * The case pattern is single-quoted: `marker` may carry a `$`, as `awk`'s `{print $1}` does, and
- * inside double quotes the shim's own `$1` is what bash would expand there.
+ * `marker` is a literal, quoted into the pattern as written, so it carries no `'`. The pattern is
+ * single-quoted because a marker may carry a `$`, as `awk`'s `{print $1}` does: inside double
+ * quotes the shim's own `$1` is what bash would expand there.
  */
 function failingOnArgument(name: string, real: string, marker: string): string {
-	const quoted = marker.replaceAll("'", `'\\''`);
-	return `#!/bin/bash\nfor a in "$@"; do\n  case "$a" in *'${quoted}'*) exit 2 ;; esac\ndone\nexec ${real} "$@"\n`;
+	return `#!/bin/bash\nfor a in "$@"; do\n  case "$a" in *'${marker}'*) exit 2 ;; esac\ndone\nexec ${real} "$@"\n`;
 }
 
 /** A branch at `from` carrying nothing new, for rows that need a second ref holding the same id. */
@@ -742,7 +742,7 @@ describe("rule (B): a work-orders id no live ref holds", () => {
 		expect(r.stderr).not.toContain("NOT LANDED");
 	});
 
-	it("fails hard when the empty tree of a created ref cannot be read", () => {
+	it("names the empty tree's read when it fails, where `cannot diff` would speak for it", () => {
 		// A created ref's old tip is the empty tree, read once per push. Unchecked, `$base` stays
 		// unset and the tree diff below dies for its own reason; the message is what names the stage.
 		const head = commitWo("WO-2026-916", "fresh");
@@ -935,32 +935,26 @@ describe("rule (B): a work-orders id no live ref holds", () => {
 
 	it("fails hard when the walk of the commits this push carries fails", () => {
 		// The walk is the only `git log -c` here, so a shim failing on `-c` hits its own invocation
-		// and nothing else. The old-tip row's shape, whose walk names the order the tree measure
-		// names: unchecked, the walk prints nothing, the comparison finds no path, and a push that
-		// must be refused is allowed.
+		// and nothing else. The pushed commit is the only one the walk holds and it adds the order
+		// file, so the walk is what names the id: unchecked, it prints nothing, the comparison finds
+		// no path, and a push the rival's claim must refuse is allowed.
 		const base = git("rev-parse", "HEAD");
-		git("checkout", "-q", "-b", "rival912", base);
-		commitWo("WO-2026-912", "rival");
-		git("checkout", "-q", "main");
-		commitWo("WO-2026-912", "landed on the mainline");
-		git("checkout", "-q", "-b", "lane912", base);
-		commitWo("WO-2026-912", "the old tip's reservation");
-		git("rm", "-q", "work-orders/WO-2026-912-demo.md");
-		git("commit", "-q", "-m", "drop the reservation");
-		const oldTip = git("rev-parse", "HEAD");
-		git("merge", "-q", "--no-ff", "--no-commit", "main");
-		fs.appendFileSync(path.join(repo, "work-orders", "WO-2026-912-demo.md"), "edited\n");
-		git("add", "-A");
-		git("commit", "-q", "-m", "lane912 takes the mainline, re-editing the inherited order file");
-		const tip = git("rev-parse", "HEAD");
+		const rivalTip = commitWo("WO-2026-912", "rival");
+		branchAt("rival912", rivalTip);
+		git("reset", "-q", "--hard", base);
+		const head = commitWo("WO-2026-912", "dup");
 		const r = runHookWithProgram("git", failingOnArgument("git", REAL_GIT, "-c"), [
-			line("refs/heads/lane912", tip, "refs/heads/lane912", oldTip),
+			line("refs/heads/lane912", head, "refs/heads/lane912", base),
 		]);
-		git("checkout", "-q", "main");
 		expect(r.status).toBe(1);
 		expect(r.stderr).toContain("pre-push: cannot read the commits of refs/heads/lane912.");
 		expect(r.stderr).toContain("Push aborted; nothing was checked.");
 		expect(r.stderr).not.toContain("NOT LANDED");
+		// Positive control: the same push without the shim is refused, so the abort above stands in
+		// for a refusal and not for an allow.
+		const unshimmed = runHook([line("refs/heads/lane912", head, "refs/heads/lane912", base)]);
+		expect(unshimmed.code).toBe(1);
+		expect(unshimmed.stderr).toContain("WO-2026-912 is already held by rival912");
 	});
 
 	it("fails hard when a sort feeding the id list fails", () => {
