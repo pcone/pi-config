@@ -14,7 +14,7 @@
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { getFinalOutput } from "./worktree.ts";
+import { getFinalOutput, type RemovalStage } from "./worktree.ts";
 import { readMetaJson, readPersistedSpawns } from "./index.ts";
 
 // ── Work-order records (decisions/work-order-records/001) ───────────────────
@@ -104,28 +104,159 @@ export function readSessionExchange(sessionFile: string): { task: string; output
 	return { task, output: getFinalOutput(messages) };
 }
 
+/** The work order as the parent checkout read it: the bytes, the blob git stores for it, and the
+ *  two paths that name it. A spawn reads the order once and hands this on, so neither the
+ *  dispatch-tree check nor the record's `--wo_blob` re-resolves it against another tree
+ *  (pi-config#51). */
+export interface ParentWorkOrder {
+	/** As the caller passed it; the record's `--work_order`. */
+	relativePath: string;
+	/** The parent checkout's copy: the file the bytes are read from and the blob is hashed at. */
+	absolutePath: string;
+	/** Those bytes, for the review-policy parse. */
+	text: string;
+	/** `git hash-object -- <relativePath>` in the parent checkout: the blob git stores for the
+	 *  order, clean filter applied, so `HEAD:<order>` for a committed copy. */
+	blob: string;
+}
+
+/** `git hash-object -- <relativePath>` run in `cwd`: the blob git would store for that content,
+ *  clean filter and eol conversion applied — `HEAD:<order>` when the copy is clean, and no
+ *  commit's blob when it is dirty. The path is what both sides of the dispatch-tree check hash,
+ *  so each checkout applies its own clean filter and an eol repo (`text eol=crlf`,
+ *  `core.autocrlf`) compares its CRLF working copy against the tree's rather than against a blob
+ *  the repository holds nowhere (pi-config#51). */
+function hashObjectAt(
+	cwd: string,
+	relativePath: string,
+): { ok: true; blob: string } | { ok: false; error: string } {
+	const run = spawnSync("git", ["hash-object", "--", relativePath], { cwd, encoding: "utf8" });
+	// The failure is read before the output: a git that never ran (no binary on PATH) leaves
+	// `stdout` null, and reading it first reports a null dereference instead of git's own words.
+	if (run.status !== 0 || run.error) return { ok: false, error: failureText(run) };
+	return { ok: true, blob: run.stdout.trim() };
+}
+
+/** Read the referenced order from the parent checkout and hash its blob there. An unreadable file
+ *  and a hash git cannot compute are both refusals: neither has a fallback. */
+export function readParentWorkOrder(
+	cwd: string,
+	relativePath: string,
+): { ok: true; order: ParentWorkOrder } | { ok: false; refusal: string } {
+	const absolutePath = path.join(cwd, relativePath);
+	let bytes: Buffer;
+	try {
+		bytes = fs.readFileSync(absolutePath);
+	} catch {
+		return {
+			ok: false,
+			refusal:
+				`workOrderPath file not found: ${relativePath} (resolved to ${absolutePath}). ` +
+				`Spawn aborted — pass a valid repo-relative path or omit workOrderPath.`,
+		};
+	}
+	const hashed = hashObjectAt(cwd, relativePath);
+	if (!hashed.ok) {
+		return {
+			ok: false,
+			refusal:
+				`workOrderPath ${relativePath}: git hash-object ${hashed.error}. ` +
+				`Spawn aborted — the order's blob is what its dispatch tree is checked against.`,
+		};
+	}
+	return { ok: true, order: { relativePath, absolutePath, text: bytes.toString("utf8"), blob: hashed.blob } };
+}
+
+/** Why `tree` does not hold the order the parent read, or `null` when it does. Compared by blob,
+ *  not by existence: an older committed copy is the same lie as a missing one. The tree's copy is
+ *  hashed by path, as the parent's was, so both sides apply the same clean filter and a CRLF
+ *  working copy in an `eol=crlf` repo compares equal to the parent's (pi-config#51). */
+export function dispatchTreeOrderProblem(order: ParentWorkOrder, tree: string): string | null {
+	let stat: fs.Stats;
+	try {
+		stat = fs.statSync(path.join(tree, order.relativePath));
+	} catch {
+		return `the tree holds no ${order.relativePath}`;
+	}
+	if (!stat.isFile()) return `the tree's ${order.relativePath} is not a file`;
+	const hashed = hashObjectAt(tree, order.relativePath);
+	if (!hashed.ok) return `git hash-object ${order.relativePath} failed there: ${hashed.error}`;
+	return hashed.blob === order.blob ? null : `its copy is blob ${hashed.blob}, not the parent's ${order.blob}`;
+}
+
+/** The dispatch tree a spawn was refused for: where the child would have run, the commit its
+ *  worktree was cut from, and that tree's copy of the order and why it does not match
+ *  (decisions/subagents/058). */
+export interface RefusedDispatchTree {
+	/** The tree the child would have run in. */
+	path: string;
+	/** The commit the tree was cut from; null when no worktree was cut. */
+	base: string | null;
+	/** The caller's `baseRef`, when it named one: the base is then not the parent's HEAD. */
+	baseRef?: string;
+	/** {@link dispatchTreeOrderProblem}'s reason. */
+	problem: string;
+}
+
+/** What the refusal's discard left behind: the step it failed at, git's account of it, and the
+ *  worktree and branch it could not remove. A failed removal always names its stage; success is
+ *  the absence of this value, not a stage, so nothing here is optional. */
+export interface FailedDiscard {
+	stage: RemovalStage;
+	detail: string;
+	/** The tree the removal left, and the branch that goes with it. */
+	worktreePath: string;
+	branch: string;
+}
+
+/** The text a spawn is refused with (decisions/subagents/058): the order, the tree that does not
+ *  hold it and the base it was cut from, the two remedies, and — when the discard of that tree
+ *  failed — what it left behind. A refused spawn writes no meta and the reap of stray trees is
+ *  meta-driven, so a leftover reaches a caller nowhere else. */
+export function dispatchTreeRefusal(
+	order: ParentWorkOrder,
+	tree: RefusedDispatchTree,
+	removal?: FailedDiscard,
+): string {
+	const where = tree.base
+		? `the dispatch tree ${tree.path} (cut from \`${tree.base.slice(0, 8)}\`${tree.baseRef ? `, baseRef \`${tree.baseRef}\`` : " (HEAD)"})`
+		: `the dispatch tree ${tree.path} (no worktree was cut: the parent checkout)`;
+	// A removal that fails re-locks a tree it unlocked (worktree.ts), so the unlock is the step
+	// that has to come first by hand too.
+	const leaked = !removal
+		? ""
+		: removal.stage === "branch"
+			? ` The worktree was removed, but branch \`${removal.branch}\` still exists — delete it with \`git branch -D ${removal.branch}\`.`
+			: ` The worktree at ${removal.worktreePath} could not be removed (${removal.stage}: ${removal.detail}) — unlock it with \`git worktree unlock ${removal.worktreePath}\`, then remove it and branch \`${removal.branch}\` by hand; nothing else will.`;
+	return (
+		`workOrderPath ${order.relativePath}: in ${where}, ${tree.problem}. ` +
+		`Spawn aborted — the tree must hold the order the parent read: commit it and cut from a base that contains it, ` +
+		`or omit baseRef and turn carryUncommitted on so the spawn carries the parent's copy.${leaked}`
+	);
+}
+
 /** Open a work-order record for a spawn by writing its dispatch. `recordCwd` is the tree that
  *  will be committed — the isolation worktree, else the spawner's repo root — and the script is
- *  resolved there, so the append lands there. Returns the record to complete at close, plus the
- *  writes that failed. A repo without wo_record.py gets neither record nor failure.
+ *  resolved there, so the append lands there. `order` is the parent's read: the dispatch names its
+ *  blob, so the record cannot describe a copy taken from another tree. Returns the record to
+ *  complete at close, plus the writes that failed. A repo without wo_record.py gets neither
+ *  record nor failure.
  *  Only a spawn that OWNS the order calls this: a reviewer never owns one, so its spawn writes
  *  nothing (the `reviewerKind` gate at the `subagent` call site). */
 export function openWorkRecord(
 	recordCwd: string,
-	workOrderPath: string,
+	order: ParentWorkOrder,
 	implementerId: string,
 	task: string,
 ): { record?: WorkRecord; failures: string[] } {
 	if (!fs.existsSync(path.join(recordCwd, WO_RECORD_SCRIPT))) return { failures: [] };
 	const fail = (why: string) => ({ failures: [`work-order record not written: ${why}`] });
 	try {
-		const woId = path.basename(workOrderPath).match(/^WO-\d{4}-\d{3}/)?.[0];
-		if (!woId) return fail(`${workOrderPath} has no WO-YYYY-NNN prefix`);
+		const woId = path.basename(order.relativePath).match(/^WO-\d{4}-\d{3}/)?.[0];
+		if (!woId) return fail(`${order.relativePath} has no WO-YYYY-NNN prefix`);
 		const record = openRecordContext({ cwd: recordCwd, woId });
-		const blob = spawnSync("git", ["hash-object", "--", workOrderPath], { cwd: recordCwd, encoding: "utf8" });
-		if (blob.status !== 0 || blob.error) return fail(`git hash-object ${workOrderPath}: ${failureText(blob)}`);
 		const err = woRecordAppend(record, [
-			woId, "dispatch", "--wo_blob", blob.stdout.trim(), "--implementer", implementerId, "--work_order", workOrderPath,
+			woId, "dispatch", "--wo_blob", order.blob, "--implementer", implementerId, "--work_order", order.relativePath,
 		], task);
 		if (err) return fail(err);
 		record.entries.push({ kind: "dispatch", keys: { implementer: implementerId } });

@@ -63,3 +63,4 @@ date: 2026-07-14
 | 055 | Review seats stay on `deepseek-v4.1-flash` until OpenCode Go adds a model of equal cost and quality; 044's rollback withdrawn (owner 2026-11-27) | active |
 | 056 | A subagent's first user message survives compaction (threshold and checkpoint); a subagent compaction the fleet cannot run is cancelled, not summarised by pi; `keepRecentTokens` 50k for every session (owner 2026-12-03) | active |
 | 057 | Coverage is never evidence that code is unreachable: a reachability claim carries a design reason and programs that tried; a green revert means write the program (owner 2026-12-09) | active |
+| 058 | A spawn whose dispatch tree does not hold the work order the parent read is refused before the child starts, compared by blob (owner 2026-12-12, pi-config#51) | active |

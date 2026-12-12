@@ -23,6 +23,7 @@ import subagentFactory, {
 	metaPath,
 	openRecordContext,
 	openWorkRecord,
+	readParentWorkOrder,
 	readSessionExchange,
 	recoverOrphanedSubagents,
 	resolveRunningSession,
@@ -123,6 +124,13 @@ function blobOf(root: string, rel: string): string {
 	return execFileSync("git", ["hash-object", "--", rel], { cwd: root, env: childEnv(), encoding: "utf-8" }).trim();
 }
 
+/** The parent checkout's read of the order — the bytes and blob the dispatch record names. */
+function parentOrder(root: string, relative = WO_FILE) {
+	const read = readParentWorkOrder(root, relative);
+	if (!read.ok) throw new Error(read.refusal);
+	return read.order;
+}
+
 function recordFile(root: string): string {
 	return path.join(root, "work-orders", "records", `${WO_ID}.md`);
 }
@@ -168,7 +176,7 @@ describe("openWorkRecord — dispatch at spawn", () => {
 	it("writes the dispatch with the WO file's blob sha and the task on stdin", () => {
 		const root = makeRepo();
 		const task = "Implement the thing.\n```\nfenced\n```";
-		const { record, failures } = openWorkRecord(root, WO_FILE, "subagent-impl-1", task);
+		const { record, failures } = openWorkRecord(root, parentOrder(root), "subagent-impl-1", task);
 		expect(failures).toEqual([]);
 		expect(record).toEqual({
 			cwd: root, woId: "WO-2026-001", paths: [recordFile(root)],
@@ -181,16 +189,29 @@ describe("openWorkRecord — dispatch at spawn", () => {
 		}]);
 	}, 30_000);
 
+	it("names the parent's blob, not a copy of the order the record's tree holds", () => {
+		// pi-config#51: the blob the dispatch tree was checked against is the one the parent read,
+		// so the seed takes it rather than hashing the tree it writes the record into.
+		const root = makeRepo();
+		const order = parentOrder(root);
+		fs.writeFileSync(path.join(root, WO_FILE), "# WO-2026-001 — demo\n\nanother copy\n");
+		const treeBlob = blobOf(root, WO_FILE);
+		expect(treeBlob).not.toBe(order.blob);
+		expect(openWorkRecord(root, order, "subagent-impl-1", "task").failures).toEqual([]);
+		expect(calls(root)[0].argv).toEqual(["append", "WO-2026-001", "dispatch", "--wo_blob", order.blob,
+			"--implementer", "subagent-impl-1", "--work_order", WO_FILE]);
+	}, 30_000);
+
 	it("writes nothing and says nothing in a repo without wo_record.py", () => {
 		const root = makeRepo({ script: false });
-		expect(openWorkRecord(root, WO_FILE, "subagent-impl-1", "task")).toEqual({ failures: [] });
+		expect(openWorkRecord(root, parentOrder(root), "subagent-impl-1", "task")).toEqual({ failures: [] });
 		expect(fs.existsSync(path.join(root, "calls.jsonl"))).toBe(false);
 	}, 30_000);
 
 	it("reports a refused write and returns no record to complete", () => {
 		const root = makeRepo();
 		fs.writeFileSync(path.join(root, "fail-on"), "dispatch");
-		const out = openWorkRecord(root, WO_FILE, "subagent-impl-1", "task");
+		const out = openWorkRecord(root, parentOrder(root), "subagent-impl-1", "task");
 		expect(out.record).toBeUndefined();
 		expect(out.failures).toEqual(["work-order record not written: stub refused dispatch"]);
 	}, 30_000);
@@ -198,7 +219,7 @@ describe("openWorkRecord — dispatch at spawn", () => {
 	it("reports a file name with no WO-YYYY-NNN prefix without calling the tool", () => {
 		const root = makeRepo();
 		fs.writeFileSync(path.join(root, "work-orders/demo.md"), "x");
-		const out = openWorkRecord(root, "work-orders/demo.md", "subagent-impl-1", "task");
+		const out = openWorkRecord(root, parentOrder(root, "work-orders/demo.md"), "subagent-impl-1", "task");
 		expect(out.record).toBeUndefined();
 		expect(out.failures[0]).toContain("has no WO-YYYY-NNN prefix");
 		expect(calls(root)).toEqual([]);
@@ -210,7 +231,7 @@ describe("openWorkRecord — dispatch at spawn", () => {
 		const parent = fs.mkdtempSync(path.join(os.tmpdir(), "wo.md dir "));
 		tmpDirs.push(parent);
 		const root = copyTemplate(path.join(parent, "repo"));
-		const { record, failures } = openWorkRecord(root, WO_FILE, "subagent-impl-1", "task");
+		const { record, failures } = openWorkRecord(root, parentOrder(root), "subagent-impl-1", "task");
 		expect(failures).toEqual([]);
 		expect(record?.paths).toEqual([recordFile(root)]);
 	}, 30_000);
@@ -221,7 +242,7 @@ describe("openWorkRecord — dispatch at spawn", () => {
 		const parent = fs.mkdtempSync(path.join(os.tmpdir(), "wo record (x) "));
 		tmpDirs.push(parent);
 		const root = copyTemplate(path.join(parent, "repo"));
-		const { record, failures } = openWorkRecord(root, WO_FILE, "subagent-impl-1", "task");
+		const { record, failures } = openWorkRecord(root, parentOrder(root), "subagent-impl-1", "task");
 		expect(failures).toEqual([]);
 		expect(record?.paths).toEqual([recordFile(root)]);
 		expect(verifyWorkRecord(record!, false)).toEqual([]);
@@ -336,7 +357,7 @@ describe("completeWorkRecord — reviewer rounds, then completion", () => {	it("
 describe("verifyWorkRecord — the close-time gate", () => {
 	/** A record this run wrote, through the tool, as a spawn writes its dispatch. */
 	function written(root: string) {
-		const { record, failures } = openWorkRecord(root, WO_FILE, "subagent-impl-1", "task");
+		const { record, failures } = openWorkRecord(root, parentOrder(root), "subagent-impl-1", "task");
 		expect(failures).toEqual([]);
 		return record!;
 	}
@@ -674,7 +695,7 @@ describe("resume re-opens the record and checks the dispatch it must already hol
 describe("commitRecordEntries — the recovery commits the record it appended, and nothing else", () => {
 	/** A record this run wrote through the tool, as a recovery's appends leave it. */
 	function written(root: string) {
-		const { record, failures } = openWorkRecord(root, WO_FILE, "subagent-impl-1", "task");
+		const { record, failures } = openWorkRecord(root, parentOrder(root), "subagent-impl-1", "task");
 		expect(failures).toEqual([]);
 		return record!;
 	}

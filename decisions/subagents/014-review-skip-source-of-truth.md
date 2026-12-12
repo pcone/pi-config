@@ -32,3 +32,5 @@ date: 2026-08-04
 **Files changed:** `extensions/subagent-async/index.ts` (new param, WO read+parse+inject, loud fail), `agents/orchestrator.md` (routing rule), this decision, index.
 
 **Test coverage:** real-dispatch E2E is mandatory for createWorktree-adjacent harness changes (WO-2026-034/035 lesson — the mirror/unit boundary cannot catch object-vs-string wiring bugs). Matrix: skip-declared-in-WO → gate suppressed without param; missing WO path → loud spawn failure; param-only (no WO) → current behavior; WO declares required → gate live even with param absent; harness-touching WO → gate live.
+
+**Extended by** `058-refuse-a-dispatch-tree-without-the-order.md` (owner 2026-12-12, pi-config#51): the order's read also yields its blob, and a spawn whose dispatch tree does not hold that blob is refused before the child starts.

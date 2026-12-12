@@ -108,10 +108,15 @@ import {
 } from "./worktree.ts";
 import {
 	completeWorkRecord,
+	dispatchTreeOrderProblem,
+	dispatchTreeRefusal,
 	openRecordContext,
 	openWorkRecord,
+	readParentWorkOrder,
 	sessionFinalText,
 	verifyWorkRecord,
+	type FailedDiscard,
+	type ParentWorkOrder,
 	type WorkRecord,
 } from "./records.ts";
 import {
@@ -196,14 +201,20 @@ export {
 	closeWorkRecord,
 	commitRecordEntries,
 	completeWorkRecord,
+	dispatchTreeOrderProblem,
+	dispatchTreeRefusal,
 	openRecordContext,
 	openWorkRecord,
+	readParentWorkOrder,
 	readSessionExchange,
 	verifyWorkRecord,
 	type CloseWorkRecordOptions,
+	type FailedDiscard,
+	type ParentWorkOrder,
 	type PersistedWorkRecord,
 	type RecordClose,
 	type RecordEntryRef,
+	type RefusedDispatchTree,
 	type WorkRecord,
 } from "./records.ts";
 
@@ -1400,7 +1411,7 @@ export default function (pi: ExtensionAPI) {
 		),
 		workOrderPath: Type.Optional(
 			Type.String({
-				description: "Repo-relative path to the work order this task executes (e.g. `work-orders/WO-2026-037.md`). When set, the harness reads the work order from the parent checkout at spawn time and derives the review-gate decision from its declared `review_policy` — the WO is the single source of truth. The spawn hard-fails with a loud error if the file is missing or unreadable.",
+				description: "Repo-relative path to the work order this task executes (e.g. `work-orders/WO-2026-037.md`). When set, the harness reads the work order from the parent checkout at spawn time and derives the review-gate decision from its declared `review_policy` — the WO is the single source of truth. The spawn hard-fails with a loud error if the file is missing or unreadable in the parent checkout, or if the tree the child would run in does not hold that same content (an isolated tree cut from a `baseRef` that predates the order, or holds an older copy of it) — checked by git blob before the child starts.",
 			}),
 		),
 		silenceTimeoutMs: Type.Optional(
@@ -1535,23 +1546,15 @@ export default function (pi: ExtensionAPI) {
 			// loud error (no spawn, no worktree) instead of silently falling
 			// back. The parsed `review_policy` is the single source of truth
 			// for the review gate — it wins over the tool param on disagreement.
+			// The read also yields the order's blob: the dispatch tree is checked
+			// against it, and the record's dispatch names it (pi-config#51).
 			let workOrderPolicy: "required" | "skip" | undefined;
+			let workOrder: ParentWorkOrder | undefined;
 			if (params.workOrderPath) {
-				const woPath = path.join(cwd, params.workOrderPath);
-				let woText: string;
-				try {
-					woText = fs.readFileSync(woPath, "utf8");
-				} catch {
-					return {
-						content: [{
-							type: "text",
-							text:
-								`workOrderPath file not found: ${params.workOrderPath} (resolved to ${woPath}). ` +
-								`Spawn aborted — pass a valid repo-relative path or omit workOrderPath.`,
-						}],
-					};
-				}
-				workOrderPolicy = parseWorkOrderPolicy(woText);
+				const read = readParentWorkOrder(cwd, params.workOrderPath);
+				if (!read.ok) return { content: [{ type: "text", text: read.refusal }] };
+				workOrder = read.order;
+				workOrderPolicy = parseWorkOrderPolicy(workOrder.text);
 			}
 			// Effective review policy — computed once here, shared by the gate
 			// decision inside spawnSubagent (RS record) and the skip injection
@@ -1639,6 +1642,41 @@ export default function (pi: ExtensionAPI) {
 				}
 			}
 
+			// pi-config#51 (owner 2026-12-12): the child reads the order from the tree it runs in, so
+			// that tree must hold the blob the parent's copy has. One check on every spawn path that
+			// names an order — an older committed copy is the same lie as a missing one — refused
+			// before the child starts, never discovered later by the record seed. A refusal discards
+			// the tree it had to build to check; the reap of stray trees is meta-driven, so a discard
+			// that fails has to reach the caller in the refusal text.
+			if (workOrder) {
+				const problem = dispatchTreeOrderProblem(workOrder, effectiveCwd);
+				if (problem) {
+					let removal: FailedDiscard | undefined;
+					if (worktreePath && isolationBranch && parentHeadCommit) {
+						const discarded = await removeWorktreeTree(
+							{},
+							{ worktreePath, isolationBranch, parentHeadCommit, parentCwd: cwd },
+							{ force: true, finalCommit: parentHeadCommit, relockReason: `pi-subagent ${sessionId}: refused spawn` },
+						);
+						if (!discarded.ok) {
+							debugLog(`workOrderPath refusal: discarding the tree failed at ${discarded.stage}: ${discarded.detail}`);
+							removal = { stage: discarded.stage, detail: discarded.detail, worktreePath, branch: isolationBranch };
+						}
+					}
+					return {
+						content: [{
+							type: "text",
+							text: dispatchTreeRefusal(workOrder, {
+								path: effectiveCwd,
+								base: parentHeadCommit,
+								...(params.baseRef ? { baseRef: params.baseRef } : {}),
+								problem,
+							}, removal),
+						}],
+					};
+				}
+			}
+
 			const rs = await spawnSubagent(
 				pi,
 				ctx,
@@ -1681,8 +1719,8 @@ export default function (pi: ExtensionAPI) {
 			if (params.workOrderPath && isReviewer) {
 				debugLog(`work-order record: no dispatch for ${agent.name} (reviewer_kind=${agent.reviewerKind}); a reviewer never owns an order`);
 			}
-			const dispatch = params.workOrderPath && !isReviewer
-				? openWorkRecord(worktreePath ?? cwd, params.workOrderPath, sessionId, params.task)
+			const dispatch = workOrder && !isReviewer
+				? openWorkRecord(worktreePath ?? cwd, workOrder, sessionId, params.task)
 				: { failures: [] };
 			rs.workRecord = dispatch.record;
 			rs.recordFailures = dispatch.failures;

@@ -22,7 +22,12 @@ import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import subagentFactory, { _testSetLiveSessionCtx, metaPath, resolveRunningSession } from "../extensions/subagent-async/index.ts";
+import subagentFactory, {
+	_testSetLiveSessionCtx,
+	dispatchTreeRefusal,
+	metaPath,
+	resolveRunningSession,
+} from "../extensions/subagent-async/index.ts";
 import { childEnv, scrubSubagentEnv } from "./helpers/subagent-env.ts";
 import { STANDIN_EPILOGUE } from "./helpers/standin-epilogue.ts";
 import { isolateSubagentWorktrees } from "./helpers/subagent-wt-root.ts";
@@ -38,6 +43,20 @@ const WO_FILE = "work-orders/WO-2026-001-demo.md";
 const WO_ID = "WO-2026-001";
 const RECORD_FILE = `work-orders/records/${WO_ID}.md`;
 const REPORT = "Done.\n\n**deviations_from_spec:** none";
+
+/** A `reference-transaction` hook that denies deleting a branch and nothing else: the worktree
+ *  add/lock/unlock/remove of the sequence all pass, `git branch -D` is the step that fails. */
+const DENY_BRANCH_DELETE_HOOK = `#!/bin/sh
+if [ "$1" = "prepared" ]; then
+	while read -r old new ref; do
+		if [ "$new" = "0000000000000000000000000000000000000000" ] && [ "\${ref#refs/heads/}" != "$ref" ]; then
+			echo "refusing to delete $ref" >&2
+			exit 1
+		fi
+	done
+fi
+exit 0
+`;
 
 /** One text-only turn, then exit on the stdin close the harness sends a completed child. The
  *  session file is real so a resumed or recovered run would find a report there too. */
@@ -101,6 +120,12 @@ beforeAll(() => {
 	fs.writeFileSync(
 		path.join(agentsDir, "worker.md"),
 		"---\nname: worker\ndescription: record-landing fixture\n---\n\nDo the work.\n",
+	);
+	// A reviewer-kind seat: the order check ranges over every spawn path that names an order, and a
+	// reviewer's is one of them even though it writes no record.
+	fs.writeFileSync(
+		path.join(agentsDir, "reviewer.md"),
+		"---\nname: reviewer\ndescription: record-landing reviewer fixture\nreviewer_kind: implementation\n---\n\nReview the work.\n",
 	);
 	agentDirBefore = process.env.PI_CODING_AGENT_DIR;
 	process.env.PI_CODING_AGENT_DIR = path.join(fixtureRoot, "agent");
@@ -194,6 +219,30 @@ function makeRepo({ script = true, ignoreRecords = false } = {}): string {
 	return root;
 }
 
+/** A repo that adopted `*.md text eol=crlf` before the order was committed: git stores the
+ *  order's clean (LF) blob and checks a CRLF copy out, so the bytes on disk hash to a blob the
+ *  repository holds nowhere. `git hash-object -- <path>` applies the same clean filter in the
+ *  parent checkout and in a worktree, so both name the committed blob. */
+function makeCrlfRepo(): string {
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), "wo-landing-crlf-"));
+	repos.push(root);
+	git(root, ["init", "-q", "-b", "main"]);
+	// The row's premise is a CRLF working copy, not the box's global autocrlf setting.
+	git(root, ["config", "core.autocrlf", "false"]);
+	fs.mkdirSync(path.join(root, "work-orders"));
+	fs.mkdirSync(path.join(root, "scripts"));
+	fs.writeFileSync(path.join(root, "scripts/wo_record.py"), WO_RECORD_STUB);
+	fs.writeFileSync(path.join(root, ".gitattributes"), "*.md text eol=crlf\n");
+	fs.writeFileSync(path.join(root, WO_FILE), `# ${WO_ID} — demo\n\nbody\n`);
+	git(root, ["add", "-A"]);
+	git(root, ["commit", "-q", "-m", "an eol attribute for markdown, then the order"]);
+	// The refresh materialises the order with the CRLF the attribute asks for; without it the
+	// working copy would still hold the LF bytes written above and the row would prove nothing.
+	fs.rmSync(path.join(root, WO_FILE));
+	git(root, ["checkout", "--", WO_FILE]);
+	return root;
+}
+
 function piStub() {
 	const sent: string[] = [];
 	const tools = new Map<string, any>();
@@ -208,8 +257,8 @@ function piStub() {
 	return { pi, tools, sent };
 }
 
-/** Spawn through the real tool and wait for the close handler's delivery. */
-async function spawnAndClose(root: string, isolate: boolean) {
+/** The real `subagent` tool through a stubbed pi, with the live-session ctx installed. */
+function subagentTool(root: string) {
 	const { pi, tools, sent } = piStub();
 	subagentFactory(pi);
 	const ctx: any = {
@@ -221,28 +270,369 @@ async function spawnAndClose(root: string, isolate: boolean) {
 	// Delivery is skipped when no live session is set, and the close handler's record work is
 	// what these rows read; the hook mirrors the session_start lifecycle, API included.
 	_testSetLiveSessionCtx(ctx, pi);
-	const res = await tools.get("subagent").execute("tc", {
-		agent: "worker", task: "Do the work.", cwd: root, isolate, review_policy: "skip", workOrderPath: WO_FILE,
-	}, undefined, undefined, ctx);
+	const execute = (params: Record<string, unknown>) =>
+		tools.get("subagent").execute("tc", {
+			agent: "worker", task: "Do the work.", cwd: root, isolate: true, review_policy: "skip", workOrderPath: WO_FILE, ...params,
+		}, undefined, undefined, ctx);
+	return { execute, sent, tools, ctx };
+}
+
+/** Wait for a child's close: its delivery, then the removal of the tree the close handler takes
+ *  down after it. Returns whether both happened, so a delivery that stops arriving reds the row
+ *  here rather than on a neighbour's stub, and a cleanup that no longer removes the tree is a
+ *  regression, not a slower row. Both waits are bounded, so a child whose close never comes
+ *  leaves the row to fail on its own assertions instead of stalling the file.
+ *  The cleanup warning is not waited for: `postDeliveryCleanup` emits it after the tree is gone
+ *  (worktree.ts), so a late one lands past this wait — afterEach clears the live session, which
+ *  drops it instead of letting it reach the next row. */
+async function settleChild(sid: string, sent: string[]): Promise<boolean> {
+	// This child's own delivery, not merely the first message: a delivery still in flight from
+	// another row's child would otherwise end the wait early.
+	const delivered = () => sent.some((m) => m.includes(sid));
+	const deadline = Date.now() + 30_000;
+	while (!delivered() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 25));
+	const gotDelivery = delivered();
+	const metaFile = metaPath(sid);
+	const tree = fs.existsSync(metaFile)
+		? JSON.parse(fs.readFileSync(metaFile, "utf-8")).worktreePath
+		: undefined;
+	if (typeof tree !== "string" || !tree) return gotDelivery;
+	const cleanDeadline = Date.now() + 20_000;
+	while (fs.existsSync(tree) && Date.now() < cleanDeadline) await new Promise((r) => setTimeout(r, 25));
+	return gotDelivery && !fs.existsSync(tree);
+}
+
+/** Spawn through the real tool and wait for the close handler's delivery. */
+async function spawnAndClose(root: string, isolate: boolean, extra: Record<string, unknown> = {}) {
+	const { execute, sent, tools, ctx } = subagentTool(root);
+	const res = await execute({ isolate, ...extra });
 	const match = /session: (subagent-[0-9a-f-]+)/.exec(String(res.content[0].text));
 	if (!match) throw new Error(`spawn returned no session id:\n${res.content[0].text}`);
 	const sid = match[1];
 	spawned.push(sid);
 
-	// This child's own delivery, not merely the first message: a delivery still in
-	// flight from another row's child would otherwise end the wait early.
-	const delivered = () => sent.some((m) => m.includes(sid));
-	const deadline = Date.now() + 30_000;
-	while (!delivered() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 25));
-	expect(delivered()).toBe(true);
+	expect(await settleChild(sid, sent)).toBe(true);
 	const meta = JSON.parse(fs.readFileSync(metaPath(sid), "utf-8"));
 	return { sid, sent: sent.join("\n"), spawnText: String(res.content[0].text), meta, tools, ctx };
+}
+
+/** Spawn through the real tool and return its own text. A refused spawn starts no child, so
+ *  there is no session and nothing to wait for. A regression that lets the spawn start leaves a
+ *  live child; `settleChild` waits for its delivery and the removal of its tree here, so the
+ *  neighbour never reds on this row's child. */
+async function spawnRefused(root: string, params: Record<string, unknown>) {
+	const { execute, sent } = subagentTool(root);
+	const res = await execute(params);
+	const text = String(res.content[0].text);
+	const started = /session: (subagent-[0-9a-f-]+)/.exec(text);
+	if (started) {
+		// Register it so afterEach reaps the process the regression let start.
+		spawned.push(started[1]);
+		await settleChild(started[1], sent);
+	}
+	return { text, sent: sent.join("\n") };
+}
+
+/** The trees this file's own temp root holds — the ones a row must not leak. */
+function treesUnderRoot(): string[] {
+	return fs.readdirSync(wtRoot.root);
+}
+
+function blobOf(cwd: string, rel: string): string {
+	return git(cwd, ["hash-object", "--", rel]);
+}
+
+/** The blob of the bytes on disk, bypassing every clean filter — the blob a byte-reading check
+ *  would name, which an eol repo holds nowhere. */
+function rawBlobOf(cwd: string, rel: string): string {
+	return execFileSync("git", ["hash-object", "--stdin"], {
+		cwd, input: fs.readFileSync(path.join(cwd, rel)), encoding: "utf-8", stdio: ["pipe", "pipe", "ignore"], env: GIT_ENV(),
+	}).trim();
+}
+
+/** Whether this repo holds `blob` as an object. */
+function holdsBlob(cwd: string, blob: string): boolean {
+	try {
+		git(cwd, ["cat-file", "-e", blob]);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/** A refusal starts nothing and leaves nothing behind: no tree, no branch, no record. The reap
+ *  that clears stray trees is meta-driven and a refused spawn writes no meta, so a leak here is
+ *  permanent (decisions/subagents/058). */
+function expectNothingLeftBehind(root: string, text: string, before: string[]) {
+	const tree = /in the dispatch tree (\S+) \(/.exec(text)?.[1] ?? "";
+	expect(tree).toContain(path.basename(root));
+	expect(fs.existsSync(tree)).toBe(false);
+	expect(treesUnderRoot().filter((n) => !before.includes(n))).toEqual([]);
+	expect(git(root, ["worktree", "list", "--porcelain"]).match(/^worktree /gm)).toHaveLength(1);
+	expect(git(root, ["branch", "--list", "pi-subagent-*"])).toBe("");
+	expect(fs.existsSync(path.join(root, RECORD_FILE))).toBe(false);
 }
 
 /** The record file's content at a branch tip, or "" when the branch does not carry it. */
 function committedRecord(root: string, branch: string): string {
 	return gitQuiet(root, ["show", `${branch}:${RECORD_FILE}`]);
 }
+
+describe("pi-config#51 — the dispatch tree holds the order the parent read", () => {
+	it("refuses a baseRef that predates the order, naming it, the tree and the base", async () => {
+		// Owner ruling 2026-12-12 (pi-config#51): the child reads the order from the tree it runs
+		// in, so a tree cut from a ref that never held it must not run. The pinned row asserted the
+		// pre-ruling outcome instead — spawn, and seed the record from the parent while the child
+		// runs with no order (the rejected alternative) — so the ruling rewrites it rather than
+		// leaving it red. decisions/subagents/058.
+		const root = makeRepo();
+		fs.rmSync(path.join(root, WO_FILE));
+		git(root, ["add", "-A"]);
+		git(root, ["commit", "-q", "-m", "before the order"]);
+		const baseRef = git(root, ["rev-parse", "HEAD"]);
+		fs.writeFileSync(path.join(root, WO_FILE), `# ${WO_ID} — demo\n\nbody\n`);
+		git(root, ["add", "-A"]);
+		git(root, ["commit", "-q", "-m", "reserve the order"]);
+		const parentHead = git(root, ["rev-parse", "HEAD"]);
+		const before = treesUnderRoot();
+
+		const { text, sent } = await spawnRefused(root, { isolate: true, baseRef });
+
+		expect(text).toContain(`workOrderPath ${WO_FILE}`);
+		expect(text).toContain(`the tree holds no ${WO_FILE}`);
+		expect(text).toContain("Spawn aborted");
+		// The base it was cut from, not the parent's HEAD: the two commits differ here.
+		expect(text).toContain(baseRef.slice(0, 8));
+		expect(text).not.toContain(parentHead.slice(0, 8));
+		// A refusal is the answer, not a record failure discovered after the child started.
+		expect(text).not.toContain("RECORD FAILURE");
+		expect(text).not.toContain("session: subagent-");
+		expect(sent).toBe("");
+
+		// Nothing started and nothing was left behind.
+		expectNothingLeftBehind(root, text, before);
+	}, 120_000);
+
+	it("refuses a baseRef whose copy of the order differs from the parent's", async () => {
+		// An older committed copy is the same lie as a missing one: the tree holds a plausible
+		// order the parent did not read.
+		const root = makeRepo();
+		fs.writeFileSync(path.join(root, WO_FILE), `# ${WO_ID} — demo\n\nold body\n`);
+		git(root, ["add", "-A"]);
+		git(root, ["commit", "-q", "-m", "an older copy of the order"]);
+		const baseRef = git(root, ["rev-parse", "HEAD"]);
+		const baseBlob = git(root, ["rev-parse", `${baseRef}:${WO_FILE}`]);
+		fs.writeFileSync(path.join(root, WO_FILE), `# ${WO_ID} — demo\n\nbody\n`);
+		git(root, ["add", "-A"]);
+		git(root, ["commit", "-q", "-m", "the order as the parent reads it"]);
+		const parentBlob = blobOf(root, WO_FILE);
+		expect(baseBlob).not.toBe(parentBlob);
+		const before = treesUnderRoot();
+
+		const { text, sent } = await spawnRefused(root, { isolate: true, baseRef });
+
+		expect(text).toContain(`its copy is blob ${baseBlob}, not the parent's ${parentBlob}`);
+		expect(text).toContain("Spawn aborted");
+		expect(text).not.toContain("session: subagent-");
+		expect(sent).toBe("");
+		expectNothingLeftBehind(root, text, before);
+	}, 120_000);
+
+	it("refuses a baseRef whose copy of the order is not a file", async () => {
+		// A directory at the order path is the shape a stray mkdir leaves: the path exists, so a
+		// check by existence would pass, but the child can read no order out of it.
+		const root = makeRepo();
+		fs.rmSync(path.join(root, WO_FILE));
+		fs.mkdirSync(path.join(root, WO_FILE));
+		fs.writeFileSync(path.join(root, WO_FILE, "x"), "not the order\n");
+		git(root, ["add", "-A"]);
+		git(root, ["commit", "-q", "-m", "a directory at the order path"]);
+		const baseRef = git(root, ["rev-parse", "HEAD"]);
+		fs.rmSync(path.join(root, WO_FILE), { recursive: true, force: true });
+		fs.writeFileSync(path.join(root, WO_FILE), `# ${WO_ID} — demo\n\nbody\n`);
+		git(root, ["add", "-A"]);
+		git(root, ["commit", "-q", "-m", "the order as the parent reads it"]);
+		const before = treesUnderRoot();
+
+		const { text, sent } = await spawnRefused(root, { isolate: true, baseRef });
+
+		expect(text).toContain(`the tree's ${WO_FILE} is not a file`);
+		expect(text).toContain("Spawn aborted");
+		expect(text).not.toContain("session: subagent-");
+		expect(sent).toBe("");
+		expectNothingLeftBehind(root, text, before);
+	}, 120_000);
+
+	it("starts when the baseRef holds the order, and its record names the parent's blob", async () => {
+		const root = makeRepo();
+		git(root, ["checkout", "-q", "-b", "dispatch-base"]);
+		const baseRef = git(root, ["rev-parse", "HEAD"]);
+		git(root, ["checkout", "-q", "main"]);
+		fs.writeFileSync(path.join(root, "later.txt"), "work after the order\n");
+		git(root, ["add", "-A"]);
+		git(root, ["commit", "-q", "-m", "after the order"]);
+
+		const { spawnText, sent, meta } = await spawnAndClose(root, true, { baseRef });
+
+		expect(spawnText).not.toContain("Spawn aborted");
+		expect(meta.worktreePath).toBeTruthy();
+		expect(meta.workRecord).toEqual({ cwd: meta.worktreePath, woId: WO_ID });
+		expect(committedRecord(root, meta.isolationBranch)).toContain(`wo_blob: ${blobOf(root, WO_FILE)}`);
+		expect(sent).not.toContain("RECORD FAILURE");
+	}, 120_000);
+
+	it("allows an isolate:false spawn whose order is uncommitted", async () => {
+		// The tree is the parent checkout itself, so its copy is the bytes the parent read.
+		const root = makeRepo();
+		fs.writeFileSync(path.join(root, WO_FILE), `# ${WO_ID} — demo\n\nuncommitted body\n`);
+		const blob = blobOf(root, WO_FILE);
+		expect(blob).not.toBe(git(root, ["rev-parse", `HEAD:${WO_FILE}`]));
+
+		const { sent, meta } = await spawnAndClose(root, false);
+
+		expect(meta.worktreePath).toBeNull();
+		expect(meta.workRecord).toEqual({ cwd: root, woId: WO_ID });
+		expect(fs.readFileSync(path.join(root, RECORD_FILE), "utf-8")).toContain(`wo_blob: ${blob}`);
+		expect(sent).not.toContain("RECORD FAILURE");
+	}, 120_000);
+
+	it("allows an isolated spawn with no baseRef whose uncommitted order is carried", async () => {
+		// Same rule, other tree: the worktree branches off HEAD, which never held the order, but
+		// the carry puts the parent's working copy in it — the bytes the parent read.
+		const root = makeRepo();
+		fs.rmSync(path.join(root, WO_FILE));
+		git(root, ["add", "-A"]);
+		git(root, ["commit", "-q", "-m", "before the order"]);
+		fs.writeFileSync(path.join(root, WO_FILE), `# ${WO_ID} — demo\n\nbody\n`);
+
+		const { sent, meta } = await spawnAndClose(root, true);
+
+		expect(meta.worktreePath).toBeTruthy();
+		expect(meta.workRecord).toEqual({ cwd: meta.worktreePath, woId: WO_ID });
+		expect(committedRecord(root, meta.isolationBranch)).toContain(`wo_blob: ${blobOf(root, WO_FILE)}`);
+		expect(sent).not.toContain("RECORD FAILURE");
+	}, 120_000);
+
+	it("starts in an eol repo, and its record names the committed blob, not the bytes on disk", async () => {
+		// `.gitattributes` `*.md text eol=crlf` (the `core.autocrlf=true` shape), effective before the
+		// order's commit: git stores the clean LF blob and checks a CRLF copy out. Hashing the bytes
+		// read named a blob no commit holds — tfd's landing check then reads the record's `--wo_blob`
+		// as hand-edited on a legitimate dispatch. Both sides hash the path, so the clean filter
+		// applies in each checkout and the blob is the one git holds.
+		const root = makeCrlfRepo();
+		const committed = git(root, ["rev-parse", `HEAD:${WO_FILE}`]);
+		const raw = rawBlobOf(root, WO_FILE);
+		expect(fs.readFileSync(path.join(root, WO_FILE), "utf-8")).toContain("\r\n");
+		expect(blobOf(root, WO_FILE)).toBe(committed);
+		expect(raw).not.toBe(committed);
+		expect(holdsBlob(root, raw)).toBe(false);
+		expect(git(root, ["status", "--porcelain"])).toBe("");
+
+		const { spawnText, sent, meta } = await spawnAndClose(root, true);
+
+		expect(spawnText).not.toContain("Spawn aborted");
+		expect(meta.workRecord).toEqual({ cwd: meta.worktreePath, woId: WO_ID });
+		expect(committedRecord(root, meta.isolationBranch)).toContain(`wo_blob: ${committed}`);
+		expect(holdsBlob(root, committed)).toBe(true);
+		expect(sent).not.toContain("RECORD FAILURE");
+	}, 120_000);
+
+	it("refuses an uncommitted order with the carry off: the tree genuinely lacks it", async () => {
+		// `carryUncommitted: false` skips the overlay (worktree.ts), so a worktree cut from HEAD
+		// holds no copy of an order HEAD never had. The check ranges over this spawn shape too.
+		const root = makeRepo();
+		fs.rmSync(path.join(root, WO_FILE));
+		git(root, ["add", "-A"]);
+		git(root, ["commit", "-q", "-m", "before the order"]);
+		fs.writeFileSync(path.join(root, WO_FILE), `# ${WO_ID} — demo\n\nbody\n`);
+		const before = treesUnderRoot();
+
+		const { text, sent } = await spawnRefused(root, { isolate: true, carryUncommitted: false });
+
+		expect(text).toContain(`the tree holds no ${WO_FILE}`);
+		expect(text).toContain("Spawn aborted");
+		expect(text).not.toContain("session: subagent-");
+		expect(sent).toBe("");
+		expectNothingLeftBehind(root, text, before);
+	}, 120_000);
+
+	it("refuses a reviewer-kind spawn cut from a baseRef that predates the order", async () => {
+		// The ruling ranges over every spawn path that passes workOrderPath, and a reviewer's tree
+		// is one: it reads the order it reviews out of that tree, though it writes no record.
+		const root = makeRepo();
+		fs.rmSync(path.join(root, WO_FILE));
+		git(root, ["add", "-A"]);
+		git(root, ["commit", "-q", "-m", "before the order"]);
+		const baseRef = git(root, ["rev-parse", "HEAD"]);
+		fs.writeFileSync(path.join(root, WO_FILE), `# ${WO_ID} — demo\n\nbody\n`);
+		git(root, ["add", "-A"]);
+		git(root, ["commit", "-q", "-m", "reserve the order"]);
+		const before = treesUnderRoot();
+
+		const { text, sent } = await spawnRefused(root, { agent: "reviewer", baseRef });
+
+		expect(text).toContain(`workOrderPath ${WO_FILE}`);
+		expect(text).toContain(`the tree holds no ${WO_FILE}`);
+		expect(text).toContain(baseRef.slice(0, 8));
+		expect(text).not.toContain("session: subagent-");
+		expect(sent).toBe("");
+		expectNothingLeftBehind(root, text, before);
+	}, 120_000);
+
+	it("names the branch a refusal leaves behind when it cannot delete it", async () => {
+		// decisions/subagents/058 promises a refusal leaves no tree behind, and nothing else reaps
+		// one: the reap is meta-driven and a refused spawn writes no meta. A removal that fails must
+		// therefore reach the caller in the refusal text. The tree itself cannot be made
+		// undeletable mid-dispatch without stubbing the removal, but git refuses to delete a branch
+		// a `reference-transaction` hook denies, which drives the same removal path into its branch
+		// stage: the tree is gone and the branch is not.
+		const root = makeRepo();
+		fs.rmSync(path.join(root, WO_FILE));
+		git(root, ["add", "-A"]);
+		git(root, ["commit", "-q", "-m", "before the order"]);
+		const baseRef = git(root, ["rev-parse", "HEAD"]);
+		fs.writeFileSync(path.join(root, WO_FILE), `# ${WO_ID} — demo\n\nbody\n`);
+		git(root, ["add", "-A"]);
+		git(root, ["commit", "-q", "-m", "reserve the order"]);
+		const hook = path.join(root, ".git/hooks/reference-transaction");
+		fs.mkdirSync(path.dirname(hook), { recursive: true });
+		fs.writeFileSync(hook, DENY_BRANCH_DELETE_HOOK);
+		fs.chmodSync(hook, 0o755);
+
+		const { text } = await spawnRefused(root, { isolate: true, baseRef });
+		fs.rmSync(hook);
+
+		expect(text).toContain(`the tree holds no ${WO_FILE}`);
+		const branch = /branch `([^`]+)` still exists/.exec(text)?.[1] ?? "";
+		expect(branch).toContain("pi-subagent-");
+		expect(text).toContain(`git branch -D ${branch}`);
+		// The tree went; only the branch survived.
+		const tree = /in the dispatch tree (\S+) \(/.exec(text)?.[1] ?? "";
+		expect(fs.existsSync(tree)).toBe(false);
+		expect(git(root, ["worktree", "list", "--porcelain"]).match(/^worktree /gm)).toHaveLength(1);
+		expect(git(root, ["branch", "--list", branch]).trim()).toContain(branch);
+		git(root, ["branch", "-D", branch]);
+	}, 120_000);
+});
+
+describe("the refusal text (decisions/subagents/058)", () => {
+	it("says to unlock a tree whose removal failed before removing it by hand", () => {
+		// No fixture path drives this stage into a removal that fails (git refuses the branch
+		// delete, not the remove), so its sentence is pinned on the composer (worktree.ts:510
+		// returns it on an I/O failure): a failed remove re-locks the tree, and a reader told to
+		// remove it without unlocking would be stuck.
+		const text = dispatchTreeRefusal(
+			{ relativePath: WO_FILE, absolutePath: `/wt/${WO_FILE}`, text: "", blob: "a".repeat(40) },
+			{ path: "/wt/repo", base: "b".repeat(40), problem: `the tree holds no ${WO_FILE}` },
+			{ stage: "remove", detail: "git worktree remove failed: exit 1", worktreePath: "/wt/repo-x", branch: "pi-subagent-x" },
+		);
+		expect(text).toContain("(remove: git worktree remove failed: exit 1)");
+		expect(text).toContain("unlock it with `git worktree unlock /wt/repo-x`");
+		expect(text).toContain("then remove it and branch `pi-subagent-x` by hand");
+		expect(text).toContain("cut from a base that contains it");
+		expect(text).toContain("turn carryUncommitted on");
+	});
+});
 
 describe("R1 — an isolated spawn's record is in the branch's committed tree", () => {
 	it("writes the dispatch and the completion into the worktree, which the harness commits", async () => {
