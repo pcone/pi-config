@@ -32,6 +32,9 @@ on it:
    adds a path under `work-orders/` outside `work-orders/records/` whose name
    carries a full id (for example `work-orders/WO-2026-103-demo.md`) and whose
    id a live ref of an unrelated line already holds, naming the holding ref.
+   The holding path carries the id followed by `-` or `.`, so
+   `work-orders/WO-2026-103.md` and `work-orders/WO-2026-103-demo.md` hold it and
+   `work-orders/WO-2026-103` alone does not.
    A landing record under `work-orders/records/` reserves nothing, so a push
    that adds only records adds no claim. A push adds what its pushed tips gain
    over where those refs were, kept only where a commit the push alone carries

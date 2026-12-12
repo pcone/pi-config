@@ -9,9 +9,10 @@
 #     "Everything up-to-date" and reports success, so a landing made from a detached HEAD
 #     strands its commits with no line to judge. That was WO-2026-102's first push; refusing
 #     when HEAD is detached off the mainline is the owner's ruling (2026-11-19, Q-103-a).
-# (B) A push may not add a work-orders/ order file whose id a live ref of an unrelated line
-#     already holds (rules/work-order-numbering.md). A landing record under work-orders/records/
-#     reserves nothing, so all three reads this rule makes take order files only.
+# (B) A push may not add a path under work-orders/ outside work-orders/records/ that carries a
+#     full id and whose id a live ref of an unrelated line already holds
+#     (rules/work-order-numbering.md). That is the enforced set; a landing record under
+#     work-orders/records/ reserves nothing, so all three reads this rule makes take that set.
 # (C) A push that moves the mainline must keep its previous tip on the pushed tip's first-parent
 #     line: a direct commit on it, or a merge made from it. Git takes a merge of the old tip into
 #     local work as a fast-forward, so only this rule refuses it. The same rule covers the other
@@ -28,7 +29,7 @@
 # tracks the worktree; measure across commits by copying the file out first. `bin/setup` installs it.
 #
 # Narrow on purpose: a push carrying no mainline ref passes the landing rules silently (a side
-# branch, a keep ref, a restore), and rule (B) reads only the order files the push adds.
+# branch, a keep ref, a restore), and rule (B) reads only enforced-set paths the push adds.
 # `git push --no-verify` bypasses the hook, as git intends. What no clone can see: a claim in
 # another session's detached HEAD or in a ref nobody has fetched.
 set -u
@@ -179,12 +180,15 @@ fi
 # `#!/usr/bin/env bash` finds macOS's /bin/bash 3.2. The exclusions are `$base_not` and `$others`,
 # one string each, split on purpose, and empty when there is nothing to exclude.
 
-# The one path list every read below takes: order files only. The records dir is tfd's,
-# written by `scripts/wo_record.py`. A record there records an order that exists and reserves
+# The one path list every read below takes: paths of the enforced set, under work-orders/
+# outside work-orders/records/. The records dir is tfd's, written by
+# `tfd: scripts/wo_record.py`. A record there records an order that exists and reserves
 # no id, so the gate must not read one as a claim. One string, not three: a read that dropped
 # the exclusion on its own would put records back into its answer while the other reads stayed
 # right. The walk's exclusion is defence-in-depth: the verdict consumes `comm -12` and the tree
 # read already excludes records, so no row can red that one read on its own.
+# The exclusion is a directory prefix, not a `*.md` glob: a record in a subdirectory of
+# records/ must stay out too.
 wo_pathspec='work-orders/ :!work-orders/records/'
 
 others=
@@ -259,7 +263,7 @@ case $? in
 esac
 ids=$(printf '%s\n' "$id_hits" | sort -u) || die "cannot sort the work-order ids this push adds."
 
-# Every order path a live ref ever added, with the commit and the ref that added it, in
+# Every enforced-set path a live ref ever added, with the commit and the ref that added it, in
 # one process: `--source` names the ref, `--all` covers heads, remotes and tags. This replaces a
 # per-ref `ls-tree` walk that cost 42 s in a 607-ref repo (tfd) and 12 s even after deduping by
 # tree — a gate nobody can afford to leave on.
@@ -270,8 +274,12 @@ held_adds=$(git log --branches --remotes --tags --no-renames --diff-filter=A --n
     --format='%H %S' -- $wo_pathspec) || die "cannot read the work-orders history of the live refs."
 # A filter that fails prints nothing, and an empty table skips every path: an id a rival holds
 # would be allowed silently. The status is `awk`'s, the last stage of the pipeline.
+# A header is `%H %S`, so its first field is the commit sha. Git quotes a path with non-ASCII
+# bytes (`"work-orders/WO-2026-955-caf\303\251.md"`): a guard on `^work-orders/` would drop
+# that rival's claim and fail open, so the path lines are the ones without a sha first field.
+# A path holding one space has two fields, so `NF == 2` mistakes it for a header and loses it.
 held_pairs=$(printf '%s\n' "$held_adds" | awk '
-    NF == 2 { commit = $1; ref = ($2 == "" ? $1 : $2); next }
+    $1 ~ /^[0-9a-f]{40}$/ { commit = $1; ref = $2; next }
     NF { print commit "\t" ref "\t" $0 }') \
     || die "cannot pair the work-order paths with the live refs that add them."
 

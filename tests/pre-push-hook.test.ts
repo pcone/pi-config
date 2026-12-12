@@ -47,21 +47,22 @@ function git(...args: string[]): string {
 	return gitIn(repo, ...args);
 }
 
-function commitWo(id: string, note = ""): string {
-	fs.mkdirSync(path.join(repo, "work-orders"), { recursive: true });
-	fs.writeFileSync(path.join(repo, "work-orders", `${id}-demo.md`), `# demo ${note}\n`);
+/** Commits one work-orders path, for claim shapes other than a plain order or record. */
+function commitPath(relPath: string, note = ""): string {
+	fs.mkdirSync(path.dirname(path.join(repo, relPath)), { recursive: true });
+	fs.writeFileSync(path.join(repo, relPath), `# ${note || relPath}\n`);
 	git("add", "-A");
-	git("commit", "-q", "-m", `add ${id} ${note}`);
+	git("commit", "-q", "-m", `add ${relPath} ${note}`);
 	return git("rev-parse", "HEAD");
+}
+
+function commitWo(id: string, note = ""): string {
+	return commitPath(`work-orders/${id}-demo.md`, note);
 }
 
 /** A landing record, `work-orders/records/<id>.md`: a record of an order, not a claim on an id. */
 function commitRecord(id: string, note = ""): string {
-	fs.mkdirSync(path.join(repo, "work-orders", "records"), { recursive: true });
-	fs.writeFileSync(path.join(repo, "work-orders", "records", `${id}.md`), `# record ${note}\n`);
-	git("add", "-A");
-	git("commit", "-q", "-m", `record ${id} ${note}`);
-	return git("rev-parse", "HEAD");
+	return commitPath(`work-orders/records/${id}.md`, note);
 }
 
 function runHook(lines: string[], cwd = repo): { code: number; stderr: string; stdout: string } {
@@ -876,7 +877,7 @@ describe("rule (B): a work-orders id no live ref holds", () => {
 		branchAt("rival909", rivalTip);
 		git("reset", "-q", "--hard", base);
 		const head = commitWo("WO-2026-909", "dup");
-		const r = runHookWithProgram("awk", failingOnArgument("awk", REAL_AWK, "NF == 2"), [
+		const r = runHookWithProgram("awk", failingOnArgument("awk", REAL_AWK, "^[0-9a-f]{40}$"), [
 			line("refs/heads/main", head, "refs/heads/main", base),
 		]);
 		expect(r.status).toBe(1);
@@ -1123,6 +1124,44 @@ describe("rule (B): a work-orders id no live ref holds", () => {
 		const head = commitWo("WO-2026-953", "the push's own order");
 		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
 		expect(r).toMatchObject({ code: 0, stderr: "" });
+	});
+
+	it("refuses a rival's non-ASCII order path, which git quotes in --name-only", () => {
+		// A `^work-orders/` guard on the held path misses the quoted
+		// `"work-orders/WO-2026-955-caf\\303\\251.md"` line, so the rival reserves nothing.
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "wo955rival", base);
+		commitPath("work-orders/WO-2026-955-café.md", "rival");
+		git("checkout", "-q", "main");
+		const head = commitWo("WO-2026-955", "the push's own order");
+		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
+		expect(r.code).toBe(1);
+		expect(r.stderr).toContain("WO-2026-955 is already held by wo955rival");
+	});
+
+	it("passes a record in a subdirectory of records/ that a rival added", () => {
+		// An exclusion spelled `work-orders/records/*.md` covers only direct children, so the
+		// nested record reads as an order on both sides and refuses this push.
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "wo956rival", base);
+		commitPath("work-orders/records/sub/WO-2026-956.md", "rival");
+		git("checkout", "-q", "main");
+		const head = commitPath("work-orders/records/sub/WO-2026-956.md", "landing");
+		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
+		expect(r).toMatchObject({ code: 0, stderr: "" });
+	});
+
+	it("refuses a rival's order path holding one space", () => {
+		// `NF == 2` reads the held path `work-orders/WO-2026-957-demo a.md` as a `%H %S`
+		// header, so the path is lost and the rival reserves nothing.
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "wo957rival", base);
+		commitPath("work-orders/WO-2026-957-demo a.md", "rival");
+		git("checkout", "-q", "main");
+		const head = commitWo("WO-2026-957", "the push's own order");
+		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
+		expect(r.code).toBe(1);
+		expect(r.stderr).toContain("WO-2026-957 is already held by wo957rival");
 	});
 });
 
