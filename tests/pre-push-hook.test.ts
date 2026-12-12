@@ -56,6 +56,37 @@ function runHook(lines: string[]): { code: number; stderr: string; stdout: strin
 const line = (localRef: string, localSha: string, remoteRef: string, remoteSha: string) =>
 	`${localRef} ${localSha} ${remoteRef} ${remoteSha}`;
 
+/**
+ * Runs the hook with one program planted ahead of the real ones on PATH, for a stage that must be
+ * seen to run: a shim that fails, or logs what it was asked.
+ */
+function runHookWithProgram(name: string, body: string, lines: string[]) {
+	const shim = fs.mkdtempSync(path.join(os.tmpdir(), `pre-push-${name}-`));
+	try {
+		fs.writeFileSync(path.join(shim, name), body);
+		fs.chmodSync(path.join(shim, name), 0o755);
+		const r = spawnSync("bash", [HOOK], {
+			cwd: repo,
+			input: lines.join("\n") + "\n",
+			encoding: "utf-8",
+			env: {
+				...process.env,
+				PATH: `${shim}:${process.env.PATH}`,
+				GIT_CONFIG_GLOBAL: "/dev/null",
+				GIT_CONFIG_SYSTEM: "/dev/null",
+			},
+		});
+		return { status: r.status, stderr: r.stderr ?? "" };
+	} finally {
+		fs.rmSync(shim, { recursive: true, force: true });
+	}
+}
+
+/** A `sort` that exits 2 when its input starts with `failsOn`, and sorts otherwise. */
+function failingSort(failsOn: string): string {
+	return `#!/bin/bash\ndata=$(cat)\nif printf "%s\\n" "$data" | grep -q "^${failsOn}"; then exit 2; fi\nprintf "%s\\n" "$data" | ${REAL_SORT} "$@"\n`;
+}
+
 /** A branch at `from` carrying nothing new, for rows that need a second ref holding the same id. */
 function branchAt(name: string, from: string) {
 	git("branch", "-f", name, from);
@@ -679,25 +710,10 @@ describe("rule (B): a work-orders id no live ref holds", () => {
 		branchAt("rival865", rivalTip);
 		git("reset", "-q", "--hard", base);
 		const head = commitWo("WO-2026-865", "dup");
-		const shim = fs.mkdtempSync(path.join(os.tmpdir(), "pre-push-comm-"));
-		fs.writeFileSync(path.join(shim, "comm"), "#!/bin/bash\nexit 2\n");
-		fs.chmodSync(path.join(shim, "comm"), 0o755);
-		const r = spawnSync("bash", [HOOK], {
-			cwd: repo,
-			input:
-				[
-					line("refs/heads/main", head, "refs/heads/main", base),
-					line("(delete)", ZERO, "refs/heads/side865", base),
-				].join("\n") + "\n",
-			encoding: "utf-8",
-			env: {
-				...process.env,
-				PATH: `${shim}:${process.env.PATH}`,
-				GIT_CONFIG_GLOBAL: "/dev/null",
-				GIT_CONFIG_SYSTEM: "/dev/null",
-			},
-		});
-		fs.rmSync(shim, { recursive: true, force: true });
+		const r = runHookWithProgram("comm", "#!/bin/bash\nexit 2\n", [
+			line("refs/heads/main", head, "refs/heads/main", base),
+			line("(delete)", ZERO, "refs/heads/side865", base),
+		]);
 		expect(r.status).toBe(1);
 		expect(r.stderr).toContain("pre-push:");
 		expect(r.stderr).toContain("cannot compare the paths refs/heads/main adds");
@@ -713,28 +729,27 @@ describe("rule (B): a work-orders id no live ref holds", () => {
 		branchAt("rival902", rivalTip);
 		git("reset", "-q", "--hard", base);
 		const head = commitWo("WO-2026-902", "dup");
-		const shim = fs.mkdtempSync(path.join(os.tmpdir(), "pre-push-sort-"));
-		fs.writeFileSync(
-			path.join(shim, "sort"),
-			'#!/bin/bash\ndata=$(cat)\nif printf "%s\\n" "$data" | grep -q "^work-orders/"; then exit 2; fi\nprintf "%s\\n" "$data" | ' +
-				REAL_SORT +
-				' "$@"\n',
-		);
-		fs.chmodSync(path.join(shim, "sort"), 0o755);
-		const r = spawnSync("bash", [HOOK], {
-			cwd: repo,
-			input: line("refs/heads/main", head, "refs/heads/main", base) + "\n",
-			encoding: "utf-8",
-			env: {
-				...process.env,
-				PATH: `${shim}:${process.env.PATH}`,
-				GIT_CONFIG_GLOBAL: "/dev/null",
-				GIT_CONFIG_SYSTEM: "/dev/null",
-			},
-		});
-		fs.rmSync(shim, { recursive: true, force: true });
+		const r = runHookWithProgram("sort", failingSort("work-orders/"), [
+			line("refs/heads/main", head, "refs/heads/main", base),
+		]);
 		expect(r.status).toBe(1);
 		expect(r.stderr).toContain("pre-push: cannot sort the paths the tip of refs/heads/main adds.");
+		expect(r.stderr).toContain("Push aborted; nothing was checked.");
+	});
+
+	it("fails hard when a sort feeding the id list fails", () => {
+		// The id list's own stages, with the path lists sorting normally: a failed `sort` there empties
+		// the id list, and no id reads the same as "this push claims none".
+		const base = git("rev-parse", "HEAD");
+		const rivalTip = commitWo("WO-2026-904", "rival");
+		branchAt("rival904", rivalTip);
+		git("reset", "-q", "--hard", base);
+		const head = commitWo("WO-2026-904", "dup");
+		const r = runHookWithProgram("sort", failingSort("WO-"), [
+			line("refs/heads/main", head, "refs/heads/main", base),
+		]);
+		expect(r.status).toBe(1);
+		expect(r.stderr).toContain("pre-push: cannot sort the work-order ids this push adds.");
 		expect(r.stderr).toContain("Push aborted; nothing was checked.");
 	});
 
