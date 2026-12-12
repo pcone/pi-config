@@ -16,7 +16,6 @@ import re
 import secrets
 import shlex
 import shutil
-import subprocess
 import sys
 import threading
 import time
@@ -156,17 +155,56 @@ SUBCOMMANDS = {
 ENV_VALUE_FLAGS = {"-u", "--unset", "-C", "--chdir"}
 
 
-def _git(cwd, *args):
-    done = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True)
-    return done.stdout.strip() if done.returncode == 0 else None
+def _git_common_dir(cwd):
+    """The repo's common git directory, read from the files git keeps; None outside a repo.
+
+    Read without running git: the slot path spawns no process (tfd tests/test_heavy_slot_harness.py).
+    """
+    d = os.path.abspath(cwd)
+    while True:
+        dotgit = os.path.join(d, ".git")
+        if os.path.isdir(dotgit):
+            return dotgit
+        if os.path.isfile(dotgit):
+            with open(dotgit) as f:
+                line = f.readline().strip()
+            if not line.startswith("gitdir: "):
+                raise RuntimeError(f"heavy: {dotgit} is not a gitdir file: {line!r}")
+            gitdir = os.path.normpath(os.path.join(d, line[len("gitdir: "):]))
+            commondir = os.path.join(gitdir, "commondir")
+            if not os.path.exists(commondir):
+                return gitdir
+            with open(commondir) as f:
+                return os.path.normpath(os.path.join(gitdir, f.read().strip()))
+        parent = os.path.dirname(d)
+        if parent == d:
+            return None
+        d = parent
+
+
+def _origin_url(common):
+    """`remote.origin.url` from the repo's config file, or None."""
+    section = None
+    try:
+        with open(os.path.join(common, "config")) as f:
+            lines = f.readlines()
+    except FileNotFoundError:
+        return None
+    for raw in lines:
+        line = raw.strip()
+        if line.startswith("["):
+            section = line
+        elif section == '[remote "origin"]' and re.match(r"url\s*=", line):
+            return line.split("=", 1)[1].strip()
+    return None
 
 
 def _repo_name(cwd):
     """The repo's name from its origin URL, shared by every worktree; NO_REPO outside a git repo."""
-    common = _git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    common = _git_common_dir(cwd)
     if common is None:
         return NO_REPO
-    url = _git(cwd, "config", "--get", "remote.origin.url")
+    url = _origin_url(common)
     if url:
         name = re.split(r"[/:]", url.rstrip("/"))[-1]
     else:  # no origin: the main checkout's directory, which every worktree shares

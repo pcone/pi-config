@@ -533,6 +533,15 @@ describe("job_kind (WO-heavy-sharing § Mechanism 5)", () => {
 			git(main, "worktree", "add", "-q", other);
 			const nowhere = join(home, "not-a-repo");
 			mkdirSync(nowhere);
+			// No origin: the main checkout's directory names the repo, from a worktree too.
+			const bare = join(home, "gadgets");
+			const bareWt = join(home, "gadgets-wt");
+			mkdirSync(bare, { recursive: true });
+			git(bare, "init", "-q");
+			git(bare, "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "x");
+			git(bare, "worktree", "add", "-q", bareWt);
+			const sub = join(other, "deep", "er");
+			mkdirSync(sub, { recursive: true });
 
 			const cases: [string[], string][] = [
 				[["tests/run_tests.py", "alpha"], main],
@@ -546,6 +555,9 @@ describe("job_kind (WO-heavy-sharing § Mechanism 5)", () => {
 				[["bun", "test", "--parallel=3"], other],
 				[["python3", "-c", "print(1)"], main],
 				[["ls", "-l", "/tmp"], nowhere],
+				[["make"], bare],
+				[["make"], bareWt],
+				[["make"], sub],
 			];
 			const r = await py(
 				`import json\nprint(json.dumps([h.job_kind(argv, cwd) for argv, cwd in json.loads(${JSON.stringify(JSON.stringify(cases))})]))`,
@@ -563,7 +575,16 @@ describe("job_kind (WO-heavy-sharing § Mechanism 5)", () => {
 				"widgets: bun test",
 				"widgets: python3 -c",
 				"(no repo): ls",
+				"gadgets: make",
+				"gadgets: make",
+				"widgets: make",
 			]);
+			// job_kind runs no process: the slot path spawns nothing (tfd tests/test_heavy_slot_harness.py).
+			const spawns = await py(
+				`import json, sys\nseen = []\nsys.addaudithook(lambda e, a: seen.append(e) if e in ("subprocess.Popen", "os.posix_spawn", "os.exec", "os.spawn", "os.system") else None)\nfor argv, cwd in json.loads(${JSON.stringify(JSON.stringify(cases))}): h.job_kind(argv, cwd)\nprint(json.dumps(seen))`,
+			);
+			expect(spawns.status).toBe(0);
+			expect(JSON.parse(spawns.out)).toEqual([]);
 		},
 		TIMEOUT,
 	);
