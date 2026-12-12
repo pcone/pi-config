@@ -129,8 +129,11 @@ completely, and dispatch to `implement`. **Write the work-order
 file to `work-orders/<id>-<slug>.md` at the target repo's root, commit
 it, and push to reserve the id before dispatch** (see
 `rules/work-order-numbering.md`); pass that repo-relative path as
-`workOrderPath`. **Never leave an uncommitted work-order or scratch
-copy inside a worktree** — write drafts to `/tmp`. The isolation
+`workOrderPath`. The order must also be committed where the dispatch
+tree will see it: a spawn whose tree does not hold the bytes the parent
+read (a `baseRef` that predates the order, or an older copy) is refused
+before the child starts (decision 058). **Never leave an uncommitted
+work-order or scratch copy inside a worktree** — write drafts to `/tmp`. The isolation
 auto-commit sweeps every uncommitted worktree file into the branch on
 completion; a 290-line
 work-order doc leaked into the repo this way during validation. (A

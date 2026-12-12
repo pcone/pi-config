@@ -1,0 +1,25 @@
+---
+title: "Refuse a spawn whose dispatch tree does not hold the work order the parent read"
+type: decision
+status: accepted
+date: 2026-12-12
+---
+
+# Refuse a dispatch tree without the order
+
+**Ruling (owner, 2026-12-12, pi-config#51, "Agree"):** https://github.com/pcone/pi-config/issues/51#issuecomment-7639437314
+
+**What.** A `subagent` spawn that passes `workOrderPath` is refused when the tree the child would run in does not hold the order the parent checkout read:
+
+- Compared by blob, not existence. The tree's copy must equal the blob of the bytes the parent read; an absent copy and a present-but-different one (an older committed copy from a `baseRef`) are both refused.
+- Refused before the child process starts, and before any worktree is left behind. The refusal is a returned tool error in the shape of the existing `workOrderPath file not found … Spawn aborted` message, naming the order path, the dispatch tree and the base it was cut from. It is not a throw.
+- One check, on every spawn path that passes `workOrderPath`, not a branch of the isolation path. `isolate: false`, and `isolate: true` with no `baseRef` (whose tree is the parent checkout or its carried copy), hold trivially and are allowed.
+- The order is read once, by the parent. `readParentWorkOrder` yields the bytes, the absolute path and the blob; `openWorkRecord` takes that object, so the dispatch record's `--wo_blob` is the blob the tree was checked against and no caller can re-resolve the path against the wrong tree. `recordCwd` stays the tree the record file is written into.
+
+**Why.** The tool read the order from the parent checkout, then the record seed re-resolved the same path against the isolation tree (`git hash-object` with `cwd = recordCwd`). A spawn cut from a `baseRef` that predates the order seeded nothing, reported `RECORD FAILURE`, and the implementer ran with no order in its tree — a dispatch that cannot read its own instructions. Refusing at the spawn makes the lie visible before any work starts.
+
+**Rejected.** A record-only fix: hash the parent's copy, seed the record from it, and let the child run with no order. It silences the symptom and leaves the implementer without the file it was dispatched to execute.
+
+**Rewritten pin.** `tests/work-record-landing.test.ts` R4 asserted the pre-ruling outcome — the spawn starts and the record is seeded from the parent — so the ruling rewrites it to assert the refusal, rather than keeping a row red that the ruling calls wrong.
+
+**Carried by** `extensions/subagent-async/records.ts` (`readParentWorkOrder`, `dispatchTreeOrderProblem`, `openWorkRecord`), the `workOrderPath` check in `extensions/subagent-async/index.ts`, and the tool's `workOrderPath` description.

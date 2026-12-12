@@ -104,28 +104,83 @@ export function readSessionExchange(sessionFile: string): { task: string; output
 	return { task, output: getFinalOutput(messages) };
 }
 
+/** The work order as the parent checkout read it: the bytes, their git blob, and the two paths
+ *  that name it. A spawn reads the order once and hands this on, so neither the dispatch-tree
+ *  check nor the record's `--wo_blob` re-resolves it against another tree (pi-config#51). */
+export interface ParentWorkOrder {
+	/** As the caller passed it; the record's `--work_order`. */
+	relativePath: string;
+	/** The parent checkout's copy: the only file the bytes and the blob come from. */
+	absolutePath: string;
+	/** Those bytes, for the review-policy parse. */
+	text: string;
+	/** `git hash-object` of exactly those bytes. */
+	blob: string;
+}
+
+/** Read the referenced order from the parent checkout and hash the bytes read. An unreadable file
+ *  and a hash git cannot compute are both refusals: neither has a fallback. */
+export function readParentWorkOrder(
+	cwd: string,
+	relativePath: string,
+): { ok: true; order: ParentWorkOrder } | { ok: false; refusal: string } {
+	const absolutePath = path.join(cwd, relativePath);
+	let bytes: Buffer;
+	try {
+		bytes = fs.readFileSync(absolutePath);
+	} catch {
+		return {
+			ok: false,
+			refusal:
+				`workOrderPath file not found: ${relativePath} (resolved to ${absolutePath}). ` +
+				`Spawn aborted — pass a valid repo-relative path or omit workOrderPath.`,
+		};
+	}
+	// `--stdin` hashes the bytes read here, the parent's own copy, and names no tree to resolve.
+	const blob = spawnSync("git", ["hash-object", "--stdin"], { cwd, input: bytes, encoding: "utf8" });
+	if (blob.status !== 0 || blob.error) {
+		return {
+			ok: false,
+			refusal:
+				`workOrderPath ${relativePath}: git hash-object ${failureText(blob)}. ` +
+				`Spawn aborted — the order's blob is what its dispatch tree is checked against.`,
+		};
+	}
+	return { ok: true, order: { relativePath, absolutePath, text: bytes.toString("utf8"), blob: blob.stdout.trim() } };
+}
+
+/** Why `tree` does not hold the order the parent read, or `null` when it does. Compared by blob,
+ *  not by existence: an older committed copy is the same lie as a missing one. */
+export function dispatchTreeOrderProblem(order: ParentWorkOrder, tree: string): string | null {
+	if (!fs.existsSync(path.join(tree, order.relativePath))) return `the tree holds no ${order.relativePath}`;
+	const run = spawnSync("git", ["hash-object", "--", order.relativePath], { cwd: tree, encoding: "utf8" });
+	if (run.status !== 0 || run.error) return `git hash-object ${order.relativePath} failed there: ${failureText(run)}`;
+	const blob = run.stdout.trim();
+	return blob === order.blob ? null : `its copy is blob ${blob}, not the parent's ${order.blob}`;
+}
+
 /** Open a work-order record for a spawn by writing its dispatch. `recordCwd` is the tree that
  *  will be committed — the isolation worktree, else the spawner's repo root — and the script is
- *  resolved there, so the append lands there. Returns the record to complete at close, plus the
- *  writes that failed. A repo without wo_record.py gets neither record nor failure.
+ *  resolved there, so the append lands there. `order` is the parent's read: the dispatch names its
+ *  blob, so the record cannot describe a copy taken from another tree. Returns the record to
+ *  complete at close, plus the writes that failed. A repo without wo_record.py gets neither
+ *  record nor failure.
  *  Only a spawn that OWNS the order calls this: a reviewer never owns one, so its spawn writes
  *  nothing (the `reviewerKind` gate at the `subagent` call site). */
 export function openWorkRecord(
 	recordCwd: string,
-	workOrderPath: string,
+	order: ParentWorkOrder,
 	implementerId: string,
 	task: string,
 ): { record?: WorkRecord; failures: string[] } {
 	if (!fs.existsSync(path.join(recordCwd, WO_RECORD_SCRIPT))) return { failures: [] };
 	const fail = (why: string) => ({ failures: [`work-order record not written: ${why}`] });
 	try {
-		const woId = path.basename(workOrderPath).match(/^WO-\d{4}-\d{3}/)?.[0];
-		if (!woId) return fail(`${workOrderPath} has no WO-YYYY-NNN prefix`);
+		const woId = path.basename(order.relativePath).match(/^WO-\d{4}-\d{3}/)?.[0];
+		if (!woId) return fail(`${order.relativePath} has no WO-YYYY-NNN prefix`);
 		const record = openRecordContext({ cwd: recordCwd, woId });
-		const blob = spawnSync("git", ["hash-object", "--", workOrderPath], { cwd: recordCwd, encoding: "utf8" });
-		if (blob.status !== 0 || blob.error) return fail(`git hash-object ${workOrderPath}: ${failureText(blob)}`);
 		const err = woRecordAppend(record, [
-			woId, "dispatch", "--wo_blob", blob.stdout.trim(), "--implementer", implementerId, "--work_order", workOrderPath,
+			woId, "dispatch", "--wo_blob", order.blob, "--implementer", implementerId, "--work_order", order.relativePath,
 		], task);
 		if (err) return fail(err);
 		record.entries.push({ kind: "dispatch", keys: { implementer: implementerId } });
