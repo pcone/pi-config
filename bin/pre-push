@@ -104,7 +104,9 @@ fi
 pushed_shas=$(printf '%s\n' "$pushed" | awk 'NF==4 {print $2}') \
     || die "cannot read the shas this push carries."
 
-target=$(printf '%s\n' "$pushed" | awk -v ref="$mainline_ref" '$3 == ref {print $2; exit}')
+# An unchecked substitution reads as "nothing to judge", which skips the rule below.
+target=$(printf '%s\n' "$pushed" | awk -v ref="$mainline_ref" '$3 == ref {print $2; exit}') \
+    || die "cannot read the mainline sha this push carries."
 if [ -n "$target" ]; then
     if [ "$target" = "$zero" ]; then
         echo "NOT LANDED: this push deletes $mainline_ref." >&2
@@ -125,7 +127,8 @@ fi
 # The oldest commit of the first-parent walk from the tip down to the old tip must have the old
 # tip as its first parent. A walk that meets an ancestor of the old tip first has a foxtrot shape.
 # A created mainline ref has no old tip to judge.
-old=$(printf '%s\n' "$pushed" | awk -v ref="$mainline_ref" '$3 == ref {print $4; exit}')
+old=$(printf '%s\n' "$pushed" | awk -v ref="$mainline_ref" '$3 == ref {print $4; exit}') \
+    || die "cannot read the previous tip this push carries."
 if [ -n "$target" ] && [ "$old" != "$zero" ]; then
     span=$(git rev-list --first-parent "$old..$target") \
         || die "cannot diff $mainline_ref ($old) against $target."
@@ -142,7 +145,8 @@ if [ -n "$target" ] && [ "$old" != "$zero" ]; then
             exit 1
         fi
     else
-        oldest=$(printf '%s\n' "$span" | tail -n 1)
+        oldest=$(printf '%s\n' "$span" | tail -n 1) \
+            || die "cannot read the oldest commit of the first-parent span."
         oldest_parents=$(git log -1 --format=%P "$oldest") \
             || die "cannot read the parents of $oldest."
         if [ "${oldest_parents%% *}" != "$old" ]; then
