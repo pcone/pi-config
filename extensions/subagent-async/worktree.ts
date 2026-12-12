@@ -432,14 +432,11 @@ export interface WorktreeRemovalPolicy {
  *  vocabulary (`kept-unlock-failed` vs `kept-remove-failed`). */
 export type RemovalStage = "unlock" | "remove" | "branch";
 
-export interface RemoveWorktreeOutcome {
-	ok: boolean;
-	stage?: RemovalStage;
-	/** Failure text for the caller's log / steer / ReapResult.detail. */
-	detail?: string;
-	/** Build output dropped after a successful removal (WO-2026-091). */
-	buildOutput?: BuildOutputReport;
-}
+/** A removal's outcome. Success carries the build output dropped with the tree; a failure names
+ *  the step it failed at and git's account of it, for the caller's log, steer or ReapResult. */
+export type RemoveWorktreeOutcome =
+	| { ok: true; buildOutput: BuildOutputReport }
+	| { ok: false; stage: RemovalStage; detail: string; buildOutput?: BuildOutputReport };
 
 export interface RemovalDeps {
 	/** Injection seam for tests; defaults to the module's `git()`. */

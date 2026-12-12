@@ -109,11 +109,13 @@ import {
 import {
 	completeWorkRecord,
 	dispatchTreeOrderProblem,
+	dispatchTreeRefusal,
 	openRecordContext,
 	openWorkRecord,
 	readParentWorkOrder,
 	sessionFinalText,
 	verifyWorkRecord,
+	type FailedDiscard,
 	type ParentWorkOrder,
 	type WorkRecord,
 } from "./records.ts";
@@ -200,16 +202,19 @@ export {
 	commitRecordEntries,
 	completeWorkRecord,
 	dispatchTreeOrderProblem,
+	dispatchTreeRefusal,
 	openRecordContext,
 	openWorkRecord,
 	readParentWorkOrder,
 	readSessionExchange,
 	verifyWorkRecord,
 	type CloseWorkRecordOptions,
+	type FailedDiscard,
 	type ParentWorkOrder,
 	type PersistedWorkRecord,
 	type RecordClose,
 	type RecordEntryRef,
+	type RefusedDispatchTree,
 	type WorkRecord,
 } from "./records.ts";
 
@@ -1638,40 +1643,37 @@ export default function (pi: ExtensionAPI) {
 			}
 
 			// pi-config#51 (owner 2026-12-12): the child reads the order from the tree it runs in, so
-			// that tree must hold the bytes the parent read. Compared by blob, on every spawn path
-			// that names an order — an older committed copy is the same lie as a missing one — and
-			// refused before the child starts, never discovered later by the record seed.
+			// that tree must hold the blob the parent's copy has. One check on every spawn path that
+			// names an order — an older committed copy is the same lie as a missing one — refused
+			// before the child starts, never discovered later by the record seed. A refusal discards
+			// the tree it had to build to check; the reap of stray trees is meta-driven, so a discard
+			// that fails has to reach the caller in the refusal text.
 			if (workOrder) {
 				const problem = dispatchTreeOrderProblem(workOrder, effectiveCwd);
 				if (problem) {
-					let leaked = "";
+					let removal: FailedDiscard | undefined;
 					if (worktreePath && isolationBranch && parentHeadCommit) {
-						const removal = await removeWorktreeTree(
+						const discarded = await removeWorktreeTree(
 							{},
 							{ worktreePath, isolationBranch, parentHeadCommit, parentCwd: cwd },
 							{ force: true, finalCommit: parentHeadCommit, relockReason: `pi-subagent ${sessionId}: refused spawn` },
 						);
-						if (!removal.ok) {
-							// decisions/subagents/058 promises a refusal leaves no tree behind, and the reap that
-							// clears stray trees is meta-driven while a refused spawn writes no meta: a removal
-							// that fails leaks the tree or branch for good, so the caller must hear it — as
-							// postDeliveryCleanup tells it after a delivered run.
-							debugLog(`workOrderPath refusal: discarding the tree failed at ${removal.stage}: ${removal.detail}`);
-							leaked = removal.stage === "branch"
-								? ` The worktree was removed, but branch \`${isolationBranch}\` still exists — delete it with \`git branch -D ${isolationBranch}\`.`
-								: ` The worktree at ${worktreePath} could not be removed (${removal.stage}: ${removal.detail}) — remove it and branch \`${isolationBranch}\` by hand; nothing else will.`;
+						if (!discarded.ok) {
+							debugLog(`workOrderPath refusal: discarding the tree failed at ${discarded.stage}: ${discarded.detail}`);
+							removal = discarded;
 						}
 					}
-					const where = worktreePath && parentHeadCommit
-						? `the dispatch tree ${effectiveCwd} (cut from \`${parentHeadCommit.slice(0, 8)}\`${params.baseRef ? `, baseRef \`${params.baseRef}\`` : " (HEAD)"})`
-						: `the dispatch tree ${effectiveCwd} (no worktree was cut: the parent checkout)`;
 					return {
 						content: [{
 							type: "text",
-							text:
-								`workOrderPath ${workOrder.relativePath}: in ${where}, ${problem}. ` +
-								`Spawn aborted — the tree must hold the order the parent read: commit it so the base the tree is cut from holds it, ` +
-								`or omit baseRef and leave carryUncommitted on so the spawn carries the parent's copy.${leaked}`,
+							text: dispatchTreeRefusal(workOrder, {
+								path: effectiveCwd,
+								base: parentHeadCommit,
+								...(params.baseRef ? { baseRef: params.baseRef } : {}),
+								problem,
+								worktreePath,
+								branch: isolationBranch,
+							}, removal),
 						}],
 					};
 				}

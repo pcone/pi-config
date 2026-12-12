@@ -214,10 +214,10 @@ function makeRepo({ script = true, ignoreRecords = false } = {}): string {
 	return root;
 }
 
-/** A repo that adopted `*.md text eol=crlf` after the order was committed, and materialised its
- *  working copy: git holds the order's CRLF bytes (they are the committed blob) while its clean
- *  filter would store an LF blob for the same file. `hash-object -- <path>` therefore names a
- *  different blob from the bytes on disk, in both trees. */
+/** A repo that adopted `*.md text eol=crlf` before the order was committed: git stores the
+ *  order's clean (LF) blob and checks a CRLF copy out, so the bytes on disk hash to a blob the
+ *  repository holds nowhere. `git hash-object -- <path>` applies the same clean filter in the
+ *  parent checkout and in a worktree, so both name the committed blob. */
 function makeCrlfRepo(): string {
 	const root = fs.mkdtempSync(path.join(os.tmpdir(), "wo-landing-crlf-"));
 	repos.push(root);
@@ -227,14 +227,12 @@ function makeCrlfRepo(): string {
 	fs.mkdirSync(path.join(root, "work-orders"));
 	fs.mkdirSync(path.join(root, "scripts"));
 	fs.writeFileSync(path.join(root, "scripts/wo_record.py"), WO_RECORD_STUB);
-	fs.writeFileSync(path.join(root, WO_FILE), `# ${WO_ID} — demo\r\n\r\nbody\r\n`);
-	git(root, ["add", "-A"]);
-	git(root, ["commit", "-q", "-m", "base, before the eol attribute"]);
 	fs.writeFileSync(path.join(root, ".gitattributes"), "*.md text eol=crlf\n");
-	// Only the attribute is staged: `add -A` would renormalise the order into the index and commit
-	// the LF blob, losing the CRLF blob this row needs git to hold.
-	git(root, ["add", ".gitattributes"]);
-	git(root, ["commit", "-q", "-m", "an eol attribute for markdown"]);
+	fs.writeFileSync(path.join(root, WO_FILE), `# ${WO_ID} — demo\n\nbody\n`);
+	git(root, ["add", "-A"]);
+	git(root, ["commit", "-q", "-m", "an eol attribute for markdown, then the order"]);
+	// The refresh materialises the order with the CRLF the attribute asks for; without it the
+	// working copy would still hold the LF bytes written above and the row would prove nothing.
 	fs.rmSync(path.join(root, WO_FILE));
 	git(root, ["checkout", "--", WO_FILE]);
 	return root;
@@ -296,20 +294,29 @@ async function spawnAndClose(root: string, isolate: boolean, extra: Record<strin
 	if (typeof meta.worktreePath === "string" && meta.worktreePath) {
 		const cleanDeadline = Date.now() + 20_000;
 		while (fs.existsSync(meta.worktreePath) && Date.now() < cleanDeadline) await new Promise((r) => setTimeout(r, 25));
+		// A cleanup that no longer removes the tree is a regression, not a slower row.
+		expect(fs.existsSync(meta.worktreePath)).toBe(false);
 	}
 	return { sid, sent: sent.join("\n"), spawnText: String(res.content[0].text), meta, tools, ctx };
 }
 
 /** Spawn through the real tool and return its own text. A refused spawn starts no child, so
- *  there is no session to read a meta file from and nothing to wait for. */
+ *  there is no session to read a meta file from and nothing to wait for. A regression that lets
+ *  the spawn start leaves a live child whose close delivery lands in this row's own `sent`; wait
+ *  for it (or its deadline) before returning, so the neighbour never reds on this row's child. */
 async function spawnRefused(root: string, params: Record<string, unknown>) {
 	const { execute, sent } = subagentTool(root);
 	const res = await execute(params);
 	const text = String(res.content[0].text);
-	// A regression that lets the spawn start leaves a live child behind: register it so afterEach
-	// reaps it and the failure lands on this row instead of a later one's delivery.
 	const started = /session: (subagent-[0-9a-f-]+)/.exec(text);
-	if (started) spawned.push(started[1]);
+	if (started) {
+		const sid = started[1];
+		// Register it so afterEach reaps the process the regression let start.
+		spawned.push(sid);
+		const delivered = () => sent.some((m) => m.includes(sid));
+		const deadline = Date.now() + 30_000;
+		while (!delivered() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 25));
+	}
 	return { text, sent: sent.join("\n") };
 }
 
@@ -322,7 +329,8 @@ function blobOf(cwd: string, rel: string): string {
 	return git(cwd, ["hash-object", "--", rel]);
 }
 
-/** The blob of the bytes on disk, bypassing every clean filter — what the parent's read hashes. */
+/** The blob of the bytes on disk, bypassing every clean filter — the blob a byte-reading check
+ *  would name, which an eol repo holds nowhere. */
 function rawBlobOf(cwd: string, rel: string): string {
 	return execFileSync("git", ["hash-object", "--stdin"], {
 		cwd, input: fs.readFileSync(path.join(cwd, rel)), encoding: "utf-8", stdio: ["pipe", "pipe", "ignore"], env: GIT_ENV(),
@@ -467,27 +475,27 @@ describe("R4 — a baseRef that does not hold the order is refused (pi-config#51
 		expect(sent).not.toContain("RECORD FAILURE");
 	}, 120_000);
 
-	it("starts where an eol clean filter makes the path's blob differ from the bytes on disk", async () => {
-		// `.gitattributes` `*.md text eol=crlf` (the `core.autocrlf=true` shape): `hash-object -- <path>`
-		// hashes the LF form its clean filter would store, while the parent hashes the CRLF bytes it
-		// read. A byte-identical copy then looked different in every spawn naming a committed order.
-		// Both sides hash the bytes they read (`--stdin`), so identical files are identical blobs, and
-		// the blob the record names is one git holds.
+	it("starts in an eol repo, and its record names the committed blob, not the bytes on disk", async () => {
+		// `.gitattributes` `*.md text eol=crlf` (the `core.autocrlf=true` shape), effective before the
+		// order's commit: git stores the clean LF blob and checks a CRLF copy out. Hashing the bytes
+		// read named a blob no commit holds — tfd's landing check then reads the record's `--wo_blob`
+		// as hand-edited on a legitimate dispatch. Both sides hash the path, so the clean filter
+		// applies in each checkout and the blob is the one git holds.
 		const root = makeCrlfRepo();
+		const committed = git(root, ["rev-parse", `HEAD:${WO_FILE}`]);
 		const raw = rawBlobOf(root, WO_FILE);
-		const filtered = blobOf(root, WO_FILE);
 		expect(fs.readFileSync(path.join(root, WO_FILE), "utf-8")).toContain("\r\n");
-		expect(filtered).not.toBe(raw);
-		// The premise that makes the record's blob resolvable: git stores these CRLF bytes.
-		expect(git(root, ["rev-parse", `HEAD:${WO_FILE}`])).toBe(raw);
-		expect(holdsBlob(root, raw)).toBe(true);
+		expect(blobOf(root, WO_FILE)).toBe(committed);
+		expect(raw).not.toBe(committed);
+		expect(holdsBlob(root, raw)).toBe(false);
+		expect(git(root, ["status", "--porcelain"])).toBe("");
 
 		const { spawnText, sent, meta } = await spawnAndClose(root, true);
 
 		expect(spawnText).not.toContain("Spawn aborted");
 		expect(meta.workRecord).toEqual({ cwd: meta.worktreePath, woId: WO_ID });
-		expect(committedRecord(root, meta.isolationBranch)).toContain(`wo_blob: ${raw}`);
-		expect(holdsBlob(root, raw)).toBe(true);
+		expect(committedRecord(root, meta.isolationBranch)).toContain(`wo_blob: ${committed}`);
+		expect(holdsBlob(root, committed)).toBe(true);
 		expect(sent).not.toContain("RECORD FAILURE");
 	}, 120_000);
 
