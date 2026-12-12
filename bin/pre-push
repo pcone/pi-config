@@ -181,9 +181,10 @@ fi
 # one string each, split on purpose, and empty when there is nothing to exclude.
 
 # The one path list every read below takes: paths of the enforced set, under work-orders/
-# outside work-orders/records/. The records dir is tfd's, written by
-# `tfd: scripts/wo_record.py`. A record there records an order that exists and reserves
-# no id, so the gate must not read one as a claim. One string, not three: a read that dropped
+# outside work-orders/records/. Each still has to carry a full id to count. The records
+# dir is tfd's, written by `tfd: scripts/wo_record.py`. A record there records an order
+# that exists and reserves no id, so the gate must not read one as a claim. One string, not
+# three: a read that dropped
 # the exclusion on its own would put records back into its answer while the other reads stayed
 # right. The walk's exclusion is defence-in-depth: the verdict consumes `comm -12` and the tree
 # read already excludes records, so no row can red that one read on its own.
