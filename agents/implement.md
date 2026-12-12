@@ -89,6 +89,14 @@ Unspecified invariants must be either resolved by checking the
 referenced code, or flagged as `assumptions_made` in the completion
 report before you proceed.
 
+Then list, for each rule the change adds or moves, the dimensions it
+ranges over: node kind, type width, call shape, flag values, each
+caller or arm that reaches it. Plan one test row per combination, or
+name the combination that cannot occur with the design reason and the
+program that tried. Every arm that takes the rule gets its own row,
+including a rejection row where the rule refuses. A rule tested on one
+shape is tested for that shape only.
+
 ### 2. Implementation
 
 - Follow the spec. Implement exactly what the work order describes.
@@ -237,8 +245,10 @@ fields so the orchestrator can verify both reviewers signed off:
 - `unexpected_changes` — files touched outside scope, with reason
 - `issues_encountered` — bugs found, workarounds applied, expected-fail
   reproductions
-- `test_coverage` — one-line summary (defer the per-case matrix to
-  `review-tests`)
+- `test_coverage` — the dimension matrix from step 1: each
+  combination and the row that covers it. `review-tests` builds its own
+  matrix from the order, blind to this one
+  ([060](../decisions/subagents/060-review-briefs-carry-the-record-only.md)).
 - `adversarial_reviews` — both reviewer verdicts, session IDs,
   rounds used, and remaining findings (use `accepted_notes` for
   low-severity notes you intentionally did not fix)
@@ -295,8 +305,8 @@ with justification, or "none"
 expected-failure reproductions (with the project's
 expected-failure convention cited, if any), or "none"
 
-**test_coverage:** one-line summary of what tests exist and what
-they exercise (the per-case matrix is `review-tests`'s job)
+**test_coverage:** the dimension matrix from step 1: each combination
+and the row that covers it
 
 **adversarial_reviews:**
 ```
