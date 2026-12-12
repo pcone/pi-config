@@ -150,10 +150,19 @@ export function readParentWorkOrder(
 }
 
 /** Why `tree` does not hold the order the parent read, or `null` when it does. Compared by blob,
- *  not by existence: an older committed copy is the same lie as a missing one. */
+ *  not by existence: an older committed copy is the same lie as a missing one.
+ *  The tree's file is read and hashed with `--stdin`, as the parent's was, so an eol clean filter
+ *  (`.gitattributes` `text eol=crlf`, `core.autocrlf`) cannot make two byte-identical copies hash
+ *  differently: `hash-object -- <path>` would hash the filtered form, the parent's raw bytes. */
 export function dispatchTreeOrderProblem(order: ParentWorkOrder, tree: string): string | null {
-	if (!fs.existsSync(path.join(tree, order.relativePath))) return `the tree holds no ${order.relativePath}`;
-	const run = spawnSync("git", ["hash-object", "--", order.relativePath], { cwd: tree, encoding: "utf8" });
+	let bytes: Buffer;
+	try {
+		bytes = fs.readFileSync(path.join(tree, order.relativePath));
+	} catch {
+		// Absent, a directory, or unreadable: the tree holds no copy of the order.
+		return `the tree holds no ${order.relativePath}`;
+	}
+	const run = spawnSync("git", ["hash-object", "--stdin"], { cwd: tree, input: bytes, encoding: "utf8" });
 	if (run.status !== 0 || run.error) return `git hash-object ${order.relativePath} failed there: ${failureText(run)}`;
 	const blob = run.stdout.trim();
 	return blob === order.blob ? null : `its copy is blob ${blob}, not the parent's ${order.blob}`;

@@ -1644,14 +1644,22 @@ export default function (pi: ExtensionAPI) {
 			if (workOrder) {
 				const problem = dispatchTreeOrderProblem(workOrder, effectiveCwd);
 				if (problem) {
-					if (worktreePath) {
+					let leaked = "";
+					if (worktreePath && isolationBranch && parentHeadCommit) {
 						const removal = await removeWorktreeTree(
 							{},
 							{ worktreePath, isolationBranch, parentHeadCommit, parentCwd: cwd },
 							{ force: true, finalCommit: parentHeadCommit, relockReason: `pi-subagent ${sessionId}: refused spawn` },
 						);
 						if (!removal.ok) {
+							// decisions/subagents/058 promises a refusal leaves no tree behind, and the reap that
+							// clears stray trees is meta-driven while a refused spawn writes no meta: a removal
+							// that fails leaks the tree or branch for good, so the caller must hear it — as
+							// postDeliveryCleanup tells it after a delivered run.
 							debugLog(`workOrderPath refusal: discarding the tree failed at ${removal.stage}: ${removal.detail}`);
+							leaked = removal.stage === "branch"
+								? ` The worktree was removed, but branch \`${isolationBranch}\` still exists — delete it with \`git branch -D ${isolationBranch}\`.`
+								: ` The worktree at ${worktreePath} could not be removed (${removal.stage}: ${removal.detail}) — remove it and branch \`${isolationBranch}\` by hand; nothing else will.`;
 						}
 					}
 					const where = worktreePath && parentHeadCommit
@@ -1662,7 +1670,8 @@ export default function (pi: ExtensionAPI) {
 							type: "text",
 							text:
 								`workOrderPath ${workOrder.relativePath}: in ${where}, ${problem}. ` +
-								`Spawn aborted — the tree must hold the order the parent read; pass a baseRef that contains it, or omit workOrderPath.`,
+								`Spawn aborted — the tree must hold the order the parent read: commit it so the base the tree is cut from holds it, ` +
+								`or omit baseRef and leave carryUncommitted on so the spawn carries the parent's copy.${leaked}`,
 						}],
 					};
 				}
