@@ -34,7 +34,9 @@ on it:
    over where those refs were, kept only where a commit the push alone carries
    adds the path: a branch rebased onto the mainline inherits the orders the
    mainline landed, and a reservation rewritten by rebasing onto a moved
-   mainline adds nothing its earlier push did not already hold.
+   mainline adds nothing its earlier push did not already hold. A merge adds
+   only what its own tree holds and no parent's does, so a branch that merged
+   the mainline inherits its orders the same way.
    `bin/setup` installs it as `.git/hooks/pre-push` and sets `pi.mainline` to
    `main` when unset (WO-2026-103, owner ruling 2026-11-18 on pi-config#20
    option A).
