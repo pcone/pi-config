@@ -22,10 +22,10 @@ Status: **draft**, 2026-12-13. Integrator: vps-setup.
    - **Claude seat down** (`vps-setup`, `charlie`): DM the owner to start it. Never launch it.
 4. **State the pass needs** (alert times, start times) lives in one file under `~/.cache/seat-supervisor/`. The pass recomputes everything else from chatd and tmux each run, so a lost state file costs at most a repeated alert.
 
-## Questions to pin before dispatch
+## Pinned before dispatch
 
-- Does chatd expose "undelivered DM for seat X", or does it need a query? If it needs one, it is an agent-chat change, landed first.
-- A seat that ended by `/quit` is a finished puppet (agent-chat chat.md § Finished sessions). Does a DM to it still count as undelivered mail? Carry it as an owner question if the answer is not already in the design.
+- **Pinned (vps-setup, 2026-12-13): chatd marks the wake.** chatd's `classify` already decides a `direct` push. When it decides one for a registered pi seat with no live registration, chatd writes `~/.cache/seat-supervisor/wake/<seat>`, an empty file, idempotent. The supervisor starts seats with a wake file and removes the file once the seat is online. The seat's backlog on connect (chat.md § Backlog on connect) delivers the DM, so no message is copied. This is an agent-chat change, landed first, with its own row (a DM to an offline fixture seat writes the file; to an online seat, nothing).
+- **Ruled (owner 2026-12-13, sessions/008): a finished seat starts on mail too.** A DM to a seat chatd has finished (chat.md § Finished sessions) writes its wake file like any other. The started seat registers again and rejoins its rooms through the normal hello. Add a row: a DM to a finished fixture seat writes the wake.
 
 ## Preparatory refactor
 
