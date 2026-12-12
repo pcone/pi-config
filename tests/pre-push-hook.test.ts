@@ -342,7 +342,12 @@ describe("rule (B): a work-orders id no live ref holds", () => {
 		git("add", "-A");
 		git("commit", "-q", "-m", "the lane's own work, no order file");
 		const oldTip = git("rev-parse", "HEAD");
-		git("merge", "-q", "--no-ff", "-m", "lane takes the mainline", "main");
+		git("merge", "-q", "--no-ff", "--no-commit", "main");
+		// The resolution edits the inherited file, so it is an add against the lane and a
+		// modification against the mainline: still no claim of this push's.
+		fs.appendFileSync(path.join(repo, "work-orders", "WO-2026-860-demo.md"), "edited\n");
+		git("add", "-A");
+		git("commit", "-q", "-m", "lane takes the mainline, editing the inherited order file");
 		const tip = git("rev-parse", "HEAD");
 		const r = runHook([line("refs/heads/lane860", tip, "refs/heads/lane860", oldTip)]);
 		git("checkout", "-q", "main");
