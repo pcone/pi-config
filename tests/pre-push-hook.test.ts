@@ -19,6 +19,10 @@ const REAL_GIT = execFileSync("sh", ["-c", "command -v git"], {
 	encoding: "utf-8",
 	env: { ...process.env },
 }).trim();
+const REAL_SORT = execFileSync("sh", ["-c", "command -v sort"], {
+	encoding: "utf-8",
+	env: { ...process.env },
+}).trim();
 const ZERO = "0".repeat(40);
 
 let repo = "";
@@ -92,7 +96,7 @@ describe("rule (A): a mainline push must be HEAD", () => {
 		const head = git("rev-parse", "HEAD");
 		const side = git("commit-tree", "HEAD^{tree}", "-p", head, "-m", "side");
 		const r = runHook([line("refs/heads/side", side, "refs/heads/side", ZERO)]);
-		expect(r.code).toBe(0);
+		expect(r).toMatchObject({ code: 0, stderr: "" });
 	});
 
 	it("refuses a detached HEAD landing even when the sha is a real commit", () => {
@@ -310,7 +314,7 @@ describe("rule (B): a work-orders id no live ref holds", () => {
 		git("merge", "-q", "--no-ff", "-m", "merge feat833", "feat833");
 		const head = git("rev-parse", "HEAD");
 		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
-		expect(r.code).toBe(0);
+		expect(r).toMatchObject({ code: 0, stderr: "" });
 		expect(featTip).not.toBe(head);
 	});
 
@@ -334,9 +338,9 @@ describe("rule (B): a work-orders id no live ref holds", () => {
 		// calls the inherited path this push's add — pi-config#50).
 		const base = git("rev-parse", "HEAD");
 		git("checkout", "-q", "-b", "rival860", base);
-		const rivalTip = commitWo("WO-2026-860", "rival");
+		commitWo("WO-2026-860", "rival");
 		git("checkout", "-q", "main");
-		const landed = commitWo("WO-2026-860", "landed on the mainline");
+		commitWo("WO-2026-860", "landed on the mainline");
 		git("checkout", "-q", "-b", "lane860", base);
 		fs.writeFileSync(path.join(repo, "lane860.txt"), "l\n");
 		git("add", "-A");
@@ -351,29 +355,31 @@ describe("rule (B): a work-orders id no live ref holds", () => {
 		const tip = git("rev-parse", "HEAD");
 		const r = runHook([line("refs/heads/lane860", tip, "refs/heads/lane860", oldTip)]);
 		git("checkout", "-q", "main");
-		expect(rivalTip).not.toBe(landed);
 		expect(r).toMatchObject({ code: 0, stderr: "" });
 	});
 
 	it("refuses the merge-inherited allow's shape when the lane's own commit claims a held id", () => {
-		// The allow above must not come from a hook that never reads stdin: same merge, same
-		// inherited id, plus one order file the push's own commit adds.
+		// The allow above must not come from a hook that never reads stdin: the same merge, editing
+		// the inherited order file, plus one order file the lane's own commit adds whose id a rival
+		// holds.
 		const base = git("rev-parse", "HEAD");
 		git("checkout", "-q", "-b", "rival862", base);
-		const rivalTip = commitWo("WO-2026-862", "rival");
+		commitWo("WO-2026-862", "rival");
 		git("checkout", "-q", "main");
-		commitWo("WO-2026-861", "landed on the mainline");
+		commitWo("WO-2026-863", "landed on the mainline");
 		git("checkout", "-q", "-b", "lane862", base);
 		fs.writeFileSync(path.join(repo, "lane862.txt"), "l\n");
 		git("add", "-A");
 		git("commit", "-q", "-m", "the lane's own work");
 		const oldTip = git("rev-parse", "HEAD");
 		commitWo("WO-2026-862", "the lane's own claim on the rival's id");
-		git("merge", "-q", "--no-ff", "-m", "lane takes the mainline", "main");
+		git("merge", "-q", "--no-ff", "--no-commit", "main");
+		fs.appendFileSync(path.join(repo, "work-orders", "WO-2026-863-demo.md"), "edited\n");
+		git("add", "-A");
+		git("commit", "-q", "-m", "lane takes the mainline, editing the inherited order file");
 		const tip = git("rev-parse", "HEAD");
 		const r = runHook([line("refs/heads/lane862", tip, "refs/heads/lane862", oldTip)]);
 		git("checkout", "-q", "main");
-		expect(rivalTip).not.toBe(oldTip);
 		expect(r.code).toBe(1);
 		expect(r.stderr).toContain("WO-2026-862 is already held by rival862");
 	});
@@ -383,9 +389,9 @@ describe("rule (B): a work-orders id no live ref holds", () => {
 		// the walk must not, and a merge that only carries the mainline's landing is not an add.
 		const base = git("rev-parse", "HEAD");
 		git("checkout", "-q", "-b", "rival864", base);
-		const rivalTip = commitWo("WO-2026-864", "rival");
+		commitWo("WO-2026-864", "rival");
 		git("checkout", "-q", "main");
-		const landed = commitWo("WO-2026-864", "landed on the mainline");
+		commitWo("WO-2026-864", "landed on the mainline");
 		git("checkout", "-q", "-b", "new864", base);
 		fs.writeFileSync(path.join(repo, "new864.txt"), "n\n");
 		git("add", "-A");
@@ -394,7 +400,36 @@ describe("rule (B): a work-orders id no live ref holds", () => {
 		const tip = git("rev-parse", "HEAD");
 		const r = runHook([line("refs/heads/new864", tip, "refs/heads/new864", ZERO)]);
 		git("checkout", "-q", "main");
-		expect(rivalTip).not.toBe(landed);
+		expect(r).toMatchObject({ code: 0, stderr: "" });
+	});
+
+	it("passes a created ref whose octopus merge inherits a landed id", () => {
+		// tfd has octopus merges: `-c` must name a path for a 4-parent merge only when no parent's
+		// tree holds it, so the mainline's landing is still inherited (mutation: `git log -m`).
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "rival868", base);
+		commitWo("WO-2026-868", "rival");
+		git("checkout", "-q", "main");
+		commitWo("WO-2026-868", "landed on the mainline");
+		git("checkout", "-q", "-b", "lane868", base);
+		fs.writeFileSync(path.join(repo, "lane868.txt"), "l\n");
+		git("add", "-A");
+		git("commit", "-q", "-m", "the octopus tip's own work");
+		git("checkout", "-q", "-b", "arm868a", base);
+		fs.writeFileSync(path.join(repo, "arm868a.txt"), "a\n");
+		git("add", "-A");
+		git("commit", "-q", "-m", "arm a");
+		git("checkout", "-q", "-b", "arm868b", base);
+		fs.writeFileSync(path.join(repo, "arm868b.txt"), "b\n");
+		git("add", "-A");
+		git("commit", "-q", "-m", "arm b");
+		git("checkout", "-q", "lane868");
+		git("merge", "-q", "--no-ff", "-m", "octopus takes the mainline", "arm868a", "arm868b", "main");
+		const tip = git("rev-parse", "HEAD");
+		const parents = git("rev-list", "--parents", "-n", "1", tip).split(" ").length - 1;
+		const r = runHook([line("refs/heads/lane868", tip, "refs/heads/lane868", ZERO)]);
+		git("checkout", "-q", "main");
+		expect(parents).toBe(4);
 		expect(r).toMatchObject({ code: 0, stderr: "" });
 	});
 
@@ -421,9 +456,9 @@ describe("rule (B): a work-orders id no live ref holds", () => {
 		// this push" and the rival looks like a second reservation of it. Neither is true.
 		const base = git("rev-parse", "HEAD");
 		git("checkout", "-q", "-b", "rival840");
-		const rivalTip = commitWo("WO-2026-840", "theta");
+		commitWo("WO-2026-840", "theta");
 		git("checkout", "-q", "main");
-		const landed = commitWo("WO-2026-840", "squash");
+		commitWo("WO-2026-840", "squash");
 		git("checkout", "-q", "-b", "lane840", base);
 		fs.writeFileSync(path.join(repo, "lane840.txt"), "l\n");
 		git("add", "-A");
@@ -431,7 +466,6 @@ describe("rule (B): a work-orders id no live ref holds", () => {
 		const oldTip = git("rev-parse", "HEAD");
 		git("rebase", "-q", "main");
 		const tip = git("rev-parse", "HEAD");
-		expect(rivalTip).not.toBe(landed);
 		const r = runHook([line("refs/heads/lane840", tip, "refs/heads/lane840", oldTip)]);
 		expect(r).toMatchObject({ code: 0, stderr: "" });
 		git("checkout", "-q", "main");
@@ -666,14 +700,50 @@ describe("rule (B): a work-orders id no live ref holds", () => {
 		fs.rmSync(shim, { recursive: true, force: true });
 		expect(r.status).toBe(1);
 		expect(r.stderr).toContain("pre-push:");
+		expect(r.stderr).toContain("cannot compare the paths refs/heads/main adds");
+		expect(r.stderr).toContain("Push aborted; nothing was checked.");
+	});
+
+	it("fails hard when a sort feeding the comparison fails", () => {
+		// The comparison's inputs are stages of the decision too: a `sort` inside `$( )` that fails
+		// leaves an empty list, `comm` succeeds on it, and the gate scores the unread side as "no
+		// such path". The shim fails only on path lists, so the id list's own sort still runs.
+		const base = git("rev-parse", "HEAD");
+		const rivalTip = commitWo("WO-2026-902", "rival");
+		branchAt("rival902", rivalTip);
+		git("reset", "-q", "--hard", base);
+		const head = commitWo("WO-2026-902", "dup");
+		const shim = fs.mkdtempSync(path.join(os.tmpdir(), "pre-push-sort-"));
+		fs.writeFileSync(
+			path.join(shim, "sort"),
+			'#!/bin/bash\ndata=$(cat)\nif printf "%s\\n" "$data" | grep -q "^work-orders/"; then exit 2; fi\nprintf "%s\\n" "$data" | ' +
+				REAL_SORT +
+				' "$@"\n',
+		);
+		fs.chmodSync(path.join(shim, "sort"), 0o755);
+		const r = spawnSync("bash", [HOOK], {
+			cwd: repo,
+			input: line("refs/heads/main", head, "refs/heads/main", base) + "\n",
+			encoding: "utf-8",
+			env: {
+				...process.env,
+				PATH: `${shim}:${process.env.PATH}`,
+				GIT_CONFIG_GLOBAL: "/dev/null",
+				GIT_CONFIG_SYSTEM: "/dev/null",
+			},
+		});
+		fs.rmSync(shim, { recursive: true, force: true });
+		expect(r.status).toBe(1);
+		expect(r.stderr).toContain("pre-push: cannot sort the paths the tip of refs/heads/main adds.");
 		expect(r.stderr).toContain("Push aborted; nothing was checked.");
 	});
 
 	it("passes an update whose unreferenced old tip added an id a live rival also added", () => {
 		// The tree base is where the ref was, by sha, even when no ref holds it: what the tip gains
 		// over it is all this push claims, and the rival's copy of the id is not this push's. This
-		// row pins the tree base, not the walk's exclusion of the old tip — the empty tree a created
-		// ref uses would name the old tip's own add and refuse (mutation: base=`$empty_tree` always).
+		// row pins the tree base, not the walk: the empty tree a created ref uses would name the old
+		// tip's own add and refuse (mutation: base=`$empty_tree` always). The walk's exclusion of the
+		// old tip is pinned by the row below, where no live ref holds that tip.
 		const base = git("rev-parse", "HEAD");
 		const rivalTip = commitWo("WO-2026-849", "rival");
 		git("branch", "-f", "rival849", rivalTip);
@@ -687,6 +757,31 @@ describe("rule (B): a work-orders id no live ref holds", () => {
 		git("commit", "-q", "-m", "code only on top of the old tip");
 		const tip = git("rev-parse", "HEAD");
 		const r = runHook([line("refs/heads/lane849", tip, "refs/heads/lane849", oldTip)]);
+		git("checkout", "-q", "main");
+		expect(r).toMatchObject({ code: 0, stderr: "" });
+	});
+
+	it("passes an update whose old tip's history dropped an id the mainline then landed", () => {
+		// No live ref holds the old tip, so `--not $others` alone walks its history, where the
+		// reservation was added and then dropped; the tree measure names the path anyway (absent at
+		// the old tip, present at the tip). Excluding the old tip is the only thing that keeps its
+		// own add out of the walk (mutation: `--not $others` alone refuses this legitimate push).
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "rival870", base);
+		commitWo("WO-2026-870", "rival");
+		git("checkout", "-q", "main");
+		commitWo("WO-2026-870", "landed on the mainline");
+		git("checkout", "-q", "-b", "lane870", base);
+		commitWo("WO-2026-870", "the old tip's reservation");
+		git("rm", "-q", "work-orders/WO-2026-870-demo.md");
+		git("commit", "-q", "-m", "drop the reservation");
+		const oldTip = git("rev-parse", "HEAD");
+		git("merge", "-q", "--no-ff", "--no-commit", "main");
+		fs.appendFileSync(path.join(repo, "work-orders", "WO-2026-870-demo.md"), "edited\n");
+		git("add", "-A");
+		git("commit", "-q", "-m", "lane takes the mainline, re-editing the inherited order file");
+		const tip = git("rev-parse", "HEAD");
+		const r = runHook([line("refs/heads/lane870", tip, "refs/heads/lane870", oldTip)]);
 		git("checkout", "-q", "main");
 		expect(r).toMatchObject({ code: 0, stderr: "" });
 	});
