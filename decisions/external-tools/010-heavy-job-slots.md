@@ -98,3 +98,5 @@ The owner (`$SaThD6W_Enpa1a7lDtlOSAoWTcNxMRahWKzJKsBQSc8`): "A".
 2026-12-04: the slot's command also runs in heavy.slice (agent-chat work-orders/WO-box-isolation.md, owner 2026-12-04).
 
 2026-12-10: each slot holder appends a usage line to `~/.cache/heavy-slots/usage.jsonl` on release, to measure heavy-job use before any sharing design (`work-orders/WO-heavy-usage-log.md`, owner 2026-12-10).
+
+2026-12-12: stage 1 of `work-orders/WO-heavy-sharing.md` landed: core tokens replace the slot locks (`HEAVY_CORES`, `core-<i>.lock`), a job takes its fair share at start, `widen()` and `narrow()` move it, a job's kind (`job_kind`) and process memory (`anon_peak_bytes`) are logged, and a new job's admission kills the scope a dead job left. `bin/cargo` starts the sccache server in its own user unit so no scope holds it. The memory gate (stage 4) waits for the log's data.

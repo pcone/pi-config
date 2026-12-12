@@ -10,7 +10,11 @@ A test or gate run drops CARGO_TARGET_DIR first, so it builds in this checkout's
 Usage: cargo [+toolchain] <subcommand> [args…]
 """
 import os
+import shutil
+import socket
+import subprocess
 import sys
+import time
 
 # One row per subcommand the stand-in routes, which is the set that takes a heavy
 # slot; the value says whether the run also owns its target dir. A name outside
@@ -51,6 +55,48 @@ def subcommand(args):
     return args[index] if len(args) > index else None
 
 
+def sccache_port():
+    return int(os.environ.get("SCCACHE_SERVER_PORT", "4226"))
+
+
+def sccache_listening():
+    try:
+        socket.create_connection(("127.0.0.1", sccache_port()), timeout=1).close()
+        return True
+    except OSError:
+        return False
+
+
+def ensure_sccache_server():
+    """Start the sccache server in its own user unit when none is listening, and return an error text or None.
+
+    sccache's client starts a missing server inside the caller's cgroup, so a heavy job's scope would
+    hold a server meant to outlive it, and its reaping (WO-heavy-sharing § Mechanism 7) would kill it.
+    The unit puts the server outside every scope. Without a sccache wrapper or systemd-run (macOS)
+    there is no scope to keep it out of.
+    """
+    wrapper = os.environ.get("RUSTC_WRAPPER")
+    if not wrapper or os.path.basename(wrapper) != "sccache":
+        return None
+    sccache = shutil.which(wrapper)
+    systemd_run = shutil.which("systemd-run")
+    if sccache is None or systemd_run is None or sccache_listening():
+        return None
+    setenv = [f"--setenv={k}" for k in os.environ if k.startswith("SCCACHE_")]
+    started = subprocess.run(
+        [systemd_run, "--user", "--unit=sccache-server", "--collect", "--quiet", *setenv,
+         "--setenv=SCCACHE_START_SERVER=1", "--setenv=SCCACHE_NO_DAEMON=1", "--", sccache],
+        capture_output=True, text=True,
+    )
+    # A concurrent cargo may have started the unit first, which fails this call but serves.
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        if sccache_listening():
+            return None
+        time.sleep(0.1)
+    return f"cargo: the sccache server did not listen on port {sccache_port()} (systemd-run exit {started.returncode}): {started.stderr.strip()}"
+
+
 def main(args):
     self_path = os.path.realpath(__file__)
     real = find_real(os.environ.get("PATH", ""), self_path)
@@ -62,6 +108,12 @@ def main(args):
         # Before the exec branch, so a held slot drops it too: execv carries this
         # environment into whichever cargo runs.
         os.environ.pop("CARGO_TARGET_DIR", None)
+    if sub in SUBCOMMANDS:
+        # Before the heavy hop, so the server never starts inside a job's scope.
+        error = ensure_sccache_server()
+        if error:
+            print(error, file=sys.stderr)
+            return 1
     if "HEAVY_SLOT_HELD" in os.environ or sub not in SUBCOMMANDS:
         os.execv(real, [real, *args])
     heavy = os.path.join(HERE, "heavy")

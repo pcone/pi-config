@@ -159,8 +159,8 @@ describe("bin/heavy — slice placement", () => {
 	it("runs the command in heavy.slice while holding a slot, with TMPDIR on the scratch dir", () => {
 		const root = tempRoot();
 		const scratch = join(root, "scratch");
-		const script = 'cat /proc/self/cgroup; echo "HELD=$HEAVY_SLOT_HELD"; echo "TMP=$TMPDIR"; test -f "$HOME/.cache/heavy-slots/slot-0.info" && echo INFO';
-		const r = heavy(["sh", "-c", script], { HOME: root, HEAVY_SCRATCH: scratch, HEAVY_SLOTS: "1" });
+		const script = 'cat /proc/self/cgroup; echo "HELD=$HEAVY_SLOT_HELD"; echo "TMP=$TMPDIR"; test -s "$HOME"/.cache/heavy-slots/jobs/job-*.lock && echo INFO';
+		const r = heavy(["sh", "-c", script], { HOME: root, HEAVY_SCRATCH: scratch, HEAVY_CORES: "1" });
 		expect(r.status).toBe(0);
 		expect(r.stdout).toContain("/heavy.slice/");
 		expect(r.stdout).toContain("HELD=0");

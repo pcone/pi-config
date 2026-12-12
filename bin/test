@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The full suite: `bun test --parallel=3` under one heavy slot. The coordinator runs no
+# The full suite: `bun test --parallel=3` as one heavy job. The coordinator runs no
 # preload, so bin/heavy has to wrap it; workers inherit HEAVY_SLOT_HELD and do not re-enter
 # (tests/heavy-entry.ts). A bare `bun test --parallel` refuses in its workers.
 # Usage: bin/test [bun test args...]

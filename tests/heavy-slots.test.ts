@@ -1,24 +1,30 @@
 /**
- * Tests for bin/heavy, the machine-wide heavy-job slot (WO-2026-079).
+ * Tests for bin/heavy and bin/heavy_slot.py, the machine-wide heavy-job core tokens
+ * (WO-2026-079 for the lock; WO-heavy-usage-log for the log; WO-heavy-sharing for tokens).
  *
- * One test per row of the work order:
- *   1. one slot serialises two runs; the second names the holder
- *   2. SIGKILL of the holder frees the slot at once
+ * Rows of WO-2026-079:
+ *   1. one core serialises two runs; the second names the holder
+ *   2. SIGKILL of the holder frees its tokens at once
  *   3. a nested call under HEAVY_SLOT_HELD does not wait
  *   4. exit status and stdout pass through
- *   5. HEAVY_SLOTS=2 lets two run at once
+ * Rows of WO-heavy-usage-log: "usage row N". Rows of WO-heavy-sharing § Acceptance rows, stage 1:
+ * "sharing row N".
  *
- * Each test sets HOME to a fresh temp dir, so slot files under ~/.cache never
- * touch the real machine-wide slots.
+ * Each test sets HOME to a fresh temp dir, so lock and log files under ~/.cache never
+ * touch the real machine-wide ones. A row that needs a job's own cgroup scope starts the
+ * job from outside heavy.slice (heavytest.slice), so bin/heavy makes the job a scope.
  */
 import { describe, it, expect, beforeEach, afterEach } from "bun:test";
-import { mkdtempSync, rmSync, existsSync, readFileSync, mkdirSync } from "node:fs";
+import { mkdtempSync, rmSync, existsSync, readFileSync, readdirSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
 const BIN = join(import.meta.dir, "..", "bin");
 const HEAVY = join(BIN, "heavy");
+const USER_RUNTIME = `/run/user/${process.getuid?.() ?? 0}`;
+const SYSTEMD_RUN = Bun.which("systemd-run") ?? "/usr/bin/systemd-run";
 const TIMEOUT = 30_000;
+const MB = 1024 * 1024;
 
 let home: string;
 let slotDir: string;
@@ -36,9 +42,11 @@ afterEach(() => {
 function hermeticEnv(extra: Record<string, string>): Record<string, string> {
 	const env: Record<string, string> = { ...(process.env as Record<string, string>), HOME: home };
 	delete env.HEAVY_SLOT_HELD;
+	delete env.HEAVY_CORES;
+	delete env.HEAVY_CORES_HELD;
 	delete env.HEAVY_SLOTS;
 	// The test preload points XDG_RUNTIME_DIR at a temp dir, which hides the user bus that bin/heavy's systemd-run needs.
-	env.XDG_RUNTIME_DIR = `/run/user/${process.getuid?.() ?? 0}`;
+	env.XDG_RUNTIME_DIR = USER_RUNTIME;
 	Object.assign(env, extra);
 	return env;
 }
@@ -50,6 +58,14 @@ function heavy(args: string[], extra: Record<string, string> = {}) {
 		stdout: "pipe",
 		stderr: "pipe",
 	});
+}
+
+/** As `heavy`, from outside heavy.slice, so the job gets a scope of its own. */
+function heavyOwnScope(args: string[], extra: Record<string, string> = {}) {
+	return Bun.spawn(
+		[SYSTEMD_RUN, "--user", "--scope", "--quiet", "--slice=heavytest.slice", "--", "python3", "-I", HEAVY, "--", ...args],
+		{ env: hermeticEnv(extra), stdout: "pipe", stderr: "pipe" },
+	);
 }
 
 async function waitFor(cond: () => boolean, timeoutMs = 10_000): Promise<void> {
@@ -74,8 +90,13 @@ async function readFirstLine(stream: ReadableStream<Uint8Array>): Promise<string
 	return buf.split("\n")[0];
 }
 
-const infoPath = (i: number) => join(slotDir, `slot-${i}.info`);
+const jobsDir = () => join(slotDir, "jobs");
 const usagePath = () => join(slotDir, "usage.jsonl");
+const jobFiles = () => (existsSync(jobsDir()) ? readdirSync(jobsDir()).filter((f) => f.endsWith(".lock")) : []);
+/** The info of the first job file that has one. */
+const jobInfo = (): { pid: number; cgroup: string | null; kind: string; command: string[] } =>
+	JSON.parse(readFileSync(join(jobsDir(), jobFiles()[0]), "utf8"));
+const jobInfoWritten = () => jobFiles().some((f) => readFileSync(join(jobsDir(), f), "utf8") !== "");
 
 /** The usage log's lines, parsed; empty when the log does not exist. */
 function usageRecords(): Record<string, unknown>[] {
@@ -86,40 +107,118 @@ function usageRecords(): Record<string, unknown>[] {
 		.map((l) => JSON.parse(l));
 }
 
+const alive = (pid: number) => {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch {
+		return false;
+	}
+};
+
+/** Run Python (stdlib heavy_slot importable) in this suite's cgroup, hermetic env; resolves with its result. */
+async function py(code: string, extra: Record<string, string> = {}) {
+	const run = Bun.spawn(["python3", "-I", "-c", `import sys\nsys.path.insert(0, ${JSON.stringify(BIN)})\nimport heavy_slot as h\n${code}`], {
+		env: hermeticEnv(extra),
+		stdout: "pipe",
+		stderr: "pipe",
+	});
+	const [out, err, status] = await Promise.all([new Response(run.stdout).text(), new Response(run.stderr).text(), run.exited]);
+	return { out, err, status };
+}
+
+/**
+ * A job in its own process that holds tokens through `slot()` and obeys commands on stdin:
+ * `widen`, `narrow` and `quit`. It prints `held <HEAVY_CORES_HELD> <CARGO_BUILD_JOBS> <RUST_TEST_THREADS>`
+ * once admitted, then one line per command.
+ */
+class Driver {
+	private reader: ReadableStreamDefaultReader<Uint8Array>;
+	private buf = "";
+	private proc: ReturnType<typeof Bun.spawn>;
+	constructor(extra: Record<string, string>) {
+		const code = [
+			"import sys, os",
+			`sys.path.insert(0, ${JSON.stringify(BIN)})`,
+			"import heavy_slot as h",
+			'with h.slot(["driver"]):',
+			'    print("held", os.environ["HEAVY_CORES_HELD"], os.environ["CARGO_BUILD_JOBS"], os.environ["RUST_TEST_THREADS"], flush=True)',
+			"    for line in sys.stdin:",
+			"        cmd = line.strip()",
+			'        if cmd == "widen": print("widen", str(h.widen()).lower(), flush=True)',
+			'        elif cmd == "narrow": h.narrow(); print("narrow", flush=True)',
+			'        elif cmd == "quit": break',
+		].join("\n");
+		this.proc = Bun.spawn(["python3", "-I", "-c", code], { env: hermeticEnv(extra), stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+		this.reader = (this.proc.stdout as ReadableStream<Uint8Array>).getReader();
+	}
+	private pending: Promise<ReadableStreamReadResult<Uint8Array>> | null = null;
+	/** The next output line, or null when none arrives within `ms`. */
+	async line(ms = 10_000): Promise<string | null> {
+		const decoder = new TextDecoder();
+		const end = Date.now() + ms;
+		while (!this.buf.includes("\n")) {
+			const left = end - Date.now();
+			if (left <= 0) return null;
+			// One read stays in flight across timeouts, so a late chunk is never dropped.
+			this.pending ??= this.reader.read();
+			const next = await Promise.race([this.pending, Bun.sleep(left).then(() => null)]);
+			if (next === null) return null;
+			this.pending = null;
+			if (next.done) break;
+			this.buf += decoder.decode(next.value, { stream: true });
+		}
+		const i = this.buf.indexOf("\n");
+		const line = this.buf.slice(0, i);
+		this.buf = this.buf.slice(i + 1);
+		return line;
+	}
+	async send(cmd: string): Promise<string | null> {
+		(this.proc.stdin as import("bun").FileSink).write(cmd + "\n");
+		(this.proc.stdin as import("bun").FileSink).flush();
+		return this.line();
+	}
+	async quit() {
+		(this.proc.stdin as import("bun").FileSink).write("quit\n");
+		(this.proc.stdin as import("bun").FileSink).end();
+		await this.proc.exited;
+	}
+}
+
 describe("bin/heavy", () => {
 	it(
-		"row 1: one slot serialises two runs, and the second names the holder",
+		"row 1: one core serialises two runs, and the second names the holder",
 		async () => {
 			const t0 = Date.now();
-			const first = heavy(["sleep", "2"], { HEAVY_SLOTS: "1" });
-			await waitFor(() => existsSync(infoPath(0)));
-			const second = heavy(["sleep", "2"], { HEAVY_SLOTS: "1" });
+			const first = heavy(["sleep", "2"], { HEAVY_CORES: "1" });
+			await waitFor(jobInfoWritten);
+			const second = heavy(["sleep", "2"], { HEAVY_CORES: "1" });
 
 			expect(await first.exited).toBe(0);
 			expect(await second.exited).toBe(0);
 			expect(Date.now() - t0).toBeGreaterThanOrEqual(4000);
 
 			const err = await new Response(second.stderr).text();
-			expect(err).toContain("heavy: waiting for slot 0, held by pid");
+			expect(err).toContain("heavy: waiting for a core out of 1, longest holder pid");
 			expect(err).toContain("sleep 2");
 		},
 		TIMEOUT,
 	);
 
 	it(
-		"row 2: SIGKILL of the holder frees the slot at once",
+		"row 2: SIGKILL of the holder frees its tokens at once",
 		async () => {
 			// exec makes the printed pid the sleep itself, so the test can reap it.
-			const holder = heavy(["sh", "-c", "echo $$; exec sleep 60"], { HEAVY_SLOTS: "1" });
+			const holder = heavy(["sh", "-c", "echo $$; exec sleep 60"], { HEAVY_CORES: "1" });
 			const childPid = Number(await readFirstLine(holder.stdout));
 			try {
-				await waitFor(() => existsSync(infoPath(0)));
-				const holderPid = JSON.parse(readFileSync(infoPath(0), "utf8")).pid;
+				await waitFor(jobInfoWritten);
+				const holderPid = jobInfo().pid;
 				process.kill(holderPid, "SIGKILL");
 				await holder.exited;
 
 				const t0 = Date.now();
-				const next = heavy(["true"], { HEAVY_SLOTS: "1" });
+				const next = heavy(["true"], { HEAVY_CORES: "1" });
 				expect(await next.exited).toBe(0);
 				expect(Date.now() - t0).toBeLessThan(5000);
 			} finally {
@@ -136,14 +235,14 @@ describe("bin/heavy", () => {
 	it(
 		"row 3: a nested call under HEAVY_SLOT_HELD does not wait",
 		async () => {
-			const holder = heavy(["sleep", "5"], { HEAVY_SLOTS: "1" });
+			const holder = heavy(["sleep", "5"], { HEAVY_CORES: "1" });
 			let holderDone = false;
 			holder.exited.then(() => {
 				holderDone = true;
 			});
-			await waitFor(() => existsSync(infoPath(0)));
+			await waitFor(jobInfoWritten);
 
-			const nested = heavy(["echo", "nested"], { HEAVY_SLOT_HELD: "0", HEAVY_SLOTS: "1" });
+			const nested = heavy(["echo", "nested"], { HEAVY_SLOT_HELD: "0", HEAVY_CORES: "1" });
 			expect(await nested.exited).toBe(0);
 			expect(holderDone).toBe(false);
 			expect(await new Response(nested.stdout).text()).toBe("nested\n");
@@ -166,38 +265,27 @@ describe("bin/heavy", () => {
 		TIMEOUT,
 	);
 
+	// Usage-log rows (WO-heavy-usage-log); numbered apart from the rows above.
 	it(
-		"row 5: HEAVY_SLOTS=2 lets two run at once",
+		"usage row 1 and sharing row 11: a run appends one line with every field, outcome ok",
 		async () => {
-			const t0 = Date.now();
-			const a = heavy(["sleep", "2"], { HEAVY_SLOTS: "2" });
-			const b = heavy(["sleep", "2"], { HEAVY_SLOTS: "2" });
-			expect(await a.exited).toBe(0);
-			expect(await b.exited).toBe(0);
-			// Serial runs take at least 4 s; concurrent runs take about 2 s.
-			expect(Date.now() - t0).toBeLessThan(3500);
-		},
-		TIMEOUT,
-	);
-
-	// Usage-log rows (WO-heavy-usage-log); numbered apart from the slot rows above.
-	it(
-		"usage row 1: a run appends one line with every field, outcome ok",
-		async () => {
-			const run = heavy(["echo", "hi"], { HEAVY_SLOTS: "1" });
+			const run = heavy(["echo", "hi"], { HEAVY_CORES: "1" });
 			expect(await run.exited).toBe(0);
 
 			const records = usageRecords();
 			expect(records).toHaveLength(1);
 			const rec = records[0];
 			const fields = [
-				"start", "waited_s", "held_s", "user_s", "sys_s", "mem_peak_bytes",
-				"slots", "slot", "load1", "pid", "cwd", "command", "outcome",
+				"start", "waited_s", "held_s", "user_s", "sys_s", "mem_peak_bytes", "anon_peak_bytes",
+				"load1", "pid", "cwd", "command", "kind", "cores_start", "cores_max", "jobs_at_start", "outcome",
 			];
 			expect(Object.keys(rec).sort()).toEqual([...fields].sort());
 			expect(rec.outcome).toBe("ok");
-			expect(rec.slots).toBe(1);
-			expect(rec.slot).toBe(0);
+			expect(rec.cores_start).toBe(1);
+			expect(rec.cores_max).toBe(1);
+			expect(rec.jobs_at_start).toBe(1);
+			expect(typeof rec.anon_peak_bytes).toBe("number");
+			expect(rec.kind).toMatch(/: echo$/);
 			expect(rec.command).toEqual(["echo", "hi"]);
 		},
 		TIMEOUT,
@@ -208,7 +296,7 @@ describe("bin/heavy", () => {
 		async () => {
 			// CPU time, not wall time: under load a wall-time loop gets less CPU than it runs for.
 			const busy = "import time\nwhile time.process_time() < 0.3: pass";
-			const run = heavy(["python3", "-c", busy], { HEAVY_SLOTS: "1" });
+			const run = heavy(["python3", "-c", busy], { HEAVY_CORES: "1" });
 			expect(await run.exited).toBe(0);
 
 			const [rec] = usageRecords();
@@ -224,7 +312,7 @@ describe("bin/heavy", () => {
 			const busy = "python3 -c 'import time\nwhile time.process_time() < 0.4: pass'";
 			// `((…) &)`: the inner subshell is orphaned at once, so sh never reaps the busy loop.
 			const script = `((${busy}; touch "$HOME/orphan-done") &); until [ -f "$HOME/orphan-done" ]; do sleep 0.05; done`;
-			const run = heavy(["sh", "-c", script], { HEAVY_SLOTS: "1" });
+			const run = heavy(["sh", "-c", script], { HEAVY_CORES: "1" });
 			expect(await run.exited).toBe(0);
 
 			const [rec] = usageRecords();
@@ -237,7 +325,7 @@ describe("bin/heavy", () => {
 		"usage row 8: the job's peak memory is logged",
 		async () => {
 			const alloc = "b = bytearray(200 * 1024 * 1024)\nfor i in range(0, len(b), 4096): b[i] = 1";
-			const run = heavy(["python3", "-c", alloc], { HEAVY_SLOTS: "1" });
+			const run = heavy(["python3", "-c", alloc], { HEAVY_CORES: "1" });
 			expect(await run.exited).toBe(0);
 
 			const [rec] = usageRecords();
@@ -247,11 +335,11 @@ describe("bin/heavy", () => {
 	);
 
 	it(
-		"usage row 3: a run that waited on a held slot logs waited_s",
+		"usage row 3: a run that waited on a held core logs waited_s",
 		async () => {
-			const holder = heavy(["sleep", "1.5"], { HEAVY_SLOTS: "1" });
-			await waitFor(() => existsSync(infoPath(0)));
-			const waiter = heavy(["true"], { HEAVY_SLOTS: "1" });
+			const holder = heavy(["sleep", "1.5"], { HEAVY_CORES: "1" });
+			await waitFor(jobInfoWritten);
+			const waiter = heavy(["true"], { HEAVY_CORES: "1" });
 			expect(await holder.exited).toBe(0);
 			expect(await waiter.exited).toBe(0);
 
@@ -266,7 +354,7 @@ describe("bin/heavy", () => {
 		"usage row 4: a nested run under HEAVY_SLOT_HELD logs no line",
 		async () => {
 			// The outer job's child runs bin/heavy nested; only the outer job's line exists.
-			const outer = heavy(["python3", "-I", HEAVY, "--", "true"], { HEAVY_SLOTS: "1" });
+			const outer = heavy(["python3", "-I", HEAVY, "--", "true"], { HEAVY_CORES: "1" });
 			expect(await outer.exited).toBe(0);
 
 			const records = usageRecords();
@@ -279,23 +367,11 @@ describe("bin/heavy", () => {
 	it(
 		"usage row 5: a raising body logs outcome raised and the exception reaches the caller",
 		async () => {
-			const code = [
-				"import sys",
-				`sys.path.insert(0, ${JSON.stringify(BIN)})`,
-				"from heavy_slot import slot",
-				"try:",
-				'    with slot(["boom"]):',
-				'        raise ValueError("boom")',
-				"except ValueError as e:",
-				'    print("reached", e)',
-			].join("\n");
-			const run = Bun.spawn(["python3", "-I", "-c", code], {
-				env: hermeticEnv({}),
-				stdout: "pipe",
-				stderr: "pipe",
-			});
-			expect(await run.exited).toBe(0);
-			expect(await new Response(run.stdout).text()).toBe("reached boom\n");
+			const r = await py(
+				['try:', '    with h.slot(["boom"]):', '        raise ValueError("boom")', 'except ValueError as e:', '    print("reached", e)'].join("\n"),
+			);
+			expect(r.status).toBe(0);
+			expect(r.out).toBe("reached boom\n");
 
 			const [rec] = usageRecords();
 			expect(rec.outcome).toBe("raised");
@@ -306,15 +382,9 @@ describe("bin/heavy", () => {
 	it(
 		"usage row 9: a slot holder outside heavy.slice is refused, naming its cgroup",
 		async () => {
-			const code = [
-				"import sys",
-				`sys.path.insert(0, ${JSON.stringify(BIN)})`,
-				"from heavy_slot import _job_cgroup",
-				'_job_cgroup(read=lambda: "0::/user.slice/elsewhere.scope\\n")',
-			].join("\n");
-			const run = Bun.spawn(["python3", "-I", "-c", code], { env: hermeticEnv({}), stdout: "pipe", stderr: "pipe" });
-			expect(await run.exited).not.toBe(0);
-			expect(await new Response(run.stderr).text()).toContain("elsewhere.scope");
+			const r = await py('h._job_cgroup(read=lambda: "0::/user.slice/elsewhere.scope\\n")');
+			expect(r.status).not.toBe(0);
+			expect(r.err).toContain("elsewhere.scope");
 		},
 		TIMEOUT,
 	);
@@ -324,9 +394,300 @@ describe("bin/heavy", () => {
 		async () => {
 			// A directory where usage.jsonl belongs makes the append fail.
 			mkdirSync(usagePath(), { recursive: true });
-			const run = heavy(["true"], { HEAVY_SLOTS: "1" });
+			const run = heavy(["true"], { HEAVY_CORES: "1" });
 			expect(await run.exited).not.toBe(0);
 			expect(await new Response(run.stderr).text()).toContain(usagePath());
+		},
+		TIMEOUT,
+	);
+});
+
+describe("core tokens and the fair share (WO-heavy-sharing)", () => {
+	it(
+		"sharing row 1: a lone job under HEAVY_CORES=4 holds 4 tokens and its children see 4",
+		async () => {
+			const job = new Driver({ HEAVY_CORES: "4" });
+			try {
+				expect(await job.line()).toBe("held 4 4 4");
+			} finally {
+				await job.quit();
+			}
+			expect(usageRecords()[0].cores_start).toBe(4);
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"sharing row 2: a second job starts with 1 token when the first holds all 4, and 2 once the first returns 2",
+		async () => {
+			const a = new Driver({ HEAVY_CORES: "4" });
+			try {
+				expect(await a.line()).toBe("held 4 4 4");
+				// One token back: the waiting job starts with that one.
+				const b = new Driver({ HEAVY_CORES: "4" });
+				try {
+					expect(await b.line(1500)).toBeNull();
+					expect(await a.send("narrow")).toBe("narrow");
+					expect(await b.line()).toBe("held 1 1 1");
+				} finally {
+					await b.quit();
+				}
+				// Two tokens back: a job starting now takes its share of 2.
+				expect(await a.send("widen")).toBe("widen true");
+				expect(await a.send("narrow")).toBe("narrow");
+				expect(await a.send("narrow")).toBe("narrow");
+				const c = new Driver({ HEAVY_CORES: "4" });
+				try {
+					expect(await c.line()).toBe("held 2 2 2");
+				} finally {
+					await c.quit();
+				}
+			} finally {
+				await a.quit();
+			}
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"sharing row 3: widen() grants up to the share and refuses past it",
+		async () => {
+			const a = new Driver({ HEAVY_CORES: "4" });
+			try {
+				expect(await a.line()).toBe("held 4 4 4");
+				expect(await a.send("narrow")).toBe("narrow");
+				expect(await a.send("narrow")).toBe("narrow");
+				const b = new Driver({ HEAVY_CORES: "4" });
+				try {
+					expect(await b.line()).toBe("held 2 2 2"); // two jobs on 4 cores: a share of 2 each
+					expect(await a.send("narrow")).toBe("narrow"); // a holds 1; one token is free
+					expect(await b.send("widen")).toBe("widen false"); // b is at its share, though a token is free
+					expect(await a.send("widen")).toBe("widen true"); // a is below its share
+					expect(await a.send("widen")).toBe("widen false"); // at the share, and nothing is free
+				} finally {
+					await b.quit();
+				}
+			} finally {
+				await a.quit();
+			}
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"sharing row 4: narrow() frees a token that a waiting job then takes",
+		async () => {
+			const a = new Driver({ HEAVY_CORES: "2" });
+			try {
+				expect(await a.line()).toBe("held 2 2 2");
+				const b = new Driver({ HEAVY_CORES: "2" });
+				try {
+					expect(await b.line(1500)).toBeNull();
+					expect(await a.send("narrow")).toBe("narrow");
+					expect(await b.line()).toBe("held 1 1 1");
+				} finally {
+					await b.quit();
+				}
+			} finally {
+				await a.quit();
+			}
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"narrow() refuses to release a job's last token",
+		async () => {
+			const r = await py('with h.slot(["x"]):\n    h.narrow()', { HEAVY_CORES: "1" });
+			expect(r.status).not.toBe(0);
+			expect(r.err).toContain("last core token");
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"widen() outside a slot() raises",
+		async () => {
+			const r = await py("h.widen()");
+			expect(r.status).not.toBe(0);
+			expect(r.err).toContain("widen() needs a slot()");
+		},
+		TIMEOUT,
+	);
+});
+
+describe("job_kind (WO-heavy-sharing § Mechanism 5)", () => {
+	it(
+		"sharing row 5: one kind across worktrees and test names; cargo subcommands differ; programs are covered",
+		async () => {
+			const git = (cwd: string, ...args: string[]) => {
+				const r = Bun.spawnSync(["git", "-C", cwd, ...args], { env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } });
+				if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr.toString()}`);
+			};
+			const main = join(home, "widgets-main");
+			const other = join(home, "widgets-other");
+			mkdirSync(main, { recursive: true });
+			git(main, "init", "-q");
+			git(main, "remote", "add", "origin", "https://example.com/acme/widgets.git");
+			git(main, "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "x");
+			git(main, "worktree", "add", "-q", other);
+			const nowhere = join(home, "not-a-repo");
+			mkdirSync(nowhere);
+
+			const cases: [string[], string][] = [
+				[["tests/run_tests.py", "alpha"], main],
+				[[join(other, "tests/run_tests.py"), "--jobs", "2", "beta/gamma"], other],
+				[["python3", "tests/run_tests.py", "--list"], other],
+				[["env", "-u", "CARGO_TARGET_DIR", "TFD_SEAL=1", "python3", "scripts/ratchet.py"], main],
+				[["/home/x/.cargo/bin/cargo", "build", "-p", "codegen"], main],
+				[["cargo", "+nightly", "clippy", "--workspace"], other],
+				[["cargo", "test", "-q", "--target-dir", "/tmp/a"], other],
+				[["bun", "test", "tests/a.test.ts", "-t", "name"], main],
+				[["bun", "test", "--parallel=3"], other],
+				[["python3", "-c", "print(1)"], main],
+				[["ls", "-l", "/tmp"], nowhere],
+			];
+			const r = await py(
+				`import json\nprint(json.dumps([h.job_kind(argv, cwd) for argv, cwd in json.loads(${JSON.stringify(JSON.stringify(cases))})]))`,
+			);
+			expect(r.status).toBe(0);
+			expect(JSON.parse(r.out)).toEqual([
+				"widgets: run_tests.py",
+				"widgets: run_tests.py",
+				"widgets: run_tests.py",
+				"widgets: ratchet.py",
+				"widgets: cargo build",
+				"widgets: cargo clippy",
+				"widgets: cargo test",
+				"widgets: bun test",
+				"widgets: bun test",
+				"widgets: python3 -c",
+				"(no repo): ls",
+			]);
+		},
+		TIMEOUT,
+	);
+});
+
+describe("process memory and reaping (WO-heavy-sharing § Mechanism 6, 7)", () => {
+	it(
+		"sharing row 6: anon_peak_bytes counts process memory and not page cache",
+		async () => {
+			// Held ~2.5 s so the 1 s sampler sees it.
+			const alloc = "import time\nb = bytearray(200 * 1024 * 1024)\nfor i in range(0, len(b), 4096): b[i] = 1\ntime.sleep(2.5)";
+			// On disk (not the tmpfs temp dir), and dropped from the page cache, so the job's read is what charges it.
+			const bigDir = mkdtempSync("/var/tmp/heavy-test-big-");
+			const big = join(bigDir, "big.bin");
+			const prepare = `import os\nfd = os.open(${JSON.stringify(big)}, os.O_WRONLY | os.O_CREAT)\nos.write(fd, bytes(200 * 1024 * 1024))\nos.fsync(fd)\nos.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)`;
+			expect((await py(prepare)).status).toBe(0);
+			const read = `import time\nwith open(${JSON.stringify(big)}, "rb") as f:\n    while f.read(1 << 20): pass\ntime.sleep(2.5)`;
+
+			expect(await heavyOwnScope(["python3", "-c", alloc], { HEAVY_CORES: "1" }).exited).toBe(0);
+			expect(await heavyOwnScope(["python3", "-c", read], { HEAVY_CORES: "1" }).exited).toBe(0);
+
+			rmSync(bigDir, { recursive: true, force: true });
+
+			const [allocRec, readRec] = usageRecords();
+			expect(allocRec.anon_peak_bytes as number).toBeGreaterThanOrEqual(200 * MB);
+			// memory.peak counts the page cache the read filled; anon does not.
+			expect(readRec.mem_peak_bytes as number).toBeGreaterThanOrEqual(150 * MB);
+			expect(readRec.anon_peak_bytes as number).toBeLessThan(50 * MB);
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"sharing row 7: a SIGKILLed job's scope is reaped by the next slot(), grandchild included",
+		async () => {
+			const job = heavyOwnScope(["sh", "-c", "sleep 300 & echo $!; wait"], { HEAVY_CORES: "2" });
+			const sleeper = Number(await readFirstLine(job.stdout));
+			try {
+				await waitFor(jobInfoWritten);
+				const info = jobInfo();
+				expect(info.cgroup).toContain("/heavy.slice/");
+				process.kill(info.pid, "SIGKILL");
+				await job.exited;
+				expect(alive(sleeper)).toBe(true);
+
+				const next = heavy(["true"], { HEAVY_CORES: "2" });
+				expect(await next.exited).toBe(0);
+				await waitFor(() => !alive(sleeper), 5000);
+
+				const reaped = usageRecords().filter((r) => r.outcome === "reaped");
+				expect(reaped).toHaveLength(1);
+				expect(reaped[0].killed_pids as number[]).toContain(sleeper);
+				expect(reaped[0].pid).toBe(info.pid);
+			} finally {
+				if (alive(sleeper)) process.kill(sleeper, "SIGKILL");
+			}
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"sharing row 8: a scope whose job lock is held is not reaped, even beside a dead job's file",
+		async () => {
+			const job = heavyOwnScope(["sh", "-c", "sleep 300 & echo $!; wait"], { HEAVY_CORES: "2" });
+			const sleeper = Number(await readFirstLine(job.stdout));
+			try {
+				await waitFor(jobInfoWritten);
+				const live = jobInfo();
+				// A dead job's file naming the live job's scope: nothing holds its lock.
+				writeFileSync(
+					join(jobsDir(), "job-999999.lock"),
+					JSON.stringify({ pid: 999999, kind: "x: dead", command: ["dead"], cwd: home, start: 0, cgroup: live.cgroup }),
+				);
+
+				// The live job holds both of its 2 tokens, so the next job runs on a third.
+				const next = heavy(["true"], { HEAVY_CORES: "3" });
+				expect(await next.exited).toBe(0);
+
+				expect(existsSync(join(jobsDir(), "job-999999.lock"))).toBe(false); // the dead file is swept
+				expect(alive(sleeper)).toBe(true);
+				expect(alive(live.pid)).toBe(true);
+				expect(usageRecords().filter((r) => r.outcome === "reaped")).toHaveLength(0);
+			} finally {
+				if (alive(sleeper)) process.kill(sleeper, "SIGKILL");
+				await job.exited;
+			}
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"sharing row 9: outcome is exit 1 for SystemExit(1), ok for SystemExit(0) and a normal exit, raised for ValueError",
+		async () => {
+			for (const body of ["raise SystemExit(1)", "raise SystemExit(0)", "pass", "raise ValueError('x')"]) {
+				const r = await py(`try:\n    with h.slot(["x"]):\n        ${body}\nexcept BaseException:\n    pass`, { HEAVY_CORES: "1" });
+				expect(r.status).toBe(0);
+			}
+			expect(usageRecords().map((r) => r.outcome)).toEqual(["exit 1", "ok", "ok", "raised"]);
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"sharing row 10: an unreadable memory.stat raises, naming the path",
+		async () => {
+			const scope = join(home, "fake-scope");
+			mkdirSync(scope);
+			writeFileSync(join(scope, "cpu.stat"), "user_usec 0\nsystem_usec 0\n");
+			writeFileSync(join(scope, "memory.peak"), "0\n");
+			const r = await py(`h._job_cgroup = lambda read=None: ${JSON.stringify(scope)}\nwith h.slot(["x"]):\n    pass`, { HEAVY_CORES: "1" });
+			expect(r.status).not.toBe(0);
+			expect(r.err).toContain(join(scope, "memory.stat"));
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"with no cgroup file (macOS) tokens work and the memory fields are null",
+		async () => {
+			const r = await py('h._job_cgroup = lambda read=None: None\nwith h.slot(["x"]):\n    pass', { HEAVY_CORES: "3" });
+			expect(r.status).toBe(0);
+			const [rec] = usageRecords();
+			expect(rec.cores_start).toBe(3);
+			expect([rec.anon_peak_bytes, rec.mem_peak_bytes, rec.user_s, rec.sys_s]).toEqual([null, null, null, null]);
 		},
 		TIMEOUT,
 	);

@@ -117,6 +117,78 @@ describe("bin/cargo — routed subcommands", () => {
 });
 
 /**
+ * The sccache server (WO-heavy-sharing § Mechanism 7): a routed subcommand starts it in its own
+ * user unit when nothing listens, so no heavy job's scope holds it. A fake systemd-run answers
+ * for the unit alone and logs its argv; any other call goes to the real one, which bin/heavy needs.
+ * The fake unit's server is a listener on a spare port, killed by pid after the row.
+ */
+function freePort(): number {
+	const probe = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
+	const port = probe.port;
+	probe.stop(true);
+	return port;
+}
+
+function fakeSccacheDir(port: number): { dir: string; log: string; pidFile: string } {
+	const dir = join(tempRoot(), "fake-sccache");
+	mkdirSync(dir);
+	const log = join(dir, "unit.log");
+	const pidFile = join(dir, "listener.pid");
+	writeFileSync(join(dir, "sccache"), "#!/bin/sh\nexit 0\n");
+	chmodSync(join(dir, "sccache"), 0o755);
+	const listener = `import socket,time\ns=socket.socket();s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1);s.bind(("127.0.0.1",${port}));s.listen(8)\ntime.sleep(120)`;
+	writeFileSync(
+		join(dir, "systemd-run"),
+		`#!/bin/sh\ncase "$*" in\n*--unit=sccache-server*)\n echo "$*" > ${log}\n python3 -c '${listener}' >/dev/null 2>&1 </dev/null &\n echo $! > ${pidFile}\n exit 0;;\nesac\nexec ${SYSTEMD_RUN} "$@"\n`,
+	);
+	chmodSync(join(dir, "systemd-run"), 0o755);
+	return { dir, log, pidFile };
+}
+
+describe("bin/cargo — the sccache server", () => {
+	const sccacheEnv = (port: number) => ({ RUSTC_WRAPPER: "sccache", SCCACHE_SERVER_PORT: String(port) });
+
+	it("starts the server in its own unit when none listens, before the heavy hop", () => {
+		const port = freePort();
+		const { dir, log, pidFile } = fakeSccacheDir(port);
+		try {
+			const r = cargo(["build"], [dir, BIN, fakeCargoDir(), ...SYSTEM_DIRS], sccacheEnv(port));
+			expect(r.status).toBe(0);
+			const unit = readFileSync(log, "utf-8");
+			expect(unit).toContain("--user");
+			expect(unit).toContain("--unit=sccache-server");
+			expect(unit).toContain("--setenv=SCCACHE_START_SERVER=1");
+			expect(unit).toContain("--setenv=SCCACHE_NO_DAEMON=1");
+			expect(unit).toContain(join(dir, "sccache"));
+			expect(seen(r.stdout).inHeavySlice).toBe(true);
+		} finally {
+			if (existsSync(pidFile)) process.kill(Number(readFileSync(pidFile, "utf-8")), "SIGKILL");
+		}
+	}, 30_000);
+
+	it("starts nothing when a server already listens", () => {
+		const port = freePort();
+		const { dir, log } = fakeSccacheDir(port);
+		const server = Bun.listen({ hostname: "127.0.0.1", port, socket: { data() {} } });
+		try {
+			const r = cargo(["build"], [dir, BIN, fakeCargoDir(), ...SYSTEM_DIRS], sccacheEnv(port));
+			expect(r.status).toBe(0);
+			expect(existsSync(log)).toBe(false);
+		} finally {
+			server.stop(true);
+		}
+	}, 30_000);
+
+	it("starts nothing for a subcommand the stand-in does not route", () => {
+		const port = freePort();
+		const { dir, log } = fakeSccacheDir(port);
+		const r = cargo(["fmt"], [dir, BIN, fakeCargoDir(), ...SYSTEM_DIRS], sccacheEnv(port));
+		expect(r.status).toBe(0);
+		expect(existsSync(log)).toBe(false);
+	}, 30_000);
+});
+
+/**
  * The order's table (WO-2026-113 § Task Summary), one name per row of it.
  * `test`, `check`, `clippy` and `bench` own a target dir; the rest keep the
  * inherited one.
@@ -234,6 +306,8 @@ function cargoKit(dir: string, shared: string) {
 		env: childEnv({
 			PATH: [BIN, dirname(REAL_CARGO ?? ""), ...SYSTEM_DIRS].join(":"),
 			CARGO_TARGET_DIR: shared,
+			// libtest prints a test's name inline, ahead of its output, at one thread: `printed` reads line starts.
+			RUST_TEST_THREADS: "4",
 			HEAVY_SLOT_HELD: "1",
 			XDG_RUNTIME_DIR: USER_RUNTIME,
 		}),
