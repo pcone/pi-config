@@ -10,9 +10,8 @@
 #     strands its commits with no line to judge. That was WO-2026-102's first push; refusing
 #     when HEAD is detached off the mainline is the owner's ruling (2026-11-19, Q-103-a).
 # (B) A push may not add a work-orders/ id that a live ref of an unrelated line already holds
-#     (rules/work-order-numbering.md). "Adds" is measured against the ref's old tip, or for a
-#     new ref against the commits no other ref holds; a ref this push descends from is not a
-#     rival, so a merge landing its branch's ids is not refused.
+#     (rules/work-order-numbering.md). The two git facts this file applies: a pushed tip's tree
+#     gains the path over where that ref was, and a commit this push alone carries adds it.
 # (C) A push that moves the mainline must keep its previous tip on the pushed tip's first-parent
 #     line: a direct commit on it, or a merge made from it. Git takes a merge of the old tip into
 #     local work as a fast-forward, so only this rule refuses it. The same rule covers the other
@@ -69,7 +68,9 @@ report_unrecorded() {
 }
 trap 'rc=$?; report_unrecorded "$rc"; exit "$rc"' EXIT
 
-pushed=$(cat)
+# The refs git sends on stdin. Read as empty, the hook takes "nothing pushed" for the answer below
+# and reports success on a push it never saw.
+pushed=$(cat) || die "cannot read the refs this push sends."
 
 # ── (A2) nothing pushed at all ────────────────────────────────────────────────
 if [ -z "$pushed" ]; then
@@ -95,8 +96,8 @@ if [ -z "$pushed" ]; then
 fi
 
 # ── (A) a mainline line that is not HEAD ──────────────────────────────────────
-pushed_refs=$(printf '%s\n' "$pushed" | awk 'NF==4 {print $1}')
-pushed_shas=$(printf '%s\n' "$pushed" | awk 'NF==4 {print $2}')
+pushed_shas=$(printf '%s\n' "$pushed" | awk 'NF==4 {print $2}') \
+    || die "cannot read the shas this push carries."
 
 target=$(printf '%s\n' "$pushed" | awk -v ref="$mainline_ref" '$3 == ref {print $2; exit}')
 if [ -n "$target" ]; then
@@ -151,43 +152,86 @@ if [ -n "$target" ] && [ "$old" != "$zero" ]; then
 fi
 
 # ── (B) an added work-orders/ id held by an unrelated line ────────────────────
-# Live refs as `<commit> <ref name>`, deduped by commit: aliases and remote-tracking copies
-# share a sha, and the scan is one `ls-tree` per entry. Full `%(refname)`, because the names on
-# stdin are fully qualified.
-held_refs() {
-    git for-each-ref --format='%(objectname) %(refname)' refs/heads refs/remotes refs/tags \
-        || die "cannot list refs."
-}
-
-# Commits held only by refs this push does not carry — the base a new ref's added set is
-# measured against, and the exclusion arm of the scan. Computed on first use.
-other_shas() {
-    local out st
-    out=$(held_refs | awk '{print $1}' | grep -vxF -f <(printf '%s\n' $pushed_shas))
-    st=$?
-    # grep 1 is "nothing left", which is an answer (this push holds every ref); 2 is a failure.
-    [ "$st" -le 1 ] || return 1
-    [ -z "$out" ] || printf '%s\n' "$out"
-}
-
-# Computed once, with its status checked: a failure inside `$( )` prints but does not abort the
-# caller, and a gate that carries on after a failed read is the fallback this file must not have.
-others=$(other_shas) || die "cannot list the refs this push does not carry."
-
-# What this push adds under work-orders/. `--no-renames` because the reserve step renumbers by
-# renaming a file: with rename detection the new path is R, not A, and the id slips through.
+# What this push adds under work-orders/, one set of paths per pushed ref. The rule is
+# rules/work-order-numbering.md's; these are the two git facts it reads, and a path counts only
+# when both name it:
+#
+#   - the pushed tip's tree gains it over the old tip's tree. A created ref's old tip is the empty
+#     tree. The old tip is a sha, because a pushed-from-elsewhere tip need not be a ref here.
+#   - a commit this push alone carries gains it, so a path inherited from a commit another live
+#     ref holds is out: a rebase onto a mainline that landed the id, or a rewrite of the commit
+#     that reserved it (rules/work-order-numbering.md step 4's reserve, push, rebase, force-push).
+#     The walk excludes the old tip too. Its own adds are not this push's, and the tree measure
+#     cannot rule them out: a path the old tip's history added and then dropped, or one its merge
+#     resolution re-adds, is absent at the old tip and present at the tip, so the tree names it.
+#     Where a live ref still holds the old tip, `$others` keeps it out; where none does, `$base_not`
+#     is the only exclusion. Excluding it also shortens the walk.
+#
+# Neither measure stands alone. The tree measure is what "adds" means, and the walk is what says
+# the push carries the add. `-c` builds the walk from combined diffs, where `--diff-filter=A` names
+# a path when no parent's tree holds it: a path a branch inherited by merging the mainline is out, a
+# resolution that edits an inherited path is out, and a path the resolution adds is in.
+#
+# `--no-renames` in both: the reserve step renumbers by renaming a file, and with rename detection
+# the new path is R, not A, so the id slips through.
+#
+# No arrays here: an empty `[@]` expansion aborts under `set -u` before bash 4.4, and this file's
+# `#!/usr/bin/env bash` finds macOS's /bin/bash 3.2. The exclusions are `$base_not` and `$others`,
+# one string each, split on purpose, and empty when there is nothing to exclude.
+others=
+others_read=0
+empty_tree=
 added_ids=$(
     while read -r local_ref local_sha remote_ref remote_sha; do
         [ -z "${remote_ref:-}" ] && continue
         [ "$local_sha" = "$zero" ] && continue   # a delete adds nothing
-        if [ "$remote_sha" = "$zero" ]; then
-            git log --no-renames --format= --name-only --diff-filter=A "$local_sha" \
-                --not $others -- work-orders/ \
-                || die "cannot read the commits of $local_ref."
-        else
-            git diff --no-renames --name-only --diff-filter=A "$remote_sha" "$local_sha" -- work-orders/ \
-                || die "cannot diff $remote_ref ($remote_sha) against $local_sha."
+        base=$remote_sha
+        base_not=$remote_sha
+        if [ "$base" = "$zero" ]; then
+            [ -n "$empty_tree" ] || empty_tree=$(git hash-object -t tree /dev/null) \
+                || die "cannot read the empty tree."
+            base=$empty_tree
+            base_not=   # the ref was nowhere, so there is no old tip to exclude
         fi
+        tree_adds=$(git diff --no-renames --name-only --diff-filter=A "$base" "$local_sha" \
+            -- work-orders/) || die "cannot diff $local_ref ($base) against $local_sha."
+        # Cheap first: a push gaining no WO- path never lists refs or walks commits.
+        case "$tree_adds" in *WO-*) : ;; *) continue ;; esac
+        if [ "$others_read" = 0 ]; then
+            # The commits live refs hold that this push does not carry: a commit another ref holds is
+            # not one this push introduces, so the walk below answers nothing for it. Read once, and
+            # only when a pushed tip's tree shows a work-orders/ path, so an ordinary push pays
+            # nothing.
+            #
+            # One stage per read, each status checked, never one pipeline: a stage inside a pipeline
+            # runs in a subshell, where `die` aborts that subshell alone and the next stage's
+            # "nothing found" passes for the answer. Full `%(refname)`, because the names on stdin
+            # are fully qualified.
+            live_refs=$(git for-each-ref --format='%(objectname) %(refname)' \
+                refs/heads refs/remotes refs/tags) || die "cannot list refs."
+            held_shas=$(printf '%s\n' "$live_refs" | awk '{print $1}') \
+                || die "cannot read the commits the live refs hold."
+            others=$(printf '%s\n' "$held_shas" | grep -vxF -f <(printf '%s\n' $pushed_shas))
+            st=$?
+            # grep 1 is "nothing left", which is an answer (this push holds every ref); 2 is a
+            # failure.
+            [ "$st" -le 1 ] || die "cannot list the refs this push does not carry."
+            others_read=1
+        fi
+        not_args="--not $base_not $others"
+        [ -n "$base_not$others" ] || not_args=
+        walk_adds=$(git log -c --no-renames --format= --name-only --diff-filter=A "$local_sha" \
+            $not_args -- work-orders/) || die "cannot read the commits of $local_ref."
+        # Paths both measures name, over sorted input, so a path either side omits is out. Every
+        # stage the decision reads is checked: a filter that fails prints nothing, and an empty list
+        # is the same answer as "no path", so a broken `sort` or `comm` aborts here. `printf | sort`
+        # in `$( )` reports sort's status, not printf's.
+        tree_sorted=$(printf '%s\n' "$tree_adds" | sort -u) \
+            || die "cannot sort the paths the tip of $local_ref adds."
+        walk_sorted=$(printf '%s\n' "$walk_adds" | sort -u) \
+            || die "cannot sort the paths the commits of $local_ref add."
+        comm -12 <(printf '%s\n' "$tree_sorted") <(printf '%s\n' "$walk_sorted") \
+            || die "cannot compare the paths $local_ref adds against the commits it carries."
     done <<< "$pushed"
 ) || exit 1
 
@@ -196,8 +240,15 @@ case "$added_ids" in
     *) exit 0 ;;
 esac
 
-ids=$(printf '%s\n' "$added_ids" | grep -o 'WO-[0-9]\{4\}-[0-9]\{3\}' | sort -u)
-[ -z "$ids" ] && exit 0
+# The id list reads two filters too, checked the same way. `grep` 1 is "these paths hold no full
+# id", which is an answer; 2 is a failure.
+id_hits=$(printf '%s\n' "$added_ids" | grep -o 'WO-[0-9]\{4\}-[0-9]\{3\}')
+case $? in
+    0) ;;
+    1) exit 0 ;;
+    *) die "cannot read the work-order ids from the paths this push adds." ;;
+esac
+ids=$(printf '%s\n' "$id_hits" | sort -u) || die "cannot sort the work-order ids this push adds."
 
 # Every work-orders/ path a live ref ever added, with the commit and the ref that added it, in
 # one process: `--source` names the ref, `--all` covers heads, remotes and tags. This replaces a
@@ -208,9 +259,12 @@ ids=$(printf '%s\n' "$added_ids" | grep -o 'WO-[0-9]\{4\}-[0-9]\{3\}' | sort -u)
 # checkout is not a line anyone claims an id on.
 held_adds=$(git log --branches --remotes --tags --no-renames --diff-filter=A --name-only \
     --format='%H %S' -- work-orders/) || die "cannot read the work-orders history of the live refs."
+# A filter that fails prints nothing, and an empty table skips every path: an id a rival holds
+# would be allowed silently. The status is `awk`'s, the last stage of the pipeline.
 held_pairs=$(printf '%s\n' "$held_adds" | awk '
     NF == 2 { commit = $1; ref = ($2 == "" ? $1 : $2); next }
-    /^work-orders\// { print commit "\t" ref "\t" $0 }')
+    /^work-orders\// { print commit "\t" ref "\t" $0 }') \
+    || die "cannot pair the work-order paths with the live refs that add them."
 
 # A commit this push descends from is lineage, not a rival: a merge landing its branch's ids, or
 # a branch that merged the mainline, holds ids from its own history.
@@ -231,7 +285,10 @@ while read -r id; do
             *"$id"[-.]*) ;;
             *) continue ;;
         esac
-        case " $pushed_refs " in *" $ref "*) continue ;; esac
+        # A ref this push carries is lineage, not a rival: every commit of it is an ancestor of
+        # the sha being pushed, so `is_ancestor_of_pushed` decides that arm, and a second test
+        # against the ref name is not needed (it compared full stdin names against `%S`'s short
+        # ones, and so never matched).
         is_ancestor_of_pushed "$commit" && continue
         echo "NOT LANDED: $id is already held by $ref." >&2
         refused=1
