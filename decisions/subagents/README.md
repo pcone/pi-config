@@ -64,3 +64,4 @@ date: 2026-07-14
 | 056 | A subagent's first user message survives compaction (threshold and checkpoint); a subagent compaction the fleet cannot run is cancelled, not summarised by pi; `keepRecentTokens` 50k for every session (owner 2026-12-03) | active |
 | 057 | Coverage is never evidence that code is unreachable: a reachability claim carries a design reason and programs that tried; a green revert means write the program (owner 2026-12-09) | active |
 | 058 | A spawn whose dispatch tree does not hold the work order the parent read is refused before the child starts, compared by blob (owner 2026-12-12, pi-config#51) | active |
+| 059 | Review exhaustion is a finished state: at the 3-round cap the lane stops and the Claude dispatcher re-plans, re-dispatching with revised instructions and a fresh budget or asking the owner (owner 2026-12-12) | active |

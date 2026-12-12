@@ -60,6 +60,8 @@ After 3 rounds:
 
 ### Orchestrator behavior
 
+> **Superseded in part (owner 2026-12-12, [059](059-review-exhaustion-is-a-finished-state.md)):** a HIGH still open at the cap no longer re-dispatches same-model rounds. The lane stops at review exhausted, and the Claude dispatcher re-plans: a revised re-dispatch with a fresh budget, or a question to the owner.
+
 When `review_cap_reached: true`:
 - Flag to user
 - If all issues resolved → accept `complete` with note
