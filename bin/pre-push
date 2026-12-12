@@ -68,7 +68,9 @@ report_unrecorded() {
 }
 trap 'rc=$?; report_unrecorded "$rc"; exit "$rc"' EXIT
 
-pushed=$(cat)
+# The refs git sends on stdin. Read as empty, the hook takes "nothing pushed" for the answer below
+# and reports success on a push it never saw.
+pushed=$(cat) || die "cannot read the refs this push sends."
 
 # ── (A2) nothing pushed at all ────────────────────────────────────────────────
 if [ -z "$pushed" ]; then
@@ -94,7 +96,8 @@ if [ -z "$pushed" ]; then
 fi
 
 # ── (A) a mainline line that is not HEAD ──────────────────────────────────────
-pushed_shas=$(printf '%s\n' "$pushed" | awk 'NF==4 {print $2}')
+pushed_shas=$(printf '%s\n' "$pushed" | awk 'NF==4 {print $2}') \
+    || die "cannot read the shas this push carries."
 
 target=$(printf '%s\n' "$pushed" | awk -v ref="$mainline_ref" '$3 == ref {print $2; exit}')
 if [ -n "$target" ]; then
