@@ -47,13 +47,19 @@ function git(...args: string[]): string {
 	return gitIn(repo, ...args);
 }
 
-/** Commits one work-orders path, for claim shapes other than a plain order or record. */
-function commitPath(relPath: string, note = ""): string {
-	fs.mkdirSync(path.dirname(path.join(repo, relPath)), { recursive: true });
-	fs.writeFileSync(path.join(repo, relPath), `# ${note || relPath}\n`);
+/** Commits work-orders paths together, for claim shapes other than a plain order or record. */
+function commitPaths(relPaths: string[], note = ""): string {
+	for (const relPath of relPaths) {
+		fs.mkdirSync(path.dirname(path.join(repo, relPath)), { recursive: true });
+		fs.writeFileSync(path.join(repo, relPath), `# ${note || relPath}\n`);
+	}
 	git("add", "-A");
-	git("commit", "-q", "-m", `add ${relPath} ${note}`);
+	git("commit", "-q", "-m", `add ${relPaths.join(", ")} ${note}`);
 	return git("rev-parse", "HEAD");
+}
+
+function commitPath(relPath: string, note = ""): string {
+	return commitPaths([relPath], note);
 }
 
 function commitWo(id: string, note = ""): string {
@@ -1162,6 +1168,58 @@ describe("rule (B): a work-orders id no live ref holds", () => {
 		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
 		expect(r.code).toBe(1);
 		expect(r.stderr).toContain("WO-2026-957 is already held by wo957rival");
+	});
+
+	it("refuses a mixed push whose held order id is in the same push as a record", () => {
+		// The record allowance is per path, not per push: an early exit on seeing a record
+		// would let the order file in this push through.
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "wo958rival", base);
+		commitWo("WO-2026-958", "rival");
+		git("checkout", "-q", "main");
+		const head = commitPaths(
+			["work-orders/records/WO-2026-958.md", "work-orders/WO-2026-958-landing.md"],
+			"mixed push",
+		);
+		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
+		expect(r.code).toBe(1);
+		expect(r.stderr).toContain("WO-2026-958 is already held by wo958rival");
+	});
+
+	it("refuses a nested order path this push adds whose id a rival holds", () => {
+		// A match on the basename alone would miss work-orders/archive/WO-2026-959.md.
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "wo959rival", base);
+		commitWo("WO-2026-959", "rival");
+		git("checkout", "-q", "main");
+		const head = commitPath("work-orders/archive/WO-2026-959.md", "the push's own order");
+		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
+		expect(r.code).toBe(1);
+		expect(r.stderr).toContain("WO-2026-959 is already held by wo959rival");
+	});
+
+	it("refuses an order file whose id a rival holds only in a nested path", () => {
+		// The held table must read the rival's whole path, not only its basename.
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "wo960rival", base);
+		commitPath("work-orders/archive/WO-2026-960.md", "rival");
+		git("checkout", "-q", "main");
+		const head = commitWo("WO-2026-960", "the push's own order");
+		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
+		expect(r.code).toBe(1);
+		expect(r.stderr).toContain("WO-2026-960 is already held by wo960rival");
+	});
+
+	it("passes a created ref adding only a record whose id a rival's order holds", () => {
+		// Against the empty tree, every file in the tip is an add: the record exclusion has
+		// to hold there too, or this push claims the rival's id.
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "wo961rival", base);
+		commitWo("WO-2026-961", "rival");
+		git("checkout", "-q", "main");
+		const head = commitRecord("WO-2026-961", "landing on a created ref");
+		const r = runHook([line("refs/heads/wo961new", head, "refs/heads/wo961new", ZERO)]);
+		expect(r).toMatchObject({ code: 0, stderr: "" });
 	});
 });
 
