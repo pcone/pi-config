@@ -157,9 +157,9 @@ seat split 037/041)
 
 ## What this means for current assignments
 
-1. **Implementer, scouts ×2, compaction — `opencode-go/deepseek-v4.1-flash`**
-   (decision 022; OpenCode Go routing 036): implementer `:high`, scouts `:low`,
-   compaction `:low`. Do not raise the implementer toward max — the vendor data says
+1. **Implementer — `opencode-go/hy4-flash:high`** ([model-tiers/006](../decisions/model-tiers/006-hy4-implements-deepseek-reviews.md)).
+   **Scouts ×2, compaction — `opencode-go/deepseek-v4.1-flash`**
+   (decision 022; OpenCode Go routing 036): scouts `:low`, compaction `:low`. Do not raise the implementer toward max — the vendor data says
    the 60–80 band recovers most of max at <half the tokens; `low` is scoped to
    read-only/summarization seats.
 2. **Reviewers ×3 — `openrouter/z-ai/glm-5.3-flash:high`** (provider moved 2026-10-22,

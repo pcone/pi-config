@@ -265,7 +265,7 @@ describe("shipped agents/*.md", () => {
 		const implement = agents.find((a) => a.name === "implement");
 		expect(implement).toBeDefined();
 		expect(implement?.allowedModels).toEqual([OVERRIDE]);
-		expect(implement?.model).toBe("opencode-go/deepseek-v4.1-flash:high");
+		expect(implement?.model).toBe("opencode-go/hy4-flash:high");
 	});
 
 	it("only implement.md declares allowedModels", () => {

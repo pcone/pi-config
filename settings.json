@@ -39,7 +39,8 @@
     "keepRecentTokens": 50000,
     "modelOverrides": {
       "opencode-go/deepseek-v4.1-flash": { "reserveTokens": 780000 },
-      "openrouter/deepseek/deepseek-v4.1-flash": { "reserveTokens": 828576 }
+      "openrouter/deepseek/deepseek-v4.1-flash": { "reserveTokens": 828576 },
+      "opencode-go/hy4-flash": { "reserveTokens": 828576 }
     }
   }
 }

@@ -64,3 +64,5 @@ Per-seat conclusions: implementer/reviewers `:high` = the vendor's everyday-agen
 > rows — orchestrator `:max`, implement/reviewers `:high`, scouts/compaction `:low` — are replaced by
 > "every reasoning seat `:high`; scouts and compaction `:low`; oracle untouched at `v4-pro:max`". The
 > model choice, the correctness-guard routing pin, and the `/fleet-model` deletion stand.
+
+**Superseded in part 2026-12-12 ([model-tiers/006](../model-tiers/006-hy4-implements-deepseek-reviews.md), owner):** the implementer runs `opencode-go/hy4-flash:high`.

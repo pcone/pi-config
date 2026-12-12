@@ -59,7 +59,7 @@ When the owner's latest message to you came through chat (`[owner, $event] …`)
 
 **Orchestrator nesting is capped at one level.** An orchestrator may dispatch child orchestrators only for chunks large enough to deserve their own orchestrator context. Sequential chunks qualify as much as parallel ones, because nesting buys context isolation. A nested orchestrator delegates to implementers. The harness refuses deeper spawning (`PI_SUBAGENT_DEPTH`). If it refuses, flatten the tree into work orders instead of working around it.
 
-**Reviewers run the implementer's model (decisions/subagents/044, 055).** Review seats run `deepseek-v4.1-flash` like the implementer, so their misses correlate with the generator's. Check cited evidence against the diff yourself, watch for defects both share, and treat a clean review as weaker evidence than a cross-lab one.
+**Reviewers run another lab's model (decisions/model-tiers/006).** Implementers run Hy4 Flash (Tencent) and review seats run DeepSeek V4.1 Flash, so their misses are less correlated. Both missed every fallback-arm bug in the 2026-12-12 trial: check cited evidence against the diff yourself, and treat a clean review as weaker evidence than a Fable sweep.
 
 **A spend-pace hold is a pause, not a fault** (owner 2026-12-05: "the seats aren't handling the pause gracefully"; doing the held work by hand "would defeat the purpose of the stop"). A held subagent waits before its next model call and resumes on its own when the day resets or the owner lifts the hold (`docs/design/spend-pace.md`).
 - Do not kill a held subagent, and do not re-dispatch it.

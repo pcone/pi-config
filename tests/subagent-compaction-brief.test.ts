@@ -325,14 +325,31 @@ describe("both fleet routes trigger at the same token count (invariant 5)", () =
 	const SETTINGS = JSON.parse(readFileSync(join(import.meta.dir, "..", "settings.json"), "utf8"));
 	const KEEP_RECENT = SETTINGS.compaction.keepRecentTokens;
 
-	/** A route's `contextWindow` from pi-ai's bundled model data, the registry's source. */
+	/**
+	 * A route's `contextWindow` from the registry's two sources: pi-ai's bundled model data,
+	 * and the fetched catalogue pi keeps in `~/.pi/agent/models-store.json` (Hy4 Flash is only
+	 * there). At least one entry, and every entry agrees, or the row fails.
+	 */
 	function contextWindow(provider: string, modelId: string): number {
-		const data = readFileSync(
-			join(import.meta.dir, "..", "node_modules", "@earendil-works", "pi-ai", "dist", "providers", "data", `${provider}.json`),
-			"utf8",
-		);
+		const bundled = join(import.meta.dir, "..", "node_modules", "@earendil-works", "pi-ai", "dist", "providers", "data", `${provider}.json`);
+		const store = join(process.env.HOME ?? "", ".pi", "agent", "models-store.json");
 		const found: number[] = [];
-		const walk = (node: unknown) => {
+		for (const path of [bundled, store]) walkFile(path);
+		if (found.length === 0 || new Set(found).size !== 1) {
+			throw new Error(`${provider}/${modelId}: registry windows ${JSON.stringify(found)}`);
+		}
+		return found[0]!;
+
+		function walkFile(path: string) {
+			let data: string;
+			try {
+				data = readFileSync(path, "utf8");
+			} catch {
+				return; // a missing source holds no entry; the check above still needs one
+			}
+			walk(JSON.parse(data));
+		}
+		function walk(node: unknown): void {
 			if (Array.isArray(node)) return node.forEach(walk);
 			if (node && typeof node === "object") {
 				const o = node as Record<string, unknown>;
@@ -341,12 +358,8 @@ describe("both fleet routes trigger at the same token count (invariant 5)", () =
 				}
 				Object.values(o).forEach(walk);
 			}
-		};
-		walk(JSON.parse(data));
-		if (found.length !== 1) throw new Error(`${provider}/${modelId}: ${found.length} registry entries`);
-		return found[0]!;
+		}
 	}
-
 	it("window minus reserveTokens is equal across the overrides", () => {
 		const overrides: Record<string, { reserveTokens: number }> = SETTINGS.compaction.modelOverrides;
 		const routes = Object.keys(overrides).map((key) => {
@@ -357,7 +370,7 @@ describe("both fleet routes trigger at the same token count (invariant 5)", () =
 			return { key, trigger: window - overrides[key]!.reserveTokens };
 		});
 
-		expect(routes.length).toBe(2);
+		expect(routes.length).toBe(3);
 		expect(new Set(routes.map((r) => r.trigger)).size).toBe(1);
 		expect(routes[0]!.trigger).toBe(220_000);
 		expect(KEEP_RECENT).toBe(50_000);

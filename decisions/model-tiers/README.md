@@ -12,3 +12,4 @@ date: 2026-10-07
 | 003 | Benchmark-set integrity review — swe_ver dropped, TB4.0, DeepSWE added, AIME/Codeforces/GPQA demoted | done |
 | 004 | Cost evaluation = monthly cap only; request-rate caps carry zero cost weight | done |
 | 005 | Go allowance is shared + weighted — per-model figures are solo capacity, not buckets | done |
+| 006 | Implementers run Hy4 Flash (`:high`); review seats stay on DeepSeek V4.1 Flash; different labs (owner 2026-12-12) | active |
