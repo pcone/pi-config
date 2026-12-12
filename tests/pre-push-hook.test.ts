@@ -23,6 +23,14 @@ const REAL_SORT = execFileSync("sh", ["-c", "command -v sort"], {
 	encoding: "utf-8",
 	env: { ...process.env },
 }).trim();
+const REAL_GREP = execFileSync("sh", ["-c", "command -v grep"], {
+	encoding: "utf-8",
+	env: { ...process.env },
+}).trim();
+const REAL_AWK = execFileSync("sh", ["-c", "command -v awk"], {
+	encoding: "utf-8",
+	env: { ...process.env },
+}).trim();
 const ZERO = "0".repeat(40);
 
 let repo = "";
@@ -82,9 +90,17 @@ function runHookWithProgram(name: string, body: string, lines: string[]) {
 	}
 }
 
-/** A `sort` that exits 2 when its input starts with `failsOn`, and sorts otherwise. */
-function failingSort(failsOn: string): string {
-	return `#!/bin/bash\ndata=$(cat)\nif printf "%s\\n" "$data" | grep -q "^${failsOn}"; then exit 2; fi\nprintf "%s\\n" "$data" | ${REAL_SORT} "$@"\n`;
+/** A `sort` that exits 2 when a line of its input matches `pattern` (grep -E), and sorts otherwise. */
+function failingSort(pattern: string): string {
+	return `#!/bin/bash\ndata=$(cat)\nif printf "%s\\n" "$data" | grep -qE '${pattern}'; then exit 2; fi\nprintf "%s\\n" "$data" | ${REAL_SORT} "$@"\n`;
+}
+
+/**
+ * A shim for `name` that exits 2 when one of its arguments contains `marker`, and runs the real
+ * program otherwise: a stage that fails only on its own invocation.
+ */
+function failingOnArgument(name: string, real: string, marker: string): string {
+	return `#!/bin/bash\nfor a in "$@"; do\n  case "$a" in *"${marker}"*) exit 2 ;; esac\ndone\nexec ${real} "$@"\n`;
 }
 
 /** A branch at `from` carrying nothing new, for rows that need a second ref holding the same id. */
@@ -167,7 +183,7 @@ describe("rule (A): a mainline push must be HEAD", () => {
 		git("checkout", "-q", "--detach", older);
 		const r = runHook([]);
 		git("checkout", "-q", "main");
-		expect(mainSha).not.toBe(older);
+		expect(() => git("merge-base", "--is-ancestor", older, mainSha)).not.toThrow();
 		expect(r).toMatchObject({ code: 0, stderr: "" });
 	});
 
@@ -317,11 +333,9 @@ describe("rule (B): a work-orders id no live ref holds", () => {
 	});
 
 	it("passes the first push of a branch that adds an id no ref holds", () => {
-		const base = git("rev-parse", "HEAD");
 		const head = commitWo("WO-2026-811");
 		const r = runHook([line("refs/heads/feat811", head, "refs/heads/feat811", ZERO)]);
 		expect(r).toMatchObject({ code: 0, stderr: "" });
-		expect(base).not.toBe(head);
 	});
 
 	it("refuses a new branch that reuses an id another ref holds", () => {
@@ -593,7 +607,8 @@ describe("rule (B): a work-orders id no live ref holds", () => {
 		git("add", "-A");
 		git("commit", "-q", "-m", "code only");
 		const head = git("rev-parse", "HEAD");
-		// A `git` that logs its own invocations: the id scan is `for-each-ref`/`ls-tree` work.
+		// A `git` that logs its own invocations: the id scan is `for-each-ref` and the
+		// `log --branches` walk.
 		const shim = fs.mkdtempSync(path.join(os.tmpdir(), "pre-push-shim-"));
 		const log = path.join(shim, "git-calls.log");
 		// Absolute path: a shim resolving `git` through PATH re-enters itself and hangs.
@@ -618,7 +633,7 @@ describe("rule (B): a work-orders id no live ref holds", () => {
 		// Positive control: a shim that never ran logs nothing, and both negatives would hold.
 		expect(calls).toContain("diff");
 		expect(calls).not.toContain("for-each-ref");
-		expect(calls).not.toContain("ls-tree");
+		expect(calls).not.toContain("--branches");
 	});
 
 	it("passes a reservation rewritten by a rebase onto a moved mainline, then force-pushed", () => {
@@ -720,6 +735,62 @@ describe("rule (B): a work-orders id no live ref holds", () => {
 		expect(r.stderr).toContain("Push aborted; nothing was checked.");
 	});
 
+	it("fails hard when the live refs cannot be listed, on a shape the gate would allow", () => {
+		// The failure used to `die` inside a pipeline subshell, where `grep`'s 1 ("nothing left")
+		// passed for the answer: the gate decided on a ref list it never read, and refused this allow
+		// shape. The same push is allowed without the shim, so the shim is the only failure here.
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "rival906", base);
+		commitWo("WO-2026-906", "rival");
+		git("checkout", "-q", "main");
+		commitWo("WO-2026-906", "landed on the mainline");
+		git("checkout", "-q", "-b", "lane906", base);
+		commitWo("WO-2026-907", "the lane's own reservation");
+		const oldTip = git("rev-parse", "HEAD");
+		git("merge", "-q", "--no-ff", "-m", "lane906 takes the mainline", "main");
+		const tip = git("rev-parse", "HEAD");
+		const lines = [line("refs/heads/lane906", tip, "refs/heads/lane906", oldTip)];
+		const allowed = runHook(lines);
+		const r = runHookWithProgram("git", failingOnArgument("git", REAL_GIT, "for-each-ref"), lines);
+		git("checkout", "-q", "main");
+		expect(allowed).toMatchObject({ code: 0, stderr: "" });
+		expect(r.status).toBe(1);
+		expect(r.stderr).toContain("pre-push: cannot list refs.");
+		expect(r.stderr).toContain("Push aborted; nothing was checked.");
+		expect(r.stderr).not.toContain("NOT LANDED");
+	});
+
+	it("fails hard when the live refs cannot be listed, on a push adding a fresh id", () => {
+		const base = git("rev-parse", "HEAD");
+		const head = commitWo("WO-2026-908", "fresh");
+		const r = runHookWithProgram("git", failingOnArgument("git", REAL_GIT, "for-each-ref"), [
+			line("refs/heads/main", head, "refs/heads/main", base),
+		]);
+		expect(r.status).toBe(1);
+		expect(r.stderr).toContain("pre-push: cannot list refs.");
+		expect(r.stderr).toContain("Push aborted; nothing was checked.");
+		expect(r.stderr).not.toContain("NOT LANDED");
+	});
+
+	it("fails hard when the paths of the live refs' history cannot be paired", () => {
+		// An `awk` that fails leaves the table empty, the loop below skips every path, and an id a
+		// rival holds is allowed silently. The shim fails only on this program, so the id reads
+		// before it still answer.
+		const base = git("rev-parse", "HEAD");
+		const rivalTip = commitWo("WO-2026-909", "rival");
+		branchAt("rival909", rivalTip);
+		git("reset", "-q", "--hard", base);
+		const head = commitWo("WO-2026-909", "dup");
+		const r = runHookWithProgram("awk", failingOnArgument("awk", REAL_AWK, "NF == 2"), [
+			line("refs/heads/main", head, "refs/heads/main", base),
+		]);
+		expect(r.status).toBe(1);
+		expect(r.stderr).toContain(
+			"pre-push: cannot pair the work-order paths with the live refs that add them.",
+		);
+		expect(r.stderr).toContain("Push aborted; nothing was checked.");
+	});
+
 	it("fails hard when a sort feeding the comparison fails", () => {
 		// The comparison's inputs are stages of the decision too: a `sort` inside `$( )` that fails
 		// leaves an empty list, `comm` succeeds on it, and the gate scores the unread side as "no
@@ -729,11 +800,32 @@ describe("rule (B): a work-orders id no live ref holds", () => {
 		branchAt("rival902", rivalTip);
 		git("reset", "-q", "--hard", base);
 		const head = commitWo("WO-2026-902", "dup");
-		const r = runHookWithProgram("sort", failingSort("work-orders/"), [
+		const r = runHookWithProgram("sort", failingSort("^work-orders/"), [
 			line("refs/heads/main", head, "refs/heads/main", base),
 		]);
 		expect(r.status).toBe(1);
 		expect(r.stderr).toContain("pre-push: cannot sort the paths the tip of refs/heads/main adds.");
+		expect(r.stderr).toContain("Push aborted; nothing was checked.");
+	});
+
+	it("fails hard when the sort of the walk's paths fails", () => {
+		// Tree list [951], walk list [951, 950]: only the walk carries 950, so a shim failing on it
+		// can only hit the walk's sort. A shim failing on "work-orders/" makes the tree sort die
+		// first and masks this stage.
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "lane950", base);
+		commitWo("WO-2026-950", "dropped");
+		git("rm", "-q", "work-orders/WO-2026-950-demo.md");
+		git("commit", "-q", "-m", "drop the order file");
+		const tip = commitWo("WO-2026-951");
+		const r = runHookWithProgram("sort", failingSort("WO-2026-950"), [
+			line("refs/heads/lane950", tip, "refs/heads/lane950", base),
+		]);
+		git("checkout", "-q", "main");
+		expect(r.status).toBe(1);
+		expect(r.stderr).toContain(
+			"pre-push: cannot sort the paths the commits of refs/heads/lane950 add.",
+		);
 		expect(r.stderr).toContain("Push aborted; nothing was checked.");
 	});
 
@@ -745,7 +837,7 @@ describe("rule (B): a work-orders id no live ref holds", () => {
 		branchAt("rival904", rivalTip);
 		git("reset", "-q", "--hard", base);
 		const head = commitWo("WO-2026-904", "dup");
-		const r = runHookWithProgram("sort", failingSort("WO-"), [
+		const r = runHookWithProgram("sort", failingSort("^WO-"), [
 			line("refs/heads/main", head, "refs/heads/main", base),
 		]);
 		expect(r.status).toBe(1);
@@ -753,12 +845,42 @@ describe("rule (B): a work-orders id no live ref holds", () => {
 		expect(r.stderr).toContain("Push aborted; nothing was checked.");
 	});
 
+	it("fails hard when the grep for the ids fails", () => {
+		// The id filter is a stage of its own: a `grep` failing on `-o` leaves no id, which reads the
+		// same as "this push claims none". The shim leaves the refs' own `grep -vxF` alone.
+		const base = git("rev-parse", "HEAD");
+		const rivalTip = commitWo("WO-2026-910", "rival");
+		branchAt("rival910", rivalTip);
+		git("reset", "-q", "--hard", base);
+		const head = commitWo("WO-2026-910", "dup");
+		const r = runHookWithProgram("grep", failingOnArgument("grep", REAL_GREP, "-o"), [
+			line("refs/heads/main", head, "refs/heads/main", base),
+		]);
+		expect(r.status).toBe(1);
+		expect(r.stderr).toContain(
+			"pre-push: cannot read the work-order ids from the paths this push adds.",
+		);
+		expect(r.stderr).toContain("Push aborted; nothing was checked.");
+	});
+
+	it("passes a work-orders path holding no full id", () => {
+		// The id grep's 1 is "no full id here", an answer: a draft under work-orders/ claims nothing.
+		const base = git("rev-parse", "HEAD");
+		fs.mkdirSync(path.join(repo, "work-orders"), { recursive: true });
+		fs.writeFileSync(path.join(repo, "work-orders", "WO-2026-9-draft.md"), "# draft\n");
+		git("add", "-A");
+		git("commit", "-q", "-m", "a draft holding no full id");
+		const head = git("rev-parse", "HEAD");
+		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
+		expect(r).toMatchObject({ code: 0, stderr: "" });
+	});
+
 	it("passes an update whose unreferenced old tip added an id a live rival also added", () => {
 		// The tree base is where the ref was, by sha, even when no ref holds it: what the tip gains
 		// over it is all this push claims, and the rival's copy of the id is not this push's. This
-		// row pins the tree base, not the walk: the empty tree a created ref uses would name the old
-		// tip's own add and refuse (mutation: base=`$empty_tree` always). The walk's exclusion of the
-		// old tip is pinned by the row below, where no live ref holds that tip.
+		// row pins the created-ref treatment: an empty-tree base with no old tip to exclude names the
+		// old tip's own add in the walk, and refuses here. The tree base alone is pinned by the
+		// rebase-rewrite row, and the old-tip exclusion by the row below.
 		const base = git("rev-parse", "HEAD");
 		const rivalTip = commitWo("WO-2026-849", "rival");
 		git("branch", "-f", "rival849", rivalTip);

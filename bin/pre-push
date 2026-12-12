@@ -10,12 +10,8 @@
 #     strands its commits with no line to judge. That was WO-2026-102's first push; refusing
 #     when HEAD is detached off the mainline is the owner's ruling (2026-11-19, Q-103-a).
 # (B) A push may not add a work-orders/ id that a live ref of an unrelated line already holds
-#     (rules/work-order-numbering.md). "Adds" is what a pushed tip's tree gains over where the ref
-#     was, kept only where a commit this push alone carries adds the path: a rebase onto the
-#     mainline adds nothing it merely inherited, a merge of the mainline adds nothing its parents'
-#     trees held, a rewritten reservation adds nothing its old push already held, and a ref this
-#     push descends from is not a rival, so a merge landing its branch's ids is not refused. The
-#     block below states the two measures.
+#     (rules/work-order-numbering.md). The two git facts this file applies: a pushed tip's tree
+#     gains the path over where that ref was, and a commit this push alone carries adds it.
 # (C) A push that moves the mainline must keep its previous tip on the pushed tip's first-parent
 #     line: a direct commit on it, or a merge made from it. Git takes a merge of the old tip into
 #     local work as a fast-forward, so only this rule refuses it. The same rule covers the other
@@ -153,25 +149,6 @@ if [ -n "$target" ] && [ "$old" != "$zero" ]; then
 fi
 
 # ── (B) an added work-orders/ id held by an unrelated line ────────────────────
-# Live refs as `<commit> <ref name>`. Full `%(refname)`, because the names on stdin are fully
-# qualified.
-held_refs() {
-    git for-each-ref --format='%(objectname) %(refname)' refs/heads refs/remotes refs/tags \
-        || die "cannot list refs."
-}
-
-# The commits live refs hold that this push does not carry. A commit another ref holds is not a
-# commit this push introduces, so the walk below answers nothing for it. Read once, and only when a
-# pushed tip's tree shows a work-orders/ path: an ordinary push pays nothing.
-other_shas() {
-    local out st
-    out=$(held_refs | awk '{print $1}' | grep -vxF -f <(printf '%s\n' $pushed_shas))
-    st=$?
-    # grep 1 is "nothing left", which is an answer (this push holds every ref); 2 is a failure.
-    [ "$st" -le 1 ] || return 1
-    [ -z "$out" ] || printf '%s\n' "$out"
-}
-
 # What this push adds under work-orders/, one set of paths per pushed ref. The rule is
 # rules/work-order-numbering.md's; these are the two git facts it reads, and a path counts only
 # when both name it:
@@ -189,15 +166,15 @@ other_shas() {
 #
 # Neither measure stands alone. The tree measure is what "adds" means, and the walk is what says
 # the push carries the add. `-c` builds the walk from combined diffs, where `--diff-filter=A` names
-# a path only when no parent's tree holds it: a path a branch inherited by merging the mainline is
-# out, and a resolution that only edits an inherited path is out too.
+# a path when no parent's tree holds it: a path a branch inherited by merging the mainline is out, a
+# resolution that edits an inherited path is out, and a path the resolution adds is in.
 #
 # `--no-renames` in both: the reserve step renumbers by renaming a file, and with rename detection
 # the new path is R, not A, so the id slips through.
 #
-# No arrays here: an empty `${exclude[@]}` aborts under `set -u` before bash 4.4, and this file's
-# `#!/usr/bin/env bash` finds macOS's /bin/bash 3.2. The excludes are one variable, split on
-# purpose, and empty when there is nothing to exclude.
+# No arrays here: an empty `[@]` expansion aborts under `set -u` before bash 4.4, and this file's
+# `#!/usr/bin/env bash` finds macOS's /bin/bash 3.2. The exclusions are `$base_not` and `$others`,
+# one string each, split on purpose, and empty when there is nothing to exclude.
 others=
 others_read=0
 empty_tree=
@@ -218,9 +195,24 @@ added_ids=$(
         # Cheap first: a push gaining no WO- path never lists refs or walks commits.
         case "$tree_adds" in *WO-*) : ;; *) continue ;; esac
         if [ "$others_read" = 0 ]; then
-            # A failure inside `$( )` prints but does not stop its caller, so check the status:
-            # carrying on after a failed read is the fallback this file must not have.
-            others=$(other_shas) || die "cannot list the refs this push does not carry."
+            # The commits live refs hold that this push does not carry: a commit another ref holds is
+            # not one this push introduces, so the walk below answers nothing for it. Read once, and
+            # only when a pushed tip's tree shows a work-orders/ path, so an ordinary push pays
+            # nothing.
+            #
+            # One stage per read, each status checked, never one pipeline: a stage inside a pipeline
+            # runs in a subshell, where `die` aborts that subshell alone and the next stage's
+            # "nothing found" passes for the answer. Full `%(refname)`, because the names on stdin
+            # are fully qualified.
+            live_refs=$(git for-each-ref --format='%(objectname) %(refname)' \
+                refs/heads refs/remotes refs/tags) || die "cannot list refs."
+            held_shas=$(printf '%s\n' "$live_refs" | awk '{print $1}') \
+                || die "cannot read the commits the live refs hold."
+            others=$(printf '%s\n' "$held_shas" | grep -vxF -f <(printf '%s\n' $pushed_shas))
+            st=$?
+            # grep 1 is "nothing left", which is an answer (this push holds every ref); 2 is a
+            # failure.
+            [ "$st" -le 1 ] || die "cannot list the refs this push does not carry."
             others_read=1
         fi
         not_args="--not $base_not $others"
@@ -264,9 +256,12 @@ ids=$(printf '%s\n' "$id_hits" | sort -u) || die "cannot sort the work-order ids
 # checkout is not a line anyone claims an id on.
 held_adds=$(git log --branches --remotes --tags --no-renames --diff-filter=A --name-only \
     --format='%H %S' -- work-orders/) || die "cannot read the work-orders history of the live refs."
+# A filter that fails prints nothing, and an empty table skips every path: an id a rival holds
+# would be allowed silently. The status is `awk`'s, the last stage of the pipeline.
 held_pairs=$(printf '%s\n' "$held_adds" | awk '
     NF == 2 { commit = $1; ref = ($2 == "" ? $1 : $2); next }
-    /^work-orders\// { print commit "\t" ref "\t" $0 }')
+    /^work-orders\// { print commit "\t" ref "\t" $0 }') \
+    || die "cannot pair the work-order paths with the live refs that add them."
 
 # A commit this push descends from is lineage, not a rival: a merge landing its branch's ids, or
 # a branch that merged the mainline, holds ids from its own history.
