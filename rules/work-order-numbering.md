@@ -30,9 +30,14 @@ on it:
    precaution.
    **The gate enforces it — in pi-config.** `bin/pre-push` refuses a push that
    adds a work-order file whose id a live ref of an unrelated line already
-   holds, and names the holding ref. `bin/setup` installs it as
-   `.git/hooks/pre-push` and sets `pi.mainline` to `main` when unset
-   (WO-2026-103, owner ruling 2026-11-18 on pi-config#20 option A).
+   holds, and names the holding ref. A push adds what its pushed tips gain
+   over where those refs were, kept only where a commit the push alone carries
+   adds the path: a branch rebased onto the mainline inherits the orders the
+   mainline landed, and a reservation rewritten by rebasing onto a moved
+   mainline adds nothing its earlier push did not already hold.
+   `bin/setup` installs it as `.git/hooks/pre-push` and sets `pi.mainline` to
+   `main` when unset (WO-2026-103, owner ruling 2026-11-18 on pi-config#20
+   option A).
 
    The same hook refuses a push that carries the mainline ref without pushing
    `HEAD`, a push that carries a non-`HEAD` mainline commit, and a landing that

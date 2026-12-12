@@ -413,13 +413,17 @@ describe("rule (B): a work-orders id no live ref holds", () => {
 		// tfd's validator materialises a worktree per push at the commit being landed; its
 		// `refs/worktrees/*` pseudo-ref then holds the id the push is adding, and refused tfd's
 		// own retry (WO-2026-525). The worktree must be detached at a commit no branch reaches —
-		// that is the state where git lists it as a source.
+		// that is the state where git lists it as a source. Its own id, because an earlier row
+		// landed 840's path on main: reusing that id would modify a path, not add one, and the row
+		// could not fail for its stated reason.
 		const base = git("rev-parse", "HEAD");
-		const heldTip = commitWo("WO-2026-840", "held");
+		const heldTip = commitWo("WO-2026-850", "held");
 		git("reset", "-q", "--hard", base);
-		git("worktree", "add", "--detach", path.join(repo, "wt-840"), heldTip);
-		const head = commitWo("WO-2026-840", "fresh");
+		const wt = fs.mkdtempSync(path.join(os.tmpdir(), "pre-push-wt-"));
+		git("worktree", "add", "--detach", wt, heldTip);
+		const head = commitWo("WO-2026-850", "fresh");
 		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
+		git("worktree", "remove", "--force", wt);
 		expect(r.code).toBe(0);
 		expect(r.stderr).toBe("");
 	});
@@ -445,11 +449,113 @@ describe("rule (B): a work-orders id no live ref holds", () => {
 			encoding: "utf-8",
 			env: { ...process.env, PATH: `${shim}:${process.env.PATH}`, GIT_CONFIG_GLOBAL: "/dev/null" },
 		});
+		// Read the log before removing the shim: the log lives inside it, so a read after the
+		// removal is always empty and the row could never fail.
+		const calls = fs.existsSync(log) ? fs.readFileSync(log, "utf-8") : "";
 		fs.rmSync(shim, { recursive: true, force: true });
 		expect(r.status).toBe(0);
-		const calls = fs.existsSync(log) ? fs.readFileSync(log, "utf-8") : "";
 		expect(calls).not.toContain("for-each-ref");
 		expect(calls).not.toContain("ls-tree");
+	});
+
+	it("passes a reservation rewritten by a rebase onto a moved mainline, then force-pushed", () => {
+		// rules/work-order-numbering.md step 4: reserve, push, rebase onto the moved mainline,
+		// force-push. The rewritten commit adds the order file, and `refs/remotes/origin/feat2001`
+		// still holds the pre-rewrite one, so a walk of commits refuses a push that claims nothing
+		// new; the pushed tip's tree gains only the mainline's own landing.
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "feat2001", base);
+		commitWo("WO-2001-001", "reservation");
+		const reserved = git("rev-parse", "HEAD");
+		git("update-ref", "refs/remotes/origin/feat2001", reserved);
+		git("checkout", "-q", "main");
+		commitWo("WO-2026-844", "landed while the branch waited");
+		git("checkout", "-q", "feat2001");
+		git("rebase", "-q", "main");
+		const tip = git("rev-parse", "HEAD");
+		const r = runHook([line("refs/heads/feat2001", tip, "refs/heads/feat2001", reserved)]);
+		git("checkout", "-q", "main");
+		git("branch", "-q", "-D", "feat2001");
+		expect(tip).not.toBe(reserved);
+		expect(r).toMatchObject({ code: 0, stderr: "" });
+	});
+
+	it("refuses an order file a merge commit's own tree introduces", () => {
+		// `git log` prints no diff for a merge without `-m`, so a walk of commits cannot see an add
+		// the merge's resolution makes; the landed tip's tree can.
+		const base = git("rev-parse", "HEAD");
+		const rivalTip = commitWo("WO-2026-847", "rival");
+		git("branch", "-f", "rival847", rivalTip);
+		git("reset", "-q", "--hard", base);
+		git("checkout", "-q", "-b", "side847", base);
+		fs.writeFileSync(path.join(repo, "side847.txt"), "s\n");
+		git("add", "-A");
+		git("commit", "-q", "-m", "side work");
+		git("checkout", "-q", "main");
+		git("merge", "-q", "--no-ff", "--no-commit", "side847");
+		fs.mkdirSync(path.join(repo, "work-orders"), { recursive: true });
+		fs.writeFileSync(path.join(repo, "work-orders", "WO-2026-847-merge.md"), "# resolution\n");
+		git("add", "-A");
+		git("commit", "-q", "-m", "land side847, resolving in an order file");
+		const tip = git("rev-parse", "HEAD");
+		const r = runHook([line("refs/heads/main", tip, "refs/heads/main", base)]);
+		expect(r.code).toBe(1);
+		expect(r.stderr).toContain("WO-2026-847 is already held by rival847");
+	});
+
+	it("refuses a rewritten branch whose own commit adds an id a rival holds", () => {
+		// The allow row's shape with a genuine claim in it: the allow there may not come from a hook
+		// that never reads stdin.
+		const base = git("rev-parse", "HEAD");
+		const rivalTip = commitWo("WO-2026-845", "rival");
+		git("branch", "-f", "rival845", rivalTip);
+		git("reset", "-q", "--hard", base);
+		git("checkout", "-q", "-b", "feat2002", base);
+		commitWo("WO-2002-001", "own reservation");
+		const reserved = git("rev-parse", "HEAD");
+		git("update-ref", "refs/remotes/origin/feat2002", reserved);
+		commitWo("WO-2026-845", "claims the rival's id");
+		git("checkout", "-q", "main");
+		commitWo("WO-2026-846", "main moves");
+		git("checkout", "-q", "feat2002");
+		git("rebase", "-q", "main");
+		const tip = git("rev-parse", "HEAD");
+		const r = runHook([line("refs/heads/feat2002", tip, "refs/heads/feat2002", reserved)]);
+		git("checkout", "-q", "main");
+		git("branch", "-q", "-D", "feat2002");
+		expect(r.code).toBe(1);
+		expect(r.stderr).toContain("WO-2026-845 is already held by rival845");
+	});
+
+	it("fails hard in rule (B) when a side ref's old tip is not in this clone", () => {
+		// A mainline push with an absent old tip is caught by rule (C)'s `cannot diff` first; a side
+		// ref has no such rule, so rule (B)'s own arm needs a row that reaches it.
+		const head = commitWo("WO-2026-848", "side");
+		const absent = "1234567890123456789012345678901234567890";
+		const r = runHook([line("refs/heads/side848", head, "refs/heads/side848", absent)]);
+		git("reset", "-q", "--hard", "HEAD~1");
+		expect(r.code).toBe(1);
+		expect(r.stderr).toContain("cannot read the commits of refs/heads/side848");
+	});
+
+	it("passes an update whose unreferenced old tip added an id a live rival also added", () => {
+		// The old tip is where the ref was, by sha, even when no ref holds it: what the tip adds over
+		// it is all this push claims, and the rival's copy of the id is not this push's.
+		const base = git("rev-parse", "HEAD");
+		const rivalTip = commitWo("WO-2026-849", "rival");
+		git("branch", "-f", "rival849", rivalTip);
+		git("reset", "-q", "--hard", base);
+		git("checkout", "-q", "-b", "tmp849", base);
+		const oldTip = commitWo("WO-2026-849", "the old tip, on no ref");
+		git("checkout", "-q", "--detach", oldTip);
+		git("branch", "-q", "-D", "tmp849");
+		fs.writeFileSync(path.join(repo, "code849.txt"), "c\n");
+		git("add", "-A");
+		git("commit", "-q", "-m", "code only on top of the old tip");
+		const tip = git("rev-parse", "HEAD");
+		const r = runHook([line("refs/heads/lane849", tip, "refs/heads/lane849", oldTip)]);
+		git("checkout", "-q", "main");
+		expect(r).toMatchObject({ code: 0, stderr: "" });
 	});
 });
 
