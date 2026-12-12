@@ -35,7 +35,7 @@ const REAL_AWK = execFileSync("sh", ["-c", "command -v awk"], {
 const TRADITIONAL_AWK = spawnSync(
 	REAL_AWK,
 	["-W", "traditional", 'BEGIN { exit ("0123456789012345678901234567890123456789" ~ /^[0-9a-f]{40}$/) }'],
-	{ encoding: "utf-8" },
+	{ encoding: "utf-8", env: { ...process.env } },
 ).status === 0;
 const ZERO = "0".repeat(40);
 /** SHA-256 objects are not this gate's format; the row that needs them skips where unsupported. */
