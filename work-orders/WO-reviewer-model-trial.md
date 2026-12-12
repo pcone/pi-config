@@ -14,3 +14,13 @@ Status: **in progress**, 2026-12-12. Integrator: vps-setup.
 Replay landings whose first reviews passed a defect that the Fable sweeps later found (tfd `docs/investigations/first-review-misses-2026-12.md`). Each candidate reviews each diff with tfd's review-code brief, blind to the known defect. A candidate scores when it raises the known defect at MEDIUM or above. False positives are counted too.
 
 The runs are one-off manual model calls (APPEND_SYSTEM § No real model calls in a regular suite). Results go to `~/Developer/notes/reviewer-trial/`.
+
+## Implementer trial (owner 2026-12-12)
+
+"It's probably worth trialling hy4 flash as an implementer too given the low cost" (`$p3-fnjpuikI-YEf7tMPH1h17El2BT5-xdgSp1boBfyQ`, same thread).
+
+Plan, sent to the owner in reply:
+- Hy4 Flash re-implements 3 small tfd orders that DeepSeek Flash already landed, from the same base and the same brief, in scratch worktrees. It lands nothing.
+- Scored on the order's acceptance rows and the suite, the review rounds it would have needed, and cost and time against Flash's run.
+
+It starts after the reviewer trial, so the two don't compete for the machine or the allowance.
