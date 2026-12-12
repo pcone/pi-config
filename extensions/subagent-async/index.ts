@@ -1660,7 +1660,7 @@ export default function (pi: ExtensionAPI) {
 						);
 						if (!discarded.ok) {
 							debugLog(`workOrderPath refusal: discarding the tree failed at ${discarded.stage}: ${discarded.detail}`);
-							removal = discarded;
+							removal = { stage: discarded.stage, detail: discarded.detail, worktreePath, branch: isolationBranch };
 						}
 					}
 					return {
@@ -1671,8 +1671,6 @@ export default function (pi: ExtensionAPI) {
 								base: parentHeadCommit,
 								...(params.baseRef ? { baseRef: params.baseRef } : {}),
 								problem,
-								worktreePath,
-								branch: isolationBranch,
 							}, removal),
 						}],
 					};

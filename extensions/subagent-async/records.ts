@@ -183,8 +183,8 @@ export function dispatchTreeOrderProblem(order: ParentWorkOrder, tree: string): 
 }
 
 /** The dispatch tree a spawn was refused for: where the child would have run, the commit its
- *  worktree was cut from, that tree's copy of the order and why it does not match, and the
- *  isolation artifacts a failed discard can leave behind (decisions/subagents/058). */
+ *  worktree was cut from, and that tree's copy of the order and why it does not match
+ *  (decisions/subagents/058). */
 export interface RefusedDispatchTree {
 	/** The tree the child would have run in. */
 	path: string;
@@ -194,16 +194,17 @@ export interface RefusedDispatchTree {
 	baseRef?: string;
 	/** {@link dispatchTreeOrderProblem}'s reason. */
 	problem: string;
-	/** The isolation worktree and branch this spawn built, when it built any. */
-	worktreePath: string | null;
-	branch: string | null;
 }
 
-/** What the refusal's discard left behind. A failed removal always names the step it failed at;
- *  success is the absence of this value, not a stage. */
+/** What the refusal's discard left behind: the step it failed at, git's account of it, and the
+ *  worktree and branch it could not remove. A failed removal always names its stage; success is
+ *  the absence of this value, not a stage, so nothing here is optional. */
 export interface FailedDiscard {
 	stage: RemovalStage;
 	detail: string;
+	/** The tree the removal left, and the branch that goes with it. */
+	worktreePath: string;
+	branch: string;
 }
 
 /** The text a spawn is refused with (decisions/subagents/058): the order, the tree that does not
@@ -223,8 +224,8 @@ export function dispatchTreeRefusal(
 	const leaked = !removal
 		? ""
 		: removal.stage === "branch"
-			? ` The worktree was removed, but branch \`${tree.branch}\` still exists — delete it with \`git branch -D ${tree.branch}\`.`
-			: ` The worktree at ${tree.worktreePath} could not be removed (${removal.stage}: ${removal.detail}) — unlock it with \`git worktree unlock ${tree.worktreePath}\`, then remove it and branch \`${tree.branch}\` by hand; nothing else will.`;
+			? ` The worktree was removed, but branch \`${removal.branch}\` still exists — delete it with \`git branch -D ${removal.branch}\`.`
+			: ` The worktree at ${removal.worktreePath} could not be removed (${removal.stage}: ${removal.detail}) — unlock it with \`git worktree unlock ${removal.worktreePath}\`, then remove it and branch \`${removal.branch}\` by hand; nothing else will.`;
 	return (
 		`workOrderPath ${order.relativePath}: in ${where}, ${tree.problem}. ` +
 		`Spawn aborted — the tree must hold the order the parent read: commit it and cut from a base that contains it, ` +

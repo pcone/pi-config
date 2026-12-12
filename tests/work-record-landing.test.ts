@@ -22,7 +22,12 @@ import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import subagentFactory, { _testSetLiveSessionCtx, metaPath, resolveRunningSession } from "../extensions/subagent-async/index.ts";
+import subagentFactory, {
+	_testSetLiveSessionCtx,
+	dispatchTreeRefusal,
+	metaPath,
+	resolveRunningSession,
+} from "../extensions/subagent-async/index.ts";
 import { childEnv, scrubSubagentEnv } from "./helpers/subagent-env.ts";
 import { STANDIN_EPILOGUE } from "./helpers/standin-epilogue.ts";
 import { isolateSubagentWorktrees } from "./helpers/subagent-wt-root.ts";
@@ -272,6 +277,27 @@ function subagentTool(root: string) {
 	return { execute, sent, tools, ctx };
 }
 
+/** Wait for a child's whole close: its delivery, then the tree cleanup the close handler runs
+ *  after it. A row that returns between the two leaves a cleanup warning on the next row's stub.
+ *  Returns whether the tree (when it had one) went; a cleanup that no longer removes it is a
+ *  regression, not a slower row. Both waits are bounded, so a child whose close never comes
+ *  leaves the row to fail on its own assertions instead of stalling the file. */
+async function settleChild(sid: string, sent: string[]): Promise<boolean> {
+	// This child's own delivery, not merely the first message: a delivery still in flight from
+	// another row's child would otherwise end the wait early.
+	const delivered = () => sent.some((m) => m.includes(sid));
+	const deadline = Date.now() + 30_000;
+	while (!delivered() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 25));
+	const metaFile = metaPath(sid);
+	const tree = fs.existsSync(metaFile)
+		? JSON.parse(fs.readFileSync(metaFile, "utf-8")).worktreePath
+		: undefined;
+	if (typeof tree !== "string" || !tree) return true;
+	const cleanDeadline = Date.now() + 20_000;
+	while (fs.existsSync(tree) && Date.now() < cleanDeadline) await new Promise((r) => setTimeout(r, 25));
+	return !fs.existsSync(tree);
+}
+
 /** Spawn through the real tool and wait for the close handler's delivery. */
 async function spawnAndClose(root: string, isolate: boolean, extra: Record<string, unknown> = {}) {
 	const { execute, sent, tools, ctx } = subagentTool(root);
@@ -281,41 +307,24 @@ async function spawnAndClose(root: string, isolate: boolean, extra: Record<strin
 	const sid = match[1];
 	spawned.push(sid);
 
-	// This child's own delivery, not merely the first message: a delivery still in
-	// flight from another row's child would otherwise end the wait early.
-	const delivered = () => sent.some((m) => m.includes(sid));
-	const deadline = Date.now() + 30_000;
-	while (!delivered() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 25));
-	expect(delivered()).toBe(true);
+	expect(await settleChild(sid, sent)).toBe(true);
 	const meta = JSON.parse(fs.readFileSync(metaPath(sid), "utf-8"));
-	// The child's post-delivery cleanup runs after the delivery this row just waited for: wait for
-	// its tree to go before returning, so the row asserts against a settled tree and a cleanup
-	// warning lands here rather than on the next row's stub.
-	if (typeof meta.worktreePath === "string" && meta.worktreePath) {
-		const cleanDeadline = Date.now() + 20_000;
-		while (fs.existsSync(meta.worktreePath) && Date.now() < cleanDeadline) await new Promise((r) => setTimeout(r, 25));
-		// A cleanup that no longer removes the tree is a regression, not a slower row.
-		expect(fs.existsSync(meta.worktreePath)).toBe(false);
-	}
 	return { sid, sent: sent.join("\n"), spawnText: String(res.content[0].text), meta, tools, ctx };
 }
 
 /** Spawn through the real tool and return its own text. A refused spawn starts no child, so
- *  there is no session to read a meta file from and nothing to wait for. A regression that lets
- *  the spawn start leaves a live child whose close delivery lands in this row's own `sent`; wait
- *  for it (or its deadline) before returning, so the neighbour never reds on this row's child. */
+ *  there is no session and nothing to wait for. A regression that lets the spawn start leaves a
+ *  live child, and its whole close — delivery and cleanup warning — is waited for here so the
+ *  neighbour never reds on this row's child. */
 async function spawnRefused(root: string, params: Record<string, unknown>) {
 	const { execute, sent } = subagentTool(root);
 	const res = await execute(params);
 	const text = String(res.content[0].text);
 	const started = /session: (subagent-[0-9a-f-]+)/.exec(text);
 	if (started) {
-		const sid = started[1];
 		// Register it so afterEach reaps the process the regression let start.
-		spawned.push(sid);
-		const delivered = () => sent.some((m) => m.includes(sid));
-		const deadline = Date.now() + 30_000;
-		while (!delivered() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 25));
+		spawned.push(started[1]);
+		await settleChild(started[1], sent);
 	}
 	return { text, sent: sent.join("\n") };
 }
@@ -575,6 +584,22 @@ describe("R4 — a baseRef that does not hold the order is refused (pi-config#51
 		expect(git(root, ["branch", "--list", branch]).trim()).toContain(branch);
 		git(root, ["branch", "-D", branch]);
 	}, 120_000);
+});
+
+describe("the refusal text (decisions/subagents/058)", () => {
+	it("says to unlock a tree whose removal failed before removing it by hand", () => {
+		// The tree stage is the one no spawn path can drive into (git refuses the branch delete,
+		// not the remove), so its sentence is pinned on the composer: a failed remove re-locks the
+		// tree (worktree.ts), and a reader told to remove it without unlocking would be stuck.
+		const text = dispatchTreeRefusal(
+			{ relativePath: WO_FILE, absolutePath: `/wt/${WO_FILE}`, text: "", blob: "a".repeat(40) },
+			{ path: "/wt/repo", base: "b".repeat(40), problem: `the tree holds no ${WO_FILE}` },
+			{ stage: "remove", detail: "git worktree remove failed: exit 1", worktreePath: "/wt/repo-x", branch: "pi-subagent-x" },
+		);
+		expect(text).toContain("unlock it with `git worktree unlock /wt/repo-x`");
+		expect(text).toContain("then remove it and branch `pi-subagent-x` by hand");
+		expect(text).toContain("cut from a base that contains it");
+	});
 });
 
 describe("R1 — an isolated spawn's record is in the branch's committed tree", () => {
