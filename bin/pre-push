@@ -177,16 +177,20 @@ other_shas() {
 # when both name it:
 #
 #   - the pushed tip's tree gains it over the old tip's tree. A created ref's old tip is the empty
-#     tree. The old tip is a sha, because a pushed-from-elsewhere tip need not be a ref here; the
-#     walk excludes it too, which the tree measure already answers and which keeps the walk short.
+#     tree. The old tip is a sha, because a pushed-from-elsewhere tip need not be a ref here.
 #   - a commit this push alone carries gains it, so a path inherited from a commit another live
 #     ref holds is out: a rebase onto a mainline that landed the id, or a rewrite of the commit
 #     that reserved it (rules/work-order-numbering.md step 4's reserve, push, rebase, force-push).
+#     The walk excludes the old tip too. Its own adds are not this push's, and the tree measure
+#     cannot rule them out: a path the old tip's history added and then dropped, or one its merge
+#     resolution re-adds, is absent at the old tip and present at the tip, so the tree names it.
+#     Where a live ref still holds the old tip, `$others` keeps it out; where none does, `$base_not`
+#     is the only exclusion. Excluding it also shortens the walk.
 #
 # Neither measure stands alone. The tree measure is what "adds" means, and the walk is what says
-# the push carries the add. `-c` builds the walk from combined diffs, where a merge names a path
-# only when it differs from every parent: what a branch inherited by merging the mainline is out,
-# and what the merge resolution itself adds is in.
+# the push carries the add. `-c` builds the walk from combined diffs, where `--diff-filter=A` names
+# a path only when no parent's tree holds it: a path a branch inherited by merging the mainline is
+# out, and a resolution that only edits an inherited path is out too.
 #
 # `--no-renames` in both: the reserve step renumbers by renaming a file, and with rename detection
 # the new path is R, not A, so the id slips through.
@@ -223,9 +227,15 @@ added_ids=$(
         [ -n "$base_not$others" ] || not_args=
         walk_adds=$(git log -c --no-renames --format= --name-only --diff-filter=A "$local_sha" \
             $not_args -- work-orders/) || die "cannot read the commits of $local_ref."
-        # Paths both measures name. `comm` over sorted input, so a path either side omits is out.
-        # A failed comparison is the gate failing to run, not an empty answer.
-        comm -12 <(printf '%s\n' "$tree_adds" | sort -u) <(printf '%s\n' "$walk_adds" | sort -u) \
+        # Paths both measures name, over sorted input, so a path either side omits is out. Every
+        # stage the decision reads is checked: a filter that fails prints nothing, and an empty list
+        # is the same answer as "no path", so a broken `sort` or `comm` aborts here. `printf | sort`
+        # in `$( )` reports sort's status, not printf's.
+        tree_sorted=$(printf '%s\n' "$tree_adds" | sort -u) \
+            || die "cannot sort the paths the tip of $local_ref adds."
+        walk_sorted=$(printf '%s\n' "$walk_adds" | sort -u) \
+            || die "cannot sort the paths the commits of $local_ref add."
+        comm -12 <(printf '%s\n' "$tree_sorted") <(printf '%s\n' "$walk_sorted") \
             || die "cannot compare the paths $local_ref adds against the commits it carries."
     done <<< "$pushed"
 ) || exit 1
@@ -235,8 +245,15 @@ case "$added_ids" in
     *) exit 0 ;;
 esac
 
-ids=$(printf '%s\n' "$added_ids" | grep -o 'WO-[0-9]\{4\}-[0-9]\{3\}' | sort -u)
-[ -z "$ids" ] && exit 0
+# The id list reads two filters too, checked the same way. `grep` 1 is "these paths hold no full
+# id", which is an answer; 2 is a failure.
+id_hits=$(printf '%s\n' "$added_ids" | grep -o 'WO-[0-9]\{4\}-[0-9]\{3\}')
+case $? in
+    0) ;;
+    1) exit 0 ;;
+    *) die "cannot read the work-order ids from the paths this push adds." ;;
+esac
+ids=$(printf '%s\n' "$id_hits" | sort -u) || die "cannot sort the work-order ids this push adds."
 
 # Every work-orders/ path a live ref ever added, with the commit and the ref that added it, in
 # one process: `--source` names the ref, `--all` covers heads, remotes and tags. This replaces a
