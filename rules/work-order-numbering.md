@@ -29,20 +29,24 @@ on it:
    origin/<other-line> work-orders/` is part of allocating, not an optional
    precaution.
    **The gate enforces it — in pi-config.** `bin/pre-push` refuses a push that
-   adds a path under `work-orders/` outside `work-orders/records/` whose name
+   adds a path under `work-orders/` outside `work-orders/records/` whose path
    carries a full id (for example `work-orders/WO-2026-103-demo.md`) and whose
    id a live ref of an unrelated line already holds, naming the holding ref.
    The holding path carries the id followed by `-` or `.`, so
    `work-orders/WO-2026-103.md` and `work-orders/WO-2026-103-demo.md` hold it and
    `work-orders/WO-2026-103` alone does not.
    A landing record under `work-orders/records/` reserves nothing, so a push
-   that adds only records adds no claim. A push adds what its pushed tips gain
-   over where those refs were, kept only where a commit the push alone carries
-   adds the path: a branch rebased onto the mainline inherits the orders the
-   mainline landed, and a reservation rewritten by rebasing onto a moved
-   mainline adds nothing its earlier push did not already hold. A merge adds
-   only what its own tree holds and no parent's does, so a branch that merged
-   the mainline inherits its orders the same way.
+   that adds only records adds no claim. The gate reads SHA-1 object names: in
+   a SHA-256 repo a push that adds an order path is refused by the pairing
+   guard (fail-closed), not silently allowed.
+
+   A push adds what its pushed tips gain over where those refs were, kept only
+   where a commit the push alone carries adds the path: a branch rebased onto
+   the mainline inherits the orders the mainline landed, and a reservation
+   rewritten by rebasing onto a moved mainline adds nothing its earlier push
+   did not already hold. A merge adds only what its own tree holds and no
+   parent's does, so a branch that merged the mainline inherits its orders the
+   same way.
    `bin/setup` installs it as `.git/hooks/pre-push` and sets `pi.mainline` to
    `main` when unset (WO-2026-103, owner ruling 2026-11-18 on pi-config#20
    option A).

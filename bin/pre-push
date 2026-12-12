@@ -34,6 +34,10 @@
 # another session's detached HEAD or in a ref nobody has fetched.
 set -u
 
+# The gate reads SHA-1 object names. In a SHA-256 repo a push that adds an order path reaches
+# the pairing guard with 64-hex ids that match no header, which refuses it. An earlier stage can
+# answer first: a created mainline ref has 64 zeros for `old`, so rule (C) has no previous tip
+# to judge.
 zero=0000000000000000000000000000000000000000
 
 # Every git call here fails hard. A gate that treats an unreadable ref as "nothing to refuse"
@@ -180,9 +184,8 @@ fi
 # `#!/usr/bin/env bash` finds macOS's /bin/bash 3.2. The exclusions are `$base_not` and `$others`,
 # one string each, split on purpose, and empty when there is nothing to exclude.
 
-# The one path list every read below takes: paths under work-orders/ outside records/, where a
-# path still needs a full id. A record reserves none (tfd: scripts/wo_record.py). The exclusion is
-# a prefix so it covers records of any name, not just `*.md`.
+# One pathspec for the enforced set summarised in rule (B) above. The exclusion is a prefix so it
+# covers records of any name, not just `*.md`.
 wo_pathspec='work-orders/ :!work-orders/records/'
 
 others=
@@ -272,10 +275,26 @@ held_adds=$(git log --branches --remotes --tags --no-renames --diff-filter=A --n
 # bytes (`"work-orders/WO-2026-955-caf\303\251.md"`): a guard on `^work-orders/` would drop
 # that rival's claim and fail open, so the path lines are the ones without a sha first field.
 # A path holding one space has two fields, so `NF == 2` mistakes it for a header and loses it.
-# `%S` is never empty for --branches --remotes --tags: every listed commit has a ref, so a blank ref drops the pair instead of printing `$1` as a bare ref.
+# `%S` is never empty for --branches --remotes --tags: every listed commit has a ref. If it ever
+# is, the guard below refuses instead of dropping the pair.
+# `printf` sends one blank line for an empty table, so the END guard counts records with fields.
 held_pairs=$(printf '%s\n' "$held_adds" | awk '
-    length($1) == 40 && $1 ~ /^[0-9a-f]+$/ { commit = $1; ref = $2; next }
-    NF { print commit "\t" ref "\t" $0 }') \
+    length($1) == 40 && $1 ~ /^[0-9a-f]+$/ {
+        if (NF < 2) {
+            print "pre-push: a held header carries no ref: " $0 > "/dev/stderr"
+            failed = 1
+            exit 2
+        }
+        headers++
+        commit = $1; ref = $2; next
+    }
+    NF { rows++; print commit "\t" ref "\t" $0 }
+    END {
+        if (!failed && rows > 0 && headers == 0) {
+            print "pre-push: no held header paired; the object names are not SHA-1?" > "/dev/stderr"
+            exit 3
+        }
+    }') \
     || die "cannot pair the work-order paths with the live refs that add them."
 
 # A commit this push descends from is lineage, not a rival: a merge landing its branch's ids, or

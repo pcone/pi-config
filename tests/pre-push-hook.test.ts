@@ -38,6 +38,22 @@ const TRADITIONAL_AWK = spawnSync(
 	{ encoding: "utf-8" },
 ).status === 0;
 const ZERO = "0".repeat(40);
+/** SHA-256 objects are not this gate's format; the row that needs them skips where unsupported. */
+const SHA256_GIT = (() => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pre-push-sha256-probe-"));
+	try {
+		execFileSync("git", ["init", "-q", "--object-format=sha256"], {
+			cwd: dir,
+			encoding: "utf-8",
+			env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" },
+		});
+		return true;
+	} catch {
+		return false;
+	} finally {
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+})();
 
 let repo = "";
 
@@ -54,14 +70,19 @@ function git(...args: string[]): string {
 }
 
 /** Commits work-orders paths together, for claim shapes other than a plain order or record. */
-function commitPaths(relPaths: string[], note = ""): string {
+function commitPathsIn(dir: string, relPaths: string[], note = ""): string {
 	for (const relPath of relPaths) {
-		fs.mkdirSync(path.dirname(path.join(repo, relPath)), { recursive: true });
-		fs.writeFileSync(path.join(repo, relPath), `# ${note || relPath}\n`);
+		const full = path.join(dir, relPath);
+		fs.mkdirSync(path.dirname(full), { recursive: true });
+		fs.writeFileSync(full, `# ${note || relPath}\n`);
 	}
-	git("add", "-A");
-	git("commit", "-q", "-m", `add ${relPaths.join(", ")} ${note}`);
-	return git("rev-parse", "HEAD");
+	gitIn(dir, "add", "-A");
+	gitIn(dir, "commit", "-q", "-m", `add ${relPaths.join(", ")} ${note}`);
+	return gitIn(dir, "rev-parse", "HEAD");
+}
+
+function commitPaths(relPaths: string[], note = ""): string {
+	return commitPathsIn(repo, relPaths, note);
 }
 
 function commitPath(relPath: string, note = ""): string {
@@ -138,13 +159,25 @@ function branchAt(name: string, from: string) {
 	git("branch", "-f", name, from);
 }
 
+/** An independent repo with one commit and its own mainline config. */
+function freshRepo(objectFormat?: string): string {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pre-push-fresh-"));
+	try {
+		const format = objectFormat ? [`--object-format=${objectFormat}`] : [];
+		gitIn(dir, "init", "-q", "-b", "main", ...format);
+		gitIn(dir, "config", "pi.mainline", "main");
+		fs.writeFileSync(path.join(dir, "README.md"), "x\n");
+		gitIn(dir, "add", "-A");
+		gitIn(dir, "commit", "-q", "-m", "init");
+		return dir;
+	} catch (e) {
+		fs.rmSync(dir, { recursive: true, force: true });
+		throw e;
+	}
+}
+
 beforeAll(() => {
-	repo = fs.mkdtempSync(path.join(os.tmpdir(), "pre-push-"));
-	git("init", "-q", "-b", "main");
-	git("config", "pi.mainline", "main");
-	fs.writeFileSync(path.join(repo, "README.md"), "x\n");
-	git("add", "-A");
-	git("commit", "-q", "-m", "init");
+	repo = freshRepo();
 });
 
 afterAll(() => {
@@ -1292,6 +1325,97 @@ describe("rule (B): a work-orders id no live ref holds", () => {
 		const head = commitPath("work-orders/records/WO-2026-969.txt", "landing");
 		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
 		expect(r).toMatchObject({ code: 0, stderr: "" });
+	});
+
+	it("refuses a held header with no ref instead of dropping its path and allowing the push", () => {
+		// An empty `%S` leaves a 40-hex line with no ref. The old pairing printed `sha\t\tpath`,
+		// and the reader's `IFS=$'\t' read` collapsed the tabs and dropped the path: the rival's
+		// claim went unmatched and the push was allowed. The shim fakes only the held log.
+		const base = git("rev-parse", "HEAD");
+		const head = commitWo("WO-2026-970", "the push's own order");
+		const sha = "a".repeat(40);
+		const heldLog = `#!/bin/bash
+for a in "$@"; do
+  case "$a" in
+    --branches)
+      printf '%s\\n%s\\n' '${sha}' 'work-orders/WO-2026-970-x.md'
+      exit 0 ;;
+  esac
+done
+exec ${REAL_GIT} "$@"
+`;
+		const r = runHookWithProgram("git", heldLog, [
+			line("refs/heads/main", head, "refs/heads/main", base),
+		]);
+		expect(r.status).toBe(1);
+		expect(r.stderr).toContain(`pre-push: a held header carries no ref: ${sha}`);
+		expect(r.stderr).toContain(
+			"pre-push: cannot pair the work-order paths with the live refs that add them.",
+		);
+		expect(r.stderr).toContain("Push aborted; nothing was checked.");
+		expect(r.stderr).not.toContain("NOT LANDED");
+	});
+
+	it("keeps the header's refusal when a held path precedes a bare 40-hex header", () => {
+		// A real log puts its `%H %S` header first; a shim can put the path first and then a bare
+		// sha, so `rows` is set when the header fails. Without `failed`, END's exit 3 overrides
+		// the header's exit 2 and prints the wrong diagnosis for this shape.
+		const base = git("rev-parse", "HEAD");
+		const head = commitWo("WO-2026-973", "the push's own order");
+		const sha = "b".repeat(40);
+		const heldLog = `#!/bin/bash
+for a in "$@"; do
+  case "$a" in
+    --branches)
+      printf '%s\\n%s\\n' 'work-orders/WO-2026-973-x.md' '${sha}'
+      exit 0 ;;
+  esac
+done
+exec ${REAL_GIT} "$@"
+`;
+		const r = runHookWithProgram("git", heldLog, [
+			line("refs/heads/main", head, "refs/heads/main", base),
+		]);
+		expect(r.status).toBe(1);
+		expect(r.stderr).toContain(`pre-push: a held header carries no ref: ${sha}`);
+		expect(r.stderr).not.toContain("no held header paired");
+	});
+
+	it.skipIf(!SHA256_GIT)("refuses a SHA-256 repo where no 40-hex header can pair", () => {
+		// Every held line is a 64-hex sha that the classifier reads as a path, so no rival claim
+		// pairs with a ref. Before the END guard the reader dropped those paths and allowed the push.
+		const dir = freshRepo("sha256");
+		try {
+			const base = gitIn(dir, "rev-parse", "HEAD");
+			gitIn(dir, "checkout", "-q", "-b", "rival971", base);
+			commitPathsIn(dir, ["work-orders/WO-2026-971-rival.md"], "rival");
+			gitIn(dir, "checkout", "-q", "main");
+			const head = commitPathsIn(dir, ["work-orders/WO-2026-971-demo.md"], "the push's own order");
+			const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)], dir);
+			expect(r.code).toBe(1);
+			expect(r.stderr).toContain(
+				"pre-push: no held header paired; the object names are not SHA-1?",
+			);
+			expect(r.stderr).toContain("Push aborted; nothing was checked.");
+			expect(r.stderr).not.toContain("NOT LANDED");
+		} finally {
+			fs.rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	it("allows an order push in a repo with no held adds", () => {
+		// `printf '%s\n' "$held_adds"` sends one blank line for an empty table. An END guard on
+		// `NR` alone would refuse a push whose only order is on a detached commit no ref holds.
+		const dir = freshRepo();
+		try {
+			const base = gitIn(dir, "rev-parse", "HEAD");
+			gitIn(dir, "checkout", "-q", "--detach", base);
+			const head = commitPathsIn(dir, ["work-orders/WO-2026-972-demo.md"], "the push's own order");
+			const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)], dir);
+			expect(r).toMatchObject({ code: 0, stderr: "" });
+		} finally {
+			fs.rmSync(dir, { recursive: true, force: true });
+		}
 	});
 });
 
