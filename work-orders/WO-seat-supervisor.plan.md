@@ -1,0 +1,53 @@
+# WO-seat-supervisor — plan and chunk ledger
+
+The order is [WO-seat-supervisor.md](WO-seat-supervisor.md), pinned by vps-setup
+2026-12-13. Ruling: `decisions/sessions/008-seats-are-supervised.md` (owner
+2026-12-13). This page holds the resolved policy the chunks share, and where each
+chunk is. Remove it in the landing that completes the order.
+
+## Chunks
+
+| # | Repo | What | State |
+|---|------|------|-------|
+| A | agent-chat | chatd writes the wake file on a `direct` push to a down or finished pi seat | not started |
+| B | pi-config | one supervisor pass, its permanent table, its timer, its tests | not started |
+
+A lands first: B's pass reads the file A writes.
+
+## Resolved policy
+
+**The wake file.** `~/.cache/seat-supervisor/wake/<seat>`, empty, idempotent,
+written by `classify`'s `direct` arm when the seat is a registered pi seat with a
+recorded session and no live registration (down, or finished per chat.md §
+Finished sessions). Never written for an online seat, a Claude seat, a subagent
+or an unregistered name. `<seat>` is the recipient's roster name, the name `who`
+lists and a DM addresses. The supervisor removes it once the seat is online. The
+message itself is never copied: the seat's backlog on connect delivers it.
+
+**Who the permanent table names.** Roster names. `pi-aux` is this seat, whose
+roster name is `pi-01a18bfd-6d15-71e2-8aca-ce95f67d87ae` (display name
+`pi-config pi`): a pi session has no path to `/`-commands, so it cannot rename
+itself, and the table names it by the name chatd knows. `PERMANENT_EXTRA` holds
+that string with a comment saying what it is; a permanent entry with no
+registration at all is reported to the owner and never started.
+
+**No renumbering.** The order keeps its slug. Renumbering would rewrite the
+dispatch text, the ruling's carrier link and this plan for no gain, and the
+numbered namespace is what `bin/pre-push` gates; sibling orders already in flight
+use slugs (`WO-idle-lanes`, `WO-spend-pace`, `WO-chat-rooms`).
+
+**The start path.** `extensions/lib/reload-seats/reload.ts`'s pane machinery is
+the one pane finder. The supervisor adds no second one.
+
+**Isolation.** Every test runs against a fake chatd and a tmux server on its own
+socket, with `CHATD_SOCKET=/nonexistent/x.sock`. Nothing reads or drives the live
+`main` tmux session, and no test starts, scripts or drives `claude`.
+
+## Gates
+
+- agent-chat: `bin/test` green on the landing tip; a pi-config landing that
+  touches a file `bin/sibling-imports . pi-config` prints runs
+  `bin/test-with-pi-config <pi-config worktree>`.
+- pi-config: `bin/test` green on the landing tip, and
+  `bin/test-with-agent-chat <agent-chat worktree>` for the pairing.
+- Both shas reported to vps-setup.
