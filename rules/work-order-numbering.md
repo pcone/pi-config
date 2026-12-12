@@ -29,10 +29,11 @@ on it:
    origin/<other-line> work-orders/` is part of allocating, not an optional
    precaution.
    **The gate enforces it — in pi-config.** `bin/pre-push` refuses a push that
-   adds an order file (`work-orders/WO-*.md`) whose id a live ref of an
-   unrelated line already holds, and names the holding ref. A landing record
-   under `work-orders/records/` reserves nothing, so a push that adds only
-   records adds no claim. A push adds what its pushed tips gain
+   adds a path under `work-orders/` outside `work-orders/records/` whose name
+   carries a full id (for example `work-orders/WO-2026-103-demo.md`) and whose
+   id a live ref of an unrelated line already holds, naming the holding ref.
+   A landing record under `work-orders/records/` reserves nothing, so a push
+   that adds only records adds no claim. A push adds what its pushed tips gain
    over where those refs were, kept only where a commit the push alone carries
    adds the path: a branch rebased onto the mainline inherits the orders the
    mainline landed, and a reservation rewritten by rebasing onto a moved

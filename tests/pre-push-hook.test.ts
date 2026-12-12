@@ -1088,12 +1088,25 @@ describe("rule (B): a work-orders id no live ref holds", () => {
 		// pi-config#53: `work-orders/records/<id>.md` is a record of a landing, not a claim on the
 		// id. The order file is on the mainline and the rival ref added the same record path, so a
 		// record read as a claim refuses this push and names a ref that reserved nothing.
-		commitWo("WO-2026-950", "the order, on the mainline");
+		commitWo("WO-2026-952", "the order, on the mainline");
 		const base = git("rev-parse", "HEAD");
-		git("checkout", "-q", "-b", "wo950rival");
-		commitRecord("WO-2026-950", "rival");
+		git("checkout", "-q", "-b", "wo952rival");
+		commitRecord("WO-2026-952", "rival");
 		git("checkout", "-q", "main");
-		const head = commitRecord("WO-2026-950", "landing");
+		const head = commitRecord("WO-2026-952", "landing");
+		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
+		expect(r).toMatchObject({ code: 0, stderr: "" });
+	});
+
+	it("passes a push that adds only a landing record whose id an order file holds", () => {
+		// The missing half of pi-config#53: the rival holds the id as an order, not a record, so
+		// the held table names it. Only this push's path is a record: dropping the tree and walk
+		// exclusions lets that path become an id and refuses the push with the rival's ref.
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "wo954rival", base);
+		commitWo("WO-2026-954", "rival");
+		git("checkout", "-q", "main");
+		const head = commitRecord("WO-2026-954", "landing");
 		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
 		expect(r).toMatchObject({ code: 0, stderr: "" });
 	});

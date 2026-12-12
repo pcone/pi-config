@@ -179,10 +179,12 @@ fi
 # `#!/usr/bin/env bash` finds macOS's /bin/bash 3.2. The exclusions are `$base_not` and `$others`,
 # one string each, split on purpose, and empty when there is nothing to exclude.
 
-# The one path list every read below takes: order files only. A landing record under
-# work-orders/records/ records an order that exists and reserves no id, so a push adding only
-# records adds no claim. One string, not three: a read that dropped the exclusion on its own would
-# put records back into its answer while the other reads stayed right.
+# The one path list every read below takes: order files only. The records dir is tfd's,
+# written by `scripts/wo_record.py`. A record there records an order that exists and reserves
+# no id, so the gate must not read one as a claim. One string, not three: a read that dropped
+# the exclusion on its own would put records back into its answer while the other reads stayed
+# right. The walk's exclusion is defence-in-depth: the verdict consumes `comm -12` and the tree
+# read already excludes records, so no row can red that one read on its own.
 wo_pathspec='work-orders/ :!work-orders/records/'
 
 others=
@@ -270,7 +272,7 @@ held_adds=$(git log --branches --remotes --tags --no-renames --diff-filter=A --n
 # would be allowed silently. The status is `awk`'s, the last stage of the pipeline.
 held_pairs=$(printf '%s\n' "$held_adds" | awk '
     NF == 2 { commit = $1; ref = ($2 == "" ? $1 : $2); next }
-    /^work-orders\// { print commit "\t" ref "\t" $0 }') \
+    NF { print commit "\t" ref "\t" $0 }') \
     || die "cannot pair the work-order paths with the live refs that add them."
 
 # A commit this push descends from is lineage, not a rival: a merge landing its branch's ids, or
