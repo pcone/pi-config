@@ -1,6 +1,6 @@
 # WO-heavy-sharing: core tokens and a per-kind memory gate for heavy jobs
 
-Status: **written, not dispatched**, 2026-12-12. Integrator: vps-setup. Stage 2 of `WO-heavy-usage-log.md`.
+Status: **stages 1 and 2 landed** 2026-12-12 (f3e5502). The seats restarted just after the push, not before it. Stage 3 (tfd) is next to write; stage 4 waits for data. Integrator: vps-setup. Stage 2 of `WO-heavy-usage-log.md`.
 
 ## Task Summary
 
