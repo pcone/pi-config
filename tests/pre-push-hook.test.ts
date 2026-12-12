@@ -35,12 +35,16 @@ const ZERO = "0".repeat(40);
 
 let repo = "";
 
-function git(...args: string[]): string {
+function gitIn(dir: string, ...args: string[]): string {
 	return execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", ...args], {
-		cwd: repo,
+		cwd: dir,
 		encoding: "utf-8",
 		env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" },
 	}).trim();
+}
+
+function git(...args: string[]): string {
+	return gitIn(repo, ...args);
 }
 
 function commitWo(id: string, note = ""): string {
@@ -51,9 +55,9 @@ function commitWo(id: string, note = ""): string {
 	return git("rev-parse", "HEAD");
 }
 
-function runHook(lines: string[]): { code: number; stderr: string; stdout: string } {
+function runHook(lines: string[], cwd = repo): { code: number; stderr: string; stdout: string } {
 	const r = spawnSync("bash", [HOOK], {
-		cwd: repo,
+		cwd,
 		input: lines.join("\n") + (lines.length ? "\n" : ""),
 		encoding: "utf-8",
 		env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" },
@@ -873,6 +877,26 @@ describe("rule (B): a work-orders id no live ref holds", () => {
 		const head = git("rev-parse", "HEAD");
 		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
 		expect(r).toMatchObject({ code: 0, stderr: "" });
+	});
+
+	it("passes a created ref that no live ref holds a commit this push does not carry", () => {
+		// Both exclusions are empty, so the walk has no `--not` at all and reads the whole history;
+		// the ids it names are its own ancestry, so none is a rival's. A fresh repo, because the
+		// shared fixture keeps a rival branch per row and `$others` is never empty there.
+		const fresh = fs.mkdtempSync(path.join(os.tmpdir(), "pre-push-fresh-"));
+		try {
+			gitIn(fresh, "init", "-q", "-b", "main");
+			gitIn(fresh, "config", "pi.mainline", "main");
+			fs.mkdirSync(path.join(fresh, "work-orders"), { recursive: true });
+			fs.writeFileSync(path.join(fresh, "work-orders", "WO-2026-911-demo.md"), "# order\n");
+			gitIn(fresh, "add", "-A");
+			gitIn(fresh, "commit", "-q", "-m", "add WO-2026-911");
+			const tip = gitIn(fresh, "rev-parse", "HEAD");
+			const r = runHook([line("refs/heads/side911", tip, "refs/heads/side911", ZERO)], fresh);
+			expect(r).toMatchObject({ code: 0, stderr: "" });
+		} finally {
+			fs.rmSync(fresh, { recursive: true, force: true });
+		}
 	});
 
 	it("passes an update whose unreferenced old tip added an id a live rival also added", () => {
