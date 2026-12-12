@@ -55,6 +55,15 @@ function commitWo(id: string, note = ""): string {
 	return git("rev-parse", "HEAD");
 }
 
+/** A landing record, `work-orders/records/<id>.md`: a record of an order, not a claim on an id. */
+function commitRecord(id: string, note = ""): string {
+	fs.mkdirSync(path.join(repo, "work-orders", "records"), { recursive: true });
+	fs.writeFileSync(path.join(repo, "work-orders", "records", `${id}.md`), `# record ${note}\n`);
+	git("add", "-A");
+	git("commit", "-q", "-m", `record ${id} ${note}`);
+	return git("rev-parse", "HEAD");
+}
+
 function runHook(lines: string[], cwd = repo): { code: number; stderr: string; stdout: string } {
 	const r = spawnSync("bash", [HOOK], {
 		cwd,
@@ -1072,6 +1081,34 @@ describe("rule (B): a work-orders id no live ref holds", () => {
 		const tip = git("rev-parse", "HEAD");
 		const r = runHook([line("refs/heads/lane870", tip, "refs/heads/lane870", oldTip)]);
 		git("checkout", "-q", "main");
+		expect(r).toMatchObject({ code: 0, stderr: "" });
+	});
+
+	it("passes a push that adds only a landing record a live ref also added", () => {
+		// pi-config#53: `work-orders/records/<id>.md` is a record of a landing, not a claim on the
+		// id. The order file is on the mainline and the rival ref added the same record path, so a
+		// record read as a claim refuses this push and names a ref that reserved nothing.
+		commitWo("WO-2026-950", "the order, on the mainline");
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "wo950rival");
+		commitRecord("WO-2026-950", "rival");
+		git("checkout", "-q", "main");
+		const head = commitRecord("WO-2026-950", "landing");
+		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
+		expect(r).toMatchObject({ code: 0, stderr: "" });
+	});
+
+	it("passes an order file whose id a live ref holds only as a landing record", () => {
+		// The other half of pi-config#53: a record reserves nothing, so it may not refuse an order
+		// file either. This is the row that makes the rule "records never claim", not merely
+		// "record paths are not matched": the push's own add is an order path, and the only rival
+		// path carrying the id is a record.
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "wo953rival");
+		commitRecord("WO-2026-953", "rival");
+		git("checkout", "-q", "main");
+		const head = commitWo("WO-2026-953", "the push's own order");
+		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
 		expect(r).toMatchObject({ code: 0, stderr: "" });
 	});
 });
