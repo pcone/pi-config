@@ -29,12 +29,14 @@ export interface SeatStubOptions {
 }
 
 let compiled: string | undefined;
+/** The temp directories the compiled stub lives in; a row's tear-down removes them. */
+export const stubDirs: string[] = [];
 
 /** The stub, compiled once per test process (~0.4 s) into a directory removed when it exits. */
 function compiledStub(): string {
 	if (compiled !== undefined) return compiled;
 	const dir = mkdtempSync(join(tmpdir(), "seat-stub-"));
-	process.on("exit", () => rmSync(dir, { recursive: true, force: true }));
+	stubDirs.push(dir);
 	const source = join(dir, "seat-stub.ts");
 	const out = join(dir, "pi");
 	writeFileSync(

@@ -5,12 +5,12 @@
  */
 
 import { afterAll, describe, expect, it, setDefaultTimeout } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { childEnv } from "./helpers/subagent-env.ts";
 import { chatdEnv, startFakeChatd, type FakeChatd, type FakeSeat } from "./helpers/fake-chatd.ts";
-import { writeSeatStub } from "./helpers/seat-stub.ts";
+import { stubDirs, writeSeatStub } from "./helpers/seat-stub.ts";
 import {
 	ALERT_REPEAT_MS,
 	GRACE_MS,
@@ -33,6 +33,7 @@ const roots: string[] = [];
 const teardown: Array<() => void> = [];
 afterAll(() => {
 	for (const stop of teardown) stop();
+	for (const dir of stubDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 	for (const root of roots) {
 		try {
 			rmSync(root, { recursive: true, force: true });
@@ -333,6 +334,43 @@ describe("superviseOnce — seat and alert rules", () => {
 		expect(fx.calls.sent).toEqual([]);
 	});
 
+	it("S18 — a state write that fails throws after the alert it already sent", async () => {
+		const root = mkdtempSync(join(tmpdir(), "seat-sup-state-"));
+		roots.push(root);
+		// A readable state file in a root nobody may write to: the alert goes out, the write cannot.
+		writeFileSync(statePath(root), '{"seats":{}}\n');
+		const alerts: string[] = [];
+		const io: SupervisorIo = {
+			seats: async () => [],
+			wakeFiles: () => [],
+			clearWake: () => {},
+			window: () => undefined,
+			ensureWindow: () => {},
+			sendText: async () => {},
+			sessionReadable: () => undefined,
+			alert: async (text) => void alerts.push(text),
+			now: () => 1_000,
+		};
+		chmodSync(statePath(root), 0o400);
+		try {
+			await expect(superviseOnce(io, { root, permanent: ["missing"] })).rejects.toThrow(/EACCES|EPERM|EISDIR/);
+			expect(alerts).toHaveLength(1);
+		} finally {
+			chmodSync(statePath(root), 0o600);
+		}
+	});
+
+	it("S19 — a startable seat clears the once-only flag", async () => {
+		const fx = decisionFixture({
+			rows: [piSeat("alpha", "s1")],
+			permanent: ["alpha"],
+			seed: { alpha: { noSessionAlerted: true } },
+		});
+		await fx.pass();
+		expect(fx.calls.sent).toEqual([["alpha", "pi --session s1"]]);
+		expect(fx.state().alpha.noSessionAlerted).toBeUndefined();
+	});
+
 	it("S13 — a rejected alert is a journal line; the pass writes state and exits 0", async () => {
 		const fx = decisionFixture({ permanent: ["missing"], rejectAlerts: true });
 		const lines = await fx.pass();
@@ -368,6 +406,7 @@ async function seatFixture(opts: {
 	hello?: boolean;
 	refuseWho?: boolean;
 	seed?: Record<string, SeatState>;
+	sessionFileIsDirectory?: boolean;
 }): Promise<SeatFixture> {
 	const root = mkdtempSync(join(tmpdir(), "seat-sup-e2e-"));
 	roots.push(root);
@@ -387,7 +426,8 @@ async function seatFixture(opts: {
 	const startLog = join(root, "starts.log");
 	writeFileSync(startLog, "");
 	const sessionFile = join(root, "session.log");
-	writeFileSync(sessionFile, "{}\n");
+	if (opts.sessionFileIsDirectory) mkdirSync(sessionFile, { recursive: true });
+	else writeFileSync(sessionFile, "{}\n");
 	const named = new Set(opts.seats.map((s) => s.name));
 	const seats = [
 		...opts.seats.map((s) => ({ ...s, cwd: work, sessionFile: s.sessionFile ? sessionFile : undefined })),
@@ -557,6 +597,48 @@ describe("bin/supervise-seats — acceptance", () => {
 		expect(fx.starts()).toEqual(["s-alpha"]);
 		expect(fx.state().alpha.startedAt).toBe(startedAt);
 		expect(fx.tmux(["list-panes", "-a", "-F", "#{window_name}\t#{pane_current_command}"]).out).toContain("alpha\tpi");
+	});
+
+	it("A10 — an unreadable session file alerts with the read error and starts nothing", async () => {
+		const fx = await seatFixture({
+			seats: [{ name: "alpha", kind: "pi", online: false, session: "s-alpha", cwd: "/work", sessionFile: "/work/log" }],
+			sessions: { "s-alpha": "alpha" },
+			wake: ["alpha"],
+			sessionFileIsDirectory: true,
+		});
+		const pass = await fx.pass();
+		expect(pass.code).toBe(0);
+		expect(fx.chatd.alerts).toHaveLength(1);
+		expect(fx.chatd.alerts[0]).toContain("alpha could not start: pi --session s-alpha");
+		expect(fx.chatd.alerts[0]).toContain("not readable");
+		expect(fx.starts()).toEqual([]);
+	});
+
+	it("A11 — a pane that never runs the command is the start's error, not a silence", async () => {
+		const fx = await seatFixture({
+			seats: [{ name: "alpha", kind: "pi", online: false, session: "s-alpha", cwd: "/work", sessionFile: "/work/log" }],
+			sessions: { "s-alpha": "alpha" },
+			wake: ["alpha"],
+			windows: ["alpha"],
+		});
+		// `cat` swallows what is typed, so the command never replaces it: the retry ends in a throw.
+		fx.startInPane("alpha", "cat");
+		await fx.waitForPane("alpha", "cat");
+		const pass = await fx.pass();
+		expect(pass.code).toBe(0);
+		expect(fx.starts()).toEqual([]);
+		expect(fx.chatd.alerts).toHaveLength(1);
+		expect(fx.chatd.alerts[0]).toContain("did not start in main:alpha");
+	});
+
+	it("A12 — a pass with nothing to do says so", async () => {
+		const fx = await seatFixture({
+			seats: [{ name: "alpha", kind: "pi", online: true, session: "s-alpha", cwd: "/work", sessionFile: "/work/log" }],
+			sessions: { "s-alpha": "alpha" },
+		});
+		const pass = await fx.pass();
+		expect(pass.code).toBe(0);
+		expect(pass.out.trim()).toBe("seat-supervisor: nothing to do");
 	});
 
 	it("A9 — a held pass lock prints one line and exits 0", async () => {
