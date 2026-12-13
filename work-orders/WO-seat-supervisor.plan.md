@@ -47,6 +47,15 @@ the rejected options is in the transcript of this order: a separate `roster`
 verb, a chatd-written `seats.json`, a local session-store scan, and chatd
 triggering the pass itself.
 
+**The owner alert.** The pass has no chat session, so `send`, `notify` and
+`system_mail` are closed to it, and `owned.systemDm` is chatd-internal. Chunk A
+lands one attach-only verb beside the `who` change: `{verb:"alert", text}` →
+`owned.systemDm(owner, text)`, from `@pi-system`, empty text refused. The
+supervisor uses it for every owner alert the order names; a rejection from chatd
+is the alert's failure and goes to the journal, never swallowed. A short-lived
+`subagent` registration is rejected: it joins `#peers` and would sit in `who` for
+ever.
+
 **The start path.** `extensions/lib/reload-seats/reload.ts`'s pane machinery is
 the one pane finder. The supervisor adds no second one.
 
