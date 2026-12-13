@@ -7,7 +7,7 @@
  * `decisions/sessions/008-seats-are-supervised.md`.
  */
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -147,9 +147,9 @@ export async function superviseOnce(io: SupervisorIo, opts: { root: string; perm
 	const rows = await io.seats();
 	const byName = new Map(rows.map((row) => [row.name, row]));
 	const wake = io.wakeFiles();
-	const permanent = new Set(opts.permanent);
 	const now = io.now();
 
+	// The iteration set is exactly permanent ∪ wake, so every name below needs a decision.
 	for (const name of [...new Set([...opts.permanent, ...wake])]) {
 		const row = byName.get(name);
 		const st = state.seats[name];
@@ -168,9 +168,7 @@ export async function superviseOnce(io: SupervisorIo, opts: { root: string; perm
 			continue;
 		}
 		if (row.kind !== "pi") {
-			if (permanent.has(name) || hasWake) {
-				state.seats[name] = await repeat(io, lines, st, now, `${name} is down; it is a ${row.kind} seat, so start it yourself`);
-			}
+			state.seats[name] = await repeat(io, lines, st, now, `${name} is down; it is a ${row.kind} seat, so start it yourself`);
 			continue;
 		}
 		const command = seatCommand(row.session);
@@ -182,8 +180,6 @@ export async function superviseOnce(io: SupervisorIo, opts: { root: string; perm
 			state.seats[name] = await repeat(io, lines, st, now, `${name} is down with no cwd for ${command}; start it yourself`);
 			continue;
 		}
-		if (!permanent.has(name) && !hasWake) continue;
-
 		// A window already running pi is a seat on its way up: no second start.
 		const window = io.window(name);
 		if (window?.command === "pi" || (st?.startedAt !== undefined && now - st.startedAt < GRACE_MS && st.error === undefined)) {
@@ -210,6 +206,10 @@ export async function superviseOnce(io: SupervisorIo, opts: { root: string; perm
 	}
 
 	mkdirSync(opts.root, { recursive: true });
-	writeFileSync(file, `${JSON.stringify(state, null, 2)}\n`);
+	// A reader never sees a half-written state: a kill between the write and the rename
+	// leaves the previous state intact, so the next pass can still read it.
+	const temp = `${file}.${process.pid}.tmp`;
+	writeFileSync(temp, `${JSON.stringify(state, null, 2)}\n`);
+	renameSync(temp, file);
 	return lines;
 }

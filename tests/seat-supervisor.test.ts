@@ -206,7 +206,7 @@ describe("permanent seats", () => {
 	it("T1 — the union of lanes, triage seats and extras, each name once", () => {
 		const all = [...Object.values(LANES).flat(), ...Object.keys(TRIAGE_SEATS), ...PERMANENT_EXTRA];
 		expect(PERMANENT_SEATS).toEqual([...new Set(all)]);
-		// Two lanes naming one integrator is the case the roster's dedupe exists for.
+		// Two lanes naming one lane seat is the case the roster's dedupe exists for.
 		expect(permanentSeats({ a: ["x", "y"], b: ["y"] }, { y: {}, z: {} }, ["z", "w"])).toEqual(["x", "y", "z", "w"]);
 	});
 
@@ -214,10 +214,10 @@ describe("permanent seats", () => {
 		for (const name of ["release-ci", "pi-config-qa"]) expect(PERMANENT_SEATS).not.toContain(name);
 	});
 
-	it("T3 — adding an integrator adds no permanent seat; Claude seats stay alert-only", () => {
+	it("T3 — the roster extra is one pi seat; the Claude seats are alert-only", () => {
 		expect(PERMANENT_EXTRA).toEqual(["pi-01a18bfd-6d15-71e2-8aca-ce95f67d87ae"]);
 		expect(CLAUDE_SEATS).toEqual(["vps-setup", "charlie"]);
-		for (const name of [...Object.values(INTEGRATORS), "future-integrator"]) expect(PERMANENT_SEATS).not.toContain(name);
+		for (const name of Object.values(INTEGRATORS)) expect(PERMANENT_SEATS).not.toContain(name);
 		for (const name of CLAUDE_SEATS) expect(PERMANENT_SEATS).not.toContain(name);
 	});
 });
@@ -430,8 +430,9 @@ describe("superviseOnce — seat and alert rules", () => {
 	it("S18 — a state write that fails throws after the alert it already sent", async () => {
 		const root = mkdtempSync(join(tmpdir(), "seat-sup-state-"));
 		roots.push(root);
-		// A readable state file in a root nobody may write to: the alert goes out, the write cannot.
+		// A read-only root blocks the rename. The target's own mode would not: rename ignores it.
 		writeFileSync(statePath(root), '{"seats":{}}\n');
+		chmodSync(root, 0o500);
 		const alerts: string[] = [];
 		const io: SupervisorIo = {
 			seats: async () => [],
@@ -448,9 +449,69 @@ describe("superviseOnce — seat and alert rules", () => {
 		try {
 			await expect(superviseOnce(io, { root, permanent: ["missing"] })).rejects.toThrow(/EACCES|EPERM|EISDIR/);
 			expect(alerts).toHaveLength(1);
+			expect(readFileSync(statePath(root), "utf8")).toBe('{"seats":{}}\n');
 		} finally {
-			chmodSync(statePath(root), 0o600);
+			chmodSync(root, 0o700);
 		}
+	});
+
+	it("S21 — a read-only state file is replaced by rename, not truncated", async () => {
+		const root = mkdtempSync(join(tmpdir(), "seat-sup-atomic-"));
+		roots.push(root);
+		const file = statePath(root);
+		writeFileSync(file, `${JSON.stringify({ seats: { old: { startedAt: 1 } } }, null, 2)}\n`);
+		chmodSync(file, 0o400);
+		const io: SupervisorIo = {
+			seats: async () => [piSeat("alpha", "s1")],
+			wakeFiles: () => [],
+			clearWake: () => {},
+			window: () => undefined,
+			ensureWindow: () => {},
+			sendText: async () => {},
+			sessionReadable: () => undefined,
+			alert: async () => {},
+			now: () => 1_000,
+		};
+		try {
+			expect(await superviseOnce(io, { root, permanent: ["alpha"] })).toEqual([]);
+			const seats = JSON.parse(readFileSync(file, "utf8")).seats;
+			expect(seats.old).toMatchObject({ startedAt: 1 });
+			expect(seats.alpha).toMatchObject({ startedAt: 1_000, command: "pi --session s1" });
+			expect(existsSync(`${file}.${process.pid}.tmp`)).toBe(false);
+		} finally {
+			chmodSync(file, 0o600);
+		}
+	});
+
+	it("S22 — two down permanent seats both start in roster order", async () => {
+		// The who rows are in the reverse of the roster order: the roster decides the order of actions.
+		const fx = decisionFixture({
+			rows: [piSeat("beta", "s2"), piSeat("alpha", "s1")],
+			permanent: ["alpha", "beta"],
+		});
+		expect(await fx.pass()).toEqual([]);
+		expect(fx.calls.sent).toEqual([["alpha", "pi --session s1"], ["beta", "pi --session s2"]]);
+		expect(fx.calls.ensured).toEqual([["alpha", "/work/alpha"], ["beta", "/work/beta"]]);
+		expect(Object.keys(fx.state())).toEqual(["alpha", "beta"]);
+		expect(fx.state().alpha.startedAt).toBe(1_000);
+		expect(fx.state().beta.startedAt).toBe(1_000);
+		expect(fx.calls.alerts).toEqual([]);
+	});
+
+	it("S23 — one pass starts a woken seat and alerts for a seat with no who row", async () => {
+		const fx = decisionFixture({
+			rows: [piSeat("beta", "s2")],
+			wakes: ["beta"],
+			permanent: ["missing"],
+		});
+		const lines = await fx.pass();
+		expect(fx.calls.sent).toEqual([["beta", "pi --session s2"]]);
+		expect(fx.calls.alerts).toHaveLength(2);
+		expect(fx.calls.alerts[0]).toContain("missing");
+		expect(fx.calls.alerts[1]).toContain("beta was down, starting it");
+		expect(lines).toEqual(["seat-supervisor: alerted the owner: missing is down and chatd has no session row for it; start it yourself",
+			"seat-supervisor: alerted the owner: beta was down, starting it with pi --session s2"]);
+		expect(Object.keys(fx.state())).toEqual(["missing", "beta"]);
 	});
 
 	it("S19 — a seat that is inside its grace clears the once-only flag without a start", async () => {
