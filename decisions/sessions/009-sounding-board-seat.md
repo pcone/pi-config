@@ -39,3 +39,7 @@ date: 2026-12-14
 > - Jerry's ChatGPT-plan use is monitored (WO-jerry-spend).
 > - From the original ruling, the name, the model and the oracle's retirement stand. Read-only access, start-on-mail and the bare briefs are gone.
 > - Open: what Jerry runs on when the plan allowance runs out (asked 2026-12-14).
+
+> **Superseded in part (owner 2026-12-14, `docs/reviews/spend-and-lanes.md` SL14):** "yeah I think we probably just stop jerry at the cap for now - deepseek flash would be too much of a downgrade, but we could consider something good but cost effective through openrouter?" (`$joQUXhSh89VeXktE5_yp5PMpghAkol5oFIyTSTXS6-o`); "also consider: a *separate* fallback agent that steps in, rather than literally taking over the same session?" (`$VqJB-Mr9n6KFKSedFi7dLz-0XCjFlKX1D5pH94tbGuA`); "yeah lets go with Sol" (`$HS3tzN8Ry8Ekzv8keUh6mWPXH9Ug33HITXCER_arRok`).
+>
+> **What holds now:** The open item is answered. An Astra integrator stops at the cap until the reset; until the relief order lands, no model switch replaces it. `work-orders/WO-jerry-relief.md` specifies one relief seat on GPT-6.2 Sol through OpenRouter to cover the capped seat's lanes. Jerry and Mira share one ChatGPT plan, so a cap can hit either or both. Extending the cover to any Astra integrator is the recorder's reading of `work-orders/WO-mira-seat.md` step 4, not new owner words.
