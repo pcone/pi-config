@@ -19,6 +19,8 @@ A lane is a pi seat that implements tooling work orders. Each lane has one owner
 
 **To take a lane, claim it before dispatching to it.** Edit this table and push it, then tell the other integrator by DM. A lane changes owner only when its owner hands it over, or agrees to in chat. The owning integrator dispatches to the lane, gates and lands its work, and relays its owner questions.
 
+**At the cap.** An integrator whose `openai` calls hit OpenAI's usage-limit refusal stops until the reset and makes no model switch, whether or not relief is built (owner 2026-12-14, `docs/reviews/spend-and-lanes.md` SL14). Mira and Jerry share one ChatGPT plan, so a cap can hit either or both; the current handoff is manual. The queued `work-orders/WO-jerry-relief.md` proposes one exception: a relief seat takes only the capped seat's lanes in the table that owns them and returns them at the reset. This table holds tooling lanes only; tfd keeps its own.
+
 ## Areas without a lane
 
 The production chat service (chatd on tfd-box, the homeserver on the VPS) and the infra repo are operated directly by an integrator, not through a lane. vps-setup owns both until it hands one over here.

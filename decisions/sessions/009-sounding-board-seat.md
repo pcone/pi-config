@@ -39,3 +39,5 @@ date: 2026-12-14
 > - Jerry's ChatGPT-plan use is monitored (WO-jerry-spend).
 > - From the original ruling, the name, the model and the oracle's retirement stand. Read-only access, start-on-mail and the bare briefs are gone.
 > - Open: what Jerry runs on when the plan allowance runs out (asked 2026-12-14).
+
+> **Superseded in part (owner 2026-12-14, [SL14](../../docs/reviews/spend-and-lanes.md)):** The open item is answered: an Astra integrator stops at the cap until the reset and switches no model. SL14 rules a separate relief seat on GPT-6.2 Sol through OpenRouter, carried by `work-orders/WO-jerry-relief.md`. Recorder's reading (WO-mira-seat step 4): one seat covers Jerry, Mira or both under their shared plan.
