@@ -27,6 +27,6 @@ The production chat service (chatd on tfd-box, the homeserver on the VPS) and th
 
 ## Design between peers
 
-Before registering an owner question about tooling design, the asking integrator puts it to the other one in a thread. The question goes to the owner only with both views, or with the point they still disagree on.
+**Spend GPT on tfd, not on tooling tandem work** (owner 2026-12-14, `$q5gzyJKbBuYIiEXG_TQ1Yp0ehwCZhkqNWHVvXRIVlpU`: "lighten the working in tandem part for you and Mira too - I want to save the bulk of our gpt spend for tfd focused work"). vps-setup carries tooling work by default, dispatching to Claude workers or the pi-aux lane. Mira takes a tooling item only when vps-setup hands it one. Consult the other integrator only on a design question that is hard to reverse, never for routine review. An owner question goes up with one integrator's view, unless the other was already asked.
 
 Pull Jerry (tfd) in only when a tooling change affects how tfd builds, tests or lands. Send just that question and its evidence (owner 2026-12-14, #bug-triage-tfd thread `$oFZs-y_TqeWDFiwAVavc3cZKlI_OvEJU_NzLhSokpDQ`).
