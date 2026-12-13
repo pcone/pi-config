@@ -10,9 +10,10 @@
 #     strands its commits with no line to judge. That was WO-2026-102's first push; refusing
 #     when HEAD is detached off the mainline is the owner's ruling (2026-11-19, Q-103-a).
 # (B) A push may not add a path under work-orders/ outside work-orders/records/ that carries a
-#     full id and whose id a live ref of an unrelated line already holds
-#     (rules/work-order-numbering.md). That is the enforced set; a landing record under
-#     work-orders/records/ reserves nothing, so all three reads this rule makes take that set.
+#     full id and whose id a live ref of an unrelated line already holds. "A full id is `<id>[-.]`"
+#     (rules/work-order-numbering.md), and the boundary is the same on the pushed and the holding
+#     path. That is the enforced set; a landing record under work-orders/records/ reserves nothing,
+#     so all three reads this rule makes take that set.
 # (C) A push that moves the mainline must keep its previous tip on the pushed tip's first-parent
 #     line: a direct commit on it, or a merge made from it. Git takes a merge of the old tip into
 #     local work as a fast-forward, so only this rule refuses it. The same rule covers the other
@@ -254,24 +255,42 @@ case "$added_ids" in
     *) exit 0 ;;
 esac
 
+# One matcher for both sides, built from one full-id core and separator. "A full id is `<id>[-.]`"
+# (rules/work-order-numbering.md) holds for both the pushed path and the holding path, so neither
+# side claims a bare `work-orders/WO-2026-103` or a longer digit group such as `WO-2026-1030`.
+# Explicit digit classes let `grep`'s BRE and awk's ERE read the same text, including under
+# `awk -W traditional`; no `-P`.
+id_core='WO-[0-9][0-9][0-9][0-9]-[0-9][0-9][0-9]'
+id_sep='[-.]'
+id_re="${id_core}${id_sep}"
+# A hit is the core plus one separator. Both readers strip that trailing separator with `id_sep`,
+# so the strip cannot drift from `id_re`.
+
 # The id list reads two filters too, checked the same way. `grep` 1 is "these paths hold no full
 # id", which is an answer; 2 is a failure.
-id_hits=$(printf '%s\n' "$added_ids" | grep -o 'WO-[0-9]\{4\}-[0-9]\{3\}')
+id_hits=$(printf '%s\n' "$added_ids" | grep -o "$id_re")
 case $? in
     0) ;;
     1) exit 0 ;;
     *) die "cannot read the work-order ids from the paths this push adds." ;;
 esac
-ids=$(printf '%s\n' "$id_hits" | sort -u) || die "cannot sort the work-order ids this push adds."
+# Drop each hit's trailing separator before comparing claims, using the rule above.
+ids=
+while read -r hit; do
+    ids="$ids${ids:+$'\n'}${hit%$id_sep}"
+done <<< "$id_hits"
+ids=$(printf '%s\n' "$ids" | sort -u) || die "cannot sort the work-order ids this push adds."
 
-# Every enforced-set path a live ref ever added, with the commit and the ref that added it, in
-# one process: `--source` names the ref, `--all` covers heads, remotes and tags. This replaces a
-# per-ref `ls-tree` walk that cost 42 s in a 607-ref repo (tfd) and 12 s even after deduping by
-# tree — a gate nobody can afford to leave on.
+# Every full id a live ref's enforced-set path carries, with the commit and ref that added the
+# path, in one process. This replaces a per-ref `ls-tree` walk that cost 42 s in a 607-ref repo
+# (tfd) and 12 s even after deduping by tree — a gate nobody can afford to leave on.
 # `--branches --remotes --tags`, not `--all`: `--all` includes `refs/worktrees/*`, the pseudo-refs
 # a tooling worktree leaves behind (tfd's validator materialises one per push), and a scratch
 # checkout is not a line anyone claims an id on.
-held_adds=$(git log --branches --remotes --tags --no-renames --diff-filter=A --name-only \
+# `-c` is the combined-diff measure the add side uses: without it a merge prints no diff, so a
+# path the resolution adds (no parent's tree holds it) is not an add here and its id is held by
+# nobody. Merge headers still pair with their source ref under `--format='%H %S'`.
+held_adds=$(git log -c --branches --remotes --tags --no-renames --diff-filter=A --name-only \
     --format='%H %S' -- $wo_pathspec) || die "cannot read the work-orders history of the live refs."
 # A filter that fails prints nothing, and an empty table skips every path: an id a rival holds
 # would be allowed silently. The status is `awk`'s, the last stage of the pipeline.
@@ -282,7 +301,7 @@ held_adds=$(git log --branches --remotes --tags --no-renames --diff-filter=A --n
 # `%S` is never empty for --branches --remotes --tags: every listed commit has a ref. If it ever
 # is, the guard below refuses instead of dropping the pair.
 # `printf` sends one blank line for an empty table, so the END guard counts records with fields.
-held_pairs=$(printf '%s\n' "$held_adds" | awk '
+held_pairs=$(printf '%s\n' "$held_adds" | awk -v id_re="$id_re" -v id_sep="$id_sep" '
     length($1) == 40 && $1 ~ /^[0-9a-f]+$/ {
         if (NF < 2) {
             print "pre-push: a held header carries no ref: " $0 > "/dev/stderr"
@@ -292,7 +311,17 @@ held_pairs=$(printf '%s\n' "$held_adds" | awk '
         headers++
         commit = $1; ref = $2; next
     }
-    NF { rows++; print commit "\t" ref "\t" $0 }
+    NF {
+        rows++
+        path = $0
+        # The same matcher the add side uses, so a path cannot claim an id on one side only.
+        while (match(path, id_re)) {
+            hit = substr(path, RSTART, RLENGTH)
+            sub(id_sep "$", "", hit)
+            print commit "\t" ref "\t" hit
+            path = substr(path, RSTART + RLENGTH)
+        }
+    }
     END {
         if (!failed && rows > 0 && headers == 0) {
             print "pre-push: no held header paired; the object names are not SHA-1?" > "/dev/stderr"
@@ -314,12 +343,9 @@ is_ancestor_of_pushed() {
 refused=0
 while read -r id; do
     [ -z "$id" ] && continue
-    while IFS=$'\t' read -r commit ref path; do
-        [ -z "$path" ] && continue
-        case "$path" in
-            *"$id"[-.]*) ;;
-            *) continue ;;
-        esac
+    while IFS=$'\t' read -r commit ref held_id; do
+        [ -z "$held_id" ] && continue
+        [ "$held_id" = "$id" ] || continue
         # A ref this push carries is lineage, not a rival: every commit of it is an ancestor of
         # the sha being pushed, so `is_ancestor_of_pushed` decides that arm, and a second test
         # against the ref name is not needed (it compared full stdin names against `%S`'s short
