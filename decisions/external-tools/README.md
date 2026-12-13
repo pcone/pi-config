@@ -32,3 +32,4 @@ isn't re-litigated every time the tool trends on HN.
 | [018](018-spend-attribution.md) | Each spend-ledger row names its seat, role and work order, written when it is spent | accepted |
 
 005, 011 and 015 moved to agent-chat (`~/Developer/agent-chat`, owner 2026-11-30, `work-orders/WO-agent-chat-split.md` Q3). Their numbers are not reused.
+| 019 | Root commands run through a model-free executor; each needs the owner's TOTP code; one pending proposal at a time (owner 2026-12-13) | active |
