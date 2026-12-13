@@ -1,5 +1,7 @@
 /**
- * The run's subagent roots are temp dirs, set before any test file loads.
+ * The run's subagent roots and suite-wide row deadline are set before any test
+ * file loads. Both live here because `bunfig.toml` `[test] preload` loads this
+ * file in every `bun test` process, including a nested run.
  *
  * Three paths are resolved from inside code a test drives with no argument, so
  * the only seam is process state:
@@ -13,9 +15,8 @@
  *
  * Per-file opt-in (`tests/helpers/subagent-wt-root.ts`, per-row setters) makes
  * the leak a matter of every file remembering; this makes it impossible for a
- * file that never thinks about it. `bunfig.toml` `[test] preload` loads this
- * file, so it also applies to a nested `bun test` run — each process gets its
- * own roots.
+ * file that never thinks about it. A nested `bun test` loads this preload too,
+ * so each process gets its own roots and deadline.
  *
  * Realpath'd, because the guard compares symlink-resolved prefixes
  * (`WORKTREE_ROOT_PREFIX` in extensions/worktree-guard.ts): on macOS `tmpdir()`
@@ -45,14 +46,31 @@ const reentryStatus = heavyEntry(import.meta.dir);
 if (reentryStatus !== undefined) process.exit(reentryStatus);
 
 /**
- * Bun's 5 s default killed a registry python row at 5014 ms in a loaded full run
- * (pi-config#3). The slowest default-governed rows measured 704 ms (sleep guard)
- * and 198 ms (registry) at loadavg 15/26/33, so 15 s leaves 3x the observed
- * failure cost and a hung default-governed row surfaces in 15 s. A row's own
- * `{ timeout: … }` still wins. The env lever exists for the nested-run pin.
+ * Bun 1.4.5 ignores `bunfig.toml` `[test] timeout` but honours `[test] preload`
+ * (pi-config#3). The deadline lives in this preload, the one home that also
+ * reaches a nested `bun test`: a CLI `--timeout` covers only the invocation it
+ * was passed to, and a per-file `setDefaultTimeout` covers only that file's run.
+ *
+ * Registry python rows measured 198 ms on a quiet box and 422 ms at loadavg
+ * ~52. The 5 s default killed one at 5014 ms at loadavg 15/26/33 — that is a
+ * kill point, not the row's requirement. 15 s bounds a hung default-governed
+ * row at ~35x the loaded observation. Rows with their own `{ timeout: … }`,
+ * including the sleep guard's 20_000/30_000, do not inherit this default. The
+ * env lever is for the nested-run pin and fails hard rather than leaving a run
+ * with no deadline.
  */
 export const DEFAULT_TEST_TIMEOUT_MS = 15_000;
-setDefaultTimeout(Number(process.env.PI_TEST_TIMEOUT_MS ?? DEFAULT_TEST_TIMEOUT_MS));
+
+/** Resolve the suite deadline: an unset lever uses the default; a bad one is an error. */
+export function timeoutFromEnv(value: string | undefined): number {
+	if (value === undefined) return DEFAULT_TEST_TIMEOUT_MS;
+	const parsed = Number(value);
+	if (!Number.isFinite(parsed) || parsed <= 0) {
+		throw new Error(`PI_TEST_TIMEOUT_MS: expected a positive finite number of milliseconds, got ${JSON.stringify(value)}`);
+	}
+	return parsed;
+}
+setDefaultTimeout(timeoutFromEnv(process.env.PI_TEST_TIMEOUT_MS));
 
 const roots = {
 	[PI_SUBAGENT_WT_ROOT_ENV]: realpathSync(mkdtempSync(join(tmpdir(), "pi-subagent-wt-run-"))),
