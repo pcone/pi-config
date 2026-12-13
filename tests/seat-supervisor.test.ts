@@ -126,7 +126,7 @@ describe("the cache root and the socket", () => {
 	});
 
 	it("C2 — a socket that is not there throws naming it, not a bare ENOENT", async () => {
-		await expect(chatdRequest("/nonexistent/seat-sup-c2.sock", { verb: "who" })).rejects.toThrow(/seat-sup-c2\.sock/);
+		await expect(chatdRequest("/nonexistent/seat-sup-c2.sock", { verb: "who" })).rejects.toThrow(/chatd who on \/nonexistent\/seat-sup-c2\.sock/);
 	});
 
 	it("C3 — a failed start is retried on the next pass once the grace has passed", async () => {
