@@ -15,4 +15,4 @@ date: 2026-10-30
 | 006 | An owner question blocks only the item that asked it; everything unrelated continues in parallel (owner 2026-12-01) | done |
 | 007 | A wait on the owner's answer is never lane-wide (owner 2026-12-09, SL5); waits carry a scope; a hold is not a wait; the detector's home is chatd (the order's design, not a ruling) | active |
 | 008 | Permanent seats (tfd lanes, pi-aux, both bug-triage seats) are kept up; any other named pi seat starts on an undelivered DM; a seat that cannot start alerts the owner; Claude seats alert only (owner 2026-12-13) | active |
-| 009 | Charlie gets a standing `sounding-board` seat on GPT-6.3 Astra (ChatGPT Plus), read-only, started on mail; `pi-oracle` retires when it lands (owner 2026-12-14) | active |
+| 009 | Charlie gets a standing sounding-board seat, `jerry`, on GPT-6.3 Astra (ChatGPT Plus), read-only, started on mail; `pi-oracle` retires when it lands (owner 2026-12-14) | active |

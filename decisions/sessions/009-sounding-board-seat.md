@@ -1,20 +1,21 @@
 ---
-title: "Charlie gets a standing sounding-board seat on GPT-6.3 Astra; the pi oracle retires"
+title: "Charlie gets a standing sounding-board seat, Jerry, on GPT-6.3 Astra; the pi oracle retires"
 type: decision
 status: accepted
 date: 2026-12-14
 ---
 
-# Sounding-board seat
+# Sounding-board seat: Jerry
 
 **Ruling (owner, 2026-12-14, DMs to vps-setup):**
 - "If I were to add a $20/month chatgpt sub to our fleet, where would be the best place to slot it in?" (`$_Jej0_CehvOKAD-xwtLZatchmdmearXwpbPeHhDmRpo`).
 - "the openai sub would definitely be intended to cover the same stuff as our Claude stuff does currently" (`$2wsq5oY0fLG5BjIVoHuXJPrQ6vxEzH8QANoQgRcVseE`).
 - "Thinking it would be nice to give Charlie an agent to bounce ideas off of similar quality? How might that look?" (`$yCPghQKDBefX1v2dw9jeuhBTWH0nFb_M09yF-70Ptuk`).
 - "Yeah standing seat sounds good. That DeepSeek oracle seat is actually getting a little stale - I don't think it's actually been useful for a while has it?" (`$gyRsPJ905kVe2sceDTdIJ3uPGM_zxYgZ8tvt9VE4IBo`).
+- "I want to call our new session 'Jerry'" (`$aKTWtwWZC6ZT2EVofBiyh8HC1En6_h6tZK1d4Daf9Co`).
 
 **What holds.**
-- A named pi seat, `sounding-board`, runs GPT-6.3 Astra on the owner's ChatGPT Plus plan (pi's `openai-codex` provider). Charlie talks to it over chat, in threads.
+- A named pi seat, `jerry`, runs GPT-6.3 Astra (`openai/gpt-6.3-astra`) on the owner's ChatGPT Plus plan, through pi's `openai` provider signed in with his ChatGPT account. Charlie talks to it over chat, in threads.
 - It is not permanent. It starts on an undelivered DM (sessions/008) and costs nothing idle.
 - It reads tfd from its own detached worktree and reads the records. It writes nothing, pushes nothing and dispatches nothing.
 - Charlie briefs it bare (subagents/060): the question and pointers to the record, never the answer Charlie prefers.
