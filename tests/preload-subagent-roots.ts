@@ -28,7 +28,7 @@
  * the argument names a value, it does not switch the rule off. See
  * docs/design/subagent-worktree-root.md.
  */
-import { afterAll } from "bun:test";
+import { afterAll, setDefaultTimeout } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -43,6 +43,16 @@ import {
 // `bin/heavy --` and exits with its status, before the env changes below.
 const reentryStatus = heavyEntry(import.meta.dir);
 if (reentryStatus !== undefined) process.exit(reentryStatus);
+
+/**
+ * Bun's 5 s default killed a registry python row at 5014 ms in a loaded full run
+ * (pi-config#3). The slowest default-governed rows measured 704 ms (sleep guard)
+ * and 198 ms (registry) at loadavg 15/26/33, so 15 s leaves 3x the observed
+ * failure cost and a hung default-governed row surfaces in 15 s. A row's own
+ * `{ timeout: … }` still wins. The env lever exists for the nested-run pin.
+ */
+export const DEFAULT_TEST_TIMEOUT_MS = 15_000;
+setDefaultTimeout(Number(process.env.PI_TEST_TIMEOUT_MS ?? DEFAULT_TEST_TIMEOUT_MS));
 
 const roots = {
 	[PI_SUBAGENT_WT_ROOT_ENV]: realpathSync(mkdtempSync(join(tmpdir(), "pi-subagent-wt-run-"))),
