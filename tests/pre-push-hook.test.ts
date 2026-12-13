@@ -1441,6 +1441,45 @@ describe("rule (B): a work-orders id no live ref holds", () => {
 		expect(r.stderr).toContain("WO-2026-966 is already held by wo966rival");
 	});
 
+	it("passes a push whose id is a prefix of a longer digit group (pi-config#55)", () => {
+		// The add side used to take the first three digits of 1030 as `WO-2026-103` and refuse
+		// this push. The held side matches only `-` or `.` after an id, so the two sides must
+		// use one matcher (rules/work-order-numbering.md:35-37).
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "wo103rival", base);
+		commitWo("WO-2026-103", "rival");
+		git("checkout", "-q", "main");
+		const head = commitPath("work-orders/WO-2026-1030-x.md", "the push's own order");
+		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
+		expect(r).toMatchObject({ code: 0, stderr: "" });
+	});
+
+	it("passes a push order path that ends at the id (pi-config#55 boundary)", () => {
+		// A claim carries `-` or `.` after the id. A bare `work-orders/WO-2026-982` is not a
+		// claim on either side: the add side must not extract an id from it, as the held side
+		// does not hold one (rules/work-order-numbering.md:35-37).
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "wo982rival", base);
+		commitWo("WO-2026-982", "rival");
+		git("checkout", "-q", "main");
+		const head = commitPath("work-orders/WO-2026-982", "the push's own bare order");
+		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
+		expect(r).toMatchObject({ code: 0, stderr: "" });
+	});
+
+	it("passes a four-digit group held and added on both sides", () => {
+		// The reverse of 1030-vs-103: `WO-<year>-<NNN>` has three digits, so neither the rival's
+		// nor the push's `WO-2026-1030-...` path carries a full id. One matcher leaves both
+		// sides silent; a matcher that reads the legal shape from only one side would refuse.
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "wo1030rival", base);
+		commitPath("work-orders/WO-2026-1030-y.md", "rival");
+		git("checkout", "-q", "main");
+		const head = commitPath("work-orders/WO-2026-1030-x.md", "the push's own order");
+		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
+		expect(r).toMatchObject({ code: 0, stderr: "" });
+	});
+
 	it("passes an order whose id a rival holds only as a bare filename", () => {
 		// A claim carries `-` or `.` after the id: `work-orders/WO-2026-967` alone is not the
 		// rival's `WO-2026-967-demo.md`. Matching the id alone refuses this push.
