@@ -3,5 +3,10 @@
   "cooldownTurns": 3,
   "cooldownMs": 30000,
   "idleCompaction": true,
-  "cacheTtlMs": 3600000
+  "cacheTtlMs": 3600000,
+  "models": {
+    "openai/gpt-6.3-astra*": {
+      "threshold": 160000
+    }
+  }
 }
