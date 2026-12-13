@@ -7,7 +7,7 @@ date: 2026-12-14
 
 # Suite timeout in the preload
 
-**What:** `bunfig.toml` `[test] preload` loads `tests/preload-subagent-roots.ts`, which calls `setDefaultTimeout(DEFAULT_TEST_TIMEOUT_MS)` with 15_000. `PI_TEST_TIMEOUT_MS` overrides it; an unset lever uses the constant, and a value that parses to a non-finite or non-positive number throws in the preload. A row's own `{ timeout: … }` wins.
+**What:** `bunfig.toml` `[test] preload` loads `tests/preload-subagent-roots.ts`, which calls `setDefaultTimeout(timeoutFromEnv(process.env.PI_TEST_TIMEOUT_MS))`. Unset, the lever resolves to `DEFAULT_TEST_TIMEOUT_MS` (15_000); a positive finite string sets that deadline. `abc`, empty, `0` and `Infinity` throw in the preload. A row's own `{ timeout: … }` wins over either.
 
 **Why:** bun 1.4.5 ignores `bunfig.toml` `[test] timeout` while honouring `[test] preload`. Probe on 1.4.5: with a child fixture whose row sleeps 400 ms, `[test] timeout = 200` passed in 406 ms; a preload calling `setDefaultTimeout(200)` failed at 202 ms with `this test timed out after 200ms`; a throwing preload printed the error under `Unhandled error between tests` and exited 1.
 
@@ -17,4 +17,4 @@ The preload is the only home that also reaches a nested `bun test`: every proces
 
 **Rejected:** `--timeout` on `bin/test`, which forwards the flag only to the outer `bun test` invocation; a nested run starts its own process without it. Per-row bumps are instance repairs: they leave the next default-governed row exposed and put the suite's deadline in many files.
 
-**Tests:** `tests/test-timeout-default.test.ts` pins the constant, the env lever's accepted and rejected shapes, a nested run's default and preload failure, a row's own timeout winning, and the `--parallel` mode.
+**Tests:** `tests/test-timeout-default.test.ts` pins the 15_000 constant, the lever's accepted and rejected shapes, the lever setting a nested run's deadline, the 15_000 default when a nested run's lever is unset, a bad lever failing in the preload before any row runs, a row's own timeout winning over the child default, and the `--parallel` guard.

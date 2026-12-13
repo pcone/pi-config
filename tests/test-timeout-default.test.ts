@@ -1,9 +1,11 @@
 /**
  * pi-config#3: bun's 5 s default killed a registry python row at 5014 ms on a
  * loaded box (a kill point, not its requirement). The suite's deadline has one
- * home, the shared preload. A child run gets a 200 ms default and a 400 ms row,
- * so dropping the preload's `setDefaultTimeout` lets the row pass under bun's
- * 5 s default. A bad env lever must fail in the preload, before any row runs.
+ * home, the shared preload. A child run with the lever set to 200 ms and a 400 ms
+ * row loses its deadline if the preload's `setDefaultTimeout` is dropped. A
+ * nested run with the lever unset sleeps 5.4 s: past bun's default, under the
+ * preload's 15 s, so the unset path is covered too. A bad lever must fail in
+ * the preload, before any row runs.
  */
 import { describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
@@ -17,18 +19,23 @@ import { childEnv } from "./helpers/subagent-env.ts";
 const REPO = join(import.meta.dir, "..");
 const CHILD_DEFAULT_MS = 200;
 const ROW_SLEEP_MS = 400;
+const UNSET_PATH_SLEEP_MS = 5_400;
 const CASE = "sleeps past the runner default";
 
-/** A child test file whose row sleeps past the child's default timeout. */
-function childSource(name: string, sleepMs: number, rowTimeoutMs?: number): string {
+/** One row in a child test file. */
+function childRow(name: string, sleepMs: number, rowTimeoutMs?: number): string {
 	const options = rowTimeoutMs === undefined ? "" : `{ timeout: ${rowTimeoutMs} }, `;
 	return (
-		`import { expect, it } from "bun:test";\n` +
 		`it(${JSON.stringify(name)}, ${options}async () => {\n` +
 		`\tawait new Promise((resolve) => setTimeout(resolve, ${sleepMs}));\n` +
 		`\texpect(1).toBe(1);\n` +
 		`});\n`
 	);
+}
+
+/** A child test file with one or more rows. */
+function childSource(...rows: string[]): string {
+	return `import { expect, it } from "bun:test";\n${rows.join("")}`;
 }
 
 /** Each child gets its own fixture, so a row's file never collides with another's. */
@@ -43,11 +50,12 @@ function withChildFile(source: string, run: (file: string) => void): void {
 	}
 }
 
-function runChild(file: string, timeoutMs: string | undefined, args: string[] = []) {
+/** An undefined lever deletes the key in `childEnv`, so the child sees no lever at all. */
+function runChild(file: string, timeoutMs: string | undefined, args: string[] = [], spawnTimeoutMs = 15_000) {
 	return spawnSync(process.execPath, ["test", file, ...args], {
 		cwd: REPO,
 		encoding: "utf8",
-		timeout: 15_000,
+		timeout: spawnTimeoutMs,
 		env: childEnv({ PI_TEST_TIMEOUT_MS: timeoutMs, FORCE_COLOR: "0" }),
 	});
 }
@@ -64,29 +72,32 @@ describe("suite-wide test default", () => {
 	});
 
 	it("an unparsable env lever fails the child run in the preload", () => {
-		withChildFile(childSource(CASE, ROW_SLEEP_MS), (file) => {
+		withChildFile(childSource(childRow(CASE, ROW_SLEEP_MS)), (file) => {
 			const r = runChild(file, "abc");
 			const out = `${r.stdout ?? ""}${r.stderr ?? ""}`;
 			expect(r.error).toBeUndefined();
 			expect(r.signal).toBeNull();
 			expect(r.status).not.toBe(0);
 			expect(out).toContain(`error: PI_TEST_TIMEOUT_MS: expected a positive finite number of milliseconds, got "abc"`);
+			// The fixture row passes under any non-throwing lever, so no "1 pass" means no row ran.
+			expect(out).not.toContain("1 pass");
 		});
 	});
 
 	it("an empty env lever fails the child run in the preload", () => {
-		withChildFile(childSource(CASE, ROW_SLEEP_MS), (file) => {
+		withChildFile(childSource(childRow(CASE, ROW_SLEEP_MS)), (file) => {
 			const r = runChild(file, "");
 			const out = `${r.stdout ?? ""}${r.stderr ?? ""}`;
 			expect(r.error).toBeUndefined();
 			expect(r.signal).toBeNull();
 			expect(r.status).not.toBe(0);
 			expect(out).toContain(`error: PI_TEST_TIMEOUT_MS: expected a positive finite number of milliseconds, got ""`);
+			expect(out).not.toContain("1 pass");
 		});
 	});
 
 	it("the preload's default is live and settable from the child env", () => {
-		withChildFile(childSource(CASE, ROW_SLEEP_MS), (file) => {
+		withChildFile(childSource(childRow(CASE, ROW_SLEEP_MS)), (file) => {
 			const r = runChild(file, String(CHILD_DEFAULT_MS));
 			const out = `${r.stdout ?? ""}${r.stderr ?? ""}`;
 			expect(r.error).toBeUndefined();
@@ -96,19 +107,42 @@ describe("suite-wide test default", () => {
 		});
 	});
 
-	it("a row's own timeout beats the child default", () => {
-		withChildFile(childSource("sets its own deadline", ROW_SLEEP_MS, 2_000), (file) => {
-			const r = runChild(file, "100");
+	// 5.4 s is the point of this row: it is past bun's 5 s default, so a preload
+	// that only sets the default when the lever is set fails it. The parent row's
+	// own deadline does not reach the child; both are widened for a loaded box.
+	it("a nested run with no lever gets the preload's 15 s default", { timeout: 30_000 }, () => {
+		withChildFile(childSource(childRow(CASE, UNSET_PATH_SLEEP_MS)), (file) => {
+			const r = runChild(file, undefined, [], 25_000);
 			const out = `${r.stdout ?? ""}${r.stderr ?? ""}`;
 			expect(r.error).toBeUndefined();
 			expect(r.signal).toBeNull();
-			expect(r.status, `the child row did not pass: ${out}`).toBe(0);
+			expect(r.status, `the child run did not pass: ${out}`).toBe(0);
 			expect(out).toContain("1 pass");
+			expect(out).not.toContain("timed out");
 		});
 	});
 
-	it("the child default also applies under the gate's --parallel mode", () => {
-		withChildFile(childSource(CASE, ROW_SLEEP_MS), (file) => {
+	it("a row's own timeout beats the child default", () => {
+		const source = childSource(
+			childRow("sets its own deadline", ROW_SLEEP_MS, 2_000),
+			childRow("uses the child default", ROW_SLEEP_MS),
+		);
+		withChildFile(source, (file) => {
+			const r = runChild(file, String(CHILD_DEFAULT_MS));
+			const out = `${r.stdout ?? ""}${r.stderr ?? ""}`;
+			expect(r.error).toBeUndefined();
+			expect(r.signal).toBeNull();
+			expect(r.status, `the child run did not fail a row: ${out}`).not.toBe(0);
+			expect(out).toContain("1 pass");
+			expect(out).toContain("1 fail");
+			expect(out).toContain("uses the child default");
+			expect(out).toContain(`this test timed out after ${CHILD_DEFAULT_MS}ms`);
+		});
+	});
+
+	/** Bun 1.4.5's --parallel workers carry no --test-worker argv: a bun-upgrade guard, not a repo path. */
+	it("the child default also applies under the gate's --parallel mode (bun-upgrade guard)", () => {
+		withChildFile(childSource(childRow(CASE, ROW_SLEEP_MS)), (file) => {
 			const r = runChild(file, String(CHILD_DEFAULT_MS), ["--parallel=3"]);
 			const out = `${r.stdout ?? ""}${r.stderr ?? ""}`;
 			expect(r.error).toBeUndefined();
