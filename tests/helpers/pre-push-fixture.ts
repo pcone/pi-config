@@ -4,8 +4,11 @@
  *
  * `repo` is a live binding; `beforeAll` and `afterAll` here own its lifetime for the importing
  * test file. The path to the hook is relative to this file, two levels below the repo root.
+ * The `bun:test` import is explicit: its hook globals are absent in a module that never imports
+ * it, and a warm-cache run can hide that.
  */
 
+import { afterAll, beforeAll } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

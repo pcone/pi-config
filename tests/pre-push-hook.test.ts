@@ -1497,6 +1497,31 @@ exec ${REAL_GIT} "$@"
 		expect(r.code).toBe(1);
 		expect(r.stderr).toContain("WO-2026-984 is already held by wo984rival");
 	});
+
+	it("passes a pushed path carrying two ids neither held (pi-config#55)", () => {
+		// Reading a second id must not invent a claim against an unrelated rival. Both ids use
+		// the separator the matcher strips, so a strip/offset error shows up here as a refusal.
+		const base = git("rev-parse", "HEAD");
+		const head = commitPath(
+			"work-orders/WO-2026-986-a-WO-2026-987-b.md",
+			"the push's own order",
+		);
+		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
+		expect(r).toMatchObject({ code: 0, stderr: "" });
+	});
+
+	it("refuses a push whose id is dot-separated on a held path (pi-config#55)", () => {
+		// The held loop must reach the second id and match `.` after it. Stopping at the first
+		// would hold WO-2026-988 only and allow the rival's WO-2026-989 claim.
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "wo989rival", base);
+		commitPath("work-orders/WO-2026-988-a.WO-2026-989-b.md", "rival");
+		git("checkout", "-q", "main");
+		const head = commitWo("WO-2026-989", "the push's own order");
+		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
+		expect(r.code).toBe(1);
+		expect(r.stderr).toContain("WO-2026-989 is already held by wo989rival");
+	});
 });
 
 describe("owner answers not yet recorded: printed on an allowed push, never refused (Q2 (b))", () => {
