@@ -81,11 +81,11 @@ below (R1, R2). If either existing describe block must change, behaviour moved: 
 
 **Author's choices** (not owner rulings), each with its reason below:
 
-1. `PERMANENT_EXTRA` holds three roster names: this seat's `pi-01a18bfd-6d15-71e2-8aca-ce95f67d87ae`,
-   and `vps-setup` and `charlie`. The first is a pi session with no path to a `/`-command, so it
-   cannot rename itself. The other two are the Claude seats sessions/008 item 4 alerts for: they are
-   not in `LANES` or `TRIAGE_SEATS`, and the order forbids a second list, so the one table takes them.
-   A Claude seat in the table takes the alert path and is never started (§ Kind below).
+1. `PERMANENT_EXTRA` holds one roster name: this seat's `pi-01a18bfd-6d15-71e2-8aca-ce95f67d87ae`.
+   It is a pi session with no path to a `/`-command, so it cannot rename itself. The Claude seats
+   are `CLAUDE_SEATS` in `triage-seats.ts` (D1 ruling: `decisions/sessions/008-seats-are-supervised.md`
+   item 4, owner 2026-12-13): alert-only, never started. The entry passes
+   `[...PERMANENT_SEATS, ...CLAUDE_SEATS]` so a down Claude seat alerts, with no process launch.
 2. The pass's `pi` comes from `PATH` (typed into the seat's shell as `pi --session <id>`), so tests
    shim `pi` and no config key is added.
 3. The wake file is removed on the pass that finds the seat online, not at start: a seat started but
@@ -107,6 +107,7 @@ registration to send the alert, a second pane walker, any `claude` process.
 - The `main` tmux session's existing windows: the pass adds or types into `main:<seat>` only, and
   never switches the client's current window (`new-window -d`).
 - Nothing here starts, kills or types into a `claude` process, and nothing kills any process.
+  The alert-only seats are the one `CLAUDE_SEATS` table; they are not permanent roster entries.
 - `~/.cache/pi-config`, `~/.cache/chatd` and `~/.cache/spend-pace`: untouched.
 
 **Files expected to change**:
@@ -116,7 +117,8 @@ registration to send the alert, a second pane walker, any `claude` process.
 - `extensions/lib/reload-seats/reload.ts` — unchanged, or a re-export only if the move needs it.
 - `bin/reload-pi-seats` — the thin entry (refactor commit).
 - `bin/supervise-seats` (new) — the entry: lock, real ports, one line per action.
-- `extensions/lib/triage-seats.ts` — `PERMANENT_EXTRA`, `PERMANENT_SEATS`, `permanentSeats()`.
+- `extensions/lib/triage-seats.ts` — `PERMANENT_EXTRA`, `CLAUDE_SEATS`, `PERMANENT_SEATS`,
+  `permanentSeats()`; `bin/supervise-seats` passes both tables as the pass's permanent names.
 - `extensions/lib/chatd-socket.ts` (new) — one request over chatd's socket; `socketPath` imported
   from `agent-chat/apps/chatd/config.ts`, never copied.
 - `systemd/seat-supervisor.service`, `systemd/seat-supervisor.timer` (new).
@@ -182,14 +184,15 @@ Each with the check that shows it at the tip:
    /** Seats the supervisor keeps up. Roster names: the name `who` lists and a DM addresses. */
    export const PERMANENT_EXTRA: readonly string[] = [
      "pi-01a18bfd-6d15-71e2-8aca-ce95f67d87ae", // this pi seat: a pi session cannot run `/`-commands, so it cannot rename itself to `pi-aux`
-     "vps-setup", // a Claude seat: the supervisor alerts for it and never starts it (sessions/008 item 4)
-     "charlie",
    ];
+   export const CLAUDE_SEATS: readonly string[] = ["vps-setup", "charlie"]; // sessions/008 item 4: alert-only
    export const PERMANENT_SEATS: readonly string[] = [
      ...Object.values(LANES).flat(), ...Object.keys(TRIAGE_SEATS), ...PERMANENT_EXTRA,
    ].filter((name, i, all) => all.indexOf(name) === i);
    ```
    `vps-setup` appears twice in `INTEGRATORS`' values, so the dedupe is load-bearing; pin it with a row.
+   The pass's second list is the alert-only `CLAUDE_SEATS`, passed as permanent names by
+   `bin/supervise-seats` and never started (D1 ruling, sessions/008 item 4).
 2. **`extensions/lib/chatd-socket.ts`** — `export async function chatdRequest(socket: string, req:
    Record<string, unknown> & { verb: string }, timeoutMs = 5_000): Promise<unknown>`: connect a unix
    socket, write `{id: 1, ...req}\n`, read one line, close, parse. `{ok: true}` returns `result`;

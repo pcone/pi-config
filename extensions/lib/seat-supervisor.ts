@@ -206,8 +206,8 @@ export async function superviseOnce(io: SupervisorIo, opts: { root: string; perm
 	}
 
 	mkdirSync(opts.root, { recursive: true });
-	// A reader never sees a half-written state: a kill between the write and the rename
-	// leaves the previous state intact, so the next pass can still read it.
+	// A reader never sees a half-written state: an interruption between the write and
+	// the rename leaves the previous state intact, so the next pass can still read it.
 	const temp = `${file}.${process.pid}.tmp`;
 	writeFileSync(temp, `${JSON.stringify(state, null, 2)}\n`);
 	renameSync(temp, file);

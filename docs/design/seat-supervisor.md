@@ -19,8 +19,10 @@ resolves.
 
 ## Files it owns
 
-One cache root, `~/.cache/seat-supervisor` (override `SEAT_SUPERVISOR_DIR`), resolved by
-`seatSupervisorDir()`:
+One cache root, `~/.cache/seat-supervisor`, resolved by `seatSupervisorDir()`.
+`SEAT_SUPERVISOR_DIR` is a test seam, not a deployment setting: chatd writes to the fixed
+`~/.cache/seat-supervisor/wake` path (`agent-chat:apps/chatd/wake.ts:22`), so a live override loses
+on-mail starts with no alert.
 
 | Path | Holds |
 |---|---|
@@ -40,7 +42,8 @@ retried with its mail still marked.
 
 ## Seat rules
 
-Per seat in `[...permanent, ...wakeNames]`, deduped, in that order:
+The entry passes `[...PERMANENT_SEATS, ...CLAUDE_SEATS]` as `permanent` (`bin/supervise-seats:135`);
+the wake names follow. Per seat in `[...permanent, ...wakeNames]`, deduped, in that order:
 
 | Condition | Action |
 |---|---|
@@ -107,8 +110,8 @@ chatd, the `main` session, or a systemd unit.
 
 ## Cost
 
-One pass makes one `who`, one `alert` at most, and one `list-panes` per window decision. Each
-`pane()` sample of a start is itself a `list-panes` plus a `capture-pane`. Measured
+One pass makes one `who`, one `alert` per seat that needs one, and one `list-panes` per window
+decision. Each `pane()` sample of a start is itself a `list-panes` plus a `capture-pane`. Measured
 on this box by the rows' own timings: a pass with every permanent seat online and no wake file
 (A12) finishes in about 100 ms; a pass that starts one seat (A10, including the wait for the
 shell's prompt and the confirm that `pi` took the pane) takes about 0.3-0.5 s. The timer's 2-minute
