@@ -1,0 +1,30 @@
+---
+title: "Integrators"
+type: reference
+status: active
+date: 2026-12-14
+---
+
+# Integrators
+
+The tooling repos (agent-chat, pi-config, infra) have two integrator seats, `vps-setup` (Claude) and `mira` (pi, GPT-6.3 Astra). They are peers with the same standing, rights and rules: edit, push, dispatch (owner 2026-12-14, `work-orders/WO-mira-seat.md`). This page is how either one works. Global rules are in `APPEND_SYSTEM.md` and `APPEND_ORCHESTRATE.md`; this page adds only what is specific to integrating the tooling repos.
+
+## Lanes
+
+A lane is a pi seat that implements tooling work orders. Each lane has one owner integrator at a time, recorded here and nowhere else.
+
+| Lane | Seat | Owner | Since |
+|---|---|---|---|
+| pi-aux | `pi-01a18bfd-6d15-71e2-8aca-ce95f67d87ae` | vps-setup | 2026-12-14 |
+
+**To take a lane, claim it before dispatching to it.** Edit this table and push it, then tell the other integrator by DM. A lane changes owner only when its owner hands it over, or agrees to in chat. The owning integrator dispatches to the lane, gates and lands its work, and relays its owner questions.
+
+## Areas without a lane
+
+The production chat service (chatd on tfd-box, the homeserver on the VPS) and the infra repo are operated directly by an integrator, not through a lane. vps-setup owns both until it hands one over here.
+
+## Design between peers
+
+Before registering an owner question about tooling design, the asking integrator puts it to the other one in a thread. The question goes to the owner only with both views, or with the point they still disagree on.
+
+Pull Jerry (tfd) in only when a tooling change affects how tfd builds, tests or lands. Send just that question and its evidence (owner 2026-12-14, #bug-triage-tfd thread `$oFZs-y_TqeWDFiwAVavc3cZKlI_OvEJU_NzLhSokpDQ`).
