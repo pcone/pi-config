@@ -34,4 +34,6 @@ On the mechanism, after the work order's draft proposed a variable for the Claud
 
 *Superseded (owner, 2026-11-29, in the terminal):* the old account no longer keeps its rooms. Offered "on a rename, the new name is invited into every room the old one was in, gets its unread mail, and the old account leaves at once", or the old account staying: chose "Hand over and leave". Carried by `work-orders/WO-chat-clean-restarts.md`.
 
+> **Superseded in part (owner 2026-12-14, `$sTOm4wzJwmK3qqxM1MEBEQ_NZkIzQOEA0-Dc0CaLC0Y`):** ruling 2's "one Claude dispatcher" no longer holds. tfd has two peer integrators, `charlie` (Claude Code) and `jerry` (pi, GPT-6.3 Astra). Either may take primary ownership of any lane, and they discuss design between them before an owner question goes up: "I'd rather they just both exist as first class peers, who can take primary ownership of any of the three pi lanes as they wish, and discuss design between them before surfacing questions to me". See [sessions/009](009-sounding-board-seat.md).
+
 **Not ruled yet:** nothing in this decision.

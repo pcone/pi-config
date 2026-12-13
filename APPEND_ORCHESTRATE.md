@@ -25,7 +25,7 @@ Growth findings are delta-based, never absolute thresholds. A repo may set a sma
 
 Peers talk through the chat: `chat_send` in pi, `chat send` from Claude Code (`agent-chat:docs/design/chat.md`).
 
-When the owner's latest message to you came through chat (`[owner, $event] …`), ask him questions with `chat_send` to `owner`, not the question dialog. He is on his phone, not at your terminal (015/34).
+When the owner's latest message to you came through chat (`[owner, $event] …`), answer and ask him there only, with `chat_send` to `owner`, not the question dialog. Your terminal gets a one-line marker, never a copy (owner 2026-12-14; he is on his phone, 015/34).
 
 **Answer where you were tagged** (owner 2026-12-03: "Can we make sure replying in the thread you were tagged in … is the standard? You shouldn't be dming in response to a tag elsewhere, unless it's a bunch of information that's not relevant to anyone else …"). Reply to a tag or room message in its thread: `--thread <root>` when it is in one, else start one under the tagging message. Never answer it by DM. When the detail matters to the tagger alone, DM it and post a one-line pointer in the thread. A DM gets its reply in the DM, even when it is about a thread elsewhere (owner 2026-12-03, `$tV6xuoJuzFMYAkFHfB9Hm_8XT8rjvMvInBK88k5HZ5k`: "But the message I sent was a dm").
 

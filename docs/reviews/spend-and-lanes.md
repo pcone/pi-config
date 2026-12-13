@@ -21,6 +21,7 @@ Owner questions from `work-orders/WO-spend-why.md`, `work-orders/WO-idle-lanes.m
 | SL11 | — | When the Claude rate-limits file exists but does not parse, should the lean and the sweep line show the error, or read it as no reading? (recommended: show the error) | answered | not-started | 2026-12-11 | — | vps-setup | — |
 | SL12 | — | When a held class is held again within 15 s of its "no longer held" line, should it post a new start and end line, or stay silent inside the same episode? (recommended: a new pair per held run) | answered | not-started | 2026-12-11 | — | vps-setup | — |
 | SL13 | — | After a lane seat switches session, should chatd also count the subagents the seat's own process owns, so one started before the switch is not missed? (recommended: match the seat, adopting by its pid) | answered | not-started | 2026-12-10 | — | vps-setup | — |
+| SL14 | soon | When Jerry's ChatGPT Plus allowance runs out, what should Jerry run on until the reset: DeepSeek V4.1 Flash, nothing (pause), or GPT-6 Luna? (recommended: DeepSeek V4.1 Flash) | open | not-started | — | — | vps-setup | — |
 | sweep-floor-review | later | After the first Fable sweep, should the 30% quota-left floor for starting it (SL7, `settings/012`) stay, move or go? | deferred | not-started | — | The first sweep has logged its start and end 7-day use (tfd `docs/fable-sweeps.md`, stage 0 of `agent-chat:work-orders/WO-sweep-due.md`) | vps-setup | — |
 
 ## SL1
@@ -443,3 +444,35 @@ Not asking: how long a lane may sit idle (SL3) or which waits stop a lane (SL5).
 **Question** After the first Fable sweep, should the 30% floor on quota left stay at 30, move, or go? The floor is one of the three conditions for a sweep to start (`docs/design/spend-pace.md` § Sweep due).
 
 **Why deferred** The floor's value was set before any sweep logged its 7-day use. The first sweep's start and end use is the evidence for it.
+
+## SL14 — What Jerry runs on at the plan cap
+
+**Question** Jerry, the second tfd integrator, runs on GPT-6.3 Astra under the owner's ChatGPT Plus plan. The plan caps use per 5-hour and weekly window, and an integrator makes far more calls than the cap allows. When OpenAI refuses calls with its usage-limit error, what should Jerry run on until the window resets?
+
+Not asking: how the cap is measured (WO-jerry-spend, ruled), or whether Jerry exists (sessions/009, ruled).
+
+**Terms**
+- **the cap** — OpenAI's `subscription_sharing_usage_limit_exceeded` refusal, which ends calls until the window's reset (`work-orders/WO-jerry-spend.md` § What the provider exposes).
+- **Jerry** — the pi integrator seat of `decisions/sessions/009-sounding-board-seat.md`, peer of charlie.
+
+**Settled by** nothing. `work-orders/WO-jerry-seat.md` step 5 waits on this. Asked by chat 2026-12-14 (vps-setup to the owner, re-asked once), recorded after three unanswered turns.
+
+**Example** Jerry owns sigma and is mid-way through gating a landing at 14:00 when the 5-hour window runs out; the window resets at 17:30.
+
+**Options**
+
+- **Switch to DeepSeek V4.1 Flash (recommended).** Jerry's next calls go to `opencode-go/deepseek-v4.1-flash`, the model the pi lane orchestrators run, and back to Astra after the reset. The footer shows which model Jerry is on. The lane keeps moving.
+  **Con:** for those hours Jerry reasons at the lane orchestrators' level, not Astra's, and it spends the Go allowance.
+- **Pause until the reset.** Jerry stops. Its lanes wait, or charlie takes them over through the lane-ownership table.
+  **Con:** up to five hours of idle lanes, or a hand-over each time.
+- **Switch to GPT-6 Luna.** Still OpenAI, still on the plan.
+  **Con:** Luna draws on the same allowance, so it buys little time.
+
+**Fresh read**: 2026-12-14 claude-haiku-5-5: When OpenAI's usage-limit refusal stops the agent's calls, should it switch to DeepSeek V4.1 Flash (recommended), pause until the window resets, or switch to GPT-6 Luna, which still draws on the same plan allowance?
+
+**Unblocks** `work-orders/WO-jerry-seat.md` step 5.
+
+**Reversibility** two-way — one fallback setting.
+
+**Confidence** medium; the cap's size is unpublished, so how often it bites is unknown until WO-jerry-spend's footer has data.
+
