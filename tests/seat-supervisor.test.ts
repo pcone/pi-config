@@ -11,8 +11,10 @@ import { join } from "node:path";
 import { childEnv } from "./helpers/subagent-env.ts";
 import { chatdEnv, startFakeChatd, type FakeChatd, type FakeSeat } from "./helpers/fake-chatd.ts";
 import { stubDirs, writeSeatStub } from "./helpers/seat-stub.ts";
+import { chatdRequest } from "../extensions/lib/chatd-socket.ts";
 import {
 	ALERT_REPEAT_MS,
+	seatSupervisorDir,
 	GRACE_MS,
 	statePath,
 	superviseOnce,
@@ -115,6 +117,44 @@ function decisionFixture(opts: {
 		pass: () => superviseOnce(io, { root, permanent: opts.permanent ?? [] }),
 	};
 }
+
+describe("the cache root and the socket", () => {
+	it("C1 — the root is ~/.cache/seat-supervisor unless the env says otherwise", () => {
+		expect(seatSupervisorDir({}, "/home/x")).toBe("/home/x/.cache/seat-supervisor");
+		expect(seatSupervisorDir({ SEAT_SUPERVISOR_DIR: "/tmp/elsewhere" }, "/home/x")).toBe("/tmp/elsewhere");
+		expect(() => seatSupervisorDir({ SEAT_SUPERVISOR_DIR: "" }, "/home/x")).toThrow(/is empty/);
+	});
+
+	it("C2 — a socket that is not there throws naming it, not a bare ENOENT", async () => {
+		await expect(chatdRequest("/nonexistent/seat-sup-c2.sock", { verb: "who" })).rejects.toThrow(/seat-sup-c2\.sock/);
+	});
+
+	it("C3 — a failed start is retried on the next pass once the grace has passed", async () => {
+		const root = mkdtempSync(join(tmpdir(), "seat-sup-retry-"));
+		roots.push(root);
+		const sent: string[] = [];
+		const alerts: string[] = [];
+		let failing = true;
+		const io: SupervisorIo = {
+			seats: async () => [piSeat("alpha", "s1")],
+			wakeFiles: () => [],
+			clearWake: () => {},
+			window: () => undefined,
+			ensureWindow: () => void (failing ? (() => { throw new Error("tmux new-session failed"); })() : undefined),
+			sendText: async (seat, text) => void sent.push(text),
+			sessionReadable: () => undefined,
+			alert: async (text) => void alerts.push(text),
+			now: () => 1_000,
+		};
+		await superviseOnce(io, { root, permanent: ["alpha"] });
+		expect(alerts).toHaveLength(1);
+		expect(sent).toEqual([]);
+		failing = false;
+		const later = { ...io, now: () => 1_000 + GRACE_MS + 1 };
+		await superviseOnce(later, { root, permanent: ["alpha"] });
+		expect(sent).toEqual(["pi --session s1"]);
+	});
+});
 
 describe("permanent seats", () => {
 	it("T1 — the union of lanes, triage seats and extras, each name once", () => {
@@ -725,6 +765,7 @@ describe("bin/supervise-seats — acceptance", () => {
 		expect(fx.starts()).toEqual([]);
 		// No state gate: the roster it could not read is still unread next pass, so it says so again
 		// rather than waiting out the 30-minute repeat an answered `who` would observe.
+		expect(existsSync(statePath(fx.cache))).toBe(false);
 		const again = await fx.pass();
 		expect(again.code).toBe(1);
 		expect(fx.chatd.alerts).toHaveLength(2);
