@@ -1,12 +1,14 @@
 # WO-pi-background-jobs: pi sessions run long commands in the background and are woken when they finish
 
-Status: **design, awaiting the owner's OK on the tool surface**, 2026-12-14. Integrator: vps-setup.
+Status: **ready**. Queued for the pi-aux seat behind WO-seat-supervisor, 2026-12-14. Integrator: vps-setup.
 
 ## Ask
 
 Owner 2026-12-14, relayed by charlie (DM `$GBXCJ7q4Aw6feDIGnJf_VtLkhtrPUavoY9AADuZ_UWs`, relay `$mpmYqDnA30bygkXC-DxA0_raOL_cqcB_lNOG707fphc`): "We should also work out a good system for backgrounding test runs etc so that sessions can keep communicating while waiting on builds and tests".
 
 What prompted it: Jerry ran tfd's full suite as a foreground `bash` call (timeout 2400 s). The run took 30+ minutes, and Jerry could not answer chat during it.
+
+**Tool surface approved.** Owner 2026-12-14, `$zwX6wj16J2oDOMTio_SOSsToo6I0XjOeSt00ZmijFO4` (corrected in `$aVWRGTln0Y2234tpGH6K7wvhT5dBZMqn4WgNg0SqTWs`): "Agree on the background system too". This answers vps-setup's ask to add `bash_background` and `job_output`.
 
 ## What exists (checked 2026-12-14)
 
