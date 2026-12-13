@@ -1,0 +1,30 @@
+---
+title: "Charlie gets a standing sounding-board seat on GPT-6.3 Astra; the pi oracle retires"
+type: decision
+status: accepted
+date: 2026-12-14
+---
+
+# Sounding-board seat
+
+**Ruling (owner, 2026-12-14, DMs to vps-setup):**
+- "If I were to add a $20/month chatgpt sub to our fleet, where would be the best place to slot it in?" (`$_Jej0_CehvOKAD-xwtLZatchmdmearXwpbPeHhDmRpo`).
+- "the openai sub would definitely be intended to cover the same stuff as our Claude stuff does currently" (`$2wsq5oY0fLG5BjIVoHuXJPrQ6vxEzH8QANoQgRcVseE`).
+- "Thinking it would be nice to give Charlie an agent to bounce ideas off of similar quality? How might that look?" (`$yCPghQKDBefX1v2dw9jeuhBTWH0nFb_M09yF-70Ptuk`).
+- "Yeah standing seat sounds good. That DeepSeek oracle seat is actually getting a little stale - I don't think it's actually been useful for a while has it?" (`$gyRsPJ905kVe2sceDTdIJ3uPGM_zxYgZ8tvt9VE4IBo`).
+
+**What holds.**
+- A named pi seat, `sounding-board`, runs GPT-6.3 Astra on the owner's ChatGPT Plus plan (pi's `openai-codex` provider). Charlie talks to it over chat, in threads.
+- It is not permanent. It starts on an undelivered DM (sessions/008) and costs nothing idle.
+- It reads tfd from its own detached worktree and reads the records. It writes nothing, pushes nothing and dispatches nothing.
+- Charlie briefs it bare (subagents/060): the question and pointers to the record, never the answer Charlie prefers.
+- A suggestion that touches what the owner wrote or approved goes to the owner as a `deviation:` or an owner question.
+- The `pi-oracle` skill (DeepSeek V4 Pro) retires when the seat lands. Proof and invariant checks become a question kind charlie takes to the seat.
+
+**Why a standing seat.** Bouncing ideas is a conversation. A one-shot oracle forgets the thread between questions.
+
+**Rejected: `pi-oracle` pointed at Astra.** It would be cheaper to build and unanchored per question, but it cannot hold a discussion.
+
+**Why retire the oracle.** It has not run on this box since its install on 2026-11-26: its `logs/` directory was never created, and charlie's sessions hold no `pi-oracle/run.sh` call. Its last recorded use was the tfd threading reviews on the Mac (2026-11-09).
+
+**Recorder's reading.** "similar quality" means Claude-tier, so the seat runs the flagship (Astra 6.3), not Luna or Sol. Which cheaper OpenAI models take reviewer work waits on the bake-off the recorder proposed. The owner has not ruled on that.
