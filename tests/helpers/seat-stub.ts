@@ -59,6 +59,7 @@ setInterval(() => {}, 60_000);
 		stdout: "pipe",
 		stderr: "pipe",
 		env: childEnv(),
+		cwd: dir,
 	});
 	if (build.exitCode !== 0) throw new Error(`seat-stub: bun build --compile failed: ${build.stderr.toString()}`);
 	compiled = out;
