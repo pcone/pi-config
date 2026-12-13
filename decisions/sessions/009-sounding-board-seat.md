@@ -29,3 +29,13 @@ date: 2026-12-14
 **Why retire the oracle.** It has not run on this box since its install on 2026-11-26: its `logs/` directory was never created, and charlie's sessions hold no `pi-oracle/run.sh` call. Its last recorded use was the tfd threading reviews on the Mac (2026-11-09).
 
 **Recorder's reading.** "similar quality" means Claude-tier, so the seat runs the flagship (Astra 6.3), not Luna or Sol. Which cheaper OpenAI models take reviewer work waits on the bake-off the recorder proposed. The owner has not ruled on that.
+
+> **Superseded in part (owner 2026-12-14, `$sTOm4wzJwmK3qqxM1MEBEQ_NZkIzQOEA0-Dc0CaLC0Y`):** "I don't really want us to frame Jerry as 'sounding board for Charlie' - I'd rather they just both exist as first class peers, who can take primary ownership of any of the three pi lanes as they wish, and discuss design between them before surfacing questions to me. we do need spend monitoring though".
+>
+> **What holds now:**
+> - Jerry is a tfd integrator with the same standing, rights and rules as charlie: edit, push, dispatch.
+> - Either integrator takes primary ownership of any of the three lanes (delta, sigma, theta). One owner per lane at a time, recorded in one place.
+> - Jerry and charlie discuss design between themselves before an owner question goes up.
+> - Jerry's ChatGPT-plan use is monitored (WO-jerry-spend).
+> - From the original ruling, the name, the model and the oracle's retirement stand. Read-only access, start-on-mail and the bare briefs are gone.
+> - Open: what Jerry runs on when the plan allowance runs out (asked 2026-12-14).
