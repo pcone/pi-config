@@ -8,7 +8,7 @@ Status: **in progress**: Jerry runs (tmux `main:jerry`, `~/Developer/tfd-jerry`)
 
 ## Mechanism
 
-1. **Model.** Done (28ee2b8): `models.json` adds `openai/gpt-6.3-astra`. Remove the entry once pi's downloaded catalog lists 6.3. Add a compaction override only if the 220k trigger misfires at the 272k window.
+1. **Model.** Done (28ee2b8): `models.json` adds `openai/gpt-6.3-astra`. Remove the entry once pi's downloaded catalog lists 6.3. Jerry stays under the 272k window. Above 272k input, OpenAI prices the whole request at the long-context rate, so never raise the window (owner 2026-12-14, `$RrQt28Jco_BQSXfz6plLmNbIV_KGryDphiKH9ad9TL4`: "if there's a price bump I'm good with always sticking below it, 272k is plenty for our needs anyway").
 2. **Sign-in.** Done 2026-12-14: pi's `openai` provider is signed in to the owner's ChatGPT account. This is OpenAI's documented plan-usage flow for open-source apps. The `openai-codex` sign-in is not used, and was signed out (owner 2026-12-14, `$bIgXmKfF_SL_EzSITO31UgcZ0uHjnKreJrW8F8238vs`).
 3. **Seat.** A pi seat named `jerry`, in its own tfd worktree, carrying the integrator instructions charlie works under. Those instructions are one shared text, never a copy per integrator. Where today's text names charlie as *the* integrator, it is rewritten for two.
 4. **Lane ownership.** One record says which integrator owns each lane, and an integrator claims a free lane there before dispatching to it. A dispatch to a lane the sender does not own is refused. Find where lane state lives (`rg` the seat files, `WO-idle-lanes` and chatd) and put the claim there, not in a new file.
