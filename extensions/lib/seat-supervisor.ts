@@ -55,7 +55,7 @@ export interface SupervisorIo {
 	clearWake(name: string): void;
 	window(seat: string): { pane: string; command: string; path: string } | undefined;
 	ensureWindow(seat: string, cwd: string): void;
-	sendText(seat: string, text: string): void;
+	sendText(seat: string, text: string): Promise<void>;
 	sessionReadable(session: string, sessionFile: string | undefined): string | undefined;
 	alert(text: string): Promise<void>;
 	now(): number;
@@ -90,6 +90,7 @@ function readState(file: string): PassState {
 async function notify(io: SupervisorIo, lines: string[], text: string): Promise<void> {
 	try {
 		await io.alert(text);
+		lines.push(`seat-supervisor: alerted the owner: ${text}`);
 	} catch (e) {
 		lines.push(`seat-supervisor: the owner alert failed: ${errText(e)}`);
 	}
@@ -194,13 +195,13 @@ export async function superviseOnce(io: SupervisorIo, opts: { root: string; perm
 		try {
 			io.ensureWindow(name, row.cwd);
 			error = io.sessionReadable(row.session, row.sessionFile);
-			if (error === undefined) io.sendText(name, command);
+			if (error === undefined) await io.sendText(name, command);
 		} catch (e) {
 			error = errText(e);
 		}
 		if (error !== undefined) {
-			await notify(io, lines, `${name} could not start: ${command}: ${error}`);
-			state.seats[name] = { startedAt: now, command, error, alertedAt: now };
+			const alerted = await repeat(io, lines, st, now, `${name} could not start: ${command}: ${error}`);
+			state.seats[name] = { ...alerted, startedAt: now, command, error };
 			continue;
 		}
 		state.seats[name] = { startedAt: now, command };

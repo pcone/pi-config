@@ -24,13 +24,64 @@ if (release === undefined) {
 
 try {
 	const socket = chatdSocketPath();
-	const rows = await chatdRequest(socket, { verb: "who" });
-	if (!Array.isArray(rows)) throw new Error(`who answered ${typeof rows}, not a seat list`);
+	// A chatd that refuses `who` cannot describe a seat, so nothing can be started or checked.
+	// That is the "cannot start" path, not a quiet no-op: tell the owner, then fail the pass.
+	let rows: unknown;
+	try {
+		rows = await chatdRequest(socket, { verb: "who" });
+		if (!Array.isArray(rows)) throw new Error(`who answered ${typeof rows}, not a seat list`);
+	} catch (e) {
+		const why = `seat-supervisor cannot read chatd's roster: ${e instanceof Error ? e.message : String(e)}; no seat was started or checked`;
+		try {
+			await chatdRequest(socket, { verb: "alert", text: why });
+		} catch (alertErr) {
+			console.error(`seat-supervisor: the owner alert failed too: ${alertErr instanceof Error ? alertErr.message : String(alertErr)}`);
+		}
+		throw new Error(why);
+	}
 	const seats = rows as SeatRow[];
-	const findWindow = (seat: string) => tmuxWindows(tmuxExec).find((w) => w.session === "main" && w.window === seat);
-	const sendText = (seat: string, text: string): void => {
-		tmuxExec(["send-keys", "-t", `main:${seat}`, "-l", text]);
-		tmuxExec(["send-keys", "-t", `main:${seat}`, "Enter"]);
+	// No server yet is the post-reboot state this pass exists for: there are no
+	// windows until this pass creates `main`. Any other tmux failure is an error.
+	const listWindows = () => {
+		try {
+			return tmuxWindows(tmuxExec);
+		} catch (e) {
+			const detail = e instanceof Error ? e.message : String(e);
+			if (detail.includes("error connecting to") && detail.includes("/tmux-")) return [];
+			throw e;
+		}
+	};
+	const findWindow = (seat: string) => listWindows().find((w) => w.session === "main" && w.window === seat);
+	// A shell created moments ago can swallow the keystrokes that arrive before its line editor
+	// is ready, so one Enter is spent first: it is a no-op at an idle prompt and, on a fresh
+	// shell, it is the keystroke that gets lost. The command is then confirmed off the pane and
+	// retried, and a command that never leaves the prompt is the start's error.
+	const sendText = async (seat: string, text: string): Promise<void> => {
+		const target = `main:${seat}`;
+		const paneCommand = (): string | undefined => findWindow(seat)?.command;
+		const shell = paneCommand();
+		// Once the command runs, the pane's foreground process is no longer the shell. Polling
+		// that is the only signal that works for every command: a TUI redraw and a quiet script
+		// leave the pane's text looking different in different ways.
+		const launched = async (): Promise<boolean> => {
+			for (let i = 0; i < 6; i++) {
+				if (paneCommand() !== shell) return true;
+				await Bun.sleep(100);
+			}
+			return false;
+		};
+		// Enter at an idle prompt does nothing; on a shell that has just started it is the key
+		// that gets lost before the line editor is ready.
+		tmuxExec(["send-keys", "-t", target, "Enter"]);
+		tmuxExec(["send-keys", "-t", target, "-l", text]);
+		tmuxExec(["send-keys", "-t", target, "Enter"]);
+		if (await launched()) return;
+		// Still at the prompt: the shell swallowed the text. Clear the line and type it once more.
+		tmuxExec(["send-keys", "-t", target, "C-u"]);
+		tmuxExec(["send-keys", "-t", target, "-l", text]);
+		tmuxExec(["send-keys", "-t", target, "Enter"]);
+		if (await launched()) return;
+		throw new Error(`${text} did not start in ${target}`);
 	};
 
 	const io: SupervisorIo = {
@@ -51,8 +102,11 @@ try {
 			return w === undefined ? undefined : { pane: w.pane, command: w.command, path: w.path };
 		},
 		ensureWindow: (seat, cwd) => {
-			if (!tmuxWindows(tmuxExec).some((w) => w.session === "main")) tmuxExec(["new-session", "-d", "-s", "main"]);
-			tmuxExec(["new-window", "-d", "-t", "main:", "-n", seat, "-c", cwd]);
+			const windows = listWindows();
+			if (!windows.some((w) => w.session === "main")) tmuxExec(["new-session", "-d", "-s", "main"]);
+			if (!windows.some((w) => w.session === "main" && w.window === seat)) {
+				tmuxExec(["new-window", "-d", "-t", "main:", "-n", seat, "-c", cwd]);
+			}
 		},
 		sendText,
 		sessionReadable: (session, sessionFile) => {

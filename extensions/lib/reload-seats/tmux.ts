@@ -15,9 +15,13 @@ export interface Window {
 	path: string;
 }
 
-/** tmux with the arguments it was given, and its stdout. */
+/**
+ * tmux with the arguments it was given, and its stdout. stderr is captured, not inherited: a
+ * failed call's text belongs in the error, and a caller that tolerates "no server yet" must not
+ * print the client's complaint into the journal of a pass that carried on.
+ */
 export function tmuxExec(args: string[]): string {
-	return execFileSync("tmux", args, { encoding: "utf8" });
+	return execFileSync("tmux", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 }
 
 /** Every pane, unfiltered. The one `list-panes` call in the repo. */
