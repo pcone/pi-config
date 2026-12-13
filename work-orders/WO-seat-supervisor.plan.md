@@ -9,10 +9,13 @@ chunk is. Remove it in the landing that completes the order.
 
 | # | Repo | What | State |
 |---|------|------|-------|
-| A | agent-chat | chatd writes the wake file on a `direct` push to a down or finished pi seat | not started |
-| B | pi-config | one supervisor pass, its permanent table, its timer, its tests | not started |
+| A | agent-chat | chatd writes the wake file on a `direct` push to a down or finished pi seat; attach-only `who` and `alert` | landed `f4373a7` |
+| B | pi-config | one supervisor pass, its permanent table, its timer, its tests | in flight (`pi-subagent-c7f2fd074bfa`) |
 
-A lands first: B's pass reads the file A writes.
+A lands first: B's pass reads the file A writes. Landed: agent-chat `f4373a7`,
+full suite 1701 pass / 0 fail at that tip, re-run by the integrator. The two
+attach-only verbs (`who`, `alert`) ride in it because the pass has no chat
+session; its surface note is with vps-setup.
 
 ## Resolved policy
 
