@@ -17,3 +17,4 @@ date: 2026-07-15
 | 008 | When the remote moves during a pre-push run, re-check only what the new commits can affect (owner 2026-11-23) | done |
 | 009 | The full suite runs only before a push to the remote mainline; other test runs are targeted and optional (owner 2026-11-29) | done |
 | 011 | Disk guard: session-independent alarm, sccache cap, cargo-target sweep, Fable sweep deletes its checkouts | accepted |
+| 013 | The suite's row timeout is set by the shared bun test preload, with a fail-hard env lever | accepted |
