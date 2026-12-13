@@ -4,10 +4,11 @@
  * against a fixture chatd, a fixture tmux server and a `pi` shim on PATH.
  */
 
-import { afterAll, describe, expect, it } from "bun:test";
+import { afterAll, describe, expect, it, setDefaultTimeout } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { childEnv } from "./helpers/subagent-env.ts";
 import { chatdEnv, startFakeChatd, type FakeChatd, type FakeSeat } from "./helpers/fake-chatd.ts";
 import { writeSeatStub } from "./helpers/seat-stub.ts";
 import {
@@ -22,6 +23,9 @@ import {
 } from "../extensions/lib/seat-supervisor.ts";
 import { lockLine } from "../extensions/lib/run-lock.ts";
 import { LANES, PERMANENT_EXTRA, PERMANENT_SEATS, TRIAGE_SEATS, permanentSeats } from "../extensions/lib/triage-seats.ts";
+
+// A start waits for a tmux server, a shell and a stub under a suite that runs many files at once.
+setDefaultTimeout(20_000);
 
 const REPO = join(import.meta.dir, "..");
 const roots: string[] = [];
@@ -400,7 +404,7 @@ async function seatFixture(opts: {
 	const stubEnv = writeSeatStub({ binDir, socket: chatd.socket, sessions: opts.sessions, startLog, hello: opts.hello });
 	if (opts.seed !== undefined) writeFileSync(statePath(cache), `${JSON.stringify({ seats: opts.seed }, null, 2)}\n`);
 	teardown.push(() => {
-		Bun.spawnSync(["tmux", "-f", "/dev/null", "kill-server"], { env, stdout: "ignore", stderr: "ignore" });
+		Bun.spawnSync(["tmux", "-f", "/dev/null", "kill-server"], { stdout: "ignore", stderr: "ignore", env: chatdEnv(chatd, { ...stubEnv, TMUX_TMPDIR: tmuxDir, TMUX: undefined }) });
 	});
 	const env: NodeJS.ProcessEnv = chatdEnv(chatd, {
 		...stubEnv,
@@ -562,7 +566,7 @@ describe("bin/supervise-seats — acceptance", () => {
 			wake: ["alpha"],
 		});
 		mkdirSync(fx.cache, { recursive: true });
-		const held = Bun.spawn(["sleep", "20"], { stdout: "ignore", stderr: "ignore" });
+		const held = Bun.spawn(["sleep", "20"], { stdout: "ignore", stderr: "ignore", env: childEnv() });
 		try {
 			writeFileSync(join(fx.cache, "pass.lock"), lockLine(held.pid));
 			const pass = await fx.pass();
