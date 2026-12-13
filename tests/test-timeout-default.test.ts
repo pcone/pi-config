@@ -64,8 +64,8 @@ function runChild(file: string, timeoutMs: string | undefined, args: string[] = 
 }
 
 /** The lever is unset in the parent, so a child deadline can only come from bin/test's argv. */
-function runBinTest(file: string, timeoutArgs: string[]) {
-	return spawnSync(BIN_TEST, [...timeoutArgs, file], {
+function runBinTest(file: string, timeoutArgs: string[], postFileArgs: string[] = []) {
+	return spawnSync(BIN_TEST, [...timeoutArgs, file, ...postFileArgs], {
 		cwd: REPO,
 		encoding: "utf8",
 		timeout: BIN_TEST_SPAWN_TIMEOUT_MS,
@@ -165,9 +165,9 @@ describe("suite-wide test default", () => {
 		});
 	});
 
-	it("bin/test's `--timeout N` sets a nested run's deadline", { timeout: BIN_TEST_SPAWN_TIMEOUT_MS + 15_000 }, () => {
+	it("bin/test's `--timeout N` sets a nested run's deadline, wherever the flag sits", { timeout: BIN_TEST_SPAWN_TIMEOUT_MS + 15_000 }, () => {
 		withChildFile(childSource(childRow(CASE, ROW_SLEEP_MS)), (file) => {
-			const r = runBinTest(file, ["--timeout", String(CHILD_DEFAULT_MS)]);
+			const r = runBinTest(file, [], ["--timeout", String(CHILD_DEFAULT_MS)]);
 			const out = `${r.stdout ?? ""}${r.stderr ?? ""}`;
 			expect(r.error).toBeUndefined();
 			expect(r.signal).toBeNull();
