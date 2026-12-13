@@ -65,8 +65,8 @@ export function triageRoomFor(repo: string): TriageTarget {
  */
 export const INTEGRATORS: Readonly<Record<string, string>> = {
 	tfd: "charlie",
-	"agent-chat": "vps-setup",
-	"pi-config": "vps-setup",
+	"agent-chat": "rokusho",
+	"pi-config": "rokusho",
 };
 
 /**

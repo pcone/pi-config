@@ -144,10 +144,10 @@ describe("TRIAGE_SEATS", () => {
 });
 
 describe("integratorOf", () => {
-	it("names each repo's integrator: charlie for tfd, vps-setup for agent-chat and pi-config", () => {
+	it("names each repo's integrator: charlie for tfd, rokusho for agent-chat and pi-config", () => {
 		expect(integratorOf("tfd")).toBe("charlie");
-		expect(integratorOf("agent-chat")).toBe("vps-setup");
-		expect(integratorOf("pi-config")).toBe("vps-setup");
+		expect(integratorOf("agent-chat")).toBe("rokusho");
+		expect(integratorOf("pi-config")).toBe("rokusho");
 	});
 
 	it("throws naming a repo it lacks", () => {
