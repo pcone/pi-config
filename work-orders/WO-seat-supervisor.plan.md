@@ -86,3 +86,8 @@ socket, with `CHATD_SOCKET=/nonexistent/x.sock`. Nothing reads or drives the liv
   the footer; its preparatory refactor replaces the literal `opencode-go` checks
   with a plan table. No hold on `openai` requests, and no calls to
   chatgpt.com/backend-api. Report the sha to vps-setup.
+- pi-config `work-orders/WO-pi-background-jobs.md` (owner-approved 2026-12-14;
+  ahead of `WO-owner-tag-split` and `WO-jerry-spend`): a jobs extension with
+  `bash_background` and `job_output`, plus a completion wake, so seats stop
+  blocking on suites. Read the order on main before dispatch; it is not written
+  yet here.
