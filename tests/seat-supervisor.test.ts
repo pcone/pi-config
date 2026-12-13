@@ -360,14 +360,16 @@ describe("superviseOnce — seat and alert rules", () => {
 		}
 	});
 
-	it("S19 — a startable seat clears the once-only flag", async () => {
+	it("S19 — a seat that is inside its grace clears the once-only flag without a start", async () => {
 		const fx = decisionFixture({
 			rows: [piSeat("alpha", "s1")],
 			permanent: ["alpha"],
-			seed: { alpha: { noSessionAlerted: true } },
+			window: (seat) => ({ pane: `%${seat}`, command: "pi", path: "/work/alpha" }),
+			seed: { alpha: { noSessionAlerted: true, startedAt: 1_000, command: "pi --session s1" } },
+			now: 1_500,
 		});
 		await fx.pass();
-		expect(fx.calls.sent).toEqual([["alpha", "pi --session s1"]]);
+		expect(fx.calls.sent).toEqual([]);
 		expect(fx.state().alpha.noSessionAlerted).toBeUndefined();
 	});
 
@@ -423,6 +425,9 @@ async function seatFixture(opts: {
 	const binDir = join(home, "bin");
 	mkdirSync(work, { recursive: true });
 	mkdirSync(binDir, { recursive: true });
+	// A bare shell with no rc runs zsh's new-user menu, which is a prompt no line editor reads keys
+	// for: the seat windows of a real box have a configured shell, and the fixture's must too.
+	writeFileSync(join(home, ".zshrc"), "# the fixture shell runs a plain prompt\n");
 	const startLog = join(root, "starts.log");
 	writeFileSync(startLog, "");
 	const sessionFile = join(root, "session.log");
@@ -599,7 +604,20 @@ describe("bin/supervise-seats — acceptance", () => {
 		expect(fx.tmux(["list-panes", "-a", "-F", "#{window_name}\t#{pane_current_command}"]).out).toContain("alpha\tpi");
 	});
 
-	it("A10 — an unreadable session file alerts with the read error and starts nothing", async () => {
+	it("A10 — a who row that names no session file is no check: the seat starts", async () => {
+		const fx = await seatFixture({
+			seats: [{ name: "alpha", kind: "pi", online: false, session: "s-alpha", cwd: "/work" }],
+			sessions: { "s-alpha": "alpha" },
+			wake: ["alpha"],
+		});
+		const pass = await fx.pass();
+		expect(pass.code).toBe(0);
+		expect(pass.err).toBe("");
+		expect(await fx.waitStarts(1)).toEqual(["s-alpha"]);
+		expect(fx.chatd.alerts.some((text) => text.includes("could not start"))).toBe(false);
+	});
+
+	it("A13 — an unreadable session file alerts with the read error and starts nothing", async () => {
 		const fx = await seatFixture({
 			seats: [{ name: "alpha", kind: "pi", online: false, session: "s-alpha", cwd: "/work", sessionFile: "/work/log" }],
 			sessions: { "s-alpha": "alpha" },

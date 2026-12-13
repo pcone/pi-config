@@ -77,10 +77,15 @@ throw is the start's error like any other.
 online or startable. A chatd rejection of `alert` is logged as
 `seat-supervisor: the owner alert failed: <error>` and never thrown out of the pass.
 
-A `who` failure is the "cannot start" path with no state gate: the pass cannot see any seat, so it
-alerts once per pass (`seat-supervisor cannot read chatd's roster: <error>; no seat was started or
-checked`) and exits 1. Every 2 minutes is the intended cadence for a daemon this pass cannot read:
-the condition is loud and self-clearing when chatd answers again.
+**Normative.** A `who` failure is the "cannot start" path with no state gate: the pass alerts once
+per pass (`seat-supervisor cannot read chatd's roster: <error>; no seat was started or checked`)
+and exits 1, every 2 minutes until chatd answers again.
+
+The reason: `ALERT_REPEAT_MS` paces a seat that is being retried, and the pass knows its state. A
+chatd that refuses `who` is not a seat retrying — the pass cannot see a single seat, cannot write
+state it could trust, and has nothing to pace against. Waiting 30 minutes would leave the box
+unsupervised for 15 passes, so the alarm repeats at the timer's own cadence and clears itself the
+first time `who` answers.
 
 ## What the pass never does
 
