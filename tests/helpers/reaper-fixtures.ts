@@ -13,10 +13,15 @@ import { join } from "node:path";
 import { IDLE_DAYS } from "../../extensions/lib/checkout-reaper.ts";
 import { childEnv } from "./subagent-env.ts";
 
-/** Synchronous git, so a fixture builds in one line. The env is scrubbed: an
- *  inherited `PI_SUBAGENT_*` set would make the fixture's own git refuse. */
+/** Synchronous git, so a fixture builds in one line. Git reads none of the
+ *  subagent gate vars, so a caller may skip `scrubSubagentEnv`; `childEnv()`
+ *  drops NODE_ENV. `maintenance.auto=false` stops the post-commit
+ *  `maintenance run --auto` re-exec even when a repo turns auto maintenance
+ *  on; that re-exec writes
+ *  under `.git/objects` while `backdate` walks the tree. `gc.auto=0` closes
+ *  the older `git gc --auto` route, which is not the commit-side spawn. */
 export function git(cwd: string, args: string[]): { code: number; out: string; err: string } {
-	const p = Bun.spawnSync(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe", env: childEnv() });
+	const p = Bun.spawnSync(["git", "-c", "maintenance.auto=false", "-c", "gc.auto=0", ...args], { cwd, stdout: "pipe", stderr: "pipe", env: childEnv() });
 	return { code: p.exitCode, out: p.stdout.toString(), err: p.stderr.toString() };
 }
 
@@ -33,6 +38,10 @@ export function makeRepo(home: string, name = "myrepo"): { repo: string; origin:
 	const repo = join(home, "repos", name);
 	mkdirSync(join(home, "repos"), { recursive: true });
 	mustGit(home, ["init", "-q", "--bare", origin]);
+	// A push re-execs `git-receive-pack` here, where the client's `-c` flags do not
+	// reach (git unsets GIT_CONFIG_PARAMETERS for that child).
+	mustGit(origin, ["config", "maintenance.auto", "false"]);
+	mustGit(origin, ["config", "gc.auto", "0"]);
 	mustGit(home, ["clone", "-q", origin, repo]);
 	mustGit(repo, ["config", "user.email", "test@example.com"]);
 	mustGit(repo, ["config", "user.name", "Test"]);
