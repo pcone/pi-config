@@ -408,6 +408,15 @@ Set `re_review_required` based on fix complexity, not severity:
   localized to one spot, or the kind of change that's obviously
   correct once described
 
+**When every remaining fix is mechanical, approve on conditions.** The verdict is
+APPROVED_WITH_NOTES, not REJECT_AND_REWORK with no re-review. List each item under
+`### Conditions` with the exact check that shows it holds: the text a line must state, the output
+that must match. Text, renames and matching output qualify; a logic change does not. A reject
+needing no re-review leaves the record ending on a reject, which no landing can seal.
+
+The merging seat appends a `note` quoting each condition with its evidence (the line, the diff,
+the output) and merges only when every condition holds.
+
 ## Behavior rules
 
 1. Read code, not reports. Verify implementer claims.
