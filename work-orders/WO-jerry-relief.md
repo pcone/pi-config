@@ -24,7 +24,7 @@ Depends on WO-jerry-spend's plan table and on the two lane tables in `docs/integ
 
 ## Acceptance
 
-- A cap for Jerry moves his tfd lanes in tfd's table; a cap for Mira moves Mira's tooling lanes in pi-config's table; a shared cap moves both sets to the one relief seat. A row covers each switch, with no model call from a capped seat.
+- A cap for Jerry moves his tfd lanes in tfd's table and starts the single seat `jerry-relief`; a cap for Mira moves Mira's tooling lanes in pi-config's table and starts that same seat; a shared cap moves both sets to that one seat and starts it. A row covers each switch, with no model call from a capped seat.
 - The reset moves each lane back to its original owner in the table it came from, and the relief seat stops.
 - Lane mail during a cap reaches the relief seat for the moved lanes only.
 
