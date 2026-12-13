@@ -852,6 +852,27 @@ describe("rule (B): a work-orders id no live ref holds", () => {
 		expect(r).toMatchObject({ code: 0, stderr: "" });
 	});
 
+	it("refuses an id whose only add is a rival merge resolution (pi-config#54)", () => {
+		// The held table's `git log` without `-c` prints no diff for a merge, so the id a rival
+		// reserves in its resolution is invisible there. The add side already reads combined diffs.
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "wo980side", base);
+		fs.writeFileSync(path.join(repo, "wo980.txt"), "s\n");
+		git("add", "-A");
+		git("commit", "-q", "-m", "side work");
+		git("checkout", "-q", "-b", "wo980rival", base);
+		git("merge", "-q", "--no-ff", "--no-commit", "wo980side");
+		fs.mkdirSync(path.join(repo, "work-orders"), { recursive: true });
+		fs.writeFileSync(path.join(repo, "work-orders", "WO-2026-980-demo.md"), "# resolution\n");
+		git("add", "-A");
+		git("commit", "-q", "-m", "rival resolves the merge by adding an order");
+		git("checkout", "-q", "main");
+		const head = commitPath("work-orders/WO-2026-980-x.md", "the push's own order");
+		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
+		expect(r.code).toBe(1);
+		expect(r.stderr).toContain("WO-2026-980 is already held by wo980rival");
+	});
+
 	it("refuses an order file a merge commit's own tree introduces", () => {
 		// `git log` prints no diff for a merge without `-m`, so a walk of commits cannot see an add
 		// the merge's resolution makes; the landed tip's tree can.
