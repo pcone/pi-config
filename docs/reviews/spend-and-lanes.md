@@ -21,7 +21,7 @@ Owner questions from `work-orders/WO-spend-why.md`, `work-orders/WO-idle-lanes.m
 | SL11 | — | When the Claude rate-limits file exists but does not parse, should the lean and the sweep line show the error, or read it as no reading? (recommended: show the error) | answered | not-started | 2026-12-11 | — | vps-setup | — |
 | SL12 | — | When a held class is held again within 15 s of its "no longer held" line, should it post a new start and end line, or stay silent inside the same episode? (recommended: a new pair per held run) | answered | not-started | 2026-12-11 | — | vps-setup | — |
 | SL13 | — | After a lane seat switches session, should chatd also count the subagents the seat's own process owns, so one started before the switch is not missed? (recommended: match the seat, adopting by its pid) | answered | not-started | 2026-12-10 | — | vps-setup | — |
-| SL14 | — | When Jerry's ChatGPT Plus allowance runs out, what should Jerry run on until the reset: DeepSeek V4.1 Flash, nothing (pause), or GPT-6 Luna? (recommended: DeepSeek V4.1 Flash) (ruled: stop at the cap; an OpenRouter fallback may be considered) | answered | not-started | 2026-12-14 | — | — | — |
+| SL14 | — | When Jerry's ChatGPT Plus allowance runs out, what should Jerry run on until the reset: DeepSeek V4.1 Flash, nothing (pause), or GPT-6 Luna? (recommended: DeepSeek V4.1 Flash) (ruled: stop at the cap; later, a separate relief seat on GPT-6.2 Sol via OpenRouter) | answered | not-started | 2026-12-14 | — | — | — |
 | sweep-floor-review | later | After the first Fable sweep, should the 30% quota-left floor for starting it (SL7, `settings/012`) stay, move or go? | deferred | not-started | — | The first sweep has logged its start and end 7-day use (tfd `docs/fable-sweeps.md`, stage 0 of `agent-chat:work-orders/WO-sweep-due.md`) | vps-setup | — |
 
 ## SL1
@@ -477,4 +477,6 @@ Not asking: how the cap is measured (WO-jerry-spend, ruled), or whether Jerry ex
 **Confidence** medium; the cap's size is unpublished, so how often it bites is unknown until WO-jerry-spend's footer has data.
 
 **Ruled 2026-12-14 (owner):** "yeah I think we probably just stop jerry at the cap for now - deepseek flash would be too much of a downgrade, but we could consider something good but cost effective through openrouter?" (DM to vps-setup, `$joQUXhSh89VeXktE5_yp5PMpghAkol5oFIyTSTXS6-o`). Jerry pauses at the cap. A cost-effective OpenRouter fallback is an open idea, not a ruling. vps-setup offered a comparison of candidates.
+
+**Ruled 2026-12-14 (owner), follow-on:** "also consider: a *separate* fallback agent that steps in, rather than literally taking over the same session?" (`$VqJB-Mr9n6KFKSedFi7dLz-0XCjFlKX1D5pH94tbGuA`), then "yeah lets go with Sol" (`$HS3tzN8Ry8Ekzv8keUh6mWPXH9Ug33HITXCER_arRok`). A relief seat on GPT-6.2 Sol through OpenRouter covers Jerry's lanes during a cap: `work-orders/WO-jerry-relief.md`. Until it lands, Jerry stops at the cap.
 
