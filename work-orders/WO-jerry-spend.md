@@ -1,6 +1,8 @@
 # WO-jerry-spend: monitor the ChatGPT plan Jerry runs on
 
-Status: **ready**, 2026-12-14. Integrator: vps-setup.
+Status: **blocked**, 2026-12-14. Integrator: vps-setup. Do not build the Mechanism below.
+
+The owner rejected the list-price estimate (2026-12-14, `$0ZgITh8tP-tzUL3ZvecM0-F-HWlCM5vYfAVbUgyV_7o`): "I would rather not follow your idea unless it's totally accurate". The replacement reads the server's own figures. Those come from `chatgpt.com/backend-api/wham/usage` and the `x-codex-primary-*`/`x-codex-secondary-*` response headers, both under pi's `openai-codex` sign-in. lhl/pi-codex-status does this. This order is rewritten once the owner signs in that way and one reading matches chatgpt.com/codex/settings/usage.
 
 ## Ruling
 
