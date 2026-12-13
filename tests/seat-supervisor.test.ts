@@ -20,11 +20,15 @@ import {
 	type SeatState,
 	type SupervisorIo,
 } from "../extensions/lib/seat-supervisor.ts";
+import { lockLine } from "../extensions/lib/run-lock.ts";
 import { LANES, PERMANENT_EXTRA, PERMANENT_SEATS, TRIAGE_SEATS, permanentSeats } from "../extensions/lib/triage-seats.ts";
 
 const REPO = join(import.meta.dir, "..");
 const roots: string[] = [];
+/** What a fixture started that outlives its row: the tmux servers and every stub process. */
+const teardown: Array<() => void> = [];
 afterAll(() => {
+	for (const stop of teardown) stop();
 	for (const root of roots) {
 		try {
 			rmSync(root, { recursive: true, force: true });
@@ -285,6 +289,46 @@ describe("superviseOnce — seat and alert rules", () => {
 		expect(fx.calls.alerts).toHaveLength(2);
 	});
 
+	it("S15 — a pi row with no cwd alerts and starts nothing", async () => {
+		const fx = decisionFixture({ rows: [piSeat("alpha", "s1", { cwd: "" })], permanent: ["alpha"] });
+		await fx.pass();
+		expect(fx.calls.alerts).toHaveLength(1);
+		expect(fx.calls.alerts[0]).toContain("no cwd");
+		expect(fx.calls.ensured).toEqual([]);
+		expect(fx.calls.sent).toEqual([]);
+	});
+
+	it("S16 — a sendText that throws is the start's error, alerted with its text", async () => {
+		const root = mkdtempSync(join(tmpdir(), "seat-sup-send-"));
+		roots.push(root);
+		const alerts: string[] = [];
+		const io: SupervisorIo = {
+			seats: async () => [piSeat("alpha", "s1")],
+			wakeFiles: () => [],
+			clearWake: () => {},
+			window: () => undefined,
+			ensureWindow: () => {},
+			sendText: async () => {
+				throw new Error("pi did not start in main:alpha");
+			},
+			sessionReadable: () => undefined,
+			alert: async (text) => void alerts.push(text),
+			now: () => 1_000,
+		};
+		await superviseOnce(io, { root, permanent: ["alpha"] });
+		expect(alerts).toHaveLength(1);
+		expect(alerts[0]).toContain("alpha could not start: pi --session s1");
+		expect(alerts[0]).toContain("did not start in main:alpha");
+	});
+
+	it("S17 — a woken non-pi seat alerts and starts nothing", async () => {
+		const fx = decisionFixture({ rows: [piSeat("other-claude", "s-c", { kind: "claude" })], wakes: ["other-claude"] });
+		await fx.pass();
+		expect(fx.calls.alerts).toHaveLength(1);
+		expect(fx.calls.alerts[0]).toContain("it is a claude seat");
+		expect(fx.calls.sent).toEqual([]);
+	});
+
 	it("S13 — a rejected alert is a journal line; the pass writes state and exits 0", async () => {
 		const fx = decisionFixture({ permanent: ["missing"], rejectAlerts: true });
 		const lines = await fx.pass();
@@ -355,6 +399,9 @@ async function seatFixture(opts: {
 	const chatd = await startFakeChatd(join(root, "chatd"), seats, { refuseWho: opts.refuseWho });
 	const stubEnv = writeSeatStub({ binDir, socket: chatd.socket, sessions: opts.sessions, startLog, hello: opts.hello });
 	if (opts.seed !== undefined) writeFileSync(statePath(cache), `${JSON.stringify({ seats: opts.seed }, null, 2)}\n`);
+	teardown.push(() => {
+		Bun.spawnSync(["tmux", "-f", "/dev/null", "kill-server"], { env, stdout: "ignore", stderr: "ignore" });
+	});
 	const env: NodeJS.ProcessEnv = chatdEnv(chatd, {
 		...stubEnv,
 		HOME: home,
@@ -405,6 +452,7 @@ async function seatFixture(opts: {
 		stub: (session) => {
 			const child = Bun.spawn([join(binDir, "pi"), "--session", session], { env, stdout: "pipe", stderr: "pipe" });
 			children.push(child);
+			teardown.push(() => void child.kill("SIGTERM"));
 			void new Response(child.stderr).text().then((text) => errors.push(text));
 			return child;
 		},
@@ -505,6 +553,27 @@ describe("bin/supervise-seats — acceptance", () => {
 		expect(fx.starts()).toEqual(["s-alpha"]);
 		expect(fx.state().alpha.startedAt).toBe(startedAt);
 		expect(fx.tmux(["list-panes", "-a", "-F", "#{window_name}\t#{pane_current_command}"]).out).toContain("alpha\tpi");
+	});
+
+	it("A9 — a held pass lock prints one line and exits 0", async () => {
+		const fx = await seatFixture({
+			seats: [{ name: "alpha", kind: "pi", online: false, session: "s-alpha", cwd: "/work", sessionFile: "/work/log" }],
+			sessions: { "s-alpha": "alpha" },
+			wake: ["alpha"],
+		});
+		mkdirSync(fx.cache, { recursive: true });
+		const held = Bun.spawn(["sleep", "20"], { stdout: "ignore", stderr: "ignore" });
+		try {
+			writeFileSync(join(fx.cache, "pass.lock"), lockLine(held.pid));
+			const pass = await fx.pass();
+			expect(pass.code).toBe(0);
+			expect(pass.out.trim()).toBe("seat-supervisor: another pass is running");
+			expect(fx.starts()).toEqual([]);
+			expect(fx.chatd.requests).toEqual([]);
+		} finally {
+			held.kill("SIGTERM");
+			await held.exited;
+		}
 	});
 
 	it("A8 — a pi pane whose grace has expired gets no second start", async () => {

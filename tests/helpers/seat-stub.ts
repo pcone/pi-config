@@ -9,6 +9,7 @@
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { childEnv } from "./subagent-env.ts";
 
 /** The fixture chatd names this verb; the literal lives here, not in the fake chatd. */
 export const STUB_HELLO_VERB = "hello";
@@ -52,7 +53,11 @@ process.on("SIGTERM", () => process.exit(0));
 setInterval(() => {}, 60_000);
 `,
 	);
-	const build = Bun.spawnSync(["bun", "build", "--compile", source, "--outfile", out], { stdout: "pipe", stderr: "pipe" });
+	const build = Bun.spawnSync(["bun", "build", "--compile", source, "--outfile", out], {
+		stdout: "pipe",
+		stderr: "pipe",
+		env: childEnv(),
+	});
 	if (build.exitCode !== 0) throw new Error(`seat-stub: bun build --compile failed: ${build.stderr.toString()}`);
 	compiled = out;
 	return out;

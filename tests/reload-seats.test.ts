@@ -53,7 +53,7 @@ describe("tmuxIo", () => {
 	it("lists exactly the pi panes, labelled from the footer else the pane id", () => {
 		const exec = (args: string[]): string => {
 			if (args[0] === "list-panes") {
-				return "main	delta	%1	pi	/delta\nmain	shell	%2	sh	/home\nmain	anon	%3	pi	/tmp\n";
+				return "main	delta	%1	pi	/delta\nmain	shell	%2	sh	/home\nmain	anon	%3	pi	/tmp\nmain	edit	%4	vim	/tmp\n";
 			}
 			if (args[0] === "capture-pane") return args[3] === "%1" ? `x\n• delta\n` : "no footer\n";
 			return "";

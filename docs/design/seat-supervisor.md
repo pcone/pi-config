@@ -1,0 +1,105 @@
+# The seat supervisor
+
+A oneshot pass that keeps the permanent seats up, starts a named `pi` seat when chatd holds mail
+for it, and DMs the owner when a seat cannot start. Ruling:
+`decisions/sessions/008-seats-are-supervised.md`. Order: `work-orders/WO-seat-supervisor-pass.md`.
+
+## Entry points
+
+| Entry | Who runs it | What it does |
+|---|---|---|
+| `systemd/seat-supervisor.timer` | the user's systemd | `OnCalendar=*:0/2`, `Persistent=true`: one pass at every even minute |
+| `systemd/seat-supervisor.service` | the timer | `Type=oneshot`, `ExecStart=<repo>/bin/supervise-seats` |
+| `bin/supervise-seats` | the service, or an operator | takes the pass lock, builds the pass's ports, prints one line per action |
+| `extensions/lib/seat-supervisor.ts` | `bin/supervise-seats` only | `superviseOnce`: the decision table below |
+
+The pass has no chat session and sends nothing to a seat or a room. Its only outbound calls are
+chatd's `who` and `alert`, both attach-only (no `hello`), over the socket `chatdSocketPath()`
+resolves.
+
+## Files it owns
+
+One cache root, `~/.cache/seat-supervisor` (override `SEAT_SUPERVISOR_DIR`), resolved by
+`seatSupervisorDir()`:
+
+| Path | Holds |
+|---|---|
+| `wake/<seat>` | an empty file chatd writes for a seat with undelivered mail; `<seat>` is a roster name |
+| `state.json` | `startedAt`, `alertedAt`, `command`, `error`, `noSessionAlerted` per seat |
+| `pass.lock` | the pass lock (`extensions/lib/run-lock.ts`), so two passes never overlap |
+
+State is an optimization, not a source of truth: everything but the alert and start times is
+recomputed each pass, and losing it costs a repeated alert at worst.
+
+### The wake file
+
+chatd writes `wake/<name>` when its `classify` decides a `direct` push for a registered `pi` seat
+with no live registration. The pass starts a seat that has one and removes the file on the pass
+that finds the seat online: a seat started but still coming up keeps its file, so a failed start is
+retried with its mail still marked.
+
+## Seat rules
+
+Per seat in `[...permanent, ...wakeNames]`, deduped, in that order:
+
+| Condition | Action |
+|---|---|
+| a `who` row says `online` | clear its state entry and, when it has a wake file, the file. A line only when there was something to clear: `seat-supervisor: <seat> is online` |
+| no `who` row (permanent or woken) | one alert, `noSessionAlerted` set, never start: a seat with no session id cannot be started |
+| `kind !== "pi"` | never start. A permanent or woken one alerts `<seat> is down; it is a <kind> seat, so start it yourself` |
+| `session === ""` | one alert, `noSessionAlerted` set, never start |
+| `cwd === ""` | alert naming the missing cwd, repeat rule, never start |
+| down, not permanent, no wake file | nothing at all |
+| down, startable | start it (below) |
+
+A start, in order:
+
+1. `main:<seat>` exists and its pane runs `pi` → the seat is up or coming up: no start.
+2. `startedAt` inside `GRACE_MS` (3 minutes) with no `error` recorded → no second start.
+3. Otherwise `ensureWindow` creates `main` when absent and `main:<seat>` with a shell in the
+   seat's `cwd` (`new-window -d`, never `select-window`), the session file is checked readable,
+   and `pi --session <id>` is typed into the pane.
+4. A start failure — the check, or the typing — records `{startedAt, command, error}` and alerts
+   at once. A success records `{startedAt, command}` and, when the seat had a wake file, alerts
+   that it is starting.
+
+`sendText` confirms the typed command left the shell prompt before it returns, and types it once
+more when it did not: a shell created moments earlier can swallow the first keystrokes, which left
+a started seat down with no error. A command that still has not left the prompt throws, and the
+throw is the start's error like any other.
+
+## Alerts
+
+`alert(text)` over chatd's socket. Every alert names the seat; a start failure also names
+`pi --session <id>` and the error. The repeat rule is `alertedAt`: alert when unset or
+`now - alertedAt >= ALERT_REPEAT_MS` (30 minutes), then set it. The once-only alerts
+(`noSessionAlerted`) never repeat while the flag is set, and the flag clears when the seat is
+online or startable. A chatd rejection of `alert` is logged as
+`seat-supervisor: the owner alert failed: <error>` and never thrown out of the pass.
+
+A `who` failure is the "cannot start" path with no state gate: the pass cannot see any seat, so it
+alerts once per pass (`seat-supervisor cannot read chatd's roster: <error>; no seat was started or
+checked`) and exits 1. Every 2 minutes is the intended cadence for a daemon this pass cannot read:
+the condition is loud and self-clearing when chatd answers again.
+
+## What the pass never does
+
+- Start, script or type into a `claude` process. A down Claude seat alerts and is left alone.
+- Kill, restart or type into a seat that is online.
+- Touch a tmux window other than `main:<seat>`, or change the client's current window.
+- Write outside its cache root, or reach the live chatd from a test.
+
+## Tests
+
+`tests/seat-supervisor.test.ts` drives `superviseOnce` with a fixture `SupervisorIo` for the seat
+and alert rules, and `bin/supervise-seats` as a subprocess against `tests/helpers/fake-chatd.ts`
+and a tmux server under a fixture `TMUX_TMPDIR`, with the compiled `pi` stub
+(`tests/helpers/seat-stub.ts`) on the fixture `$HOME/bin`. No row reaches a real `pi`, the live
+chatd, the `main` session, or a systemd unit.
+
+## Cost
+
+One pass with two seats and no tmux server yet: ~0.2-0.5 s wall (rows A2 and A4 of
+`tests/seat-supervisor.test.ts`), one `who`, at most one `alert`, and one `list-panes` per window
+decision. With a server and both seats online the pass makes one `who` and one `list-panes` and
+writes nothing else.
