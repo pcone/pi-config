@@ -254,19 +254,30 @@ case "$added_ids" in
     *) exit 0 ;;
 esac
 
+# One matcher for both sides: a full id is a claim only with `-` or `.` after it
+# (rules/work-order-numbering.md:35-37). A bare `work-orders/WO-2026-103` and a longer digit group
+# such as `WO-2026-1030` carry no id. Explicit digit classes let `grep`'s BRE and awk's ERE read
+# the same text, including under `awk -W traditional`; no `-P`.
+id_re='WO-[0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][-.]'
+
 # The id list reads two filters too, checked the same way. `grep` 1 is "these paths hold no full
 # id", which is an answer; 2 is a failure.
-id_hits=$(printf '%s\n' "$added_ids" | grep -o 'WO-[0-9]\{4\}-[0-9]\{3\}')
+id_hits=$(printf '%s\n' "$added_ids" | grep -o "$id_re")
 case $? in
     0) ;;
     1) exit 0 ;;
     *) die "cannot read the work-order ids from the paths this push adds." ;;
 esac
-ids=$(printf '%s\n' "$id_hits" | sort -u) || die "cannot sort the work-order ids this push adds."
+# Each hit carries the separator the matcher needs; drop it before comparing claims.
+ids=
+while read -r hit; do
+    ids="$ids${ids:+$'\n'}${hit%?}"
+done <<< "$id_hits"
+ids=$(printf '%s\n' "$ids" | sort -u) || die "cannot sort the work-order ids this push adds."
 
-# Every enforced-set path a live ref ever added, with the commit and the ref that added it, in
-# one process. This replaces a per-ref `ls-tree` walk that cost 42 s in a 607-ref repo (tfd) and
-# 12 s even after deduping by tree — a gate nobody can afford to leave on.
+# Every full id a live ref's enforced-set path carries, with the commit and ref that added the
+# path, in one process. This replaces a per-ref `ls-tree` walk that cost 42 s in a 607-ref repo
+# (tfd) and 12 s even after deduping by tree — a gate nobody can afford to leave on.
 # `--branches --remotes --tags`, not `--all`: `--all` includes `refs/worktrees/*`, the pseudo-refs
 # a tooling worktree leaves behind (tfd's validator materialises one per push), and a scratch
 # checkout is not a line anyone claims an id on.
@@ -284,7 +295,7 @@ held_adds=$(git log -c --branches --remotes --tags --no-renames --diff-filter=A 
 # `%S` is never empty for --branches --remotes --tags: every listed commit has a ref. If it ever
 # is, the guard below refuses instead of dropping the pair.
 # `printf` sends one blank line for an empty table, so the END guard counts records with fields.
-held_pairs=$(printf '%s\n' "$held_adds" | awk '
+held_pairs=$(printf '%s\n' "$held_adds" | awk -v id_re="$id_re" '
     length($1) == 40 && $1 ~ /^[0-9a-f]+$/ {
         if (NF < 2) {
             print "pre-push: a held header carries no ref: " $0 > "/dev/stderr"
@@ -294,7 +305,16 @@ held_pairs=$(printf '%s\n' "$held_adds" | awk '
         headers++
         commit = $1; ref = $2; next
     }
-    NF { rows++; print commit "\t" ref "\t" $0 }
+    NF {
+        rows++
+        path = $0
+        # The same matcher the add side uses, so a path cannot claim an id on one side only.
+        while (match(path, id_re)) {
+            hit = substr(path, RSTART, RLENGTH)
+            print commit "\t" ref "\t" substr(hit, 1, length(hit) - 1)
+            path = substr(path, RSTART + RLENGTH)
+        }
+    }
     END {
         if (!failed && rows > 0 && headers == 0) {
             print "pre-push: no held header paired; the object names are not SHA-1?" > "/dev/stderr"
@@ -316,12 +336,9 @@ is_ancestor_of_pushed() {
 refused=0
 while read -r id; do
     [ -z "$id" ] && continue
-    while IFS=$'\t' read -r commit ref path; do
-        [ -z "$path" ] && continue
-        case "$path" in
-            *"$id"[-.]*) ;;
-            *) continue ;;
-        esac
+    while IFS=$'\t' read -r commit ref held_id; do
+        [ -z "$held_id" ] && continue
+        [ "$held_id" = "$id" ] || continue
         # A ref this push carries is lineage, not a rival: every commit of it is an ancestor of
         # the sha being pushed, so `is_ancestor_of_pushed` decides that arm, and a second test
         # against the ref name is not needed (it compared full stdin names against `%S`'s short

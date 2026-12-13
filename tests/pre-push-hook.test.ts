@@ -1475,7 +1475,7 @@ describe("rule (B): a work-orders id no live ref holds", () => {
 		git("checkout", "-q", "-b", "wo1030rival", base);
 		commitPath("work-orders/WO-2026-1030-y.md", "rival");
 		git("checkout", "-q", "main");
-		const head = commitPath("work-orders/WO-2026-1030-x.md", "the push's own order");
+		const head = commitPath("work-orders/WO-2026-1030-z.md", "the push's own order");
 		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
 		expect(r).toMatchObject({ code: 0, stderr: "" });
 	});
