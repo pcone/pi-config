@@ -15,26 +15,17 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 const HOOK = path.join(import.meta.dir, "..", "bin", "pre-push");
-const REAL_GIT = execFileSync("sh", ["-c", "command -v git"], {
-	encoding: "utf-8",
-	env: { ...process.env },
-}).trim();
-const REAL_SORT = execFileSync("sh", ["-c", "command -v sort"], {
-	encoding: "utf-8",
-	env: { ...process.env },
-}).trim();
-const REAL_GREP = execFileSync("sh", ["-c", "command -v grep"], {
-	encoding: "utf-8",
-	env: { ...process.env },
-}).trim();
-const REAL_AWK = execFileSync("sh", ["-c", "command -v awk"], {
-	encoding: "utf-8",
-	env: { ...process.env },
-}).trim();
-const REAL_TAIL = execFileSync("sh", ["-c", "command -v tail"], {
-	encoding: "utf-8",
-	env: { ...process.env },
-}).trim();
+function realTool(name: string): string {
+	return execFileSync("sh", ["-c", `command -v ${name}`], {
+		encoding: "utf-8",
+		env: { ...process.env },
+	}).trim();
+}
+const REAL_GIT = realTool("git");
+const REAL_SORT = realTool("sort");
+const REAL_GREP = realTool("grep");
+const REAL_AWK = realTool("awk");
+const REAL_TAIL = realTool("tail");
 /** `awk -W traditional` must run and drop intervals, or the shim row cannot fail on mawk's regex. */
 const TRADITIONAL_AWK = spawnSync(
 	REAL_AWK,
@@ -379,6 +370,7 @@ describe("failed reads abort, never answer (rules (A)/(C) guards)", () => {
 		expect(r.status).toBe(1);
 		expect(r.stderr).toContain("pre-push: cannot read the mainline sha this push carries.");
 		expect(r.stderr).toContain("Push aborted; nothing was checked.");
+		expect(r.stderr).not.toContain("NOT LANDED");
 	});
 
 	it("fails hard when the previous tip this push carries cannot be read", () => {
@@ -394,12 +386,14 @@ describe("failed reads abort, never answer (rules (A)/(C) guards)", () => {
 		const unshimmed = runHook(lines);
 		const r = runHookWithProgram("awk", failingOnArgument("awk", REAL_AWK, "{print $4"), lines);
 		git("checkout", "-q", "main");
-		// The old tip is the only `$4` read; an unchecked failure drops it from rule (C).
+		// The old tip is the only `$4` read. Unchecked, empty `$old` makes the span `..$target`; rule
+		// (C) still runs and refuses from the rewind arm, not by judging first-parent lineage.
 		expect(unshimmed.code).toBe(1);
 		expect(unshimmed.stderr).toContain("foxtrot merge");
 		expect(r.status).toBe(1);
 		expect(r.stderr).toContain("pre-push: cannot read the previous tip this push carries.");
 		expect(r.stderr).toContain("Push aborted; nothing was checked.");
+		expect(r.stderr).not.toContain("NOT LANDED");
 	});
 
 	it("fails hard when the oldest commit of the span cannot be read", () => {
@@ -416,15 +410,26 @@ describe("failed reads abort, never answer (rules (A)/(C) guards)", () => {
 			"pre-push: cannot read the oldest commit of the first-parent span.",
 		);
 		expect(r.stderr).toContain("Push aborted; nothing was checked.");
+		expect(r.stderr).not.toContain("NOT LANDED");
 	});
 
-	it("names an unset pi.mainline when its config read fails", () => {
+	it("fails hard when pi.mainline is empty", () => {
 		const head = git("rev-parse", "HEAD");
-		const r = runHookWithProgram("git", failingOnArgument("git", REAL_GIT, "pi.mainline"), [
-			line("refs/heads/main", head, "refs/heads/main", head),
-		]);
-		expect(r.status).toBe(1);
-		expect(r.stderr).toContain("pre-push: pi.mainline is not set for this repo.");
+		const other = git("commit-tree", "HEAD^{tree}", "-p", head, "-m", "elsewhere");
+		const lines = [line("refs/heads/main", other, "refs/heads/main", head)];
+		const control = runHook(lines);
+		const mainline = git("config", "pi.mainline");
+		git("config", "pi.mainline", "");
+		const r = runHook(lines);
+		git("config", "pi.mainline", mainline);
+		// `git config --get` succeeds with empty output, so only the guard stops this: an empty name
+		// matches no pushed ref, and (A) and (C) would skip a push of a non-HEAD sha.
+		expect(control.code).toBe(1);
+		expect(control.stderr).toContain("NOT LANDED");
+		expect(r.code).toBe(1);
+		expect(r.stderr).toContain(
+			"pre-push: pi.mainline is empty; set it to this repo's mainline branch.",
+		);
 		expect(r.stderr).toContain("Push aborted; nothing was checked.");
 		expect(r.stderr).not.toContain("NOT LANDED");
 	});
@@ -440,6 +445,7 @@ describe("failed reads abort, never answer (rules (A)/(C) guards)", () => {
 			`pre-push: git merge-base failed placing HEAD (${stranded}) against refs/heads/main.`,
 		);
 		expect(r.stderr).toContain("Push aborted; nothing was checked.");
+		expect(r.stderr).not.toContain("NOT LANDED");
 	});
 
 	it("names a failed HEAD read in rule (A)", () => {
@@ -451,6 +457,7 @@ describe("failed reads abort, never answer (rules (A)/(C) guards)", () => {
 		expect(r.status).toBe(1);
 		expect(r.stderr).toContain("pre-push: cannot read HEAD.");
 		expect(r.stderr).toContain("Push aborted; nothing was checked.");
+		expect(r.stderr).not.toContain("NOT LANDED");
 	});
 
 	it("names a failed first-parent span read in rule (C)", () => {
@@ -463,6 +470,7 @@ describe("failed reads abort, never answer (rules (A)/(C) guards)", () => {
 		expect(r.status).toBe(1);
 		expect(r.stderr).toContain(`pre-push: cannot diff refs/heads/main (${old}) against ${tip}.`);
 		expect(r.stderr).toContain("Push aborted; nothing was checked.");
+		expect(r.stderr).not.toContain("NOT LANDED");
 	});
 
 	it("names a failed parent read in rule (C)", () => {
@@ -481,6 +489,7 @@ describe("failed reads abort, never answer (rules (A)/(C) guards)", () => {
 		expect(r.status).toBe(1);
 		expect(r.stderr).toContain("pre-push: cannot read the parents of ");
 		expect(r.stderr).toContain("Push aborted; nothing was checked.");
+		expect(r.stderr).not.toContain("NOT LANDED");
 	});
 });
 
