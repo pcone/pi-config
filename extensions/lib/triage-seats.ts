@@ -85,12 +85,17 @@ export const PERMANENT_EXTRA: readonly string[] = [
 	"charlie",
 ];
 
-/** Lanes, triage seats and extras, first occurrence kept: `vps-setup` is an integrator twice. */
-export const PERMANENT_SEATS: readonly string[] = [
-	...Object.values(LANES).flat(),
-	...Object.keys(TRIAGE_SEATS),
-	...PERMANENT_EXTRA,
-].filter((name, i, all) => all.indexOf(name) === i);
+/** The permanent roster: lanes, triage seats and extras, first occurrence kept. */
+export function permanentSeats(
+	lanes: Record<string, readonly string[]>,
+	triage: Record<string, unknown>,
+	extra: readonly string[],
+): readonly string[] {
+	return [...Object.values(lanes).flat(), ...Object.keys(triage), ...extra].filter((name, i, all) => all.indexOf(name) === i);
+}
+
+/** The roster a lane, a triage seat or an extra names, each name once: `vps-setup` integrates twice. */
+export const PERMANENT_SEATS: readonly string[] = permanentSeats(LANES, TRIAGE_SEATS, PERMANENT_EXTRA);
 
 /** The integrator of `repo`. A repo with none throws naming it, and the mirror fails that repo's pass. */
 export function integratorOf(repo: string): string {
