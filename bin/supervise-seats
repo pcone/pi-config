@@ -109,8 +109,9 @@ try {
 			}
 		},
 		sendText,
-		sessionReadable: (session, sessionFile) => {
-			if (sessionFile === undefined || sessionFile === "") return `no session file for ${session}`;
+		sessionReadable: (_session, sessionFile) => {
+			// No path is no check: chatd named no file for the seat, so there is nothing on disk to read.
+			if (sessionFile === undefined || sessionFile === "") return undefined;
 			try {
 				readFileSync(sessionFile, "utf8");
 				return undefined;

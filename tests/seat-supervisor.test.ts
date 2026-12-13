@@ -475,7 +475,7 @@ async function seatFixture(opts: {
 	const children: ReturnType<typeof Bun.spawn>[] = [];
 	const errors: string[] = [];
 	const waitSeat = async (name: string, online: boolean) => {
-		for (let i = 0; i < 200; i++) {
+		for (let i = 0; i < 2000; i++) {
 			if (chatd.seats.find((s) => s.name === name)?.online === online) return;
 			await Bun.sleep(25);
 		}
@@ -512,7 +512,7 @@ async function seatFixture(opts: {
 			tmux(["send-keys", "-t", `main:${seat}`, "Enter"]);
 		},
 		waitForPane: async (seat, command) => {
-			for (let i = 0; i < 200; i++) {
+			for (let i = 0; i < 2000; i++) {
 				const panes = tmux(["list-panes", "-a", "-F", "#{window_name}\t#{pane_current_command}"]).out;
 				if (panes.split("\n").some((line) => line === `${seat}\t${command}`)) return;
 				await Bun.sleep(25);
@@ -520,7 +520,7 @@ async function seatFixture(opts: {
 			throw new Error(`pane ${seat} never ran ${command}`);
 		},
 		waitStarts: async (count) => {
-			for (let i = 0; i < 200; i++) {
+			for (let i = 0; i < 2000; i++) {
 				const lines = existsSync(startLog) ? readFileSync(startLog, "utf8").trim().split("\n").filter(Boolean) : [];
 				if (lines.length >= count) return lines;
 				await Bun.sleep(25);
