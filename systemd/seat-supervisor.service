@@ -1,0 +1,9 @@
+# A template: bin/setup writes it to ~/.config/systemd/user/seat-supervisor.service
+# with @REPO@ filled in. The timer starts it. Rules: docs/design/seat-supervisor.md § Entry points.
+[Unit]
+Description=One seat-supervisor pass
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/bin:%h/.bun/bin:%h/.local/opt/node/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=@REPO@/bin/supervise-seats

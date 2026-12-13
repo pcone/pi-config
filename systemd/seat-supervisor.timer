@@ -1,0 +1,10 @@
+# Written and enabled by bin/setup. Starts seat-supervisor.service every 2 minutes.
+[Unit]
+Description=Seat-supervisor pass every 2 minutes
+
+[Timer]
+OnCalendar=*:0/2
+Persistent=true
+
+[Install]
+WantedBy=timers.target

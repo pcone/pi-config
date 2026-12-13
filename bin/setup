@@ -230,9 +230,11 @@ else
   install_unit "$REPO/systemd/heavy.slice" write-only
   install_unit "$REPO/systemd/scratch-sweep.service" write-only
   install_unit "$REPO/systemd/reaper.service" write-only
+  install_unit "$REPO/systemd/seat-supervisor.service" write-only
   # A timer goes after its service: its enable reloads systemd, which must see the service.
   install_unit "$REPO/systemd/scratch-sweep.timer" enable
   install_unit "$REPO/systemd/reaper.timer" enable
+  install_unit "$REPO/systemd/seat-supervisor.timer" enable
 fi
 
 # ── ~/bin/cargo: the heavy-job stand-in (README.md § heavy.slice) ───────────

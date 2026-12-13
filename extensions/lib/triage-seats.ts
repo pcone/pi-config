@@ -78,6 +78,20 @@ export const LANES: Readonly<Record<string, readonly string[]>> = {
 	tfd: ["delta", "sigma", "theta"],
 };
 
+/** Seats the supervisor keeps up. Roster names: the name `who` lists and a DM addresses. */
+export const PERMANENT_EXTRA: readonly string[] = [
+	"pi-01a18bfd-6d15-71e2-8aca-ce95f67d87ae", // this pi seat: a pi session cannot run `/`-commands, so it cannot rename itself to `pi-aux`
+	"vps-setup", // a Claude seat: the supervisor alerts for it and never starts it (sessions/008 item 4)
+	"charlie",
+];
+
+/** Lanes, triage seats and extras, first occurrence kept: `vps-setup` is an integrator twice. */
+export const PERMANENT_SEATS: readonly string[] = [
+	...Object.values(LANES).flat(),
+	...Object.keys(TRIAGE_SEATS),
+	...PERMANENT_EXTRA,
+].filter((name, i, all) => all.indexOf(name) === i);
+
 /** The integrator of `repo`. A repo with none throws naming it, and the mirror fails that repo's pass. */
 export function integratorOf(repo: string): string {
 	if (!Object.hasOwn(INTEGRATORS, repo)) throw new Error(`no integrator for repo ${repo}: add it to INTEGRATORS in extensions/lib/triage-seats.ts`);
