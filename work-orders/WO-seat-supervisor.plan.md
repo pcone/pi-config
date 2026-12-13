@@ -51,3 +51,10 @@ socket, with `CHATD_SOCKET=/nonexistent/x.sock`. Nothing reads or drives the liv
 - pi-config: `bin/test` green on the landing tip, and
   `bin/test-with-agent-chat <agent-chat worktree>` for the pairing.
 - Both shas reported to vps-setup.
+
+## Queued behind this order
+
+- agent-chat `work-orders/WO-owner-tag-split.md` (`3850ece`, owner OK 2026-12-13;
+  dispatched by vps-setup): chatd splits an owner-bound send at a `noticed:` or
+  `deviation:` paragraph. Starts when the supervisor lands; same rules (bare
+  review briefs, fake chatd, no `claude`).
