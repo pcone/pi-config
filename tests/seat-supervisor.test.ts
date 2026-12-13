@@ -262,6 +262,28 @@ describe("superviseOnce — seat and alert rules", () => {
 		expect(fx.calls).toEqual({ ensured: [], sent: [], windows: [], alerts: [], cleared: [] });
 	});
 
+	it("S14 — a pi pane plus a recorded start error alerts with the error and starts nothing", async () => {
+		const fx = decisionFixture({
+			rows: [piSeat("alpha", "s1")],
+			permanent: ["alpha"],
+			window: (seat) => ({ pane: `%${seat}`, command: "pi", path: "/work/alpha" }),
+			seed: { alpha: { startedAt: 1_000, command: "pi --session s1", error: "session.json: ENOENT" } },
+			now: 1_000 + GRACE_MS + 1,
+		});
+		await fx.pass();
+		expect(fx.calls.sent).toEqual([]);
+		expect(fx.calls.alerts).toHaveLength(1);
+		expect(fx.calls.alerts[0]).toContain("alpha could not start");
+		expect(fx.calls.alerts[0]).toContain("ENOENT");
+		const alertedAt = fx.state().alpha.alertedAt!;
+		fx.setNow(alertedAt + ALERT_REPEAT_MS - 60_000);
+		await fx.pass();
+		expect(fx.calls.alerts).toHaveLength(1);
+		fx.setNow(alertedAt + ALERT_REPEAT_MS + 60_000);
+		await fx.pass();
+		expect(fx.calls.alerts).toHaveLength(2);
+	});
+
 	it("S13 — a rejected alert is a journal line; the pass writes state and exits 0", async () => {
 		const fx = decisionFixture({ permanent: ["missing"], rejectAlerts: true });
 		const lines = await fx.pass();
@@ -281,7 +303,11 @@ interface SeatFixture {
 	pass(extra?: Record<string, string | undefined>): Promise<{ code: number; out: string; err: string }>;
 	stub(session: string): ReturnType<typeof Bun.spawn>;
 	waitSeat(name: string, online: boolean): Promise<void>;
+	startInPane(seat: string, command: string): void;
+	waitForPane(seat: string, command: string): Promise<void>;
+	waitStarts(count: number): Promise<string[]>;
 	starts(): string[];
+	state(): Record<string, SeatState>;
 	tmux(args: string[]): { code: number; out: string; err: string };
 }
 
@@ -292,6 +318,7 @@ async function seatFixture(opts: {
 	windows?: string[];
 	hello?: boolean;
 	refuseWho?: boolean;
+	seed?: Record<string, SeatState>;
 }): Promise<SeatFixture> {
 	const root = mkdtempSync(join(tmpdir(), "seat-sup-e2e-"));
 	roots.push(root);
@@ -325,8 +352,10 @@ async function seatFixture(opts: {
 		})),
 	];
 	const chatd = await startFakeChatd(join(root, "chatd"), seats, { refuseWho: opts.refuseWho });
-	writeSeatStub({ binDir, socket: chatd.socket, sessions: opts.sessions, startLog, hello: opts.hello });
+	const stubEnv = writeSeatStub({ binDir, socket: chatd.socket, sessions: opts.sessions, startLog, hello: opts.hello });
+	if (opts.seed !== undefined) writeFileSync(statePath(cache), `${JSON.stringify({ seats: opts.seed }, null, 2)}\n`);
 	const env: NodeJS.ProcessEnv = chatdEnv(chatd, {
+		...stubEnv,
 		HOME: home,
 		SEAT_SUPERVISOR_DIR: cache,
 		TMUX_TMPDIR: tmuxDir,
@@ -365,7 +394,7 @@ async function seatFixture(opts: {
 		pass: async (extra = {}) => {
 			const p = Bun.spawn([join(REPO, "bin", "supervise-seats")], {
 				cwd: REPO,
-				env: chatdEnv(chatd, { ...extra, HOME: home, SEAT_SUPERVISOR_DIR: cache, TMUX_TMPDIR: tmuxDir, TMUX: undefined, XDG_RUNTIME_DIR: join(root, "no-runtime"), PATH: `${binDir}:${process.env.PATH}` }),
+				env: chatdEnv(chatd, { ...stubEnv, ...extra, HOME: home, SEAT_SUPERVISOR_DIR: cache, TMUX_TMPDIR: tmuxDir, TMUX: undefined, XDG_RUNTIME_DIR: join(root, "no-runtime"), PATH: `${binDir}:${process.env.PATH}` }),
 				stdout: "pipe",
 				stderr: "pipe",
 			});
@@ -379,7 +408,29 @@ async function seatFixture(opts: {
 			return child;
 		},
 		waitSeat,
+		startInPane: (seat, command) => {
+			tmux(["send-keys", "-t", `main:${seat}`, "Enter"]);
+			tmux(["send-keys", "-t", `main:${seat}`, "-l", command]);
+			tmux(["send-keys", "-t", `main:${seat}`, "Enter"]);
+		},
+		waitForPane: async (seat, command) => {
+			for (let i = 0; i < 200; i++) {
+				const panes = tmux(["list-panes", "-a", "-F", "#{window_name}\t#{pane_current_command}"]).out;
+				if (panes.split("\n").some((line) => line === `${seat}\t${command}`)) return;
+				await Bun.sleep(25);
+			}
+			throw new Error(`pane ${seat} never ran ${command}`);
+		},
+		waitStarts: async (count) => {
+			for (let i = 0; i < 200; i++) {
+				const lines = existsSync(startLog) ? readFileSync(startLog, "utf8").trim().split("\n").filter(Boolean) : [];
+				if (lines.length >= count) return lines;
+				await Bun.sleep(25);
+			}
+			throw new Error(`the stub never reached ${count} start(s)`);
+		},
 		starts: () => (existsSync(startLog) ? readFileSync(startLog, "utf8").trim().split("\n").filter(Boolean) : []),
+		state: () => JSON.parse(readFileSync(statePath(cache), "utf8")).seats as Record<string, SeatState>,
 		stubErrors: () => [...errors],
 		tmux,
 	};
@@ -398,10 +449,11 @@ describe("bin/supervise-seats — acceptance", () => {
 		await first.exited;
 		fx.chatd.markOffline("s-delta");
 		await fx.waitSeat("delta", false);
+		writeFileSync(fx.startLog, "");
 		const pass = await fx.pass();
 		expect(pass.err).toBe("");
 		expect(pass.code).toBe(0);
-		expect(fx.starts()).toEqual(["s-delta"]);
+		expect(await fx.waitStarts(1)).toEqual(["s-delta"]);
 		await fx.waitSeat("delta", true);
 	});
 
@@ -414,7 +466,7 @@ describe("bin/supervise-seats — acceptance", () => {
 		const first = await fx.pass();
 		expect(first.err).toBe("");
 		expect(first.code).toBe(0);
-		expect(fx.starts()).toEqual(["s-alpha"]);
+		expect(await fx.waitStarts(1)).toEqual(["s-alpha"]);
 		expect(fx.chatd.alerts.some((text) => text.includes("alpha") && text.includes("pi --session s-alpha"))).toBe(true);
 		await fx.waitSeat("alpha", true);
 		expect(existsSync(join(wakeDir(fx.cache), "alpha"))).toBe(true);
@@ -443,8 +495,31 @@ describe("bin/supervise-seats — acceptance", () => {
 			hello: false,
 		});
 		expect((await fx.pass()).code).toBe(0);
+		expect(await fx.waitStarts(1)).toEqual(["s-alpha"]);
+		const startedAt = fx.state().alpha.startedAt;
+		expect(startedAt).toBeNumber();
 		expect((await fx.pass()).code).toBe(0);
 		expect(fx.starts()).toEqual(["s-alpha"]);
+		expect(fx.state().alpha.startedAt).toBe(startedAt);
+		expect(fx.tmux(["list-panes", "-a", "-F", "#{window_name}\t#{pane_current_command}"]).out).toContain("alpha\tpi");
+	});
+
+	it("A8 — a pi pane whose grace has expired gets no second start", async () => {
+		const fx = await seatFixture({
+			seats: [{ name: "alpha", kind: "pi", online: false, session: "s-alpha", cwd: "/work", sessionFile: "/work/log" }],
+			sessions: { "s-alpha": "alpha" },
+			wake: ["alpha"],
+			hello: false,
+			windows: ["alpha"],
+			seed: { alpha: { startedAt: 0, command: "pi --session s-alpha", alertedAt: Date.now() } },
+		});
+		fx.startInPane("alpha", "pi --session s-alpha");
+		await fx.waitForPane("alpha", "pi");
+		const pass = await fx.pass();
+		expect(pass.code).toBe(0);
+		expect(pass.err).toBe("");
+		expect(await fx.waitStarts(1)).toEqual(["s-alpha"]);
+		expect(fx.state().alpha.startedAt).toBe(0);
 	});
 
 	it("A5 — a down permanent Claude seat alerts; no stub starts", async () => {
@@ -484,7 +559,8 @@ describe("bin/supervise-seats — acceptance", () => {
 		expect(existsSync("/nonexistent/x.sock")).toBe(false);
 		const pass = await fx.pass();
 		expect(pass.code).toBe(0);
-		expect(fx.chatd.requests.map((r) => r.verb)).toEqual(["who", "alert"]);
+		// The stub's own hello is the seat registering, not the pass asking for anything.
+		expect(fx.chatd.requests.filter((r) => r.verb !== "hello").map((r) => r.verb)).toEqual(["who", "alert"]);
 		expect(fx.chatd.alerts).toHaveLength(1);
 		expect(fx.tmuxDir.startsWith(fx.root)).toBe(true);
 	});

@@ -64,7 +64,7 @@ try {
 		// that is the only signal that works for every command: a TUI redraw and a quiet script
 		// leave the pane's text looking different in different ways.
 		const launched = async (): Promise<boolean> => {
-			for (let i = 0; i < 6; i++) {
+			for (let i = 0; i < 25; i++) {
 				if (paneCommand() !== shell) return true;
 				await Bun.sleep(100);
 			}
