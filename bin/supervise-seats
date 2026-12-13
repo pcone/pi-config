@@ -1,0 +1,80 @@
+#!/usr/bin/env bun
+// One seat-supervisor pass with no live session. Run every 2 minutes by systemd/seat-supervisor.timer.
+// Rules: docs/design/seat-supervisor.md § Entry points.
+import { readdirSync, readFileSync, unlinkSync } from "node:fs";
+import { join } from "node:path";
+import { chatdRequest, chatdSocketPath } from "../extensions/lib/chatd-socket.ts";
+import { tmuxExec, tmuxWindows } from "../extensions/lib/reload-seats/tmux.ts";
+import { acquireLock } from "../extensions/lib/run-lock.ts";
+import {
+	seatSupervisorDir,
+	superviseOnce,
+	wakeDir,
+	type SeatRow,
+	type SupervisorIo,
+} from "../extensions/lib/seat-supervisor.ts";
+import { PERMANENT_SEATS } from "../extensions/lib/triage-seats.ts";
+
+const root = seatSupervisorDir();
+const release = acquireLock(join(root, "pass.lock"));
+if (release === undefined) {
+	console.log("seat-supervisor: another pass is running");
+	process.exit(0);
+}
+
+try {
+	const socket = chatdSocketPath();
+	const rows = await chatdRequest(socket, { verb: "who" });
+	if (!Array.isArray(rows)) throw new Error(`who answered ${typeof rows}, not a seat list`);
+	const seats = rows as SeatRow[];
+	const findWindow = (seat: string) => tmuxWindows(tmuxExec).find((w) => w.session === "main" && w.window === seat);
+	const sendText = (seat: string, text: string): void => {
+		tmuxExec(["send-keys", "-t", `main:${seat}`, "-l", text]);
+		tmuxExec(["send-keys", "-t", `main:${seat}`, "Enter"]);
+	};
+
+	const io: SupervisorIo = {
+		seats: async () => seats,
+		wakeFiles: () => {
+			try {
+				return readdirSync(wakeDir(root), { withFileTypes: true })
+					.filter((entry) => entry.isFile())
+					.map((entry) => entry.name);
+			} catch (e) {
+				if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
+				throw e;
+			}
+		},
+		clearWake: (name) => unlinkSync(join(wakeDir(root), name)),
+		window: (seat) => {
+			const w = findWindow(seat);
+			return w === undefined ? undefined : { pane: w.pane, command: w.command, path: w.path };
+		},
+		ensureWindow: (seat, cwd) => {
+			if (!tmuxWindows(tmuxExec).some((w) => w.session === "main")) tmuxExec(["new-session", "-d", "-s", "main"]);
+			tmuxExec(["new-window", "-d", "-t", "main:", "-n", seat, "-c", cwd]);
+		},
+		sendText,
+		sessionReadable: (session, sessionFile) => {
+			if (sessionFile === undefined || sessionFile === "") return `no session file for ${session}`;
+			try {
+				readFileSync(sessionFile, "utf8");
+				return undefined;
+			} catch (e) {
+				return `session file ${sessionFile} is not readable: ${e instanceof Error ? e.message : String(e)}`;
+			}
+		},
+		alert: async (text) => {
+			await chatdRequest(socket, { verb: "alert", text });
+		},
+		now: () => Date.now(),
+	};
+
+	const lines = await superviseOnce(io, { root, permanent: PERMANENT_SEATS });
+	for (const line of lines.length > 0 ? lines : ["seat-supervisor: nothing to do"]) console.log(line);
+} catch (e) {
+	console.error(`seat-supervisor: ${e instanceof Error ? e.message : String(e)}`);
+	process.exitCode = 1;
+} finally {
+	release();
+}
