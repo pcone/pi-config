@@ -38,17 +38,23 @@ A new job starts only when `heavy.slice`'s current `anon` plus its kind's rememb
 
 The budget is the box's RAM less what the seats and services use, with headroom. Both are set from stage 1's data and recorded in decision 010 when stage 4 is written. The wait line names the kind, its remembered peak and the current reading.
 
-### Stage 4 also: a derived minimum width, with reserved admission
+### Stage 4 also: each kind's width class, derived from data
 
-Owner 2026-12-14, #bug-triage-tfd thread `$oFZs-y_TqeWDFiwAVavc3cZKlI_OvEJU_NzLhSokpDQ`: "if the initiator knows their work scales more than linearly going from 1 core to 2, we could heavy jobs to be launched with some minimum core count > 1?" (`$D-NkpewgrOLtsVLET30b91p60Ahc7qCf_LsZ9nBIHtY`, corrected in `$1gE2oPQokWBVl8HZ0XloICumDcd5qH7Uz8LyN6DZc54`). Then: "I would like to keep trying to identify unique jobs and track stats - would rather a general approach where we just work out the scaling factor for each job from data than a hardcoded list" (`$iszu6qFpDhMfNVPJ3Vw1HfGLMtpjgL_iiCNBOF_Dv-o`). Earlier in the same thread he agreed vps-setup's recommendation of reserved admission (`$qZyN1wcA3DNb9wnoz6vNSnyGtptxEcO3MHzazqjll0U`).
+Owner 2026-12-14, #bug-triage-tfd thread `$oFZs-y_TqeWDFiwAVavc3cZKlI_OvEJU_NzLhSokpDQ`:
+- "if the initiator knows their work scales more than linearly going from 1 core to 2, we could heavy jobs to be launched with some minimum core count > 1?" (`$D-NkpewgrOLtsVLET30b91p60Ahc7qCf_LsZ9nBIHtY`, corrected in `$1gE2oPQokWBVl8HZ0XloICumDcd5qH7Uz8LyN6DZc54`).
+- "I would like to keep trying to identify unique jobs and track stats - would rather a general approach where we just work out the scaling factor for each job from data than a hardcoded list" (`$iszu6qFpDhMfNVPJ3Vw1HfGLMtpjgL_iiCNBOF_Dv-o`).
+- "sublinear scalers always get 1 core, linear or better scalers can get more, depending on load" (`$iLtBh9GuyA1cqb9AxI8wuuG_vWN2nHaabRbxv7TCkcU`).
+- "The minimum thing isn't really needed on linear scalers, it's only a hypothetical superlinear scaler where it would make sense to *require* more than one core" (`$NAfwHF0KWUyZiBIa9gHw3STpGJwkc4ZnBuUXT51WG6U`).
 
-**Recorder's reading.**
-- Each job kind's minimum start width is derived from its own usage rows: from how its hold time falls as `cores_start` rises, at comparable box load. A kind whose 1→2 speedup is near-linear starts at 2 or more. One that barely scales starts at 1. A kind without enough rows starts at 1.
-- No caller flag and no hand-set table sets the minimum.
-- A queued job that needs more than one token reserves freed tokens until it holds its minimum, so a stream of 1-token jobs cannot starve it. This overlaps #61 (A3, no queue order).
-- The kind key may need to be finer than repo + program + subcommand, for example to tell a whole suite from a single-file run. Settle that from the data when stage 4 is written.
+**What holds now.** Each job kind's scaling class comes from its own usage rows, never from a caller flag or a hand-set table:
+- **Sublinear** kinds hold 1 core and never widen.
+- **Linear** kinds start at what admission grants and widen as load allows. They have no minimum.
+- **Superlinear** kinds alone may require a start width above 1. None is known.
+- A kind without enough rows is treated as sublinear.
 
-The evidence that prompted it (usage log, 2026-12-14, median hold over 60 s): tfd `run_tests.py` took 573 s on 1 core, 290 s on 2 and 189 s on 4. `cargo build` took 79, 72 and 63 s.
+**Recorder's reading, from the thread** (jerry, bug-triage-tfd, vps-setup).
+- *Measurement.* Today's rows cannot classify a kind. `cores_start` counts tokens granted, not workers run: a run logged at 1 core ran 2 fixture workers (jerry), and the preflight fans out further (tfd #740). Classifying needs workers that follow the grant (stage 3) and a log of the time spent at each width. Rows from before that stay out of the fit. Fit at comparable box load. The kind key may need to be finer than repo + program + subcommand, for example to tell a whole suite from a single-file run.
+- *A required minimum, if one is ever derived.* It needs all-or-nothing admission for N tokens with one head waiter, or two such jobs can deadlock: `slot()` today takes its first token alone and then grabs greedily (bug-triage-tfd). That ordering is #61 (A3). It helps a fixed-width job too, because its start width sets `CARGO_BUILD_JOBS` (jerry). A minimum above `HEAVY_CORES` is an error at admission, not a wait (jerry).
 
 ## Stages
 
