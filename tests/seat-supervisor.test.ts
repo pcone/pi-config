@@ -20,7 +20,7 @@ import {
 	type SeatState,
 	type SupervisorIo,
 } from "../extensions/lib/seat-supervisor.ts";
-import { LANES, PERMANENT_EXTRA, PERMANENT_SEATS, TRIAGE_SEATS } from "../extensions/lib/triage-seats.ts";
+import { LANES, PERMANENT_EXTRA, PERMANENT_SEATS, TRIAGE_SEATS, permanentSeats } from "../extensions/lib/triage-seats.ts";
 
 const REPO = join(import.meta.dir, "..");
 const roots: string[] = [];
@@ -111,7 +111,8 @@ describe("permanent seats", () => {
 	it("T1 — the union of lanes, triage seats and extras, each name once", () => {
 		const all = [...Object.values(LANES).flat(), ...Object.keys(TRIAGE_SEATS), ...PERMANENT_EXTRA];
 		expect(PERMANENT_SEATS).toEqual([...new Set(all)]);
-		expect(PERMANENT_SEATS.filter((name) => name === "vps-setup")).toHaveLength(1);
+		// Two lanes naming one integrator is the case the roster's dedupe exists for.
+		expect(permanentSeats({ a: ["x", "y"], b: ["y"] }, { y: {}, z: {} }, ["z", "w"])).toEqual(["x", "y", "z", "w"]);
 	});
 
 	it("T2 — no project seat is permanent", () => {
@@ -485,6 +486,8 @@ describe("bin/supervise-seats — acceptance", () => {
 		expect(pass.code).toBe(0);
 		expect(fx.starts()).toEqual([]);
 		expect(fx.chatd.requests.map((r) => r.verb)).toEqual(["who"]);
+		// No session and no window: a start would leave one behind before the stub could log.
+		expect(fx.tmux(["list-panes", "-a", "-F", "#{session_name}"]).out).toBe("");
 	});
 
 	it("A4 — two passes in a row start the stub once", async () => {
@@ -547,6 +550,11 @@ describe("bin/supervise-seats — acceptance", () => {
 		expect(fx.chatd.alerts).toHaveLength(1);
 		expect(fx.chatd.alerts[0]).toContain("cannot read chatd's roster");
 		expect(fx.starts()).toEqual([]);
+		// No state gate: the roster it could not read is still unread next pass, so it says so again
+		// rather than waiting out the 30-minute repeat an answered `who` would observe.
+		const again = await fx.pass();
+		expect(again.code).toBe(1);
+		expect(fx.chatd.alerts).toHaveLength(2);
 	});
 
 	it("A6 — the pass uses the fixture socket and tmux dir, and asks only who then alert", async () => {
