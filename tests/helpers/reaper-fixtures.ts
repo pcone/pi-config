@@ -14,9 +14,11 @@ import { IDLE_DAYS } from "../../extensions/lib/checkout-reaper.ts";
 import { childEnv } from "./subagent-env.ts";
 
 /** Synchronous git, so a fixture builds in one line. The env is scrubbed: an
- *  inherited `PI_SUBAGENT_*` set would make the fixture's own git refuse. */
+ *  inherited `PI_SUBAGENT_*` set would make the fixture's own git refuse.
+ *  Auto maintenance is off: its detached re-exec writes under `.git/objects`
+ *  while `backdate` walks the tree. */
 export function git(cwd: string, args: string[]): { code: number; out: string; err: string } {
-	const p = Bun.spawnSync(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe", env: childEnv() });
+	const p = Bun.spawnSync(["git", "-c", "maintenance.auto=false", "-c", "gc.auto=0", ...args], { cwd, stdout: "pipe", stderr: "pipe", env: childEnv() });
 	return { code: p.exitCode, out: p.stdout.toString(), err: p.stderr.toString() };
 }
 
