@@ -265,13 +265,15 @@ esac
 ids=$(printf '%s\n' "$id_hits" | sort -u) || die "cannot sort the work-order ids this push adds."
 
 # Every enforced-set path a live ref ever added, with the commit and the ref that added it, in
-# one process: `--source` names the ref, `--all` covers heads, remotes and tags. This replaces a
-# per-ref `ls-tree` walk that cost 42 s in a 607-ref repo (tfd) and 12 s even after deduping by
-# tree — a gate nobody can afford to leave on.
+# one process. This replaces a per-ref `ls-tree` walk that cost 42 s in a 607-ref repo (tfd) and
+# 12 s even after deduping by tree — a gate nobody can afford to leave on.
 # `--branches --remotes --tags`, not `--all`: `--all` includes `refs/worktrees/*`, the pseudo-refs
 # a tooling worktree leaves behind (tfd's validator materialises one per push), and a scratch
 # checkout is not a line anyone claims an id on.
-held_adds=$(git log --branches --remotes --tags --no-renames --diff-filter=A --name-only \
+# `-c` is the combined-diff measure the add side uses: without it a merge prints no diff, so a
+# path the resolution adds (no parent's tree holds it) is not an add here and its id is held by
+# nobody. Merge headers still pair with their source ref under `--format='%H %S'`.
+held_adds=$(git log -c --branches --remotes --tags --no-renames --diff-filter=A --name-only \
     --format='%H %S' -- $wo_pathspec) || die "cannot read the work-orders history of the live refs."
 # A filter that fails prints nothing, and an empty table skips every path: an id a rival holds
 # would be allowed silently. The status is `awk`'s, the last stage of the pipeline.
