@@ -48,8 +48,10 @@ if (reentryStatus !== undefined) process.exit(reentryStatus);
 /**
  * Bun 1.4.5 ignores `bunfig.toml` `[test] timeout` but honours `[test] preload`
  * (pi-config#3). The deadline lives in this preload, the one home that also
- * reaches a nested `bun test`: a CLI `--timeout` covers only the invocation it
- * was passed to, and a per-file `setDefaultTimeout` covers only that file's run.
+ * reaches a nested `bun test`: a bare `bun test --timeout` is overridden here;
+ * `bin/test` translates its `--timeout` to PI_TEST_TIMEOUT_MS so nested runs
+ * inherit the deadline. A per-file `setDefaultTimeout` covers only that file's
+ * run.
  *
  * Registry python rows measured 198 ms on a quiet box and 422 ms at loadavg
  * ~52. The 5 s default killed one at 5014 ms at loadavg 15/26/33 — that is a

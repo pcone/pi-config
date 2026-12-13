@@ -2,6 +2,32 @@
 # The full suite: `bun test --parallel=3` as one heavy job. The coordinator runs no
 # preload, so bin/heavy has to wrap it; workers inherit HEAVY_SLOT_HELD and do not re-enter
 # (tests/heavy-entry.ts). A bare `bun test --parallel` refuses in its workers.
+# `--timeout=N` and `--timeout N` become PI_TEST_TIMEOUT_MS: the preload sets
+# every process's deadline and reads the env, so the lever reaches nested runs
+# too, unlike bun's flag.
 # Usage: bin/test [bun test args...]
 cd "$(dirname "$0")/.." || exit 1
-exec bin/heavy -- bun test --parallel=3 "$@"
+
+args=()
+while (( $# > 0 )); do
+	case "$1" in
+	--timeout=*)
+		export PI_TEST_TIMEOUT_MS="${1#--timeout=}"
+		shift
+		;;
+	--timeout)
+		if (( $# < 2 )); then
+			printf 'bin/test: --timeout needs a value\n' >&2
+			exit 2
+		fi
+		export PI_TEST_TIMEOUT_MS="$2"
+		shift 2
+		;;
+	*)
+		args+=("$1")
+		shift
+		;;
+	esac
+done
+
+exec bin/heavy -- bun test --parallel=3 "${args[@]}"

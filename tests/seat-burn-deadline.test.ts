@@ -1,10 +1,11 @@
 /**
- * `tests/seat-burn.test.ts`'s row must carry its own deadline: bun's 5 s default
- * is shorter than the selftest's wall time on a loaded box (pi-config#34). This
- * runs that row under a runner default far below the child's floor (1.86 s CPU,
- * 2.0 s wall at light load), so only the row's own declaration keeps it alive.
- * The duration check keeps the pin from going quietly vacuous if the child gets
- * faster than the default: then the row would pass without a deadline of its own.
+ * `tests/seat-burn.test.ts`'s row must carry its own deadline. This pin sets
+ * PI_TEST_TIMEOUT_MS to 100 ms in the child, far below the selftest's floor
+ * (1.86 s CPU, 2.0 s wall at light load), so only the row's own declaration
+ * keeps it alive. The preload reads the lever in every process; bun's
+ * `--timeout` is overridden there. The duration check keeps the pin from going
+ * quietly vacuous if the child gets faster than the lever: then the row would
+ * pass without a deadline of its own.
  *
  * The evidence is the child's junit report: the console reporter's shape depends
  * on its environment (agent mode, which `CLAUDECODE` and `AGENT` set, drops the
@@ -45,7 +46,6 @@ describe("seat-burn's row deadline", () => {
 				[
 					"test",
 					"tests/seat-burn.test.ts",
-					`--timeout=${RUNNER_DEFAULT_MS}`,
 					"--reporter=junit",
 					`--reporter-outfile=${outfile}`,
 				],
@@ -54,8 +54,12 @@ describe("seat-burn's row deadline", () => {
 					encoding: "utf8",
 					timeout: SPAWN_TIMEOUT_MS,
 					// Plain output: a red quotes this report, and a coloured nested run
-					// prints ANSI instead of readable diagnostics.
-					env: childEnv({ FORCE_COLOR: "0" }),
+					// prints ANSI instead of readable diagnostics. The preload, not
+					// bun's flag, applies this default to the nested run.
+					env: childEnv({
+						PI_TEST_TIMEOUT_MS: String(RUNNER_DEFAULT_MS),
+						FORCE_COLOR: "0",
+					}),
 				}
 			);
 			const report = `${r.stdout ?? ""}${r.stderr ?? ""}`;
@@ -98,9 +102,9 @@ describe("seat-burn's row deadline", () => {
 			const seconds = Number(/\btime="([^"]+)"/.exec(openTag)?.[1]);
 			if (!Number.isFinite(seconds))
 				throw new Error(`the child's junit report has no duration for the row "${CASE}": ${openTag}\n${report}`);
-			// A child faster than the default would let a row without its own deadline
+			// A child faster than the lever would let a row without its own deadline
 			// pass, so the pin would stop discriminating.
-			expect(seconds * 1000, "pin vacuous: the child now runs under the runner default").toBeGreaterThan(RUNNER_DEFAULT_MS);
+			expect(seconds * 1000, "pin vacuous: the child now runs under the lever's default").toBeGreaterThan(RUNNER_DEFAULT_MS);
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}

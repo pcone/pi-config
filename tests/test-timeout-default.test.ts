@@ -5,7 +5,8 @@
  * row loses its deadline if the preload's `setDefaultTimeout` is dropped. A
  * nested run with the lever unset sleeps 5.4 s: past bun's default, under the
  * preload's 15 s, so the unset path is covered too. A bad lever must fail in
- * the preload, before any row runs.
+ * the preload, before any row runs. `bin/test --timeout` must become the lever:
+ * bun's flag is invisible to a preload.
  */
 import { describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
@@ -17,7 +18,9 @@ import { DEFAULT_TEST_TIMEOUT_MS, timeoutFromEnv } from "./preload-subagent-root
 import { childEnv } from "./helpers/subagent-env.ts";
 
 const REPO = join(import.meta.dir, "..");
+const BIN_TEST = join(REPO, "bin", "test");
 const CHILD_DEFAULT_MS = 200;
+const BIN_TEST_SPAWN_TIMEOUT_MS = 45_000;
 const ROW_SLEEP_MS = 400;
 const UNSET_PATH_SLEEP_MS = 5_400;
 const CASE = "sleeps past the runner default";
@@ -57,6 +60,16 @@ function runChild(file: string, timeoutMs: string | undefined, args: string[] = 
 		encoding: "utf8",
 		timeout: spawnTimeoutMs,
 		env: childEnv({ PI_TEST_TIMEOUT_MS: timeoutMs, FORCE_COLOR: "0" }),
+	});
+}
+
+/** The lever is unset in the parent, so a child deadline can only come from bin/test's argv. */
+function runBinTest(file: string, timeoutArgs: string[]) {
+	return spawnSync(BIN_TEST, [...timeoutArgs, file], {
+		cwd: REPO,
+		encoding: "utf8",
+		timeout: BIN_TEST_SPAWN_TIMEOUT_MS,
+		env: childEnv({ PI_TEST_TIMEOUT_MS: undefined, FORCE_COLOR: "0" }),
 	});
 }
 
@@ -140,8 +153,45 @@ describe("suite-wide test default", () => {
 		});
 	});
 
-	/** Bun 1.4.5's --parallel workers carry no --test-worker argv: a bun-upgrade guard, not a repo path. */
-	it("the child default also applies under the gate's --parallel mode (bun-upgrade guard)", () => {
+	it("bin/test's --timeout=N sets a nested run's deadline", { timeout: BIN_TEST_SPAWN_TIMEOUT_MS + 15_000 }, () => {
+		withChildFile(childSource(childRow(CASE, ROW_SLEEP_MS)), (file) => {
+			const r = runBinTest(file, [`--timeout=${CHILD_DEFAULT_MS}`]);
+			const out = `${r.stdout ?? ""}${r.stderr ?? ""}`;
+			expect(r.error).toBeUndefined();
+			expect(r.signal).toBeNull();
+			expect(r.status, `the bin/test run did not fail a row: ${out}`).not.toBe(0);
+			expect(out).toContain(`this test timed out after ${CHILD_DEFAULT_MS}ms`);
+			expect(out).not.toContain("1 pass");
+		});
+	});
+
+	it("bin/test's `--timeout N` sets a nested run's deadline", { timeout: BIN_TEST_SPAWN_TIMEOUT_MS + 15_000 }, () => {
+		withChildFile(childSource(childRow(CASE, ROW_SLEEP_MS)), (file) => {
+			const r = runBinTest(file, ["--timeout", String(CHILD_DEFAULT_MS)]);
+			const out = `${r.stdout ?? ""}${r.stderr ?? ""}`;
+			expect(r.error).toBeUndefined();
+			expect(r.signal).toBeNull();
+			expect(r.status, `the bin/test run did not fail a row: ${out}`).not.toBe(0);
+			expect(out).toContain(`this test timed out after ${CHILD_DEFAULT_MS}ms`);
+			expect(out).not.toContain("1 pass");
+		});
+	});
+
+	it("bin/test refuses --timeout without a value", () => {
+		const r = spawnSync(BIN_TEST, ["--timeout"], {
+			cwd: REPO,
+			encoding: "utf8",
+			timeout: 5_000,
+			env: childEnv({ PI_TEST_TIMEOUT_MS: undefined, FORCE_COLOR: "0" }),
+		});
+		expect(r.status).toBe(2);
+		expect(String(r.stderr)).toContain("bin/test: --timeout needs a value");
+	});
+
+	// Multi-file `--parallel` gives each file a `--test-worker --isolate --timeout=5000 …`
+	// argv on /proc/self/cmdline (tests/heavy-entry.ts); one file gets a per-file
+	// child with a bare command line instead. This guards that path.
+	it("the child default also applies in a one-file `--parallel` child (bun-upgrade guard)", () => {
 		withChildFile(childSource(childRow(CASE, ROW_SLEEP_MS)), (file) => {
 			const r = runChild(file, String(CHILD_DEFAULT_MS), ["--parallel=3"]);
 			const out = `${r.stdout ?? ""}${r.stderr ?? ""}`;
