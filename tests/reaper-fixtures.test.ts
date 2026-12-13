@@ -65,7 +65,7 @@ async function withShim<T>(shim: Shim, body: () => Promise<T>): Promise<T> {
 	let result: T;
 	try {
 		result = await withPathPrefix(shim.dir, async () => {
-			expect(childEnv().PATH?.split(":")[0]).toBe(shim.dir);
+			expect(childEnv().PATH!.split(":")[0]).toBe(shim.dir);
 			return body();
 		});
 	} finally {
