@@ -36,6 +36,17 @@ dispatch text, the ruling's carrier link and this plan for no gain, and the
 numbered namespace is what `bin/pre-push` gates; sibling orders already in flight
 use slugs (`WO-idle-lanes`, `WO-spend-pace`, `WO-chat-rooms`).
 
+**Reading a seat's facts.** `who` becomes attach-only, as `quote` and
+`answers` are: `statusOf` answers for a seat with no live registration from its
+homeserver profile (`dev.pi.session`, `dev.pi.session_file`, `dev.pi.cwd`,
+`dev.pi.kind`), and `restoreSessions` rebuilds those facts at boot, so a freshly
+started chatd answers too. Chunk A carries the one-line access change and its
+rows; chunk B reads those rows. No new verb, no roster file: the supervisor runs
+with no chat session, so `who` behind a `hello` was the whole gap. A record of
+the rejected options is in the transcript of this order: a separate `roster`
+verb, a chatd-written `seats.json`, a local session-store scan, and chatd
+triggering the pass itself.
+
 **The start path.** `extensions/lib/reload-seats/reload.ts`'s pane machinery is
 the one pane finder. The supervisor adds no second one.
 
