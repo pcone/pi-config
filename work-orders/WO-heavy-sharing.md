@@ -50,11 +50,11 @@ Owner 2026-12-14, #bug-triage-tfd thread `$oFZs-y_TqeWDFiwAVavc3cZKlI_OvEJU_NzLh
 - **Sublinear** kinds hold 1 core and never widen.
 - **Linear** kinds start at what admission grants and widen as load allows. They have no minimum.
 - **Superlinear** kinds alone may require a start width above 1. None is known.
-- A kind without enough rows is treated as sublinear.
+- A kind without enough rows is **unknown**, a state of its own. It may widen when load permits, so its rows can classify it. Holding it at 1 would never produce a second width to compare (mira). The owner ruled on the measured classes only, so this is the recorders' design.
 
 **Recorder's reading, from the thread** (jerry, bug-triage-tfd, vps-setup).
 - *Measurement.* Today's rows cannot classify a kind. `cores_start` counts tokens granted, not workers run: a run logged at 1 core ran 2 fixture workers (jerry), and the preflight fans out further (tfd #740). Classifying needs workers that follow the grant (stage 3) and a log of the time spent at each width. Rows from before that stay out of the fit. Fit at comparable box load. The kind key may need to be finer than repo + program + subcommand, for example to tell a whole suite from a single-file run.
-- *A required minimum, if one is ever derived.* It needs all-or-nothing admission for N tokens with one head waiter, or two such jobs can deadlock: `slot()` today takes its first token alone and then grabs greedily (bug-triage-tfd). That ordering is #61 (A3). It helps a fixed-width job too, because its start width sets `CARGO_BUILD_JOBS` (jerry). A minimum above `HEAVY_CORES` is an error at admission, not a wait (jerry).
+- *A required minimum, if one is ever derived.* It needs all-or-nothing admission for N tokens with one head waiter, or two such jobs can deadlock: `slot()` today takes its first token alone and then grabs greedily (bug-triage-tfd). That ordering is #61 (A3). It helps a fixed-width job too, because its start width sets `CARGO_BUILD_JOBS` (jerry). A minimum above `HEAVY_CORES` is an error at admission, not a wait (jerry). The reservation is one lock for the next waiter, honoured by `slot()` and `widen()`. It is not the queue daemon with priorities that external-tools/010 rejected (mira).
 
 ## Stages
 
