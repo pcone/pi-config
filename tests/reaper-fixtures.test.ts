@@ -14,7 +14,7 @@ import { afterEach, expect, it, setDefaultTimeout } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { gitShim } from "./helpers/git-shim.ts";
+import { gitShim, withPathPrefix } from "./helpers/git-shim.ts";
 import { makeRepo, mustGit } from "./helpers/reaper-fixtures.ts";
 import { childEnv, setEnvForRow } from "./helpers/subagent-env.ts";
 
@@ -45,15 +45,40 @@ function settledCalls(shim: Shim): string[] {
 	return calls;
 }
 
-/** The anti-control's detached re-exec is the line the main row must not see. */
-function waitForMaintenance(shim: Shim): string[] {
+/** Only the anti-control's detached re-exec counts, not a late line from the main repo. */
+function waitForMaintenance(shim: Shim, mark: number): string[] {
 	const deadline = Date.now() + 5_000;
-	let calls = shim.calls();
+	let calls = shim.calls().slice(mark);
 	while (!calls.some((line) => line.startsWith("maintenance run")) && Date.now() < deadline) {
 		Bun.sleepSync(25);
-		calls = shim.calls();
+		calls = shim.calls().slice(mark);
 	}
 	return calls;
+}
+
+/** Install the shim on both git lookup paths for one row; `withPathPrefix`
+ *  handles a runner with no PATH, so no `undefined` entry reaches a child. */
+async function withShim<T>(shim: Shim, body: () => Promise<T>): Promise<T> {
+	const savedExec = process.env.GIT_EXEC_PATH;
+	const savedPath = process.env.PATH;
+	const restoreExec = setEnvForRow("GIT_EXEC_PATH", shim.dir);
+	let result: T;
+	try {
+		result = await withPathPrefix(shim.dir, async () => {
+			expect(childEnv().PATH?.split(":")[0]).toBe(shim.dir);
+			return body();
+		});
+	} finally {
+		restoreExec();
+	}
+	expect(process.env.GIT_EXEC_PATH).toBe(savedExec);
+	expect(process.env.PATH).toBe(savedPath);
+	return result;
+}
+
+/** Maintenance and gc spawns, both of which the funnel's flags close. */
+function backgroundCalls(lines: string[]): string[] {
+	return lines.filter((line) => /^(maintenance|gc)\b/.test(line));
 }
 
 /** A throwaway repo with a staged file, before the commit under test. */
@@ -67,7 +92,7 @@ function stagedRepo(repo: string): void {
 	mustGit(repo, ["add", "-A"]);
 }
 
-it("fixture git starts no automatic maintenance, including the detached re-exec", () => {
+it("fixture git starts no automatic maintenance, including the detached re-exec", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "pi-reaper-fixtures-"));
 	dirs.push(dir);
 	const shimDir = join(dir, "shim");
@@ -75,11 +100,8 @@ it("fixture git starts no automatic maintenance, including the detached re-exec"
 	const shim = gitShim(shimDir);
 	const repo = join(dir, "repo");
 	const control = join(dir, "control");
-	const restores = [
-		setEnvForRow("PATH", `${shim.dir}:${process.env.PATH}`),
-		setEnvForRow("GIT_EXEC_PATH", shim.dir),
-	];
-	try {
+
+	await withShim(shim, async () => {
 		stagedRepo(repo);
 		mustGit(repo, ["commit", "-q", "-m", "init"]);
 		const calls = settledCalls(shim);
@@ -87,13 +109,14 @@ it("fixture git starts no automatic maintenance, including the detached re-exec"
 		expect(calls.length).toBeGreaterThan(0);
 		const commits = calls.filter((line) => line.split(" ").includes("commit"));
 		expect(commits.length).toBe(1);
-		expect(commits[0].startsWith("-c maintenance.auto=false -c gc.auto=0 commit ")).toBe(true);
-		expect(calls.filter((line) => line.startsWith("maintenance "))).toEqual([]);
+		expect(commits[0].split(" ").slice(0, 5)).toEqual(["-c", "maintenance.auto=false", "-c", "gc.auto=0", "commit"]);
+		expect(backgroundCalls(calls)).toEqual([]);
 		expect(mustGit(repo, ["log", "-1", "--format=%s"]).trim()).toBe("init");
 
 		// Same shim, one commit without the funnel: the observation channel must fire.
 		stagedRepo(control);
 		mustGit(control, ["config", "maintenance.auto", "true"]);
+		const mark = shim.calls().length;
 		const raw = Bun.spawnSync(["git", "commit", "-q", "-m", "init"], {
 			cwd: control,
 			stdout: "pipe",
@@ -101,10 +124,37 @@ it("fixture git starts no automatic maintenance, including the detached re-exec"
 			env: childEnv(),
 		});
 		expect(raw.exitCode).toBe(0);
-		expect(waitForMaintenance(shim).filter((line) => line.startsWith("maintenance run")).length).toBeGreaterThan(0);
-	} finally {
-		for (const undo of restores.reverse()) undo();
-	}
+		// Assumes Git 2.29+ (git maintenance is a builtin via GIT_EXEC_PATH); older git fails this control loudly, not silently.
+		expect(waitForMaintenance(shim, mark).filter((line) => line.startsWith("maintenance run")).length).toBeGreaterThan(0);
+	});
+});
+
+it("makeRepo's commands and a push through mustGit stay off the maintenance channel", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "pi-reaper-origin-shim-"));
+	dirs.push(dir);
+	const shimDir = join(dir, "shim");
+	mkdirSync(shimDir, { recursive: true });
+	const shim = gitShim(shimDir);
+
+	await withShim(shim, async () => {
+		const name = "observed";
+		const { repo, origin } = makeRepo(dir, name);
+		expect(repo).toBe(join(dir, "repos", name));
+		expect(origin).toBe(join(dir, "repos", `${name}.git`));
+		expect(shim.calls().length).toBeGreaterThan(0);
+
+		writeFileSync(join(repo, "second.txt"), "second\n");
+		mustGit(repo, ["add", "-A"]);
+		mustGit(repo, ["commit", "-q", "-m", "second"]);
+		const mark = shim.calls().length;
+		mustGit(repo, ["push", "-q", "origin", "main"]);
+		const calls = settledCalls(shim);
+		const afterPush = calls.slice(mark);
+		expect(afterPush.some((line) => line.split(" ").includes("push"))).toBe(true);
+		expect(backgroundCalls(calls)).toEqual([]);
+		expect(backgroundCalls(afterPush)).toEqual([]);
+		expect(mustGit(repo, ["log", "-1", "--format=%s"]).trim()).toBe("second");
+	});
 });
 
 it("makeRepo disables automatic maintenance in the bare origin", () => {

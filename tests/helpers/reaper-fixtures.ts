@@ -13,10 +13,11 @@ import { join } from "node:path";
 import { IDLE_DAYS } from "../../extensions/lib/checkout-reaper.ts";
 import { childEnv } from "./subagent-env.ts";
 
-/** Synchronous git, so a fixture builds in one line. The caller scrubs the
- *  subagent gate env (`scrubSubagentEnv`); `childEnv()` drops NODE_ENV.
- *  `maintenance.auto=false` stops the post-commit `maintenance run --auto`
- *  re-exec even when a repo turns auto maintenance on; that re-exec writes
+/** Synchronous git, so a fixture builds in one line. Git reads none of the
+ *  subagent gate vars, so a caller may skip `scrubSubagentEnv`; `childEnv()`
+ *  drops NODE_ENV. `maintenance.auto=false` stops the post-commit
+ *  `maintenance run --auto` re-exec even when a repo turns auto maintenance
+ *  on; that re-exec writes
  *  under `.git/objects` while `backdate` walks the tree. `gc.auto=0` closes
  *  the older `git gc --auto` route, which is not the commit-side spawn. */
 export function git(cwd: string, args: string[]): { code: number; out: string; err: string } {
