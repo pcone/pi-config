@@ -1468,6 +1468,35 @@ exec ${REAL_GIT} "$@"
 			fs.rmSync(dir, { recursive: true, force: true });
 		}
 	});
+
+	it("refuses a push whose added path carries a second id held by a rival (pi-config#55)", () => {
+		// The add side must read both ids on one path. Stopping after the first would name
+		// WO-2026-982 and never reach the rival's WO-2026-983 on the same path.
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "wo983rival", base);
+		commitWo("WO-2026-983", "rival");
+		git("checkout", "-q", "main");
+		const head = commitPath(
+			"work-orders/WO-2026-982-a-WO-2026-983-b.md",
+			"the push's own order",
+		);
+		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
+		expect(r.code).toBe(1);
+		expect(r.stderr).toContain("WO-2026-983 is already held by wo983rival");
+	});
+
+	it("refuses a push whose id is the second one on a held path (pi-config#55)", () => {
+		// The held side must read both ids on one path. Stopping after the first would hold
+		// WO-2026-985 only and let the rival's WO-2026-984 claim go unmatched.
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "wo984rival", base);
+		commitPath("work-orders/WO-2026-985-x-WO-2026-984-y.md", "rival");
+		git("checkout", "-q", "main");
+		const head = commitWo("WO-2026-984", "the push's own order");
+		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
+		expect(r.code).toBe(1);
+		expect(r.stderr).toContain("WO-2026-984 is already held by wo984rival");
+	});
 });
 
 describe("owner answers not yet recorded: printed on an allowed push, never refused (Q2 (b))", () => {
