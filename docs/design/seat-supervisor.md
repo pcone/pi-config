@@ -104,7 +104,8 @@ chatd, the `main` session, or a systemd unit.
 
 ## Cost
 
-One pass with two seats and no tmux server yet: ~0.2-0.5 s wall (rows A2 and A4 of
-`tests/seat-supervisor.test.ts`), one `who`, at most one `alert`, and one `list-panes` per window
-decision. With a server and both seats online the pass makes one `who` and one `list-panes` and
-writes nothing else.
+One pass makes one `who`, one `alert` at most, and one `list-panes` per window decision. Measured
+on this box by the rows' own timings: a pass with every permanent seat online and no wake file
+(A12) finishes in about 100 ms; a pass that starts one seat (A10, including the wait for the
+shell's prompt and the confirm that `pi` took the pane) takes about 0.3-0.5 s. The timer's 2-minute
+cadence is far above both.
