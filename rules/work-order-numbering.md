@@ -30,11 +30,13 @@ on it:
    precaution.
    **The gate enforces it — in pi-config.** `bin/pre-push` refuses a push that
    adds a path under `work-orders/` outside `work-orders/records/` whose path
-   carries a full id (for example `work-orders/WO-2026-103-demo.md`) and whose
-   id a live ref of an unrelated line already holds, naming the holding ref.
-   The holding path carries the id followed by `-` or `.`, so
-   `work-orders/WO-2026-103.md` and `work-orders/WO-2026-103-demo.md` hold it and
-   `work-orders/WO-2026-103` alone does not.
+   carries a full id and whose id a live ref of an unrelated line already holds,
+   naming the holding ref. A full id is `<id>[-.]`: the id followed by `-` or
+   `.`. The boundary is the same on the pushed path and the holding path:
+   `work-orders/WO-2026-103.md` and `work-orders/WO-2026-103-demo.md` claim
+   `WO-2026-103` on either side, and `work-orders/WO-2026-103` alone claims
+   nothing. A longer digit group such as `WO-2026-1030` does not claim
+   `WO-2026-103`.
    A landing record under `work-orders/records/` reserves nothing, so a push
    that adds only records adds no claim. The gate reads SHA-1 object names: in
    a SHA-256 repo a push that adds an order path is refused by the pairing

@@ -10,9 +10,10 @@
 #     strands its commits with no line to judge. That was WO-2026-102's first push; refusing
 #     when HEAD is detached off the mainline is the owner's ruling (2026-11-19, Q-103-a).
 # (B) A push may not add a path under work-orders/ outside work-orders/records/ that carries a
-#     full id and whose id a live ref of an unrelated line already holds
-#     (rules/work-order-numbering.md). That is the enforced set; a landing record under
-#     work-orders/records/ reserves nothing, so all three reads this rule makes take that set.
+#     full id and whose id a live ref of an unrelated line already holds. "A full id is `<id>[-.]`"
+#     (rules/work-order-numbering.md), and the boundary is the same on the pushed and the holding
+#     path. That is the enforced set; a landing record under work-orders/records/ reserves nothing,
+#     so all three reads this rule makes take that set.
 # (C) A push that moves the mainline must keep its previous tip on the pushed tip's first-parent
 #     line: a direct commit on it, or a merge made from it. Git takes a merge of the old tip into
 #     local work as a fast-forward, so only this rule refuses it. The same rule covers the other
@@ -254,11 +255,16 @@ case "$added_ids" in
     *) exit 0 ;;
 esac
 
-# One matcher for both sides: a full id is a claim only with `-` or `.` after it
-# (rules/work-order-numbering.md:35-37). A bare `work-orders/WO-2026-103` and a longer digit group
-# such as `WO-2026-1030` carry no id. Explicit digit classes let `grep`'s BRE and awk's ERE read
-# the same text, including under `awk -W traditional`; no `-P`.
-id_re='WO-[0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][-.]'
+# One matcher for both sides, built from one full-id core and separator. "A full id is `<id>[-.]`"
+# (rules/work-order-numbering.md) holds for both the pushed path and the holding path, so neither
+# side claims a bare `work-orders/WO-2026-103` or a longer digit group such as `WO-2026-1030`.
+# Explicit digit classes let `grep`'s BRE and awk's ERE read the same text, including under
+# `awk -W traditional`; no `-P`.
+id_core='WO-[0-9][0-9][0-9][0-9]-[0-9][0-9][0-9]'
+id_sep='[-.]'
+id_re="${id_core}${id_sep}"
+# A hit is the core plus one separator. Both readers strip that trailing separator with `id_sep`,
+# so the strip cannot drift from `id_re`.
 
 # The id list reads two filters too, checked the same way. `grep` 1 is "these paths hold no full
 # id", which is an answer; 2 is a failure.
@@ -268,10 +274,10 @@ case $? in
     1) exit 0 ;;
     *) die "cannot read the work-order ids from the paths this push adds." ;;
 esac
-# Each hit carries the separator the matcher needs; drop it before comparing claims.
+# Drop each hit's trailing separator before comparing claims, using the rule above.
 ids=
 while read -r hit; do
-    ids="$ids${ids:+$'\n'}${hit%?}"
+    ids="$ids${ids:+$'\n'}${hit%$id_sep}"
 done <<< "$id_hits"
 ids=$(printf '%s\n' "$ids" | sort -u) || die "cannot sort the work-order ids this push adds."
 
@@ -295,7 +301,7 @@ held_adds=$(git log -c --branches --remotes --tags --no-renames --diff-filter=A 
 # `%S` is never empty for --branches --remotes --tags: every listed commit has a ref. If it ever
 # is, the guard below refuses instead of dropping the pair.
 # `printf` sends one blank line for an empty table, so the END guard counts records with fields.
-held_pairs=$(printf '%s\n' "$held_adds" | awk -v id_re="$id_re" '
+held_pairs=$(printf '%s\n' "$held_adds" | awk -v id_re="$id_re" -v id_sep="$id_sep" '
     length($1) == 40 && $1 ~ /^[0-9a-f]+$/ {
         if (NF < 2) {
             print "pre-push: a held header carries no ref: " $0 > "/dev/stderr"
@@ -311,7 +317,8 @@ held_pairs=$(printf '%s\n' "$held_adds" | awk -v id_re="$id_re" '
         # The same matcher the add side uses, so a path cannot claim an id on one side only.
         while (match(path, id_re)) {
             hit = substr(path, RSTART, RLENGTH)
-            print commit "\t" ref "\t" substr(hit, 1, length(hit) - 1)
+            sub(id_sep "$", "", hit)
+            print commit "\t" ref "\t" hit
             path = substr(path, RSTART + RLENGTH)
         }
     }
