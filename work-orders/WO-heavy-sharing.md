@@ -38,6 +38,18 @@ A new job starts only when `heavy.slice`'s current `anon` plus its kind's rememb
 
 The budget is the box's RAM less what the seats and services use, with headroom. Both are set from stage 1's data and recorded in decision 010 when stage 4 is written. The wait line names the kind, its remembered peak and the current reading.
 
+### Stage 4 also: a derived minimum width, with reserved admission
+
+Owner 2026-12-14, #bug-triage-tfd thread `$oFZs-y_TqeWDFiwAVavc3cZKlI_OvEJU_NzLhSokpDQ`: "if the initiator knows their work scales more than linearly going from 1 core to 2, we could heavy jobs to be launched with some minimum core count > 1?" (`$D-NkpewgrOLtsVLET30b91p60Ahc7qCf_LsZ9nBIHtY`, corrected in `$1gE2oPQokWBVl8HZ0XloICumDcd5qH7Uz8LyN6DZc54`). Then: "I would like to keep trying to identify unique jobs and track stats - would rather a general approach where we just work out the scaling factor for each job from data than a hardcoded list" (`$iszu6qFpDhMfNVPJ3Vw1HfGLMtpjgL_iiCNBOF_Dv-o`). Earlier in the same thread he agreed vps-setup's recommendation of reserved admission (`$qZyN1wcA3DNb9wnoz6vNSnyGtptxEcO3MHzazqjll0U`).
+
+**Recorder's reading.**
+- Each job kind's minimum start width is derived from its own usage rows: from how its hold time falls as `cores_start` rises, at comparable box load. A kind whose 1→2 speedup is near-linear starts at 2 or more. One that barely scales starts at 1. A kind without enough rows starts at 1.
+- No caller flag and no hand-set table sets the minimum.
+- A queued job that needs more than one token reserves freed tokens until it holds its minimum, so a stream of 1-token jobs cannot starve it. This overlaps #61 (A3, no queue order).
+- The kind key may need to be finer than repo + program + subcommand, for example to tell a whole suite from a single-file run. Settle that from the data when stage 4 is written.
+
+The evidence that prompted it (usage log, 2026-12-14, median hold over 60 s): tfd `run_tests.py` took 573 s on 1 core, 290 s on 2 and 189 s on 4. `cargo build` took 79, 72 and 63 s.
+
 ## Stages
 
 1. **pi-config: tokens, share, kinds, process memory, reaping, log** (Mechanism 1–9). The `sccache` unit lands first, as its own commit.
