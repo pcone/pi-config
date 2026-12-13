@@ -136,9 +136,9 @@ async function startedAlert(
 }
 
 /**
- * One pass. Returns the lines the entry point prints. The state file is written
- * after every alert, so a pass whose state write fails exits 1 without losing
- * the alerts it already sent.
+ * One pass. Returns the lines the entry point prints. The state is written once
+ * after every alert was attempted, so a failed write exits 1 without unsending
+ * an alert.
  */
 export async function superviseOnce(io: SupervisorIo, opts: { root: string; permanent: readonly string[] }): Promise<string[]> {
 	const file = statePath(opts.root);

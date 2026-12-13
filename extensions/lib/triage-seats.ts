@@ -81,10 +81,10 @@ export const LANES: Readonly<Record<string, readonly string[]>> = {
 /** Seats the supervisor keeps up. Roster names: the name `who` lists and a DM addresses. */
 export const PERMANENT_EXTRA: readonly string[] = [
 	"pi-01a18bfd-6d15-71e2-8aca-ce95f67d87ae", // this pi seat: a pi session cannot run `/`-commands, so it cannot rename itself to `pi-aux`
-	// The Claude seats, which alert and are never started (sessions/008 item 4). The integrator table
-	// already names them, and `vps-setup` integrates twice, so the roster's dedupe is load-bearing.
-	...Object.values(INTEGRATORS),
 ];
+
+/** Alert-only seats: sessions/008 item 4. Nothing starts a Claude process for them. */
+export const CLAUDE_SEATS: readonly string[] = ["vps-setup", "charlie"];
 
 /** The permanent roster: lanes, triage seats and extras, first occurrence kept. */
 export function permanentSeats(

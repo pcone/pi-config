@@ -13,7 +13,7 @@ import {
 	type SeatRow,
 	type SupervisorIo,
 } from "../extensions/lib/seat-supervisor.ts";
-import { PERMANENT_SEATS } from "../extensions/lib/triage-seats.ts";
+import { CLAUDE_SEATS, PERMANENT_SEATS } from "../extensions/lib/triage-seats.ts";
 
 const root = seatSupervisorDir();
 const release = acquireLock(join(root, "pass.lock"));
@@ -69,12 +69,17 @@ try {
 		// The prompt is the shell's first output: a pane with none is a shell whose line editor is not
 		// reading keys yet, and typing then is what loses them. zsh's new-user menu is the exception
 		// a test fixture has to avoid: it is a prompt that reads no keys (a `~/.zshrc` suppresses it).
+		let prompted = false;
 		for (let i = 0; i < 25; i++) {
 			const now = pane();
 			if (now === undefined) throw new Error(`window ${target} closed before it could start ${text}`);
-			if (now.text.trim() !== "") break;
+			if (now.text.trim() !== "") {
+				prompted = true;
+				break;
+			}
 			await Bun.sleep(100);
 		}
+		if (!prompted) throw new Error(`${target} showed no shell prompt for ${text}`);
 		tmuxExec(["send-keys", "-t", target, "-l", text]);
 		tmuxExec(["send-keys", "-t", target, "Enter"]);
 		// Once the command runs, the pane's foreground process is no longer the shell.
@@ -127,7 +132,7 @@ try {
 		now: () => Date.now(),
 	};
 
-	const lines = await superviseOnce(io, { root, permanent: PERMANENT_SEATS });
+	const lines = await superviseOnce(io, { root, permanent: [...PERMANENT_SEATS, ...CLAUDE_SEATS] });
 	for (const line of lines.length > 0 ? lines : ["seat-supervisor: nothing to do"]) console.log(line);
 } catch (e) {
 	console.error(`seat-supervisor: ${e instanceof Error ? e.message : String(e)}`);

@@ -4,7 +4,7 @@
  * against a fixture chatd, a fixture tmux server and a `pi` shim on PATH.
  */
 
-import { afterAll, describe, expect, it, setDefaultTimeout } from "bun:test";
+import { afterAll, afterEach, describe, expect, it, setDefaultTimeout } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,15 +24,18 @@ import {
 	type SupervisorIo,
 } from "../extensions/lib/seat-supervisor.ts";
 import { lockLine } from "../extensions/lib/run-lock.ts";
-import { LANES, PERMANENT_EXTRA, PERMANENT_SEATS, TRIAGE_SEATS, permanentSeats } from "../extensions/lib/triage-seats.ts";
+import { CLAUDE_SEATS, INTEGRATORS, LANES, PERMANENT_EXTRA, PERMANENT_SEATS, TRIAGE_SEATS, permanentSeats } from "../extensions/lib/triage-seats.ts";
 
 // A start waits for a tmux server, a shell and a stub under a suite that runs many files at once.
 setDefaultTimeout(20_000);
 
 const REPO = join(import.meta.dir, "..");
 const roots: string[] = [];
-/** What a fixture started that outlives its row: the tmux servers and every stub process. */
-const teardown: Array<() => void> = [];
+/** What a fixture started that outlives its row: the tmux servers, chatd and every stub process. */
+const teardown: Array<() => void | Promise<void>> = [];
+afterEach(async () => {
+	for (const stop of teardown.splice(0)) await stop();
+});
 afterAll(() => {
 	for (const stop of teardown) stop();
 	for (const dir of stubDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
@@ -154,6 +157,49 @@ describe("the cache root and the socket", () => {
 		await superviseOnce(later, { root, permanent: ["alpha"] });
 		expect(sent).toEqual(["pi --session s1"]);
 	});
+
+	it("S20 — a failed start is retried inside the grace", async () => {
+		const root = mkdtempSync(join(tmpdir(), "seat-sup-retry-inside-"));
+		roots.push(root);
+		const sent: string[] = [];
+		let failing = true;
+		const io: SupervisorIo = {
+			seats: async () => [piSeat("alpha", "s1")],
+			wakeFiles: () => [],
+			clearWake: () => {},
+			window: () => undefined,
+			ensureWindow: () => {
+				if (failing) throw new Error("tmux new-session failed");
+			},
+			sendText: async (_seat, text) => void sent.push(text),
+			sessionReadable: () => undefined,
+			alert: async () => {},
+			now: () => 1_000,
+		};
+		await superviseOnce(io, { root, permanent: ["alpha"] });
+		expect(sent).toEqual([]);
+		failing = false;
+		await superviseOnce(io, { root, permanent: ["alpha"] });
+		expect(sent).toEqual(["pi --session s1"]);
+	});
+
+	it("C4 — a state file that is not JSON throws", async () => {
+		const fx = decisionFixture();
+		writeFileSync(statePath(fx.root), "{not json\n");
+		await expect(fx.pass()).rejects.toThrow(/not JSON/);
+	});
+
+	it("C5 — a state file with no seats table throws", async () => {
+		const fx = decisionFixture();
+		writeFileSync(statePath(fx.root), '{"rows":{}}\n');
+		await expect(fx.pass()).rejects.toThrow(/no seats table/);
+	});
+
+	it("C6 — an unreadable state file throws", async () => {
+		const fx = decisionFixture();
+		mkdirSync(statePath(fx.root));
+		await expect(fx.pass()).rejects.toThrow(/cannot read/);
+	});
 });
 
 describe("permanent seats", () => {
@@ -166,6 +212,13 @@ describe("permanent seats", () => {
 
 	it("T2 — no project seat is permanent", () => {
 		for (const name of ["release-ci", "pi-config-qa"]) expect(PERMANENT_SEATS).not.toContain(name);
+	});
+
+	it("T3 — adding an integrator adds no permanent seat; Claude seats stay alert-only", () => {
+		expect(PERMANENT_EXTRA).toEqual(["pi-01a18bfd-6d15-71e2-8aca-ce95f67d87ae"]);
+		expect(CLAUDE_SEATS).toEqual(["vps-setup", "charlie"]);
+		for (const name of [...Object.values(INTEGRATORS), "future-integrator"]) expect(PERMANENT_SEATS).not.toContain(name);
+		for (const name of CLAUDE_SEATS) expect(PERMANENT_SEATS).not.toContain(name);
 	});
 });
 
@@ -449,6 +502,7 @@ async function seatFixture(opts: {
 	refuseWho?: boolean;
 	seed?: Record<string, SeatState>;
 	sessionFileIsDirectory?: boolean;
+	staleTmuxSocket?: boolean;
 }): Promise<SeatFixture> {
 	const root = mkdtempSync(join(tmpdir(), "seat-sup-e2e-"));
 	roots.push(root);
@@ -460,6 +514,13 @@ async function seatFixture(opts: {
 	}
 	const tmuxDir = join(root, "tmux");
 	mkdirSync(tmuxDir, { recursive: true });
+	if (opts.staleTmuxSocket) {
+		const uid = process.getuid();
+		if (uid === undefined) throw new Error("a stale tmux socket needs a unix uid");
+		const socketDir = join(tmuxDir, `tmux-${uid}`);
+		mkdirSync(socketDir, { recursive: true, mode: 0o700 });
+		writeFileSync(join(socketDir, "default"), "", { mode: 0o600 });
+	}
 	const home = join(root, "home");
 	const work = join(root, "work");
 	const binDir = join(home, "bin");
@@ -475,8 +536,8 @@ async function seatFixture(opts: {
 	else writeFileSync(sessionFile, "{}\n");
 	const named = new Set(opts.seats.map((s) => s.name));
 	const seats = [
-		...opts.seats.map((s) => ({ ...s, cwd: work, sessionFile: s.sessionFile ? sessionFile : undefined })),
-		...PERMANENT_SEATS.filter((name) => !named.has(name)).map((name) => ({
+		...opts.seats.map((s) => ({ ...s, cwd: work, sessionFile: s.sessionFile === undefined ? undefined : s.sessionFile === "" ? "" : sessionFile })),
+		...[...PERMANENT_SEATS, ...CLAUDE_SEATS].filter((name) => !named.has(name)).map((name) => ({
 			name,
 			kind: "pi",
 			online: true,
@@ -486,6 +547,7 @@ async function seatFixture(opts: {
 		})),
 	];
 	const chatd = await startFakeChatd(join(root, "chatd"), seats, { refuseWho: opts.refuseWho });
+	teardown.push(() => chatd.stop());
 	const stubEnv = writeSeatStub({ binDir, socket: chatd.socket, sessions: opts.sessions, startLog, hello: opts.hello });
 	if (opts.seed !== undefined) writeFileSync(statePath(cache), `${JSON.stringify({ seats: opts.seed }, null, 2)}\n`);
 	teardown.push(() => {
@@ -627,7 +689,20 @@ describe("bin/supervise-seats — acceptance", () => {
 		expect(fx.tmux(["list-panes", "-a", "-F", "#{session_name}"]).out).toBe("");
 	});
 
-	it("A4 — two passes in a row start the stub once", async () => {
+	it("L1 — a stale 0600 tmux socket from a dead server is no server: the seat still starts", async () => {
+		const fx = await seatFixture({
+			seats: [{ name: "alpha", kind: "pi", online: false, session: "s-alpha", cwd: "/work", sessionFile: "/work/log" }],
+			sessions: { "s-alpha": "alpha" },
+			wake: ["alpha"],
+			staleTmuxSocket: true,
+		});
+		const pass = await fx.pass();
+		expect(pass.code).toBe(0);
+		expect(pass.err).toBe("");
+		expect(await fx.waitStarts(1)).toEqual(["s-alpha"]);
+	});
+
+	it("A4 — the grace holds a second start when the pane is gone between passes", async () => {
 		const fx = await seatFixture({
 			seats: [{ name: "alpha", kind: "pi", online: false, session: "s-alpha", cwd: "/work", sessionFile: "/work/log" }],
 			sessions: { "s-alpha": "alpha" },
@@ -638,10 +713,10 @@ describe("bin/supervise-seats — acceptance", () => {
 		expect(await fx.waitStarts(1)).toEqual(["s-alpha"]);
 		const startedAt = fx.state().alpha.startedAt;
 		expect(startedAt).toBeNumber();
+		expect(fx.tmux(["kill-window", "-t", "main:alpha"]).code).toBe(0);
 		expect((await fx.pass()).code).toBe(0);
 		expect(fx.starts()).toEqual(["s-alpha"]);
 		expect(fx.state().alpha.startedAt).toBe(startedAt);
-		expect(fx.tmux(["list-panes", "-a", "-F", "#{window_name}\t#{pane_current_command}"]).out).toContain("alpha\tpi");
 	});
 
 	it("A10 — a who row that names no session file is no check: the seat starts", async () => {
@@ -655,6 +730,19 @@ describe("bin/supervise-seats — acceptance", () => {
 		expect(pass.err).toBe("");
 		expect(await fx.waitStarts(1)).toEqual(["s-alpha"]);
 		expect(fx.chatd.alerts.some((text) => text.includes("could not start"))).toBe(false);
+	});
+
+	it("A14 — an empty session file is no check: the seat starts", async () => {
+		const fx = await seatFixture({
+			seats: [{ name: "alpha", kind: "pi", online: false, session: "s-alpha", cwd: "/work", sessionFile: "" }],
+			sessions: { "s-alpha": "alpha" },
+			wake: ["alpha"],
+		});
+		const pass = await fx.pass();
+		expect(pass.code).toBe(0);
+		expect(pass.err).toBe("");
+		expect(await fx.waitStarts(1)).toEqual(["s-alpha"]);
+		expect(fx.chatd.alerts.some((text) => text.includes("not readable"))).toBe(false);
 	});
 
 	it("A13 — an unreadable session file alerts with the read error and starts nothing", async () => {
@@ -687,6 +775,23 @@ describe("bin/supervise-seats — acceptance", () => {
 		expect(fx.starts()).toEqual([]);
 		expect(fx.chatd.alerts).toHaveLength(1);
 		expect(fx.chatd.alerts[0]).toContain("did not start in main:alpha");
+	});
+
+	it("A15 — a pane with no prompt gets no keys typed and alerts with that failure", async () => {
+		const fx = await seatFixture({
+			seats: [{ name: "alpha", kind: "pi", online: false, session: "s-alpha", cwd: "/work", sessionFile: "/work/log" }],
+			sessions: { "s-alpha": "alpha" },
+			wake: ["alpha"],
+			windows: [],
+		});
+		// `cat` shows no prompt and swallows what is typed, so the wait must fail before send-keys.
+		expect(fx.tmux(["new-window", "-d", "-t", "main:", "-n", "alpha", "-c", fx.root, "cat"]).code).toBe(0);
+		await fx.waitForPane("alpha", "cat");
+		const pass = await fx.pass();
+		expect(pass.code).toBe(0);
+		expect(fx.starts()).toEqual([]);
+		expect(fx.chatd.alerts).toHaveLength(1);
+		expect(fx.chatd.alerts[0]).toContain("no shell prompt");
 	});
 
 	it("A12 — a pass with nothing to do says so", async () => {

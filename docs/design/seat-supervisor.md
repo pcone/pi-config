@@ -59,7 +59,8 @@ A start, in order:
 2. `startedAt` inside `GRACE_MS` (3 minutes) with no `error` recorded → no second start.
 3. Otherwise `ensureWindow` creates `main` when absent and `main:<seat>` with a shell in the
    seat's `cwd` (`new-window -d`, never `select-window`), the session file is checked readable,
-   and `pi --session <id>` is typed into the pane.
+   and `pi --session <id>` is typed into the pane. An absent or empty `sessionFile` means chatd
+   named no file to check: `sessionReadable` answers no error, and the start proceeds.
 4. A start failure — the check, or the typing — records `{startedAt, command, error}` and alerts
    at once. A success records `{startedAt, command}` and, when the seat had a wake file, alerts
    that it is starting.
@@ -106,7 +107,8 @@ chatd, the `main` session, or a systemd unit.
 
 ## Cost
 
-One pass makes one `who`, one `alert` at most, and one `list-panes` per window decision. Measured
+One pass makes one `who`, one `alert` at most, and one `list-panes` per window decision. Each
+`pane()` sample of a start is itself a `list-panes` plus a `capture-pane`. Measured
 on this box by the rows' own timings: a pass with every permanent seat online and no wake file
 (A12) finishes in about 100 ms; a pass that starts one seat (A10, including the wait for the
 shell's prompt and the confirm that `pi` took the pane) takes about 0.3-0.5 s. The timer's 2-minute
