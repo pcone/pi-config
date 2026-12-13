@@ -52,35 +52,35 @@ try {
 		}
 	};
 	const findWindow = (seat: string) => listWindows().find((w) => w.session === "main" && w.window === seat);
-	// A shell created moments ago can swallow the keystrokes that arrive before its line editor
-	// is ready, so one Enter is spent first: it is a no-op at an idle prompt and, on a fresh
-	// shell, it is the keystroke that gets lost. The command is then confirmed off the pane and
-	// retried, and a command that never leaves the prompt is the start's error.
+	// A window created moments ago has a shell that is not reading keys yet, so the command is typed
+	// only once the pane shows the shell, and typed once: a second attempt would hide the failure the
+	// "cannot start" alert exists for. A command that never replaces the shell throws, and that throw
+	// is the start's error like any other.
 	const sendText = async (seat: string, text: string): Promise<void> => {
 		const target = `main:${seat}`;
-		const paneCommand = (): string | undefined => findWindow(seat)?.command;
-		const shell = paneCommand();
-		// Once the command runs, the pane's foreground process is no longer the shell. Polling
-		// that is the only signal that works for every command: a TUI redraw and a quiet script
-		// leave the pane's text looking different in different ways.
-		const launched = async (): Promise<boolean> => {
-			for (let i = 0; i < 25; i++) {
-				if (paneCommand() !== shell) return true;
-				await Bun.sleep(100);
-			}
-			return false;
+		const pane = (): { command: string; text: string } | undefined => {
+			const w = findWindow(seat);
+			return w === undefined ? undefined : { command: w.command, text: tmuxExec(["capture-pane", "-p", "-t", target]) };
 		};
-		// Enter at an idle prompt does nothing; on a shell that has just started it is the key
-		// that gets lost before the line editor is ready.
-		tmuxExec(["send-keys", "-t", target, "Enter"]);
+		const shell = pane();
+		if (shell === undefined) throw new Error(`no window ${target} to type into`);
+		// The prompt is the shell's first output: a pane with none is a shell whose line editor is not
+		// reading keys yet, and typing then is what loses them. zsh's new-user menu is the exception
+		// a test fixture has to avoid: it is a prompt that reads no keys (a `~/.zshrc` suppresses it).
+		for (let i = 0; i < 25; i++) {
+			const now = pane();
+			if (now === undefined) throw new Error(`window ${target} closed before it could start ${text}`);
+			if (now.text.trim() !== "") break;
+			await Bun.sleep(100);
+		}
 		tmuxExec(["send-keys", "-t", target, "-l", text]);
 		tmuxExec(["send-keys", "-t", target, "Enter"]);
-		if (await launched()) return;
-		// Still at the prompt: the shell swallowed the text. Clear the line and type it once more.
-		tmuxExec(["send-keys", "-t", target, "C-u"]);
-		tmuxExec(["send-keys", "-t", target, "-l", text]);
-		tmuxExec(["send-keys", "-t", target, "Enter"]);
-		if (await launched()) return;
+		// Once the command runs, the pane's foreground process is no longer the shell.
+		for (let i = 0; i < 25; i++) {
+			const now = pane();
+			if (now !== undefined && now.command !== shell.command) return;
+			await Bun.sleep(100);
+		}
 		throw new Error(`${text} did not start in ${target}`);
 	};
 
