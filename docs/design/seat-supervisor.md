@@ -50,6 +50,7 @@ Per seat in `[...permanent, ...wakeNames]`, deduped, in that order:
 | `session === ""` | one alert, `noSessionAlerted` set, never start |
 | `cwd === ""` | alert naming the missing cwd, repeat rule, never start |
 | down, not permanent, no wake file | nothing at all |
+| a `main:<seat>` pane already running `pi`, with no state entry | nothing: something started this seat, and the pass does not know when, so it has no grace to count |
 | down, startable | start it (below) |
 
 A start, in order:
@@ -63,10 +64,11 @@ A start, in order:
    at once. A success records `{startedAt, command}` and, when the seat had a wake file, alerts
    that it is starting.
 
-`sendText` confirms the typed command left the shell prompt before it returns, and types it once
-more when it did not: a shell created moments earlier can swallow the first keystrokes, which left
-a started seat down with no error. A command that still has not left the prompt throws, and the
-throw is the start's error like any other.
+A shell created moments earlier is not reading keys yet, so `sendText` types once the pane's
+captured text shows the shell's prompt, and types the command once. It then confirms that the
+pane's foreground command replaced the shell; a command that never leaves the prompt throws, and
+that throw is the start's error like any other. Nothing is typed twice: a second attempt would
+hide the failure the alert path exists for.
 
 ## Alerts
 

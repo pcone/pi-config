@@ -47,7 +47,9 @@ try {
 			return tmuxWindows(tmuxExec);
 		} catch (e) {
 			const detail = e instanceof Error ? e.message : String(e);
-			if (detail.includes("error connecting to") && detail.includes("/tmux-")) return [];
+			// A socket that was never there, and one left behind by a crashed server, both mean no server.
+			const noServer = detail.includes("error connecting to") || detail.includes("no server running on");
+			if (noServer && detail.includes("/tmux-")) return [];
 			throw e;
 		}
 	};

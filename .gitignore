@@ -9,6 +9,7 @@ bin/*
 !bin/reload-pi-seats
 !bin/pre-push
 !bin/reap
+!bin/supervise-seats
 !bin/setup
 !bin/test
 !bin/test-with-agent-chat

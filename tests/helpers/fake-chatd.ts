@@ -48,6 +48,8 @@ export async function startFakeChatd(dir: string, seats: FakeSeat[], opts: { ref
 	};
 	server = createServer((conn) => {
 		conns.add(conn);
+		// A client that exits before its reply is read is the pass finishing, not a row failure.
+		conn.on("error", () => conn.destroy());
 		conn.on("close", () => conns.delete(conn));
 		let text = "";
 		conn.on("data", (chunk) => {
