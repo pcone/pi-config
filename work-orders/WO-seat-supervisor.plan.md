@@ -81,3 +81,8 @@ socket, with `CHATD_SOCKET=/nonexistent/x.sock`. Nothing reads or drives the liv
   dispatched by vps-setup): chatd splits an owner-bound send at a `noticed:` or
   `deviation:` paragraph. Starts when the supervisor lands; same rules (bare
   review briefs, fake chatd, no `claude`).
+- pi-config `work-orders/WO-jerry-spend.md` (vps-setup, owner-ruled 2026-12-14;
+  after `WO-owner-tag-split`): a calibrated `openai` plan row in spend-pace and
+  the footer; its preparatory refactor replaces the literal `opencode-go` checks
+  with a plan table. No hold on `openai` requests, and no calls to
+  chatgpt.com/backend-api. Report the sha to vps-setup.
