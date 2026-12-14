@@ -420,6 +420,9 @@ describe("calibrate and the new status lines", () => {
 		]) {
 			expect(run(dir, argv).code).toBe(2);
 		}
+		const extra = run(dir, ["calibrate", "openai", "rolling", "47", "extra"]);
+		expect(extra.code).toBe(2);
+		expect(extra.err.join("\n")).toContain("usage: spend-pace calibrate");
 		const empty = tempDir();
 		const noSpend = run(empty, ["calibrate", "openai", "rolling", "47", "--owner-event", "$e"]);
 		expect(noSpend.code).toBe(1);

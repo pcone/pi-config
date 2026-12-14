@@ -49,7 +49,7 @@ import {
 	type QuotaSnapshot,
 } from "./lib/quota.ts";
 import { type NotifyLevel, safeNotify, setWarnSink } from "./lib/safe-notify.ts";
-import { planForProvider, spendPaceDir } from "./lib/spend-pace/index.ts";
+import { planForProvider, spendPaceDir, type Plan } from "./lib/spend-pace/index.ts";
 import { METERED_FOOTER_ROWS } from "./lib/spend-pace/source.ts";
 
 // ---------------------------------------------------------------------------
@@ -406,6 +406,16 @@ export async function quotaKey(fc: FooterFactoryCtx, provider: string): Promise<
 	}
 }
 
+/** A stored-state read fault keeps the last row and warns once, as a failed fetch does. */
+async function meteredSnapshot(plan: Plan, key: string): Promise<QuotaSnapshot | undefined> {
+	try {
+		return await METERED_FOOTER_ROWS[plan.rowSource](spendPaceDir(), Date.now(), key);
+	} catch (err) {
+		warnOnce(plan.name, `stored state unreadable: ${err instanceof Error ? err.message : String(err)}`);
+		return undefined;
+	}
+}
+
 /**
  * Run one quota cycle for the active model provider: fetch a descriptor's
  * endpoint, read a metered plan's stored state, drop the snapshot on any other
@@ -435,7 +445,7 @@ export async function refreshQuotaNow(
 	}
 	// A metered plan reads its row source; a descriptor with no plan fetches as before.
 	const snapshot = plan
-		? await METERED_FOOTER_ROWS[plan.rowSource](spendPaceDir(), Date.now(), key)
+		? await meteredSnapshot(plan, key)
 		: await fetchQuotaSnapshot(descriptor!, key);
 	if (snapshot) {
 		cachedQuota = snapshot;
@@ -705,7 +715,8 @@ export function renderTimelineRow(
  *
  * One renderer (`renderQuotaSnapshot`) behind one row per provider: a
  * descriptor's fetch → `parse` → `snapshotFor`, or a metered plan's stored
- * state read. The footer calls the renderer directly.
+ * state read. A failed read keeps the last row and warns once. The footer
+ * calls the renderer directly.
  */
 export {
 	getZaiMultiplier,

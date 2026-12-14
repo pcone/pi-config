@@ -149,5 +149,7 @@ describe("calibration state", () => {
 		expect(() => planMeter(dir, "openai", NOW)).toThrow(`spend pace: malformed calibration file ${file}`);
 		writeFileSync(file, "{not json");
 		expect(() => readCalibrations(dir, "openai")).toThrow();
+		writeFileSync(file, JSON.stringify({ monthly: { at: NOW, percent: 47, allowance: 10, ownerEvent: "$evt" } }));
+		expect(() => readCalibrations(dir, "openai")).toThrow(`spend pace: malformed calibration file ${file}`);
 	});
 });

@@ -5,7 +5,7 @@
  */
 import { mkdirSync, readFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
-import type { PlanName, WindowName } from "./config.ts";
+import { METERED_PLANS, type PlanName, type WindowName } from "./config.ts";
 import { publishNew, replaceFile } from "./files.ts";
 
 export interface DayOpen {
@@ -100,7 +100,7 @@ function calibrationPath(dir: string, plan: PlanName): string {
 	return join(dir, "calibration", `${plan}.json`);
 }
 
-function readCalibrationsFile(file: string): Calibrations {
+function readCalibrationsFile(file: string, plan: PlanName): Calibrations {
 	let text: string;
 	try {
 		text = readFileSync(file, "utf8");
@@ -113,8 +113,10 @@ function readCalibrationsFile(file: string): Calibrations {
 		throw new Error(`spend pace: malformed calibration file ${file}`);
 	}
 	const out: Calibrations = {};
+	const windows: readonly WindowName[] = METERED_PLANS[plan].estimateWindows.map((w) => w.name);
 	for (const [window, c] of Object.entries(v)) {
 		if (
+			!windows.includes(window as WindowName) ||
 			!c ||
 			typeof c.at !== "number" || !Number.isFinite(c.at) ||
 			typeof c.percent !== "number" || !Number.isFinite(c.percent) ||
@@ -130,14 +132,14 @@ function readCalibrationsFile(file: string): Calibrations {
 
 /** The calibrations on record for a plan, with no write. */
 export function readCalibrations(dir: string, plan: PlanName): Calibrations {
-	return readCalibrationsFile(calibrationPath(dir, plan));
+	return readCalibrationsFile(calibrationPath(dir, plan), plan);
 }
 
 /** Record one window's calibration, replacing that window and the file whole. */
 export function writeCalibration(dir: string, plan: PlanName, window: WindowName, c: Calibration): void {
 	const file = calibrationPath(dir, plan);
 	mkdirSync(join(dir, "calibration"), { recursive: true });
-	const values = readCalibrationsFile(file);
+	const values = readCalibrationsFile(file, plan);
 	values[window] = c;
 	replaceFile(file, JSON.stringify(values));
 }

@@ -3,8 +3,8 @@
  *
  * `renderQuotaSegment` and `renderGoUsageSegment` were deleted from
  * `extensions/lib/quota.ts` (WO-2026-089) because no production code called
- * them: the footer renders through `quotaDescriptorFor(provider)?.render(...)`,
- * fed by `fetchQuotaSnapshot` → `descriptor.parse` → `snapshotFor`, so the
+ * them: the footer calls `renderQuotaSnapshot` directly, fed by
+ * `fetchQuotaSnapshot` → `descriptor.parse` → `snapshotFor`, so the
  * already-normalised payloads these take never exist in production. The
  * assembly they performed is still what the rows need, so it lives here.
  *

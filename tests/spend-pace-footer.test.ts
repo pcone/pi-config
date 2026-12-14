@@ -5,7 +5,7 @@
  * out of the gate's anchor. No network: the global fetch is stubbed per row.
  */
 import { afterAll, describe, expect, it } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cachedQuotaSnapshot, refreshQuotaNow } from "../extensions/footer-session-id.ts";
@@ -204,6 +204,25 @@ describe("the openai footer row reads stored state", () => {
 			const row = renderQuotaSnapshot(cachedQuotaSnapshot(), "openai", "astra-1", 200, plain);
 			expect(row).toBe("5h:~47% 7d:$6.40 · cal 3h ago");
 			expect(row).not.toContain("5h:47%");
+		} finally {
+			restore();
+		}
+	});
+
+	it("a malformed calibration keeps the last row and resolves the cycle", async () => {
+		const dir = tempDir();
+		const restore = setEnvForRow("SPEND_PACE_DIR", dir);
+		const at = Date.now();
+		pricedSpend(dir, 6.40, at);
+		writeCalibration(dir, "openai", "rolling", {
+			at: at - 3 * HOUR, percent: 47, allowance: 6.40 * 100 / 47, ownerEvent: "$evt",
+		});
+		try {
+			await openaiRow(dir);
+			const before = cachedQuotaSnapshot();
+			writeFileSync(join(dir, "calibration", "openai.json"), "{not json");
+			await openaiRow(dir);
+			expect(cachedQuotaSnapshot()).toEqual(before);
 		} finally {
 			restore();
 		}

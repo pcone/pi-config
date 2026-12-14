@@ -49,7 +49,8 @@ Descriptors carry no render function. The footer calls `renderQuotaSnapshot`
 directly, gated by whether the provider has a row: a descriptor, or a metered
 plan. The `openai` row has no descriptor and makes no fetch. Its parts are the
 plan's calibrated windows, spend in dollars for uncalibrated windows, and the
-newest calibration's age as `· cal 3h ago`.
+newest calibration's age as `· cal 3h ago`. A failed read of that stored
+state warns once and keeps the last row, as a failed fetch does.
 
 The width ladder drops parts by `dropOrder` — highest first, 0 never — and
 falls back to the first part when nothing droppable is left: z.ai drops its MCP
