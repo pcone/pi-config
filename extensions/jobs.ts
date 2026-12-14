@@ -34,7 +34,7 @@ function failure(e: unknown) {
 
 export default function jobsExtension(pi: ExtensionAPI): void {
 	let watcher: ReturnType<typeof setInterval> | undefined;
-	const send = (text: string): Promise<void> => pi.sendUserMessage(text, { deliverAs: "followUp" }) as Promise<void>;
+	const send = (text: string): void => { pi.sendUserMessage(text, { deliverAs: "followUp" }); };
 
 	const ensureWatcher = (ctx: ExtensionContext): void => {
 		const sessionId = ctx.sessionManager.getSessionId();
@@ -47,8 +47,8 @@ export default function jobsExtension(pi: ExtensionAPI): void {
 					if (watcher === interval) watcher = undefined;
 				}
 			} catch {
-				// The reporter removes `reported` on a failed send, so the next
-				// tick retries. There is no ctx to warn into from here.
+				// A bad exit file throws from readJob/readTail. There is no ctx to
+				// warn into from here; the next tick reports the unmarked dirs.
 			}
 		}, TICK_MS);
 		interval.unref();

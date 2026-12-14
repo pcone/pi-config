@@ -487,13 +487,13 @@ describe("reportFinishedJobs", () => {
 		expect(sent).toEqual([]);
 	});
 
-	it("R4b a failed send removes the marker so the next report retries", async () => {
+	it("R13b a send that throws leaves the job marked, so a later rescan sends nothing", async () => {
 		const fixture = fixtureJob("retry-session", "retry-1", "hello\n", "0");
-		await expect(reportFinishedJobs({ sessionId: "retry-session", send: async () => { throw new Error("send failed"); } })).rejects.toThrow("send failed");
-		expect(existsSync(join(fixture.dir, "reported"))).toBe(false);
+		await expect(reportFinishedJobs({ sessionId: "retry-session", send: () => { throw new Error("send failed"); } })).rejects.toThrow("send failed");
+		expect(existsSync(join(fixture.dir, "reported"))).toBe(true);
 		const sent: string[] = [];
-		expect(await reportFinishedJobs({ sessionId: "retry-session", send: async (text) => { sent.push(text); } })).toEqual(["retry-1"]);
-		expect(sent).toHaveLength(1);
+		expect(await reportFinishedJobs({ sessionId: "retry-session", send: (text) => { sent.push(text); } })).toEqual([]);
+		expect(sent).toEqual([]);
 	});
 
 	it("a running job is skipped by the reporter but is pending for the watcher", async () => {

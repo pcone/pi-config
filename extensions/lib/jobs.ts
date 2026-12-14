@@ -229,13 +229,13 @@ export function hasUnreportedRunningJob(sessionId: string): boolean {
 	return false;
 }
 
-/** The one reporter. Marks before sending, then drops the mark if sending fails. */
+/** The one reporter. Marks before the fire-and-forget send. */
 export async function reportFinishedJobs({
 	sessionId,
 	send,
 }: {
 	sessionId: string;
-	send: (text: string) => Promise<void>;
+	send: (text: string) => void;
 }): Promise<string[]> {
 	const ids: string[] = [];
 	for (const dir of jobDirs(sessionId)) {
@@ -248,12 +248,7 @@ export async function reportFinishedJobs({
 		if (status.state !== "exited") throw new Error(`jobs: job ${id} lost its exit while reporting (${dir})`);
 		const text = formatJobDone(id, status.code, status.durationMs, path.join(dir, "log"), readTail(path.join(dir, "log"), JOB_DONE_TAIL_LINES));
 		fs.writeFileSync(marker, `${new Date().toISOString()}\n`);
-		try {
-			await send(text);
-		} catch (e) {
-			fs.rmSync(marker, { force: true });
-			throw e;
-		}
+		send(text);
 		ids.push(id);
 	}
 	return ids;
