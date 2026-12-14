@@ -83,8 +83,15 @@ export const PERMANENT_EXTRA: readonly string[] = [
 	"pi-01a18bfd-6d15-71e2-8aca-ce95f67d87ae", // this pi seat: a pi session cannot run `/`-commands, so it cannot rename itself to `pi-aux`
 ];
 
-/** Alert-only seats: sessions/008 item 4. Nothing starts a Claude process for them. */
-export const CLAUDE_SEATS: readonly string[] = ["rokusho", "charlie"];
+/**
+ * Alert-only seats: sessions/008 item 4. Nothing starts a Claude process for them. Every Claude
+ * integrator is such a seat, so the integrator table answers this too. Deriving keeps a new
+ * integrator alert-only without a second edit, which is the correct behaviour for a Claude seat.
+ * A name in both this list and `PERMANENT_SEATS` is deduped by `superviseOnce`, then chatd's `who`
+ * kind decides: a pi row would be started. No integrator is in the permanent roster today
+ * (`PERMANENT_EXTRA` is the pi seat; `LANES` and `TRIAGE_SEATS` name none of them).
+ */
+export const CLAUDE_SEATS: readonly string[] = [...new Set(Object.values(INTEGRATORS))];
 
 /** The permanent roster: lanes, triage seats and extras, first occurrence kept. */
 export function permanentSeats(

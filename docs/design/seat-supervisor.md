@@ -44,7 +44,12 @@ retried with its mail still marked.
 ## Seat rules
 
 The entry passes `[...PERMANENT_SEATS, ...CLAUDE_SEATS]` as `permanent` (`bin/supervise-seats`);
-the wake names follow. Per seat in `[...permanent, ...wakeNames]`, deduped, in that order:
+the wake names follow. `CLAUDE_SEATS` derives from `INTEGRATORS` (its values, deduplicated, order
+kept): every Claude integrator is an alert-only supervised seat, so a new integrator needs no second
+edit (decisions/sessions/008 item 4). A name also in `PERMANENT_SEATS` is deduped and decided by
+chatd's `who` kind, which would start a pi row; no integrator is in the permanent roster today.
+agent-chat's `tests/chatd/sweep-due-counts.test.ts` census counts one `"charlie"` literal across both
+repos and forced the derivation. Per seat in `[...permanent, ...wakeNames]`, deduped, in that order:
 
 | Condition | Action |
 |---|---|

@@ -83,9 +83,12 @@ below (R1, R2). If either existing describe block must change, behaviour moved: 
 
 1. `PERMANENT_EXTRA` holds one roster name: this seat's `pi-01a18bfd-6d15-71e2-8aca-ce95f67d87ae`.
    It is a pi session with no path to a `/`-command, so it cannot rename itself. The Claude seats
-   are `CLAUDE_SEATS` in `triage-seats.ts` (D1 ruling: `decisions/sessions/008-seats-are-supervised.md`
-   item 4, owner 2026-12-13): alert-only, never started. The entry passes
-   `[...PERMANENT_SEATS, ...CLAUDE_SEATS]` so a down Claude seat alerts, with no process launch.
+   are `CLAUDE_SEATS` in `triage-seats.ts`, derived from `INTEGRATORS` (D1 ruling:
+   `decisions/sessions/008-seats-are-supervised.md` item 4, owner 2026-12-13): every Claude integrator
+   is alert-only, never started, so a new integrator needs no second edit. Agent-chat's
+   `tests/chatd/sweep-due-counts.test.ts` census counts one `"charlie"` literal across both repos and
+   forced the derivation. The entry passes `[...PERMANENT_SEATS, ...CLAUDE_SEATS]` so a down Claude
+   seat alerts, with no process launch.
 2. The pass's `pi` comes from `PATH` (typed into the seat's shell as `pi --session <id>`), so tests
    shim `pi` and no config key is added.
 3. The wake file is removed on the pass that finds the seat online, not at start: a seat started but
@@ -185,15 +188,16 @@ Each with the check that shows it at the tip:
    export const PERMANENT_EXTRA: readonly string[] = [
      "pi-01a18bfd-6d15-71e2-8aca-ce95f67d87ae", // this pi seat: a pi session cannot run `/`-commands, so it cannot rename itself to `pi-aux`
    ];
-   export const CLAUDE_SEATS: readonly string[] = ["vps-setup", "charlie"]; // sessions/008 item 4: alert-only
+   export const CLAUDE_SEATS: readonly string[] = [...new Set(Object.values(INTEGRATORS))]; // sessions/008 item 4: alert-only
    export const PERMANENT_SEATS: readonly string[] = [
      ...Object.values(LANES).flat(), ...Object.keys(TRIAGE_SEATS), ...PERMANENT_EXTRA,
    ].filter((name, i, all) => all.indexOf(name) === i);
    ```
-   No source repeats a name today; `permanentSeats()` still keeps the first occurrence when sources
-   overlap, and T1 pins that with overlapping inputs.
-   The pass's second list is the alert-only `CLAUDE_SEATS`, passed as permanent names by
-   `bin/supervise-seats` and never started (D1 ruling, sessions/008 item 4).
+   `INTEGRATORS` is the only source of Claude seat names; `permanentSeats()` still keeps the first
+   occurrence when roster sources overlap, and T1 pins that with overlapping inputs. The pass's
+   second list is the alert-only `CLAUDE_SEATS`, passed as permanent names by `bin/supervise-seats`
+   and never started (D1 ruling, sessions/008 item 4). A name shared with `PERMANENT_SEATS` is
+   deduped and decided by chatd's `who` kind, which would start a pi row; none is shared today.
 2. **`extensions/lib/chatd-socket.ts`** — `export async function chatdRequest(socket: string, req:
    Record<string, unknown> & { verb: string }, timeoutMs = 5_000): Promise<unknown>`: connect a unix
    socket, write `{id: 1, ...req}\n`, read one line, close, parse. `{ok: true}` returns `result`;

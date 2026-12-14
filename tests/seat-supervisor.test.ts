@@ -252,11 +252,39 @@ describe("permanent seats", () => {
 		for (const name of ["release-ci", "pi-config-qa"]) expect(PERMANENT_SEATS).not.toContain(name);
 	});
 
-	it("T3 — the roster extra is one pi seat; the Claude seats are alert-only", () => {
+	it("T3 — the roster extra is one pi seat; the Claude seats are the alert-only integrators", () => {
 		expect(PERMANENT_EXTRA).toEqual(["pi-01a18bfd-6d15-71e2-8aca-ce95f67d87ae"]);
-		expect(CLAUDE_SEATS).toEqual(["rokusho", "charlie"]);
+		expect(CLAUDE_SEATS).toEqual([...new Set(Object.values(INTEGRATORS))]);
 		for (const name of Object.values(INTEGRATORS)) expect(PERMANENT_SEATS).not.toContain(name);
 		for (const name of CLAUDE_SEATS) expect(PERMANENT_SEATS).not.toContain(name);
+	});
+
+	it("T4 — a new integrator becomes an alert-only seat and is never started", async () => {
+		// Import a copy of the source with one more integrator: the module's own derivation decides,
+		// not a list written in the test (the same copy technique as tests/git-fetch-module-identity.test.ts).
+		const source = readFileSync(join(REPO, "extensions", "lib", "triage-seats.ts"), "utf8");
+		const start = source.indexOf("export const INTEGRATORS");
+		const close = source.indexOf("\n};", start);
+		if (start < 0 || close < 0) throw new Error("no INTEGRATORS table in extensions/lib/triage-seats.ts");
+		const dir = mkdtempSync(join(tmpdir(), "seat-sup-integrators-"));
+		roots.push(dir);
+		const copy = join(dir, "triage-seats.ts");
+		writeFileSync(copy, `${source.slice(0, close)}\n\t"new-repo": "new-claude",\n\t"other-repo": "rokusho",${source.slice(close)}`);
+		const derived = (await import(copy)).CLAUDE_SEATS as readonly string[];
+		// The added name is last; an integrator already named by another repo stays once, in place.
+		expect(derived).toEqual([...CLAUDE_SEATS, "new-claude"]);
+
+		const fx = decisionFixture({
+			rows: [
+				...derived.filter((name) => name !== "new-claude").map((name) => piSeat(name, `s-${name}`, { kind: "claude", online: true })),
+				piSeat("new-claude", "s-new", { kind: "claude" }),
+			],
+			permanent: derived,
+		});
+		expect(await fx.pass()).toEqual(["seat-supervisor: alerted the owner: new-claude is down; it is a claude seat, so start it yourself"]);
+		expect(fx.calls.alerts).toEqual(["new-claude is down; it is a claude seat, so start it yourself"]);
+		expect(fx.calls.ensured).toEqual([]);
+		expect(fx.calls.sent).toEqual([]);
 	});
 });
 
