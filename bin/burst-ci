@@ -3,7 +3,7 @@
 # on an OVH burst box, and when the set of failing rows changed, bisect to the landing that changed it.
 # Run as `python3 -I bin/burst-ci tick`. Design: work-orders/WO-burst-ci.md (stage 1).
 # Env overrides, for tests: OVH_API_BASE (lib/ovh.py), BURST_CI_CACHE, BURST_CI_DEV (the sibling
-# checkouts), BURST_CI_TFD_URL, and BURST_CI_POST_CMD (the room sender; see post()).
+# checkouts), BURST_CI_TFD_URL, and BURST_CI_POST_CMD (a test's room sender; see post()).
 import datetime, fcntl, json, os, re, shutil, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -26,10 +26,6 @@ SUITE = os.path.join(HERE, "lib", "run-suite.sh")
 SSH = ["-i", os.path.expanduser("~/.ssh/ovh_burst"), "-o", "StrictHostKeyChecking=accept-new",
        "-o", "UserKnownHostsFile=" + os.path.join(CACHE, "known_hosts"), "-o", "ConnectTimeout=10",
        "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4"]
-
-
-class NoSender(RuntimeError):
-    """No non-interactive way to post to a room exists; the report is left in its run dir."""
 
 
 def git(*args):
@@ -228,15 +224,12 @@ def record_miss(culprit, tip, added, removed):
         f.write(json.dumps(entry) + "\n")
 
 
-def post(room, text, report_path):
-    """Post to a room from the tick. Production has no non-interactive sender: a peer's chat_send
-    needs a registration, and the chatd `alert` verb only DMs the owner. BURST_CI_POST_CMD names
-    the sender (room as argv[1], text on stdin); without it the post is refused.
-    The production sender is pending an owner ruling; BURST_CI_POST_CMD is where it plugs in."""
+def post(room, text):
+    """Post to a room as `@pi-system` through chatd's sessionless `alert` verb (docs/reviews/tooling.md TL1).
+    BURST_CI_POST_CMD replaces the sender in tests (room as argv[1], text on stdin)."""
     cmd = os.environ.get("BURST_CI_POST_CMD")
-    if not cmd:
-        raise NoSender(f"no non-interactive sender for {room}; the report is at {report_path}")
-    subprocess.run([cmd, room], input=text, text=True, check=True)
+    argv = [cmd] if cmd else ["bun", os.path.join(HERE, "lib", "chat-alert.ts")]
+    subprocess.run([*argv, room], input=text, text=True, check=True)
 
 
 def report(tip, good_sha, good_fails, culprit):
@@ -290,10 +283,9 @@ def tick():
     text, added, removed = report(tip, st["sha"], st["fails"], culprit)
     record(run)  # before the post, so a refused post is not retried by the next tick
     record_miss(culprit, tip, added, removed)
-    report_path = os.path.join(culprit.dir, "report.txt")
-    with open(report_path, "w") as f:
+    with open(os.path.join(culprit.dir, "report.txt"), "w") as f:
         f.write(text + "\n")
-    post(ROOM, text, report_path)
+    post(ROOM, text)
     print(f"burst-ci: reported {culprit.sha[:9]} to {ROOM}", flush=True)
     return 0
 
@@ -302,11 +294,7 @@ def main(argv):
     if argv != ["tick"]:
         print("usage: python3 -I bin/burst-ci tick", file=sys.stderr)
         return 2
-    try:
-        return tick()
-    except NoSender as e:
-        print(f"burst-ci: {e}", file=sys.stderr)
-        return 3
+    return tick()
 
 
 if __name__ == "__main__":
