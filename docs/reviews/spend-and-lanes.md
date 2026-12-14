@@ -24,7 +24,7 @@ Owner questions from `work-orders/WO-spend-why.md`, `work-orders/WO-idle-lanes.m
 | SL14 | — | When Jerry's ChatGPT Plus allowance runs out, what should Jerry run on until the reset: DeepSeek V4.1 Flash, nothing (pause), or GPT-6 Luna? (recommended: DeepSeek V4.1 Flash) (ruled: stop at the cap; later, a separate relief seat on GPT-6.2 Sol via OpenRouter) | answered | not-started | 2026-12-14 | — | — | — |
 | SL15 | — | What should the footer's `openai` row show for a window not yet calibrated: its spend in dollars, no row, or a percent from a seeded allowance? (recommended: the spend in dollars) | answered | not-started | 2026-12-14 | — | — | — |
 | SL16 | — | New plan lines red a test pinning the spend CLI's whole output list, which the order forbids editing: may that test gain the three keys, or print them only after GPT spend? (recommended: extend the test's expected list) (ruled: extend the test's expected list) | answered | not-started | 2026-12-14 | — | — | — |
-| SL17 | soon | The cap order's added plan-row field reds the two tests that pin a plan row's whole shape, which that order forbids editing: may their expectations take the field? (recommended: extend both, as SL16) | open | not-started | — | — | vps-setup | — |
+| SL17 | — | The cap order's added plan-row field reds the two tests that pin a plan row's whole shape, which that order forbids editing: may their expectations take the field? (recommended: extend both, as SL16) (ruled: extend both) | answered | not-started | 2026-12-14 | — | — | — |
 | sweep-floor-review | later | After the first Fable sweep, should the 30% quota-left floor for starting it (SL7, `settings/012`) stay, move or go? | deferred | not-started | — | The first sweep has logged its start and end 7-day use (tfd `docs/fable-sweeps.md`, stage 0 of `agent-chat:work-orders/WO-sweep-due.md`) | vps-setup | — |
 
 ## SL1
@@ -597,3 +597,5 @@ Not asking: where the two OpenAI patterns are matched (`message_end`, § 3), wha
 **Fresh read**: 2026-12-14 deepseek-v4.1-flash: The cap work adds a field to every plan row and to every window of a plan's estimate, which breaks four tests that compare those values with fixed objects, and the order says not to edit tests. May those four expectations take the new fields (recommended)?
 
 **Unblocks** `WO-jerry-spend-cap` (sequence 3 of `WO-jerry-spend`). `WO-jerry-spend-calibrate` is landed (`b8b9bdd`).
+
+**Ruling (owner, 2026-12-14).** Asked whether the four whole-shape expectations may take the cap order's new fields, with extending them recommended: "Agree" (`$ZGKK7jw36OmPZ0Yf0tFsSGVpkJCqt3smD3pKGvU6QKw`, repeated at `$GgS3LFUgVbSywxoBrFcHnD3NmZ7dWvmgBiy0PwlS8gM`). The two plan rows take `capErrors` and the two meter rows `capped: false`; every other expectation in each row stands, and the cap order's files-not-to-modify clause carries the exception. The standing-rule option was not taken: each later additive field asks again.

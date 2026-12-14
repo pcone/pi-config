@@ -68,6 +68,7 @@ A refused request reaches an extension as an assistant message at `message_end` 
 - `extensions/spend-pace.ts` — the gate.
 - `tests/spend-pace-estimate.test.ts`'s existing rows — add rows, change none.
 - Any existing test row: if one must change, stop with `PLAN MISMATCH` and name it.
+  - **Four named exceptions (owner, 2026-12-14, `$ZGKK7jw36OmPZ0Yf0tFsSGVpkJCqt3smD3pKGvU6QKw`).** The rows that pin a whole shape take this order's new fields: the two plan rows in `tests/spend-pace-plans.test.ts` take `capErrors`, and the two meter rows in `tests/spend-pace-estimate.test.ts` take `capped: false`. Every other expectation in each row stands (question SL17, `docs/reviews/spend-and-lanes.md`).
 
 **Out of scope**: any hold on `openai`; anything Jerry does at the cap; a cap's effect on the Go plan.
 
