@@ -21,7 +21,7 @@ resolves.
 
 One cache root, `~/.cache/seat-supervisor`, resolved by `seatSupervisorDir()`.
 `SEAT_SUPERVISOR_DIR` is a test seam, not a deployment setting: chatd writes to the fixed
-`~/.cache/seat-supervisor/wake` path (`agent-chat:apps/chatd/wake.ts:20`), so a live override loses
+`~/.cache/seat-supervisor/wake` path (`WAKE_DIR` in `agent-chat:apps/chatd/wake.ts`), so a live override loses
 on-mail starts with no alert.
 
 | Path | Holds |
@@ -61,19 +61,21 @@ A start, in order:
 
 1. `main:<seat>` exists and its pane runs `pi` → the seat is up or coming up: no start.
 2. `startedAt` inside `GRACE_MS` (3 minutes) with no `error` recorded → no second start.
-3. Otherwise `ensureWindow` creates `main` when absent and `main:<seat>` with a shell in the
-   seat's `cwd` (`new-window -d`, never `select-window`), the session file is checked readable,
-   and `pi --session <id>` is typed into the pane. An absent or empty `sessionFile` means chatd
-   named no file to check: `sessionReadable` answers no error, and the start proceeds.
+3. Otherwise `ensureWindow` creates `main` when absent and gives `main:<seat>` a shell in the
+   seat's `cwd`: it creates the window with `new-window -d`, or repairs an existing one whose pane
+   runs a shell in another cwd with `respawn-window -k -c <cwd>`. It never `select-window`. The
+   session file is then checked readable, and `pi --session <id>` is typed into the pane. An absent
+   or empty `sessionFile` means chatd named no file to check: `sessionReadable` answers no error,
+   and the start proceeds.
 4. A start failure — the check, or the typing — records `{startedAt, command, error}` and alerts
    at once. A success records `{startedAt, command}` and, when the seat had a wake file, alerts
    that it is starting.
 
-Before any keys, `sendText` checks the pane's foreground command is a shell (the set tmux reports
-in `pane_current_command`) and its path equals the seat's cwd. Non-empty captured text is not a
-prompt: a program that printed a line and then slept would swallow the command. Either mismatch
-throws naming both values, and the refusal alerts like any other start failure. This covers a
-window the pass just created and one that was already there.
+**Normative.** A shell in another cwd has no work to lose, so the pass respawns that pane in the
+seat's cwd before typing. A pane whose foreground command is not a shell is never respawned: it may
+be doing work. `sendText` refuses it, naming the command and the paths it saw, and the refusal
+alerts like any other start failure. Non-empty captured text is not a prompt: a program that printed
+a line and then slept would swallow the command.
 
 A shell created moments earlier is not reading keys yet, so `sendText` types once the pane's
 captured text shows the shell's prompt, and types the command once. It then confirms that the
@@ -100,11 +102,12 @@ state it could trust, and has nothing to pace against. Waiting 30 minutes would 
 unsupervised for 15 passes, so the alarm repeats at the timer's own cadence and clears itself the
 first time `who` answers.
 
-**Normative.** A state file the pass cannot read — unreadable, not JSON, or without a seats table —
-is the same class of broken invariant. The pass alerts once (`seat-supervisor cannot read its
-state: <detail>; starting with an empty state`), renames the file aside under the same root, and
-runs with empty state. The next pass finds a fresh state file, so the alert does not repeat every
-two minutes. A quarantine that cannot be renamed fails the pass with the error in the journal.
+**Normative.** A state file the pass cannot read — unreadable, not JSON, or without a seats table
+(an array is not a table) — is the same class of broken invariant. The pass alerts once
+(`seat-supervisor cannot read its state: <detail>; starting with an empty state`), renames the file
+aside under the same root with its original bytes, and runs with empty state. The next pass finds a
+fresh state file, so the alert does not repeat every two minutes. A quarantine that cannot be
+renamed fails the pass after that one alert, with the rename error in the journal.
 
 ## What the pass never does
 
@@ -123,8 +126,8 @@ chatd, the `main` session, or a systemd unit.
 
 ## Cost
 
-One pass makes one `who`, one `alert` per seat that needs one, and one `list-panes` per window
-decision. Each `pane()` sample of a start is itself a `list-panes` plus a `capture-pane`. Measured
+One pass makes one `who` and one `alert` per seat that needs one. Window decisions and each
+`pane()` sample of a start use `list-panes`; a `pane()` sample also uses `capture-pane`. Measured
 on this box by the rows' own timings: a pass with every permanent seat online and no wake file
 (A12) finishes in about 100 ms; a pass that starts one seat (A10, including the wait for the
 shell's prompt and the confirm that `pi` took the pane) takes about 0.3-0.5 s. The timer's 2-minute

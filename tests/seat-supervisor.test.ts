@@ -934,7 +934,27 @@ describe("bin/supervise-seats — acceptance", () => {
 		expect(fx.chatd.alerts[0]).toContain(join(fx.root, "work"));
 	});
 
-	it("A17 — a shell in another cwd gets no keys typed and names both paths", async () => {
+	it("A17 — a non-shell pane in another cwd is not respawned: no keys, one alert naming both paths", async () => {
+		const fx = await seatFixture({
+			seats: [{ name: "alpha", kind: "pi", online: false, session: "s-alpha", cwd: "/work", sessionFile: "/work/log" }],
+			sessions: { "s-alpha": "alpha" },
+			wake: ["alpha"],
+			windows: [],
+		});
+		const program = join(fx.root, "other-cwd-sleeper");
+		writeFileSync(program, "#!/bin/sh\necho fake-prompt\nexec sleep 60\n", { mode: 0o755 });
+		expect(fx.tmux(["new-window", "-d", "-t", "main:", "-n", "alpha", "-c", fx.root, program]).code).toBe(0);
+		await fx.waitForPane("alpha", "sleep");
+		const pass = await fx.pass();
+		expect(pass.code).toBe(0);
+		expect(fx.starts()).toEqual([]);
+		expect(fx.chatd.alerts).toHaveLength(1);
+		expect(fx.chatd.alerts[0]).toContain("sleep");
+		expect(fx.chatd.alerts[0]).toContain(fx.root);
+		expect(fx.chatd.alerts[0]).toContain(join(fx.root, "work"));
+	});
+
+	it("A18 — a shell window in another cwd is respawned in the seat's cwd and starts", async () => {
 		const fx = await seatFixture({
 			seats: [{ name: "alpha", kind: "pi", online: false, session: "s-alpha", cwd: "/work", sessionFile: "/work/log" }],
 			sessions: { "s-alpha": "alpha" },
@@ -943,12 +963,14 @@ describe("bin/supervise-seats — acceptance", () => {
 		});
 		expect(fx.tmux(["new-window", "-d", "-t", "main:", "-n", "alpha", "-c", fx.root, "sh"]).code).toBe(0);
 		await fx.waitForPane("alpha", "sh");
+		expect(fx.tmux(["list-panes", "-a", "-F", "#{window_name}\t#{pane_current_path}"]).out).toContain(`alpha\t${fx.root}`);
 		const pass = await fx.pass();
 		expect(pass.code).toBe(0);
-		expect(fx.starts()).toEqual([]);
+		expect(pass.err).toBe("");
+		expect(await fx.waitStarts(1)).toEqual(["s-alpha"]);
+		expect(fx.tmux(["list-panes", "-a", "-F", "#{window_name}\t#{pane_current_path}"]).out).toContain(`alpha\t${join(fx.root, "work")}`);
 		expect(fx.chatd.alerts).toHaveLength(1);
-		expect(fx.chatd.alerts[0]).toContain(fx.root);
-		expect(fx.chatd.alerts[0]).toContain(join(fx.root, "work"));
+		expect(fx.chatd.alerts[0]).toContain("alpha was down, starting it");
 	});
 
 	it("A12 — a pass with nothing to do says so", async () => {

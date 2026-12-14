@@ -117,8 +117,15 @@ try {
 		ensureWindow: (seat, cwd) => {
 			const windows = listWindows();
 			if (!windows.some((w) => w.session === "main")) tmuxExec(["new-session", "-d", "-s", "main"]);
-			if (!windows.some((w) => w.session === "main" && w.window === seat)) {
+			const existing = windows.find((w) => w.session === "main" && w.window === seat);
+			if (existing === undefined) {
 				tmuxExec(["new-window", "-d", "-t", "main:", "-n", seat, "-c", cwd]);
+				return;
+			}
+			// A shell has no work to lose: put it in the seat's cwd. Another foreground program
+			// may be doing work, so sendText refuses it instead of destroying its pane.
+			if (existing.path !== cwd && SHELL_COMMANDS.includes(existing.command)) {
+				tmuxExec(["respawn-window", "-k", "-c", cwd, "-t", `main:${seat}`]);
 			}
 		},
 		sendText,
