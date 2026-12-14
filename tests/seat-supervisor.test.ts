@@ -967,10 +967,10 @@ describe("bin/supervise-seats — acceptance", () => {
 		const pass = await fx.pass();
 		expect(pass.code).toBe(0);
 		expect(pass.err).toBe("");
-		expect(await fx.waitStarts(1)).toEqual(["s-alpha"]);
-		expect(fx.tmux(["list-panes", "-a", "-F", "#{window_name}\t#{pane_current_path}"]).out).toContain(`alpha\t${join(fx.root, "work")}`);
 		expect(fx.chatd.alerts).toHaveLength(1);
 		expect(fx.chatd.alerts[0]).toContain("alpha was down, starting it");
+		expect(await fx.waitStarts(1)).toEqual(["s-alpha"]);
+		expect(fx.tmux(["list-panes", "-a", "-F", "#{window_name}\t#{pane_current_path}"]).out).toContain(`alpha\t${join(fx.root, "work")}`);
 	});
 
 	it("A12 — a pass with nothing to do says so", async () => {
