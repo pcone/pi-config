@@ -17,6 +17,7 @@ A daily nudge to the carrier of each open row past due is carried by pi-config `
 | Review of test languages, runtimes and runners against that profile | Whether to rework the test stack (owner 2026-12-14: "don't stop short at just measuring tests - also sanity check our choice of languages, runtimes, runners etc - I'm open to reworking things significantly") | rokusho | 2026-12-17 | `~/Developer/notes/test-speed/` |
 | Shadow-mode selection miss rate at landing | Relaxing green before push (burst CI stage 2) | charlie | set when stage 3 is dispatched | pi-config `work-orders/WO-burst-ci.md` stage 3 |
 | Coverage run overhead; rate of landings touching files the map has never seen | Coverage map rebuild cadence | charlie | set when stage 3 is dispatched | pi-config `work-orders/WO-burst-ci.md` stage 3 |
+| Processes each suite starts, by program, with startup+import time and peak memory | Whether tests that use bun or python only as a runner switch to something lighter (owner 2026-12-14: "For the tests where we're using a js runtime or python purely as a runner, consider switching to something lower overhead"; "it was mostly memory I was thinking of") | rokusho | 2026-12-17 | `~/Developer/notes/test-speed/timer-census-2026-12-14.md` § Runtimes |
 
 ## Closed
 
