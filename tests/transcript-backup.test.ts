@@ -31,6 +31,8 @@ loader.exec_module(tb)
 def total():
     if mode == "fail":
         raise tb.BackupError("stub lister: the listing failed")
+    if mode == "crash":
+        raise RuntimeError("stub lister: a bug")
     return {"under": 1, "cap": tb.CAP_BYTES}[mode]
 def alert(text):
     with open(alert_file, "a") as f:
@@ -94,7 +96,7 @@ function fixture(): Fixture {
 	return { env, repo, alertFile: join(root, "alerts.txt"), envFile, root };
 }
 
-function run(fx: Fixture, mode: "under" | "cap" | "fail") {
+function run(fx: Fixture, mode: "under" | "cap" | "fail" | "crash") {
 	return spawnSync("python3", ["-I", "-c", RUNNER, BIN, mode, fx.alertFile], { env: fx.env, encoding: "utf8" });
 }
 
@@ -154,18 +156,35 @@ describe("transcript-backup", () => {
 		const fx = fixture();
 		const r = run(fx, "cap");
 		expect(r.status).not.toBe(0);
-		expect(r.stderr).toContain("transcript backup refused");
+		expect(r.stderr).toContain("transcript-backup: refused: the S3 buckets hold");
 		expect(snapshots(fx)).toBe(0);
 		expect(readFileSync(fx.alertFile, "utf8")).toContain("at or over the 1200000000000 byte cap; nothing was uploaded");
 	}, 60_000);
 
-	it("a listing failure exits non-zero with no snapshot and no alert", () => {
+	// Owner 2026-12-15: "failures should dm me too".
+	it("a listing failure exits non-zero with no snapshot, and DMs the owner", () => {
 		const fx = fixture();
 		const r = run(fx, "fail");
 		expect(r.status).not.toBe(0);
 		expect(r.stderr).toContain("stub lister: the listing failed");
 		expect(snapshots(fx)).toBe(0);
-		expect(existsSync(fx.alertFile)).toBe(false);
+		expect(readFileSync(fx.alertFile, "utf8")).toBe("transcript backup failed: stub lister: the listing failed\n");
+	}, 60_000);
+
+	it("a crash DMs the owner and keeps its traceback", () => {
+		const fx = fixture();
+		const r = run(fx, "crash");
+		expect(r.status).not.toBe(0);
+		expect(r.stderr).toContain("Traceback");
+		expect(readFileSync(fx.alertFile, "utf8")).toBe("transcript backup failed: RuntimeError: stub lister: a bug\n");
+	}, 60_000);
+
+	it("a restic failure DMs the owner", () => {
+		const fx = fixture();
+		writeFileSync(fx.env.RESTIC_PASSWORD_FILE!, "the wrong password\n");
+		const r = run(fx, "under");
+		expect(r.status).not.toBe(0);
+		expect(readFileSync(fx.alertFile, "utf8")).toContain("transcript backup failed: restic backup exited");
 	}, 60_000);
 
 	it("the SigV4 signer matches the get-vanilla test vector", () => {

@@ -211,21 +211,25 @@ def chatd_alert(text: str, environ: Dict[str, str]) -> None:
         raise BackupError(f"chat-alert exited {r.returncode}: {r.stderr.strip()[-300:]}")
 
 
-def check_cap(total_bytes: Callable[[], int], alert: Callable[[str], None], cap: int = CAP_BYTES) -> int:
-    """The bucket total when it is under `cap`. At or over it, alert the owner and raise. A
-    lister error propagates, so a run that cannot count never backs up."""
+def check_cap(total_bytes: Callable[[], int], cap: int = CAP_BYTES) -> int:
+    """The bucket total when it is under `cap`; at or over it, raise. A lister error propagates,
+    so a run that cannot count never backs up."""
     total = total_bytes()
     if total < cap:
         return total
-    text = (
-        f"transcript backup refused: the S3 buckets hold {total} bytes ({total / 10**9:.2f} GB), "
+    raise BackupError(
+        f"refused: the S3 buckets hold {total} bytes ({total / 10**9:.2f} GB), "
         f"at or over the {cap} byte cap; nothing was uploaded"
     )
+
+
+def report_failure(text: str, alert: Callable[[str], None]) -> None:
+    """Every failed run DMs the owner (owner 2026-12-15: "failures should dm me too")."""
+    print(f"transcript-backup: {text}", file=sys.stderr)
     try:
-        alert(text)
-    except Exception as e:  # the refusal stands; the failed alert is reported beside it
+        alert(f"transcript backup failed: {text}")
+    except Exception as e:  # the failure stands; the failed alert is reported beside it
         print(f"transcript-backup: the owner alert failed: {e}", file=sys.stderr)
-    raise BackupError(text)
 
 
 # ── restic ──────────────────────────────────────────────────────────────────
@@ -297,6 +301,8 @@ def repo_bytes(env: Dict[str, str]) -> int:
 def main(environ: Optional[Dict[str, str]] = None, total_bytes=None, alert=None) -> int:
     """Run one backup pass. `total_bytes` and `alert` are injected by the tests."""
     environ = dict(os.environ if environ is None else environ)
+    if alert is None:
+        alert = lambda text: chatd_alert(text, environ)  # noqa: E731
     try:
         creds = read_env_file(path_setting(environ, "TRANSCRIPT_BACKUP_ENV", ENV_DEFAULT))
         env = dict(environ)
@@ -304,14 +310,15 @@ def main(environ: Optional[Dict[str, str]] = None, total_bytes=None, alert=None)
         env["RESTIC_PASSWORD_FILE"] = password_file(environ)
         if total_bytes is None:
             total_bytes = lambda: s3_total_bytes(creds)  # noqa: E731
-        if alert is None:
-            alert = lambda text: chatd_alert(text, environ)  # noqa: E731
-        check_cap(total_bytes, alert)
+        check_cap(total_bytes)
         added = backup(env, [os.path.expanduser(s) for s in SOURCES])
         repo_total = repo_bytes(env)
     except BackupError as e:
-        print(f"transcript-backup: {e}", file=sys.stderr)
+        report_failure(str(e), alert)
         return 1
+    except Exception as e:  # a bug, not a refusal: the owner hears of it, and the traceback stays
+        report_failure(f"{type(e).__name__}: {e}", alert)
+        raise
     print(f"transcript-backup: added {added} bytes; repo total {repo_total} bytes")
     return 0
 
