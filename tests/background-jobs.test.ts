@@ -89,16 +89,21 @@ function loadTools(sends: Send[] = []): { tools: Map<string, Tool>; handlers: Ha
 }
 
 /** Swap the timer for a hand-driven tick so no row waits a real second. */
-function fakeTicker(): { tick: () => Promise<void>; delay: number; unref: boolean; clears: number; restore: () => void } {
-	const state = { tick: async () => undefined as unknown as void, delay: 0, unref: false, clears: 0 };
+function fakeTicker(): { tick: () => Promise<void>; delay: number; unref: boolean; clears: number; armed: number; restore: () => void } {
+	const state = { tick: async () => undefined as unknown as void, delay: 0, unref: false, clears: 0, armed: 0 };
 	const realSet = globalThis.setInterval;
 	const realClear = globalThis.clearInterval;
 	(globalThis as any).setInterval = (fn: () => Promise<void>, ms: number) => {
-		state.tick = fn;
+		const arm = { fn, cleared: false };
+		state.armed++;
+		state.tick = async () => {
+			if (arm.cleared) throw new Error("tick from a cleared interval");
+			await arm.fn();
+		};
 		state.delay = ms;
-		return { unref: () => { state.unref = true; } };
+		return { unref: () => { state.unref = true; }, arm };
 	};
-	(globalThis as any).clearInterval = () => { state.clears++; };
+	(globalThis as any).clearInterval = (id: any) => { state.clears++; if (id?.arm) id.arm.cleared = true; };
 	state.restore = () => {
 		globalThis.setInterval = realSet;
 		globalThis.clearInterval = realClear;
@@ -221,6 +226,24 @@ describe("bash_background", () => {
 		}
 		expect(Date.now() - before).toBeLessThan(1000);
 		expect(outcome.code).toBe(0);
+	});
+
+	it("R9b a spawn error leaves no job dir behind", async () => {
+		const { tools } = loadTools();
+		const emptyPath = join(home, "empty-path");
+		mkdirSync(emptyPath);
+		const savedPath = process.env.PATH;
+		process.env.PATH = emptyPath;
+		try {
+			const result = await call(tools.get("bash_background")!, { command: "printf never" });
+			expect(result.isError).toBe(true);
+			const match = result.content[0].text.match(/job (\d{8}T\d{6}-[0-9a-f]{4})/);
+			expect(match).not.toBeNull();
+			expect(existsSync(jobDir("sess-1", match![1]))).toBe(false);
+		} finally {
+			if (savedPath === undefined) delete process.env.PATH;
+			else process.env.PATH = savedPath;
+		}
 	});
 
 	it("R9 a missing cwd is an error and leaves no job dir", async () => {
@@ -356,6 +379,18 @@ describe("reportFinishedJobs", () => {
 		expect(sent[0].split("\n").slice(1)).toEqual(Array.from({ length: 20 }, (_, i) => `line${10 + i}`));
 		expect(existsSync(join(started.dir, "reported"))).toBe(true);
 		expect(readFileSync(join(started.dir, "reported"), "utf8")).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+	});
+
+	it("R2b a dir without cmd is skipped and does not wedge later dirs", async () => {
+		const orphan = jobDir("orphan-session", "a-orphan");
+		mkdirSync(orphan, { recursive: true });
+		writeFileSync(join(orphan, "log"), "x\n");
+		writeFileSync(join(orphan, "exit"), "0\n");
+		const good = fixtureJob("orphan-session", "b-good", "ok\n", "0");
+		const sent: string[] = [];
+		expect(await reportFinishedJobs({ sessionId: "orphan-session", send: async (text) => { sent.push(text); } })).toEqual([good.id]);
+		expect(sent).toHaveLength(1);
+		expect(existsSync(join(orphan, "reported"))).toBe(false);
 	});
 
 	it("R3 reports from fresh module state, with no tool call or session-start ctx", async () => {
@@ -568,6 +603,59 @@ describe("session_start, watcher and shutdown", () => {
 		} finally {
 			globalThis.clearInterval = realClear;
 			await handlers.get("session_shutdown")!(STOP, ctx());
+		}
+	});
+
+	it("W4 a second job after the watcher clears arms a new tick", async () => {
+		const sends: Send[] = [];
+		const { tools, handlers } = loadTools(sends);
+		const timer = fakeTicker();
+		try {
+			const first = await call(tools.get("bash_background")!, { command: "printf first" });
+			expect(first.isError).toBeUndefined();
+			await waitFor(() => existsSync(join(jobDir("sess-1", first.details.id), "exit")));
+			await timer.tick();
+			expect(sends).toHaveLength(1);
+			await timer.tick();
+			expect(timer.clears).toBe(1);
+			const second = await call(tools.get("bash_background")!, { command: "printf second" });
+			expect(second.isError).toBeUndefined();
+			expect(timer.armed).toBe(2);
+			expect(timer.delay).toBe(1000);
+			await waitFor(() => existsSync(join(jobDir("sess-1", second.details.id), "exit")));
+			await timer.tick();
+			expect(sends).toHaveLength(2);
+			expect(sends[1].text.startsWith(`[job done] ${second.details.id} exit=0 (`)).toBe(true);
+		} finally {
+			await handlers.get("session_shutdown")!(STOP, ctx());
+			timer.restore();
+		}
+	});
+
+	it("W5 a throwing tick keeps the watcher so the next tick can retry", async () => {
+		const sends: Send[] = [];
+		const { handlers } = loadTools(sends);
+		const timer = fakeTicker();
+		try {
+			const running = fixtureJob("catch-session", "still-running", "partial\n");
+			fixtureJob("catch-session", "bad-exit", "x\n");
+			await handlers.get("session_start")!(START, ctx("catch-session"));
+			expect(timer.delay).toBe(1000);
+			writeFileSync(join(jobDir("catch-session", "bad-exit"), "exit"), "oops\n");
+			await expect(timer.tick()).resolves.toBeUndefined();
+			expect(timer.clears).toBe(0);
+			expect(existsSync(join(jobDir("catch-session", "bad-exit"), "reported"))).toBe(false);
+			writeFileSync(join(jobDir("catch-session", "bad-exit"), "exit"), "0\n");
+			await timer.tick();
+			expect(sends).toHaveLength(1);
+			writeFileSync(join(running.dir, "exit"), "0\n");
+			await timer.tick();
+			expect(sends).toHaveLength(2);
+			await timer.tick();
+			expect(timer.clears).toBe(1);
+		} finally {
+			await handlers.get("session_shutdown")!(STOP, ctx("catch-session"));
+			timer.restore();
 		}
 	});
 
