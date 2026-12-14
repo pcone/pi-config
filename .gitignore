@@ -11,6 +11,7 @@ bin/*
 !bin/pre-push
 !bin/reap
 !bin/supervise-seats
+!bin/transcript-backup
 !bin/setup
 !bin/test
 !bin/test-with-agent-chat

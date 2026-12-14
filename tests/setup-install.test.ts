@@ -23,15 +23,16 @@ const SETUP = join(import.meta.dir, "..", "bin", "setup");
 const HOOK = join(import.meta.dir, "..", "bin", "pre-push");
 const INSTALL_SH = join(import.meta.dir, "..", "bin", "lib", "install.sh");
 const SYSTEMD_DIR = join(import.meta.dir, "..", "systemd");
-const SYSTEMD_FILES = ["heavy.slice", "scratch-sweep.service", "scratch-sweep.timer", "reaper.service", "reaper.timer", "seat-supervisor.service", "seat-supervisor.timer", "burst-ci.service", "burst-ci.timer"];
+const SYSTEMD_FILES = ["heavy.slice", "scratch-sweep.service", "scratch-sweep.timer", "reaper.service", "reaper.timer", "seat-supervisor.service", "seat-supervisor.timer", "burst-ci.service", "burst-ci.timer", "transcript-backup.service", "transcript-backup.timer"];
 const SWEEP = join(import.meta.dir, "..", "bin", "scratch-sweep");
+const BACKUP = join(import.meta.dir, "..", "bin", "transcript-backup");
 const REAP = join(import.meta.dir, "..", "bin", "reap");
 const SUPERVISE = join(import.meta.dir, "..", "bin", "supervise-seats");
 const HEAVY_SLOT = join(import.meta.dir, "..", "bin", "heavy_slot.py");
 const CARGO = join(import.meta.dir, "..", "bin", "cargo");
 /** The calls a main-checkout run makes for the units: the timer's enable, after the reload. */
 const TIMER_ENABLE =
-	"--user daemon-reload\n--user enable --now scratch-sweep.timer\n--user daemon-reload\n--user enable --now reaper.timer\n--user daemon-reload\n--user enable --now seat-supervisor.timer\n--user daemon-reload\n--user enable --now burst-ci.timer\n";
+	"--user daemon-reload\n--user enable --now scratch-sweep.timer\n--user daemon-reload\n--user enable --now reaper.timer\n--user daemon-reload\n--user enable --now seat-supervisor.timer\n--user daemon-reload\n--user enable --now burst-ci.timer\n--user daemon-reload\n--user enable --now transcript-backup.timer\n";
 /** name in `~/.pi/agent` -> the repo path it links to. */
 const AGENT_LINKS: Record<string, string> = {
 	agents: "agents",
@@ -159,6 +160,7 @@ async function skeleton(opts: {
 	await mkdir(join(repo, "systemd"), { recursive: true });
 	for (const f of SYSTEMD_FILES) writeFileSync(join(repo, "systemd", f), readFileSync(join(SYSTEMD_DIR, f)));
 	writeFileSync(join(repo, "bin", "scratch-sweep"), readFileSync(SWEEP), { mode: 0o755 });
+	writeFileSync(join(repo, "bin", "transcript-backup"), readFileSync(BACKUP), { mode: 0o755 });
 	writeFileSync(join(repo, "bin", "reap"), readFileSync(REAP), { mode: 0o755 });
 	writeFileSync(join(repo, "bin", "supervise-seats"), readFileSync(SUPERVISE), { mode: 0o755 });
 	writeFileSync(join(repo, "bin", "heavy_slot.py"), readFileSync(HEAVY_SLOT));
@@ -457,7 +459,7 @@ describe("bin/setup — systemd units: heavy.slice, the scratch sweep and the re
 		expect(log.indexOf("--user enable --now seat-supervisor.timer")).toBe(log.indexOf("--user enable --now reaper.timer") + 2);
 	}, 20_000);
 
-	it("enables only the two timers, each after a reload", async () => {
+	it("enables only the timers, each after a reload", async () => {
 		const env = await skeleton({ baba: "repo" });
 		expect((await run(env)).code).toBe(0);
 		expect(calls(env)).toBe(TIMER_ENABLE);

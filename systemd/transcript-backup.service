@@ -1,0 +1,9 @@
+# A template: bin/setup writes it to ~/.config/systemd/user/transcript-backup.service
+# with @REPO@ filled in. The timer starts it. Rule: README.md § Transcript backup.
+[Unit]
+Description=Back up agent transcripts to the encrypted restic repo under the storage cap
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=@REPO@/bin/transcript-backup

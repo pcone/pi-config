@@ -1,0 +1,328 @@
+#!/usr/bin/env -S python3 -I
+"""Back up the agent transcripts to the encrypted restic repo on OVH S3, under a storage cap.
+
+Run daily by systemd/transcript-backup.timer. Cap, sources and restore: README.md § Transcript backup.
+"""
+import datetime
+import hashlib
+import hmac
+import json
+import os
+import socket
+import subprocess
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
+from typing import Callable, Dict, Optional
+
+ENV_DEFAULT = "~/.config/restic/ovh-s3.env"
+PASSWORD_DEFAULT = "~/.config/restic/password"
+SOURCES = ["~/.claude/projects", "~/.pi/agent/sessions"]
+TAG = "transcripts"
+HOST = "s3.sgp.io.cloud.ovh.net"
+ENDPOINT = f"https://{HOST}"
+REGION = "sgp"
+REQUIRED = ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_DEFAULT_REGION", "RESTIC_REPOSITORY"]
+# $10 a month at $0.008 per GB-month is 1,250 GB. The cap sits 50 GB under that.
+CAP_BYTES = 1200 * 10**9
+EMPTY_SHA256 = hashlib.sha256(b"").hexdigest()
+
+
+class BackupError(Exception):
+    """A refused or failed run. The message names what stopped it and never a secret."""
+
+
+# ── settings and files ──────────────────────────────────────────────────────
+
+
+def path_setting(environ: Dict[str, str], var: str, default: str) -> str:
+    """The override path, or `default`. A variable set to blank is an error naming it."""
+    value = environ.get(var)
+    if value is None:
+        return os.path.expanduser(default)
+    if not value.strip():
+        raise BackupError(f"{var} is set but empty")
+    return os.path.expanduser(value)
+
+
+def read_env_file(path: str) -> Dict[str, str]:
+    """The `KEY=value` lines of the S3 env file. Missing keys are an error naming the keys only."""
+    if not os.path.isfile(path):
+        raise BackupError(f"no S3 env file at {path}")
+    values: Dict[str, str] = {}
+    try:
+        with open(path, encoding="utf-8") as f:
+            for number, line in enumerate(f, 1):
+                text = line.strip()
+                if not text or text.startswith("#"):
+                    continue
+                if text.startswith("export "):
+                    text = text[len("export ") :].lstrip()
+                key, sep, value = text.partition("=")
+                if not sep or not key.strip():
+                    raise BackupError(f"{path}:{number}: not a KEY=value line")
+                values[key.strip()] = value.strip().strip('"').strip("'")
+    except OSError as e:
+        raise BackupError(f"cannot read the S3 env file {path}: {e.strerror}") from None
+    missing = [k for k in REQUIRED if not values.get(k)]
+    if missing:
+        raise BackupError(f"{path} lacks {', '.join(missing)}")
+    return values
+
+
+def password_file(environ: Dict[str, str]) -> str:
+    path = path_setting(environ, "RESTIC_PASSWORD_FILE", PASSWORD_DEFAULT)
+    if not os.path.isfile(path):
+        raise BackupError(f"no restic password file at {path}")
+    return path
+
+
+# ── AWS Signature Version 4 ─────────────────────────────────────────────────
+
+
+def _hmac(key: bytes, msg: str) -> bytes:
+    return hmac.new(key, msg.encode(), hashlib.sha256).digest()
+
+
+def _quote(s: str) -> str:
+    return urllib.parse.quote(s, safe="-_.~")
+
+
+def canonical_query(query: Dict[str, str]) -> str:
+    return "&".join(f"{_quote(k)}={_quote(v)}" for k, v in sorted(query.items()))
+
+
+def sign_v4(
+    method: str,
+    path: str,
+    query: Dict[str, str],
+    headers: Dict[str, str],
+    payload_sha256: str,
+    access_key: str,
+    secret_key: str,
+    region: str,
+    service: str,
+    amz_date: str,
+) -> str:
+    """The Authorization header value. `path` is already URI-encoded; `headers` holds every
+    header to sign, keyed by lower-case name."""
+    date = amz_date[:8]
+    names = sorted(headers)
+    canonical_headers = "".join(f"{n}:{' '.join(str(headers[n]).split())}\n" for n in names)
+    signed = ";".join(names)
+    creq = "\n".join([method, path, canonical_query(query), canonical_headers, signed, payload_sha256])
+    scope = f"{date}/{region}/{service}/aws4_request"
+    sts = "\n".join(["AWS4-HMAC-SHA256", amz_date, scope, hashlib.sha256(creq.encode()).hexdigest()])
+    key = _hmac(("AWS4" + secret_key).encode(), date)
+    for part in (region, service, "aws4_request"):
+        key = _hmac(key, part)
+    signature = hmac.new(key, sts.encode(), hashlib.sha256).hexdigest()
+    return f"AWS4-HMAC-SHA256 Credential={access_key}/{scope}, SignedHeaders={signed}, Signature={signature}"
+
+
+# ── S3 listing for the cap ──────────────────────────────────────────────────
+
+
+def s3_get(creds: Dict[str, str], path: str, query: Dict[str, str], now: datetime.datetime) -> bytes:
+    """One signed GET of the S3 endpoint. Any failure is a BackupError: the run never lists blind."""
+    amz_date = now.strftime("%Y%m%dT%H%M%SZ")
+    encoded = urllib.parse.quote(path, safe="/-_.~")
+    headers = {"host": HOST, "x-amz-content-sha256": EMPTY_SHA256, "x-amz-date": amz_date}
+    auth = sign_v4(
+        "GET", encoded, query, headers, EMPTY_SHA256,
+        creds["AWS_ACCESS_KEY_ID"], creds["AWS_SECRET_ACCESS_KEY"], REGION, "s3", amz_date,
+    )
+    url = ENDPOINT + encoded + (f"?{canonical_query(query)}" if query else "")
+    request = urllib.request.Request(
+        url, headers={"x-amz-content-sha256": EMPTY_SHA256, "x-amz-date": amz_date, "Authorization": auth}
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            return response.read()
+    except urllib.error.HTTPError as e:
+        raise BackupError(f"S3 listing of {path} failed: HTTP {e.code}") from None
+    except (urllib.error.URLError, OSError) as e:
+        raise BackupError(f"S3 listing of {path} failed: {getattr(e, 'reason', e)}") from None
+
+
+def _local(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1]
+
+
+def _xml(body: bytes, what: str) -> ET.Element:
+    try:
+        return ET.fromstring(body)
+    except ET.ParseError as e:
+        raise BackupError(f"S3 {what} returned XML that does not parse: {e}") from None
+
+
+def _text(el: ET.Element, name: str, what: str) -> str:
+    for child in el:
+        if _local(child.tag) == name:
+            return child.text or ""
+    raise BackupError(f"S3 {what} has no {name} element")
+
+
+def list_buckets(creds: Dict[str, str], now: datetime.datetime) -> list:
+    root = _xml(s3_get(creds, "/", {}, now), "ListBuckets")
+    if any(_local(c.tag) == "NextContinuationToken" and c.text for c in root):
+        raise BackupError("ListBuckets is paginated; this check reads one page and would undercount")
+    return [_text(el, "Name", "ListBuckets") for el in root.iter() if _local(el.tag) == "Bucket"]
+
+
+def bucket_bytes(creds: Dict[str, str], bucket: str, now: datetime.datetime) -> int:
+    """The summed size of every current object in `bucket`, across all pages."""
+    total = 0
+    token: Optional[str] = None
+    while True:
+        query = {"list-type": "2"}
+        if token:
+            query["continuation-token"] = token
+        root = _xml(s3_get(creds, f"/{bucket}", query, now), f"ListObjectsV2 of {bucket}")
+        for contents in root:
+            if _local(contents.tag) != "Contents":
+                continue
+            size = _text(contents, "Size", f"ListObjectsV2 of {bucket}")
+            if not size.isdigit():
+                raise BackupError(f"S3 ListObjectsV2 of {bucket} gave a non-numeric Size")
+            total += int(size)
+        if _text(root, "IsTruncated", f"ListObjectsV2 of {bucket}") != "true":
+            return total
+        token = _text(root, "NextContinuationToken", f"ListObjectsV2 of {bucket}")
+        if not token:
+            raise BackupError(f"S3 ListObjectsV2 of {bucket} is truncated with no NextContinuationToken")
+
+
+def s3_total_bytes(creds: Dict[str, str]) -> int:
+    """The summed size of every object in every bucket the credentials can list."""
+    now = datetime.datetime.now(datetime.timezone.utc)
+    return sum(bucket_bytes(creds, bucket, now) for bucket in list_buckets(creds, now))
+
+
+def chatd_alert(text: str, environ: Dict[str, str]) -> None:
+    """DM the owner through chatd's `alert` verb, as bin/supervise-seats does. `chat send` needs a
+    claude process above it, which a timer does not have."""
+    if environ.get("CHATD_SOCKET"):
+        sock_path = environ["CHATD_SOCKET"]
+    elif environ.get("XDG_RUNTIME_DIR"):
+        sock_path = os.path.join(environ["XDG_RUNTIME_DIR"], "chatd.sock")
+    else:
+        raise BackupError("neither CHATD_SOCKET nor XDG_RUNTIME_DIR is set, so chatd cannot be reached")
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(5)
+            s.connect(sock_path)
+            s.sendall((json.dumps({"id": 1, "verb": "alert", "text": text}) + "\n").encode())
+            buf = b""
+            while b"\n" not in buf:
+                chunk = s.recv(65536)
+                if not chunk:
+                    raise BackupError(f"chatd on {sock_path} closed without a reply")
+                buf += chunk
+    except OSError as e:
+        raise BackupError(f"chatd on {sock_path}: {e.strerror or e}") from None
+    reply = json.loads(buf.split(b"\n", 1)[0])
+    if reply.get("ok") is not True:
+        raise BackupError(f"chatd refused the alert: {reply.get('error')}")
+
+
+def check_cap(total_bytes: Callable[[], int], alert: Callable[[str], None], cap: int = CAP_BYTES) -> int:
+    """The bucket total when it is under `cap`. At or over it, alert the owner and raise. A
+    lister error propagates, so a run that cannot count never backs up."""
+    total = total_bytes()
+    if total < cap:
+        return total
+    text = (
+        f"transcript backup refused: the S3 buckets hold {total} bytes ({total / 10**9:.2f} GB), "
+        f"at or over the {cap} byte cap; nothing was uploaded"
+    )
+    try:
+        alert(text)
+    except Exception as e:  # the refusal stands; the failed alert is reported beside it
+        print(f"transcript-backup: the owner alert failed: {e}", file=sys.stderr)
+    raise BackupError(text)
+
+
+# ── restic ──────────────────────────────────────────────────────────────────
+
+
+def run(args: list, env: Dict[str, str], capture: bool = False) -> subprocess.CompletedProcess:
+    try:
+        return subprocess.run(
+            args, env=env, stdout=subprocess.PIPE if capture else None, universal_newlines=True, check=False
+        )
+    except OSError as e:
+        raise BackupError(f"cannot run {args[0]}: {e.strerror}") from None
+
+
+def backup(env: Dict[str, str], sources: list) -> int:
+    """Back up the sources; the bytes restic added to the repo."""
+    args = [
+        "nice", "-n", "19", "ionice", "-c3",
+        "restic", "backup", "--compression", "max", "--tag", TAG, "--json", *sources,
+    ]
+    p = run(args, env, capture=True)
+    if p.returncode != 0:
+        raise BackupError(f"restic backup exited {p.returncode}")
+    summary = None
+    for line in p.stdout.splitlines():
+        try:
+            message = json.loads(line)
+        except ValueError:
+            continue
+        if message.get("message_type") == "summary":
+            summary = message
+    if summary is None:
+        raise BackupError("restic backup printed no summary")
+    return int(summary["data_added"])
+
+
+def forget(env: Dict[str, str]) -> None:
+    p = run(
+        ["restic", "forget", "--tag", TAG, "--keep-daily", "30", "--keep-monthly", "1000", "--prune"],
+        env,
+    )
+    if p.returncode != 0:
+        raise BackupError(f"restic forget exited {p.returncode}")
+
+
+def repo_bytes(env: Dict[str, str]) -> int:
+    p = run(["restic", "stats", "--mode", "raw-data", "--json"], env, capture=True)
+    if p.returncode != 0:
+        raise BackupError(f"restic stats exited {p.returncode}")
+    try:
+        return int(json.loads(p.stdout)["total_size"])
+    except (ValueError, KeyError, TypeError):
+        raise BackupError("restic stats printed no total_size") from None
+
+
+# ── entry ───────────────────────────────────────────────────────────────────
+
+
+def main(environ: Optional[Dict[str, str]] = None, total_bytes=None, alert=None) -> int:
+    """Run one backup pass. `total_bytes` and `alert` are injected by the tests."""
+    environ = dict(os.environ if environ is None else environ)
+    try:
+        creds = read_env_file(path_setting(environ, "TRANSCRIPT_BACKUP_ENV", ENV_DEFAULT))
+        env = dict(environ)
+        env.update(creds)
+        env["RESTIC_PASSWORD_FILE"] = password_file(environ)
+        if total_bytes is None:
+            total_bytes = lambda: s3_total_bytes(creds)  # noqa: E731
+        if alert is None:
+            alert = lambda text: chatd_alert(text, environ)  # noqa: E731
+        check_cap(total_bytes, alert)
+        added = backup(env, [os.path.expanduser(s) for s in SOURCES])
+        forget(env)
+        repo_total = repo_bytes(env)
+    except BackupError as e:
+        print(f"transcript-backup: {e}", file=sys.stderr)
+        return 1
+    print(f"transcript-backup: added {added} bytes; repo total {repo_total} bytes")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

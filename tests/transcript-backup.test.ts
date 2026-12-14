@@ -1,0 +1,160 @@
+/**
+ * bin/transcript-backup: the storage cap, the backup into a local restic repo, the SigV4
+ * signer, and the missing-file errors. Design and cap: README.md § Transcript backup.
+ * No row reaches S3: the cap's lister is a stub, and every repo is a local temp dir.
+ */
+
+import { afterAll, describe, expect, it } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
+
+const BIN = join(import.meta.dir, "..", "bin", "transcript-backup");
+const roots: string[] = [];
+
+afterAll(async () => {
+	for (const root of roots) await rm(root, { recursive: true, force: true });
+});
+
+/** Runs the entry with the lister and alert stubbed. `mode` picks the stubbed total. */
+const RUNNER = `
+import importlib.machinery, importlib.util, sys
+path, mode, alert_file = sys.argv[1], sys.argv[2], sys.argv[3]
+loader = importlib.machinery.SourceFileLoader("transcript_backup", path)
+spec = importlib.util.spec_from_file_location("transcript_backup", path, loader=loader)
+tb = importlib.util.module_from_spec(spec)
+loader.exec_module(tb)
+def total():
+    if mode == "fail":
+        raise tb.BackupError("stub lister: the listing failed")
+    return {"under": 1, "cap": tb.CAP_BYTES}[mode]
+def alert(text):
+    with open(alert_file, "a") as f:
+        f.write(text + "\\n")
+sys.exit(tb.main(total_bytes=total, alert=alert))
+`;
+
+/** Runs the signer on the SigV4 get-vanilla inputs and prints its Authorization value. */
+const SIGNER = `
+import importlib.machinery, importlib.util, sys
+path = sys.argv[1]
+loader = importlib.machinery.SourceFileLoader("transcript_backup", path)
+spec = importlib.util.spec_from_file_location("transcript_backup", path, loader=loader)
+tb = importlib.util.module_from_spec(spec)
+loader.exec_module(tb)
+print(tb.sign_v4("GET", "/", {}, {"host": "example.amazonaws.com", "x-amz-date": "20150830T123600Z"},
+    tb.EMPTY_SHA256, "AKIDEXAMPLE", "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY",
+    "us-east-1", "service", "20150830T123600Z"))
+`;
+
+/** The AWS SigV4 test suite's get-vanilla case (aws4_testsuite/get-vanilla/get-vanilla.authz). */
+const GET_VANILLA_AUTHZ =
+	"AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20150830/us-east-1/service/aws4_request, SignedHeaders=host;x-amz-date, Signature=5fa00fa31553b73ebf1942676e86291e8372ff2a2260956d9b8aae1d763fbf31";
+
+interface Fixture {
+	env: Record<string, string>;
+	repo: string;
+	alertFile: string;
+	envFile: string;
+	root: string;
+}
+
+/** A temp HOME with transcript dirs, a local restic repo, and an S3 env file pointing at it. */
+function fixture(): Fixture {
+	const root = mkdtempSync(join(tmpdir(), "transcript-backup-"));
+	roots.push(root);
+	const home = join(root, "home");
+	mkdirSync(join(home, ".claude", "projects", "p"), { recursive: true });
+	writeFileSync(join(home, ".claude", "projects", "p", "s.jsonl"), '{"turn":1}\n');
+	mkdirSync(join(home, ".pi", "agent", "sessions"), { recursive: true });
+	writeFileSync(join(home, ".pi", "agent", "sessions", "s.jsonl"), '{"turn":2}\n');
+
+	const repo = join(root, "repo");
+	const password = join(root, "password");
+	writeFileSync(password, "test-password\n");
+	const envFile = join(root, "ovh-s3.env");
+	writeFileSync(
+		envFile,
+		`# test fixture\nAWS_ACCESS_KEY_ID=test-key\nAWS_SECRET_ACCESS_KEY=test-secret\nAWS_DEFAULT_REGION=sgp\nRESTIC_REPOSITORY=${repo}\n`,
+	);
+	const env = {
+		PATH: [join(homedir(), "bin"), process.env.PATH ?? "/usr/bin:/bin"].join(":"),
+		HOME: home,
+		XDG_CACHE_HOME: join(root, "cache"),
+		TRANSCRIPT_BACKUP_ENV: envFile,
+		RESTIC_PASSWORD_FILE: password,
+		CHATD_SOCKET: "/nonexistent/x.sock",
+	};
+	const init = spawnSync("restic", ["init", "-r", repo, "--password-file", password], { env, encoding: "utf8" });
+	if (init.status !== 0) throw new Error(`restic init failed: ${init.stderr}`);
+	return { env, repo, alertFile: join(root, "alerts.txt"), envFile, root };
+}
+
+function run(fx: Fixture, mode: "under" | "cap" | "fail") {
+	return spawnSync("python3", ["-I", "-c", RUNNER, BIN, mode, fx.alertFile], { env: fx.env, encoding: "utf8" });
+}
+
+/** The snapshot count in the fixture's repo. */
+function snapshots(fx: Fixture): number {
+	const out = spawnSync("restic", ["snapshots", "-r", fx.repo, "--password-file", fx.env.RESTIC_PASSWORD_FILE, "--json"], {
+		env: fx.env,
+		encoding: "utf8",
+	});
+	if (out.status !== 0) throw new Error(`restic snapshots failed: ${out.stderr}`);
+	return (JSON.parse(out.stdout || "null") ?? []).length;
+}
+
+describe("transcript-backup", () => {
+	it("under the cap, backs up into the local repo and makes a snapshot", () => {
+		const fx = fixture();
+		const r = run(fx, "under");
+		expect(r.stderr).toBe("");
+		expect(r.status).toBe(0);
+		expect(r.stdout).toMatch(/transcript-backup: added \d+ bytes; repo total \d+ bytes/);
+		expect(snapshots(fx)).toBe(1);
+		expect(existsSync(fx.alertFile)).toBe(false);
+	}, 60_000);
+
+	it("at the cap, makes no snapshot, alerts the owner, and exits non-zero", () => {
+		const fx = fixture();
+		const r = run(fx, "cap");
+		expect(r.status).not.toBe(0);
+		expect(r.stderr).toContain("transcript backup refused");
+		expect(snapshots(fx)).toBe(0);
+		expect(readFileSync(fx.alertFile, "utf8")).toContain("at or over the 1200000000000 byte cap; nothing was uploaded");
+	}, 60_000);
+
+	it("a listing failure exits non-zero with no snapshot and no alert", () => {
+		const fx = fixture();
+		const r = run(fx, "fail");
+		expect(r.status).not.toBe(0);
+		expect(r.stderr).toContain("stub lister: the listing failed");
+		expect(snapshots(fx)).toBe(0);
+		expect(existsSync(fx.alertFile)).toBe(false);
+	}, 60_000);
+
+	it("the SigV4 signer matches the get-vanilla test vector", () => {
+		const r = spawnSync("python3", ["-I", "-c", SIGNER, BIN], { env: { PATH: process.env.PATH ?? "/usr/bin:/bin" }, encoding: "utf8" });
+		expect(r.status).toBe(0);
+		expect(r.stdout.trim()).toBe(GET_VANILLA_AUTHZ);
+	});
+
+	it("a missing S3 env file errors and names it", () => {
+		const fx = fixture();
+		const missing = join(fx.root, "absent.env");
+		const r = spawnSync("python3", ["-I", BIN], { env: { ...fx.env, TRANSCRIPT_BACKUP_ENV: missing }, encoding: "utf8" });
+		expect(r.status).toBe(1);
+		expect(r.stderr).toContain(`no S3 env file at ${missing}`);
+		expect(snapshots(fx)).toBe(0);
+	}, 60_000);
+
+	it("a missing restic password file errors and names it", () => {
+		const fx = fixture();
+		const missing = join(fx.root, "absent-password");
+		const r = spawnSync("python3", ["-I", BIN], { env: { ...fx.env, RESTIC_PASSWORD_FILE: missing }, encoding: "utf8" });
+		expect(r.status).toBe(1);
+		expect(r.stderr).toContain(`no restic password file at ${missing}`);
+	}, 60_000);
+});

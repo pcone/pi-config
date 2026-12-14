@@ -119,6 +119,22 @@ Unit files live in `systemd/`; `bin/setup` installs them from the main checkout 
 
 Hand-run heavy cargo subcommands take a slot through the `bin/cargo` stand-in (`~/bin/cargo`, ahead of `~/.cargo/bin` on PATH).
 
+## Transcript backup
+
+`bin/transcript-backup`, run daily at 03:30 local time by `transcript-backup.timer`, backs up `~/.claude/projects` and `~/.pi/agent/sessions` to an encrypted restic repo on OVH S3 (`tfd-box-transcripts`, region `sgp`). Each run tags its snapshot `transcripts`, then `restic forget` keeps 30 daily and 1000 monthly snapshots and prunes the rest. Data in any kept snapshot stays.
+
+The cap: the run sums every object in every bucket the S3 credentials can list. At or above 1200 GB (`CAP_BYTES`), it uploads nothing, DMs the owner through chatd's `alert` verb, and exits non-zero. The cap is $10 a month at $0.008 per GB-month, which is 1250 GB; the 50 GB margin sits under that. A listing error exits non-zero with no backup, so a run never backs up blind. The cap is future proofing for other data saved to the same storage.
+
+Config: `~/.config/restic/ovh-s3.env` (S3 keys and `RESTIC_REPOSITORY`) and `~/.config/restic/password`. `TRANSCRIPT_BACKUP_ENV` and `RESTIC_PASSWORD_FILE` override the paths. Keep a copy of the restic password off the box too: without it, the repo cannot be restored after the box is lost.
+
+Restore a path from the latest snapshot:
+
+```
+set -a; . ~/.config/restic/ovh-s3.env; set +a
+RESTIC_PASSWORD_FILE=~/.config/restic/password \
+  ~/bin/restic restore latest --target <dir> --include <path>
+```
+
 ## Compaction
 
 Three handlers, one per kind of compaction:

@@ -1,0 +1,10 @@
+# Written and enabled by bin/setup. Starts transcript-backup.service daily at 03:30 local time.
+[Unit]
+Description=Daily transcript backup at 03:30
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
