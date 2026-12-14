@@ -8,13 +8,15 @@ import hashlib
 import hmac
 import json
 import os
+import re
+import stat
 import subprocess
 import sys
 import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
-from typing import Callable, Dict, Optional
+from typing import Callable, Dict, Optional, Tuple
 
 ENV_DEFAULT = "~/.config/restic/ovh-s3.env"
 PASSWORD_DEFAULT = "~/.config/restic/password"
@@ -26,6 +28,8 @@ REGION = "sgp"
 REQUIRED = ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_DEFAULT_REGION", "RESTIC_REPOSITORY"]
 # $10 a month at $0.008 per GB-month is 1,250 GB. The cap sits 50 GB under that.
 CAP_BYTES = 1200 * 10**9
+# Below Claude Code's cleanupPeriodDays default (30), so this prune runs before Claude's own cleanup.
+PRUNE_DAYS = 28
 EMPTY_SHA256 = hashlib.sha256(b"").hexdigest()
 
 
@@ -249,8 +253,8 @@ def run(args: list, env: Dict[str, str], capture: bool = False, capture_err: boo
         raise BackupError(f"cannot run {args[0]}: {e.strerror}") from None
 
 
-def backup(env: Dict[str, str], sources: list) -> int:
-    """Back up the sources; the bytes restic added to the repo."""
+def backup(env: Dict[str, str], sources: list) -> Tuple[int, str]:
+    """Back up the sources; the bytes restic added to the repo, and the new snapshot's id."""
     args = [
         "nice", "-n", "19", "ionice", "-c3",
         "restic", "backup", "--compression", "max", "--tag", TAG, "--json", *sources,
@@ -282,7 +286,9 @@ def backup(env: Dict[str, str], sources: list) -> int:
             summary = message
     if summary is None:
         raise BackupError("restic backup printed no summary")
-    return int(summary["data_added"])
+    if not summary.get("snapshot_id"):
+        raise BackupError("restic backup's summary names no snapshot_id")
+    return int(summary["data_added"]), summary["snapshot_id"]
 
 
 def repo_bytes(env: Dict[str, str]) -> int:
@@ -295,11 +301,83 @@ def repo_bytes(env: Dict[str, str]) -> int:
         raise BackupError("restic stats printed no total_size") from None
 
 
+def mtime_ns(text: str) -> int:
+    """Nanoseconds since the epoch of restic's RFC 3339 mtime, such as `2026-10-01T12:00:00.123456789+13:00`."""
+    m = re.fullmatch(r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2})", text)
+    if m is None:
+        raise BackupError(f"restic ls gave an mtime that does not parse: {text}")
+    seconds = int(datetime.datetime.fromisoformat(m.group(1) + m.group(3)).timestamp())
+    return seconds * 10**9 + int((m.group(2) or "").ljust(9, "0"))
+
+
+def snapshot_files(env: Dict[str, str], snapshot_id: str) -> Dict[str, tuple]:
+    """{path: (size, mtime_ns)} for each regular file in the snapshot."""
+    p = run(["restic", "ls", "--json", snapshot_id], env, capture=True)
+    if p.returncode != 0:
+        raise BackupError(f"restic ls exited {p.returncode}")
+    files: Dict[str, tuple] = {}
+    for line in p.stdout.splitlines():
+        try:
+            node = json.loads(line)
+        except ValueError:
+            raise BackupError("restic ls printed a line that is not JSON") from None
+        if node.get("struct_type") == "node" and node.get("type") == "file":
+            files[node["path"]] = (int(node["size"]), mtime_ns(node["mtime"]))
+    return files
+
+
+def _lstat_or_none(path: str) -> Optional[os.stat_result]:
+    try:
+        return os.lstat(path)
+    except FileNotFoundError:  # Claude's own cleanup removed it first
+        return None
+
+
+def prune(env: Dict[str, str], snapshot_id: str, sources: list, now: datetime.datetime) -> Tuple[int, int, int]:
+    """Delete each source file untouched for PRUNE_DAYS whose snapshot node matches its size and mtime.
+
+    Returns (deleted files, deleted bytes, kept old files). A file the snapshot lacks, or holds with
+    other content, is kept and counted. Symlinks and directories are never deleted.
+    """
+    in_snapshot = snapshot_files(env, snapshot_id)
+    cutoff_ns = (int(now.timestamp()) - PRUNE_DAYS * 86400) * 10**9
+    deleted = deleted_bytes = kept = 0
+    for source in sources:
+        for root, _dirs, names in os.walk(source):
+            for name in names:
+                path = os.path.join(root, name)
+                st = _lstat_or_none(path)
+                if st is None or not stat.S_ISREG(st.st_mode) or st.st_mtime_ns >= cutoff_ns:
+                    continue
+                if in_snapshot.get(path) != (st.st_size, st.st_mtime_ns):
+                    kept += 1
+                    continue
+                # Re-stat right before unlink: a file appended to since the walk stays.
+                again = _lstat_or_none(path)
+                if again is None:
+                    continue
+                if not stat.S_ISREG(again.st_mode) or (again.st_size, again.st_mtime_ns) != (st.st_size, st.st_mtime_ns):
+                    kept += 1
+                    continue
+                try:
+                    os.unlink(path)
+                except OSError as e:
+                    raise BackupError(f"cannot delete {path}: {e.strerror}") from None
+                deleted += 1
+                deleted_bytes += st.st_size
+    return deleted, deleted_bytes, kept
+
+
 # ── entry ───────────────────────────────────────────────────────────────────
 
 
-def main(environ: Optional[Dict[str, str]] = None, total_bytes=None, alert=None) -> int:
-    """Run one backup pass. `total_bytes` and `alert` are injected by the tests."""
+def main(
+    environ: Optional[Dict[str, str]] = None,
+    total_bytes=None,
+    alert=None,
+    now: Optional[datetime.datetime] = None,
+) -> int:
+    """Run one backup pass. `total_bytes`, `alert` and `now` are injected by the tests."""
     environ = dict(os.environ if environ is None else environ)
     if alert is None:
         alert = lambda text: chatd_alert(text, environ)  # noqa: E731
@@ -311,7 +389,11 @@ def main(environ: Optional[Dict[str, str]] = None, total_bytes=None, alert=None)
         if total_bytes is None:
             total_bytes = lambda: s3_total_bytes(creds)  # noqa: E731
         check_cap(total_bytes)
-        added = backup(env, [os.path.expanduser(s) for s in SOURCES])
+        sources = [os.path.expanduser(s) for s in SOURCES]
+        added, snapshot_id = backup(env, sources)
+        deleted, deleted_bytes, kept = prune(
+            env, snapshot_id, sources, now or datetime.datetime.now(datetime.timezone.utc)
+        )
         repo_total = repo_bytes(env)
     except BackupError as e:
         report_failure(str(e), alert)
@@ -319,7 +401,11 @@ def main(environ: Optional[Dict[str, str]] = None, total_bytes=None, alert=None)
     except Exception as e:  # a bug, not a refusal: the owner hears of it, and the traceback stays
         report_failure(f"{type(e).__name__}: {e}", alert)
         raise
-    print(f"transcript-backup: added {added} bytes; repo total {repo_total} bytes")
+    print(
+        f"transcript-backup: added {added} bytes; repo total {repo_total} bytes; "
+        f"pruned {deleted} files ({deleted_bytes} bytes) untouched {PRUNE_DAYS}+ days, "
+        f"kept {kept} not matching the snapshot"
+    )
     return 0
 
 

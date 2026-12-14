@@ -6,7 +6,7 @@
 
 import { afterAll, describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,10 +20,15 @@ afterAll(async () => {
 	for (const root of roots) await rm(root, { recursive: true, force: true });
 });
 
-/** Runs the entry with the lister and alert stubbed. `mode` picks the stubbed total. */
+/**
+ * Runs the entry with the lister and alert stubbed. `mode` picks the stubbed total; argv[4] is
+ * the run's `now` in epoch seconds. With argv[5..7] (`file`, `mtime`, `when`), the entry rewrites
+ * `file` to other bytes and sets its mtime: `when` "after-backup" edits once the snapshot is taken,
+ * "after-walk" edits between prune's first stat of the file and its re-stat.
+ */
 const RUNNER = `
-import importlib.machinery, importlib.util, sys
-path, mode, alert_file = sys.argv[1], sys.argv[2], sys.argv[3]
+import datetime, importlib.machinery, importlib.util, os, sys
+path, mode, alert_file, now = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
 loader = importlib.machinery.SourceFileLoader("transcript_backup", path)
 spec = importlib.util.spec_from_file_location("transcript_backup", path, loader=loader)
 tb = importlib.util.module_from_spec(spec)
@@ -37,7 +42,30 @@ def total():
 def alert(text):
     with open(alert_file, "a") as f:
         f.write(text + "\\n")
-sys.exit(tb.main(total_bytes=total, alert=alert))
+if len(sys.argv) > 5:
+    edited, edited_mtime, when = sys.argv[5], int(sys.argv[6]), sys.argv[7]
+    def edit():
+        with open(edited, "w") as f:
+            f.write('{"turn":9,"edited":true}\\n')
+        os.utime(edited, (edited_mtime, edited_mtime))
+    if when == "after-backup":
+        real_backup = tb.backup
+        def backup_then_edit(*args):
+            result = real_backup(*args)
+            edit()
+            return result
+        tb.backup = backup_then_edit
+    else:
+        real_lstat = tb._lstat_or_none
+        edits = []
+        def lstat_then_edit(p):
+            st = real_lstat(p)
+            if p == edited and not edits:
+                edits.append(1)
+                edit()
+            return st
+        tb._lstat_or_none = lstat_then_edit
+sys.exit(tb.main(total_bytes=total, alert=alert, now=datetime.datetime.fromtimestamp(now, datetime.timezone.utc)))
 `;
 
 /** Runs the signer on the SigV4 get-vanilla inputs and prints its Authorization value. */
@@ -96,8 +124,19 @@ function fixture(): Fixture {
 	return { env, repo, alertFile: join(root, "alerts.txt"), envFile, root };
 }
 
-function run(fx: Fixture, mode: "under" | "cap" | "fail" | "crash") {
-	return spawnSync("python3", ["-I", "-c", RUNNER, BIN, mode, fx.alertFile], { env: fx.env, encoding: "utf8" });
+const DAY = 86_400;
+const nowSeconds = () => Math.floor(Date.now() / 1000);
+
+/** Sets `path`'s mtime to `days` before `now`, in epoch seconds. */
+function ageFile(path: string, now: number, days: number): void {
+	utimesSync(path, now - days * DAY, now - days * DAY);
+}
+
+function run(fx: Fixture, mode: "under" | "cap" | "fail" | "crash", extra: string[] = [], now = nowSeconds()) {
+	return spawnSync("python3", ["-I", "-c", RUNNER, BIN, mode, fx.alertFile, String(now), ...extra], {
+		env: fx.env,
+		encoding: "utf8",
+	});
 }
 
 /** The snapshot count in the fixture's repo. */
@@ -208,6 +247,85 @@ describe("transcript-backup", () => {
 		const r = spawnSync("python3", ["-I", BIN], { env: { ...fx.env, RESTIC_PASSWORD_FILE: missing }, encoding: "utf8" });
 		expect(r.status).toBe(1);
 		expect(r.stderr).toContain(`no restic password file at ${missing}`);
+	}, 60_000);
+
+	// The prune deletes a local file only when it is 28 days untouched and the snapshot holds it unchanged.
+	const OLD_BODY = '{"turn":5}\n';
+
+	it("prune: deletes a 28-day-old file the snapshot holds unchanged, and keeps a fresh one", () => {
+		const fx = fixture();
+		const now = nowSeconds();
+		const old = join(fx.env.HOME!, ".claude", "projects", "p", "old.jsonl");
+		const fresh = join(fx.env.HOME!, ".claude", "projects", "p", "s.jsonl");
+		writeFileSync(old, OLD_BODY);
+		ageFile(old, now, 40);
+		const r = run(fx, "under", [], now);
+		expect(r.status).toBe(0);
+		expect(existsSync(old)).toBe(false);
+		expect(existsSync(fresh)).toBe(true);
+		expect(r.stdout).toContain(
+			`pruned 1 files (${Buffer.byteLength(OLD_BODY)} bytes) untouched 28+ days, kept 0 not matching the snapshot`,
+		);
+	}, 60_000);
+
+	it("prune: keeps an old file edited after the snapshot, with its old mtime", () => {
+		const fx = fixture();
+		const now = nowSeconds();
+		const edited = join(fx.env.HOME!, ".claude", "projects", "p", "edited.jsonl");
+		writeFileSync(edited, OLD_BODY);
+		ageFile(edited, now, 40);
+		const r = run(fx, "under", [edited, String(now - 40 * DAY), "after-backup"], now);
+		expect(r.status).toBe(0);
+		expect(readFileSync(edited, "utf8")).toBe('{"turn":9,"edited":true}\n');
+		expect(r.stdout).toContain("pruned 0 files (0 bytes) untouched 28+ days, kept 1 not matching the snapshot");
+	}, 60_000);
+
+	it("prune: keeps an old file restic could not read", () => {
+		const fx = fixture();
+		const now = nowSeconds();
+		const locked = join(fx.env.HOME!, ".claude", "projects", "p", "locked.jsonl");
+		writeFileSync(locked, OLD_BODY);
+		chmodSync(locked, 0o000);
+		ageFile(locked, now, 40);
+		try {
+			const r = run(fx, "under", [], now);
+			expect(r.status).toBe(0);
+			expect(r.stderr).toContain(`snapshot saved without 1 unreadable file(s): ${locked}`);
+			expect(existsSync(locked)).toBe(true);
+			expect(r.stdout).toContain("kept 1 not matching the snapshot");
+		} finally {
+			chmodSync(locked, 0o600);
+		}
+	}, 60_000);
+
+	it("prune: deletes old files under both sources", () => {
+		const fx = fixture();
+		const now = nowSeconds();
+		const claude = join(fx.env.HOME!, ".claude", "projects", "p", "old.jsonl");
+		const pi = join(fx.env.HOME!, ".pi", "agent", "sessions", "old.jsonl");
+		for (const file of [claude, pi]) {
+			writeFileSync(file, OLD_BODY);
+			ageFile(file, now, 40);
+		}
+		const r = run(fx, "under", [], now);
+		expect(r.status).toBe(0);
+		expect(existsSync(claude)).toBe(false);
+		expect(existsSync(pi)).toBe(false);
+		expect(r.stdout).toContain(
+			`pruned 2 files (${2 * Buffer.byteLength(OLD_BODY)} bytes) untouched 28+ days, kept 0 not matching the snapshot`,
+		);
+	}, 60_000);
+
+	it("prune: keeps an old file that changes between its stat and the unlink", () => {
+		const fx = fixture();
+		const now = nowSeconds();
+		const racing = join(fx.env.HOME!, ".claude", "projects", "p", "racing.jsonl");
+		writeFileSync(racing, OLD_BODY);
+		ageFile(racing, now, 40);
+		const r = run(fx, "under", [racing, String(now - 40 * DAY), "after-walk"], now);
+		expect(r.status).toBe(0);
+		expect(readFileSync(racing, "utf8")).toBe('{"turn":9,"edited":true}\n');
+		expect(r.stdout).toContain("pruned 0 files (0 bytes) untouched 28+ days, kept 1 not matching the snapshot");
 	}, 60_000);
 });
 
