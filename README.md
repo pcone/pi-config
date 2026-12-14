@@ -127,7 +127,9 @@ A transcript written during a run is safe: restic copies the bytes present when 
 
 The cap: the run sums every object in every bucket the S3 credentials can list. At or above 1200 GB (`CAP_BYTES`), it uploads nothing, DMs the owner through chatd's `alert` verb, and exits non-zero. The cap is $10 a month at $0.008 per GB-month, which is 1250 GB; the 50 GB margin sits under that. A listing error exits non-zero with no backup, so a run never backs up blind. Every failed run, a refused cap or listing error or restic error or crash, DMs the owner once through `bin/lib/chat-alert.ts` (owner 2026-12-15: "failures should dm me too"). The cap is future proofing for other data saved to the same storage.
 
-Prune. After a backup that exits 0 or 3, the run deletes each local source file untouched for 28 days (`PRUNE_DAYS`) when the new snapshot holds it with the same size and mtime, to the nanosecond. A file the snapshot lacks, such as one restic could not read, or holds with other content is kept and counted in the run's summary. The run re-checks each file just before its delete, and it never deletes a symlink or a directory. This is the only code that deletes local session files.
+Prune. After a backup that exits 0 or 3, the run deletes each local session file untouched for 28 days (`PRUNE_DAYS`) when the new snapshot holds it with the same size and mtime, to the nanosecond. A file the snapshot lacks, such as one restic could not read, or holds with other content is kept and counted in the run's summary. The run re-checks each file just before its delete, and it never deletes a symlink or a directory. This is the only code that deletes local session files.
+
+Only session files are pruned (`SESSION_PATHS`): a Claude transcript `<project>/<session uuid>.jsonl` and everything under `<project>/<session uuid>/`, and a pi session `<dir>/<file>.jsonl`. A project's `memory/` and any other file under a source stay however old: memory files go untouched for weeks while in use.
 
 Claude Code's `cleanupPeriodDays` (default 30) is left alone: the prune runs at 28 days, so it runs first.
 

@@ -251,11 +251,20 @@ describe("transcript-backup", () => {
 
 	// The prune deletes a local file only when it is 28 days untouched and the snapshot holds it unchanged.
 	const OLD_BODY = '{"turn":5}\n';
+	// Real layouts: a Claude transcript is <project>/<session uuid>.jsonl; a pi session is <dir>/<file>.jsonl.
+	const IDS: Record<string, string> = { old: "1", edited: "2", locked: "3", racing: "4" };
+	let current: Fixture;
+	const session = (name: string) => join(current.env.HOME!, ".claude", "projects", "p", `0e5f0c1a-0000-4000-8000-00000000000${IDS[name]}.jsonl`);
+	const piDir = (fx: Fixture) => {
+		const dir = join(fx.env.HOME!, ".pi", "agent", "sessions", "--home-agent--");
+		mkdirSync(dir, { recursive: true });
+		return dir;
+	};
 
 	it("prune: deletes a 28-day-old file the snapshot holds unchanged, and keeps a fresh one", () => {
-		const fx = fixture();
+		const fx = (current = fixture());
 		const now = nowSeconds();
-		const old = join(fx.env.HOME!, ".claude", "projects", "p", "old.jsonl");
+		const old = session("old");
 		const fresh = join(fx.env.HOME!, ".claude", "projects", "p", "s.jsonl");
 		writeFileSync(old, OLD_BODY);
 		ageFile(old, now, 40);
@@ -269,9 +278,9 @@ describe("transcript-backup", () => {
 	}, 60_000);
 
 	it("prune: keeps an old file edited after the snapshot, with its old mtime", () => {
-		const fx = fixture();
+		const fx = (current = fixture());
 		const now = nowSeconds();
-		const edited = join(fx.env.HOME!, ".claude", "projects", "p", "edited.jsonl");
+		const edited = session("edited");
 		writeFileSync(edited, OLD_BODY);
 		ageFile(edited, now, 40);
 		const r = run(fx, "under", [edited, String(now - 40 * DAY), "after-backup"], now);
@@ -281,9 +290,9 @@ describe("transcript-backup", () => {
 	}, 60_000);
 
 	it("prune: keeps an old file restic could not read", () => {
-		const fx = fixture();
+		const fx = (current = fixture());
 		const now = nowSeconds();
-		const locked = join(fx.env.HOME!, ".claude", "projects", "p", "locked.jsonl");
+		const locked = session("locked");
 		writeFileSync(locked, OLD_BODY);
 		chmodSync(locked, 0o000);
 		ageFile(locked, now, 40);
@@ -299,10 +308,10 @@ describe("transcript-backup", () => {
 	}, 60_000);
 
 	it("prune: deletes old files under both sources", () => {
-		const fx = fixture();
+		const fx = (current = fixture());
 		const now = nowSeconds();
-		const claude = join(fx.env.HOME!, ".claude", "projects", "p", "old.jsonl");
-		const pi = join(fx.env.HOME!, ".pi", "agent", "sessions", "old.jsonl");
+		const claude = session("old");
+		const pi = join(piDir(fx), "old.jsonl");
 		for (const file of [claude, pi]) {
 			writeFileSync(file, OLD_BODY);
 			ageFile(file, now, 40);
@@ -316,10 +325,32 @@ describe("transcript-backup", () => {
 		);
 	}, 60_000);
 
-	it("prune: keeps an old file that changes between its stat and the unlink", () => {
-		const fx = fixture();
+	it("prune: deletes only session files; a project's memory and other files stay however old", () => {
+		const fx = (current = fixture());
 		const now = nowSeconds();
-		const racing = join(fx.env.HOME!, ".claude", "projects", "p", "racing.jsonl");
+		const project = join(fx.env.HOME!, ".claude", "projects", "p");
+		const sub = join(project, "0e5f0c1a-0000-4000-8000-000000000005", "subagents", "agent-a.jsonl");
+		const memory = join(project, "memory", "feedback.md");
+		const stray = join(project, "notes.jsonl");
+		const piStray = join(fx.env.HOME!, ".pi", "agent", "sessions", "top.jsonl");
+		for (const file of [sub, memory, stray, piStray]) {
+			mkdirSync(join(file, ".."), { recursive: true });
+			writeFileSync(file, OLD_BODY);
+			ageFile(file, now, 40);
+		}
+		const r = run(fx, "under", [], now);
+		expect(r.status).toBe(0);
+		expect(existsSync(sub)).toBe(false);
+		expect(existsSync(memory)).toBe(true);
+		expect(existsSync(stray)).toBe(true);
+		expect(existsSync(piStray)).toBe(true);
+		expect(r.stdout).toContain(`pruned 1 files (${Buffer.byteLength(OLD_BODY)} bytes)`);
+	}, 60_000);
+
+	it("prune: keeps an old file that changes between its stat and the unlink", () => {
+		const fx = (current = fixture());
+		const now = nowSeconds();
+		const racing = session("racing");
 		writeFileSync(racing, OLD_BODY);
 		ageFile(racing, now, 40);
 		const r = run(fx, "under", [racing, String(now - 40 * DAY), "after-walk"], now);
