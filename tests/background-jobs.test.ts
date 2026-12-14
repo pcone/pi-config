@@ -618,6 +618,31 @@ describe("session_start, watcher and shutdown", () => {
 		}
 	});
 
+	it("R14 a dir without cmd is not a pending job for the watcher", async () => {
+		const sends: Send[] = [];
+		const { handlers } = loadTools(sends);
+		const timer = fakeTicker();
+		try {
+			const orphan = jobDir("orphan-watch", "a-orphan");
+			mkdirSync(orphan, { recursive: true });
+			writeFileSync(join(orphan, "log"), "x\n");
+			await handlers.get("session_start")!(START, ctx("orphan-watch"));
+			expect(sends).toEqual([]);
+			expect(timer.armed).toBe(0);
+			const running = fixtureJob("orphan-watch", "b-running", "partial\n");
+			await handlers.get("session_start")!({ ...START, reason: "reload" }, ctx("orphan-watch"));
+			expect(timer.delay).toBe(1000);
+			writeFileSync(join(running.dir, "exit"), "0\n");
+			await timer.tick();
+			expect(sends).toHaveLength(1);
+			await timer.tick();
+			expect(timer.clears).toBe(1);
+		} finally {
+			timer.restore();
+			await handlers.get("session_shutdown")!(STOP, ctx("orphan-watch"));
+		}
+	});
+
 	it("W2 the 1 s tick reports a job that finished after session_start, then clears", async () => {
 		const sends: Send[] = [];
 		const { handlers } = loadTools(sends);
