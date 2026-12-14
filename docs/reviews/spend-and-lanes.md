@@ -24,6 +24,7 @@ Owner questions from `work-orders/WO-spend-why.md`, `work-orders/WO-idle-lanes.m
 | SL14 | — | When Jerry's ChatGPT Plus allowance runs out, what should Jerry run on until the reset: DeepSeek V4.1 Flash, nothing (pause), or GPT-6 Luna? (recommended: DeepSeek V4.1 Flash) (ruled: stop at the cap; later, a separate relief seat on GPT-6.2 Sol via OpenRouter) | answered | not-started | 2026-12-14 | — | — | — |
 | SL15 | — | What should the footer's `openai` row show for a window not yet calibrated: its spend in dollars, no row, or a percent from a seeded allowance? (recommended: the spend in dollars) | answered | not-started | 2026-12-14 | — | — | — |
 | SL16 | — | New plan lines red a test pinning the spend CLI's whole output list, which the order forbids editing: may that test gain the three keys, or print them only after GPT spend? (recommended: extend the test's expected list) (ruled: extend the test's expected list) | answered | not-started | 2026-12-14 | — | — | — |
+| SL17 | soon | The cap order's added plan-row field reds the one test that pins a plan row's whole shape, which that order forbids editing: may the row's expectation take the field? (recommended: extend it, as SL16) | open | not-started | — | — | vps-setup | — |
 | sweep-floor-review | later | After the first Fable sweep, should the 30% quota-left floor for starting it (SL7, `settings/012`) stay, move or go? | deferred | not-started | — | The first sweep has logged its start and end 7-day use (tfd `docs/fable-sweeps.md`, stage 0 of `agent-chat:work-orders/WO-sweep-due.md`) | vps-setup | — |
 
 ## SL1
@@ -554,3 +555,37 @@ Not asking: the new lines' text or their age format (§ 6 fixes both); how a win
 
 **Unblocks** `WO-jerry-spend-calibrate` (sequence 2 of `WO-jerry-spend`), and `WO-jerry-spend-cap` behind it. Nothing else waits.
 **Ruling (owner, 2026-12-14).** "Yeah sounds good" (`$kPtm1iUUPxG0fhl_IUCag46B-yXIa7iX22mFmg1L7Q4`) to the recommended option: an uncalibrated window's part of the row shows the dollars the ledger holds for that window, `5h:$6.40` where a calibrated window reads `5h:~47%`, and `status` reads `openai 5h: uncalibrated, $6.40 spent`. A percent is never printed for a window with no allowance behind it. `work-orders/WO-jerry-spend.md` § Mechanism 3 carries the sentence.
+
+## SL17 — A test pinning a plan row's shape
+
+**Question** `WO-jerry-spend-cap` adds `capErrors: readonly RegExp[]` to `MeteredPlan` and gives every row a value: two patterns on `openai`, `[]` on `opencode-go` (`work-orders/WO-jerry-spend-cap.md` § Implementation Specification 1). `tests/spend-pace-plans.test.ts`'s "the Go row holds its providers, allowance, row source and estimate windows" compares `planForProvider("opencode-go")` with `toEqual` over the row's whole shape, so one more field reds it. That order also forbids editing an existing test row: "Any existing test row: if one must change, stop with `PLAN MISMATCH` and name it." May that row's expectation take `capErrors: []`, or must the cap patterns live somewhere the Go row does not carry?
+
+Not asking: where the two OpenAI patterns are matched (`message_end`, § 3), or what `[]` on the Go row means (§ 1 fixes both).
+
+**Terms**
+- **metered-plan row** — one entry of `METERED_PLANS` in `extensions/lib/spend-pace/config.ts`: a plan's providers, allowance, footer row source and estimate windows.
+- **cap pattern** — a regular expression matching a provider's refusal text when the plan's allowance runs out (`subscription_sharing_usage_limit_exceeded` and `subscription_sharing_usage_unavailable`, `work-orders/WO-jerry-spend.md` § What the provider exposes).
+- **the row** — the test row named above; its `toEqual` object is the Go plan's shape, not its behaviour.
+
+**Gap** § 1 of the cap order requires every row to carry `capErrors`, and its Files-NOT-to-modify clause forbids changing the row that pins a row's shape. Adding the field is additive and changes no behaviour the row asserts, but the assertion is over the whole object, so it fails either way. Nothing in the order says which clause gives.
+
+**Settled by** the same shape as SL16 (question `SL16`, `docs/reviews/spend-and-lanes.md`), where the owner extended a whole-list assertion for three added lines rather than making the new output conditional. That ruling names one row, so it does not decide this one by itself.
+
+**Example** With § 1 implemented, the row prints `- Expected - 0 + Received + 1`, an extra `"capErrors": []` on the received side: `1 fail, 0 pass`.
+
+**Options**
+
+- **Extend the row's expected object with `capErrors: []` (recommended).** Its other expectations stand unchanged, and the cap order's files-not-to-modify clause carries the exception, as the calibrate order's did after SL16.
+  **Pro:** The row keeps pinning a whole row's shape, which is what it is for, and the cap patterns stay on the plan they belong to.
+  **Con:** An existing assertion is edited, and the next field added to a row edits it again.
+- **Put the cap patterns in a second table keyed by plan, so the Go row gains no field.** `config.ts` exports, say, `CAP_ERRORS: Partial<Record<PlanName, readonly RegExp[]>>` beside `METERED_PLANS`, and only `openai` appears in it.
+  **Pro:** Every existing plan-row assertion stays untouched.
+  **Con:** The plan-specific data then has two homes, and "does this plan report a cap?" is answered by a lookup that returns nothing for a plan the table does name — the shape the design rules forbid. It also departs from § 1's mechanism, so it needs this ruling too.
+
+**Reversibility** two-way — one expected object in one row, or one field moving between tables.
+
+**Confidence** high — the failure is a whole-object comparison, which any added required field reds; the choice between the two clauses is the owner's.
+
+**Fresh read**: 2026-12-14 deepseek-v4.1-flash: Adding a required field to every plan row breaks a test that compares the Go plan row with a fixed object, and the order says not to edit tests. Should that test's expected object gain the field (recommended), or should the field live in a second table the Go row does not carry?
+
+**Unblocks** `WO-jerry-spend-cap` (sequence 3 of `WO-jerry-spend`). `WO-jerry-spend-calibrate` does not wait.
