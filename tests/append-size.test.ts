@@ -11,10 +11,11 @@ import { join } from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
 
-// Post-trim sizes at dbd01b7: 26,628 and 11,327 bytes.
+// Post-trim sizes at dbd01b7: 26,628 and 11,327 bytes. APPEND_ORCHESTRATE raised to 12,935 + 10%
+// for the measure-first rule (owner 2026-12-14: "would rather raise the length limit than cut important info").
 const CEILING_BYTES: Record<string, number> = {
 	"APPEND_SYSTEM.md": 29_291,
-	"APPEND_ORCHESTRATE.md": 12_460,
+	"APPEND_ORCHESTRATE.md": 14_228,
 };
 
 describe("global instruction files stay under their size ceiling", () => {
