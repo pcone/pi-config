@@ -1,0 +1,13 @@
+#cloud-config
+# Base for the tfd burst image: Debian 13 like tfd-box, so git, mold and the uv Python match it.
+package_update: true
+packages: [mold, unzip, wget, lsb-release, gnupg, build-essential, git, curl, ca-certificates, zlib1g-dev, libzstd-dev, libffi-dev, libxml2-dev, pkg-config, python3]
+runcmd:
+  - echo "deb http://deb.debian.org/debian trixie-backports main" > /etc/apt/sources.list.d/backports.list && apt-get update && apt-get install -y -t trixie-backports git
+  - curl -fsSL https://apt.llvm.org/llvm.sh -o /tmp/llvm.sh && bash /tmp/llvm.sh 22 && apt-get install -y llvm-22-dev libpolly-22-dev clang-22
+  - loginctl enable-linger debian
+  - su - debian -c 'git config --global user.name burst && git config --global user.email burst@localhost'
+  - su - debian -c 'curl -LsSf https://astral.sh/uv/install.sh | sh && ~/.local/bin/uv python install 3.14 --default'
+  - su - debian -c 'curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none'
+  - su - debian -c 'curl -fsSL https://bun.sh/install | bash'
+  - touch /var/lib/burst-ready
