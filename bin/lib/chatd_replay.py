@@ -85,9 +85,10 @@ def listen(handler, path):
 
 def record(tfd_checkout, out_json):
     """Run tfd's validator against a proxy that forwards `quote` to the live chatd, and write the
-    recorded request/reply pairs to `out_json`. The validator's own exit status is not checked.
+    recorded request/reply pairs to `out_json`. Exit 0 and 1 are verdicts; any other status raises.
 
-    Raises when the live chatd cannot be reached or answers outside the line protocol."""
+    Raises when the live chatd cannot be reached, answers outside the line protocol, or the
+    validator reaches no verdict."""
     upstream = upstream_path()
     pairs = {}
     failures = []
@@ -126,13 +127,15 @@ def record(tfd_checkout, out_json):
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            subprocess.run([sys.executable, "-I", "scripts/docs_validate.py"], cwd=tfd_checkout,
-                           env={**os.environ, "CHATD_SOCKET": path}, stdin=subprocess.DEVNULL,
-                           stdout=subprocess.DEVNULL)
+            result = subprocess.run([sys.executable, "-I", "scripts/docs_validate.py"], cwd=tfd_checkout,
+                                    env={**os.environ, "CHATD_SOCKET": path}, stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.DEVNULL)
         finally:
             server.shutdown()
             server.server_close()
             thread.join()
+    if result.returncode not in (0, 1):
+        raise RuntimeError(f"tfd's docs_validate reached no verdict (exit {result.returncode})")
     if failures:
         raise RuntimeError(f"recording failed: {failures[0]} ({len(failures)} failed requests)")
     with open(out_json, "w") as f:
@@ -153,7 +156,7 @@ def record_at(mirror, sha, scratch, agent_chat, out_json):
     tree = tempfile.mkdtemp(prefix="tfd-", dir=scratch)
     try:
         subprocess.run(["git", "init", "-q", tree], check=True)
-        subprocess.run(["git", "-C", tree, "fetch", "-q", "--no-tags", mirror, "+refs/heads/*:refs/mirror/*"],
+        subprocess.run(["git", "-C", tree, "fetch", "-q", "--no-tags", mirror, "+refs/heads/*:refs/remotes/origin/*"],
                        check=True)
         subprocess.run(["git", "-C", tree, "checkout", "-q", "--detach", sha], check=True)
         root = subprocess.run(["git", "-C", tree, "rev-list", "--max-parents=0", sha], check=True,

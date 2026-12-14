@@ -44,3 +44,29 @@ Build the fixture as a real bare mirror (`git init --bare`, commits on `hamster`
 - No new CLI flag, env var or public surface.
 - `bun test tests/chatd-replay.test.ts` green at the tip. The full suite belongs to the landing seat.
 - Report the two mutations' exact output, and `rg -n 'refs/mirror'` at your tip (it must be 0 hits).
+
+## Revision (same day): the fail-open half
+
+tfd's triage seat measured that tfd already fails closed: `scripts/docs_validate.py` exits 2 for "no verdict" and both in-repo readers block on it. The fail-open is here — `record()` (`bin/lib/chatd_replay.py:129`) discards the validator's exit status, and its docstring says so. `record_at` therefore returns normally after a crashed validator, and the burst job ships a snapshot recorded from a run that asked nothing.
+
+Add to the fix:
+
+- `record()` captures the return code. 0 (valid) and 1 (findings) are verdicts and stay silent: the recording's product is the snapshot, not the verdict. Any other code raises `RuntimeError` naming the code, e.g. `tfd's docs_validate reached no verdict (exit 2)`.
+- stderr stays inherited, so the validator's own message reaches the job log.
+- The docstring's "The validator's own exit status is not checked" becomes what is now true.
+
+Acceptance rows: a stand-in exiting 2 reds with that `RuntimeError`; a stand-in exiting 1 records normally. The existing stand-in exits 3 — change it to 1, so the row it serves keeps testing the recording.
+
+## Revision 2: the mirror is the missing premise
+
+The implementer's `PREMISE FALSIFIED` is right, and the reviewers confirmed it: `bin/burst-ci:171-172` creates the mirror with `git clone --bare --single-branch --branch hamster` and refreshes only `hamster`, so the mirror holds no `bug-triage/*` heads. The refspec fix is then inert in production, and the verdict check turns a silently-incomplete snapshot into a stopped tick — which is correct, but only if the mirror carries the pins.
+
+This revision lifts the "Python only in `bin/lib/chatd_replay.py`" constraint for one line:
+
+- `refresh_mirror()` (`bin/burst-ci:169-174`) also fetches `+refs/heads/bug-triage/*:refs/heads/bug-triage/*` from origin, on every refresh, so the mirror carries the pin heads the validator reads. A `--single-branch` clone gains them on the next fetch; the clone line itself need not change.
+- Pin it: a row in `tests/burst-ci.test.ts` that runs `refresh_mirror()` against a local fixture remote (a bare repo with `hamster` and one `bug-triage/x` head), with `BURST_CI_CACHE` and `BURST_CI_TFD_URL` pointed at temp paths, and asserts the mirror holds `refs/heads/bug-triage/x` after the call. Mutation: drop the new fetch line — the row reds naming the missing head.
+- If `refresh_mirror` cannot be driven that way without a network clone, say so in the report with what blocked it rather than weakening the row to a string match.
+
+The two cheap test additions the reviewers named also land: stderr is inherited (a `stderr=DEVNULL` mutation reds), and a non-pin head is mapped to `refs/remotes/origin/*` (a pins-only refspec reds).
+
+`docs/bug-triage-queue.md`'s row is the triage seat's to close, not yours.
