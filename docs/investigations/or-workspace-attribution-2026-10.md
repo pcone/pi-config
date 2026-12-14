@@ -19,7 +19,7 @@ Local pi session logs (`~/.pi/agent/sessions/**` assistant `provider`/`model`) m
 - `xiaomi/mimo-v2.6-flash` post-10-18: 230 req / $0.09 (16 on 10-19, **214 on 10-21**) — uniform ~13.9k prompt / 11–16 output across all 5 endpoints: probe/health-check shape, not reviewer verdicts.
 - `deepseek/deepseek-v4.1-flash-1017` post-10-18: 32 req / $0.55 — 57–77k prompt / 5–7k output = manual main-session shape, but no local session file for those days.
 
-Most likely: **another machine sharing the `pi-openrouter` key** (`~/.ssh/known_hosts` has `192.168.1.120`, `[192.168.1.122]:2222`) or `--no-session`/benchmark runs. Inference from exhaustion, not observed. Settling evidence: the other box's `~/.pi/agent/sessions` for 10-19/20/21 — or per-machine keys so `/activity?api_key_hash=…` answers it directly.
+Most likely: **another machine sharing the `pi-openrouter` key** (`~/.ssh/known_hosts` names two other LAN hosts) or `--no-session`/benchmark runs. Inference from exhaustion, not observed. Settling evidence: the other box's `~/.pi/agent/sessions` for 10-19/20/21 — or per-machine keys so `/activity?api_key_hash=…` answers it directly.
 
 > **Superseded 2026-10-22 (later trace, scout-code on the owner's hypothesis):** it is our own
 > **test suite**, not a machine. Live-network tests bill real calls and are structurally invisible
