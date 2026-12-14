@@ -382,6 +382,14 @@ describe("reportFinishedJobs", () => {
 		expect(await reportFinishedJobs({ sessionId: "mixed-session", send: async () => undefined })).toEqual([]);
 	});
 
+	it("a bad exit blocks that job and every later job in the session", async () => {
+		const bad = fixtureJob("bad-session", "a-bad", "x\n", "oops");
+		const good = fixtureJob("bad-session", "b-good", "y\n", "0");
+		await expect(reportFinishedJobs({ sessionId: "bad-session", send: async () => undefined })).rejects.toThrow(/bad exit/);
+		expect(existsSync(join(bad.dir, "reported"))).toBe(false);
+		expect(existsSync(join(good.dir, "reported"))).toBe(false);
+	});
+
 	it("several finished jobs report one notice each in name order", async () => {
 		fixtureJob("many-session", "a-first", "a\n", "0");
 		fixtureJob("many-session", "b-second", "b\n", "1");
