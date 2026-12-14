@@ -153,7 +153,7 @@ def record_at(mirror, sha, scratch, agent_chat, out_json):
     tree = tempfile.mkdtemp(prefix="tfd-", dir=scratch)
     try:
         subprocess.run(["git", "init", "-q", tree], check=True)
-        subprocess.run(["git", "-C", tree, "fetch", "-q", "--no-tags", mirror, "+refs/heads/*:refs/mirror/*"],
+        subprocess.run(["git", "-C", tree, "fetch", "-q", "--no-tags", mirror, "+refs/heads/*:refs/remotes/origin/*"],
                        check=True)
         subprocess.run(["git", "-C", tree, "checkout", "-q", "--detach", sha], check=True)
         root = subprocess.run(["git", "-C", tree, "rev-list", "--max-parents=0", sha], check=True,
