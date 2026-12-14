@@ -231,10 +231,15 @@ def check_cap(total_bytes: Callable[[], int], alert: Callable[[str], None], cap:
 # ── restic ──────────────────────────────────────────────────────────────────
 
 
-def run(args: list, env: Dict[str, str], capture: bool = False) -> subprocess.CompletedProcess:
+def run(args: list, env: Dict[str, str], capture: bool = False, capture_err: bool = False) -> subprocess.CompletedProcess:
     try:
         return subprocess.run(
-            args, env=env, stdout=subprocess.PIPE if capture else None, universal_newlines=True, check=False
+            args,
+            env=env,
+            stdout=subprocess.PIPE if capture else None,
+            stderr=subprocess.PIPE if capture_err else None,
+            universal_newlines=True,
+            check=False,
         )
     except OSError as e:
         raise BackupError(f"cannot run {args[0]}: {e.strerror}") from None
@@ -246,8 +251,22 @@ def backup(env: Dict[str, str], sources: list) -> int:
         "nice", "-n", "19", "ionice", "-c3",
         "restic", "backup", "--compression", "max", "--tag", TAG, "--json", *sources,
     ]
-    p = run(args, env, capture=True)
-    if p.returncode != 0:
+    p = run(args, env, capture=True, capture_err=True)
+    unread = []
+    for line in p.stderr.splitlines():
+        try:
+            message = json.loads(line)
+        except ValueError:
+            message = None
+        if isinstance(message, dict) and message.get("message_type") == "error" and message.get("item"):
+            unread.append(message["item"])
+        else:
+            print(line, file=sys.stderr)
+    # Restic exits 3 when it saved the snapshot but could not read some files, such as a transcript
+    # deleted mid-run. The snapshot holds the rest, and the next run takes up any file still there.
+    if p.returncode == 3:
+        print(f"transcript-backup: snapshot saved without {len(unread)} unreadable file(s): {', '.join(unread)}", file=sys.stderr)
+    elif p.returncode != 0:
         raise BackupError(f"restic backup exited {p.returncode}")
     summary = None
     for line in p.stdout.splitlines():

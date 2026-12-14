@@ -123,6 +123,8 @@ Hand-run heavy cargo subcommands take a slot through the `bin/cargo` stand-in (`
 
 `bin/transcript-backup`, run daily at 03:30 local time by `transcript-backup.timer`, backs up `~/.claude/projects` and `~/.pi/agent/sessions` to an encrypted restic repo on OVH S3 (`tfd-box-transcripts`, region `sgp`). Each run tags its snapshot `transcripts`, and no snapshot is ever forgotten: the repo is the archive of transcripts the box has since cleaned up, and restic stores each chunk once, so an unchanged file costs nothing more per snapshot.
 
+A transcript written during a run is safe: restic copies the bytes present when it reads the file, a whole-line prefix of an append-only session, and the next run takes the rest. Restic exits 3 when a file vanished or could not be read mid-run; the snapshot of everything else is still saved, so the run succeeds and names the file. No lock is needed: sessions only append, and restic's own repo lock keeps two runs from overlapping.
+
 The cap: the run sums every object in every bucket the S3 credentials can list. At or above 1200 GB (`CAP_BYTES`), it uploads nothing, DMs the owner through chatd's `alert` verb, and exits non-zero. The cap is $10 a month at $0.008 per GB-month, which is 1250 GB; the 50 GB margin sits under that. A listing error exits non-zero with no backup, so a run never backs up blind. The cap is future proofing for other data saved to the same storage.
 
 Config: `~/.config/restic/ovh-s3.env` (S3 keys and `RESTIC_REPOSITORY`) and `~/.config/restic/password`. `TRANSCRIPT_BACKUP_ENV` and `RESTIC_PASSWORD_FILE` override the paths. Keep a copy of the restic password off the box too: without it, the repo cannot be restored after the box is lost.

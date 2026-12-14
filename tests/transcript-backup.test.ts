@@ -6,7 +6,7 @@
 
 import { afterAll, describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -109,6 +109,21 @@ function snapshots(fx: Fixture): number {
 }
 
 describe("transcript-backup", () => {
+	it("a file restic cannot read is named, and the snapshot of the rest still counts as a run", () => {
+		const fx = fixture();
+		const locked = join(fx.env.HOME!, ".claude", "projects", "p", "locked.jsonl");
+		writeFileSync(locked, '{"turn":4}\n');
+		chmodSync(locked, 0o000);
+		try {
+			const r = run(fx, "under");
+			expect(r.status).toBe(0);
+			expect(r.stderr).toContain(`snapshot saved without 1 unreadable file(s): ${locked}`);
+			expect(snapshots(fx)).toBe(1);
+		} finally {
+			chmodSync(locked, 0o600);
+		}
+	}, 60_000);
+
 	it("keeps every snapshot, so a transcript the box has deleted stays restorable", () => {
 		const fx = fixture();
 		const brief = join(fx.env.HOME!, ".claude", "projects", "p", "brief.jsonl");
