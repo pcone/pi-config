@@ -4,7 +4,7 @@
 import { readdirSync, readFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { chatdRequest, chatdSocketPath } from "../extensions/lib/chatd-socket.ts";
-import { tmuxExec, tmuxWindows } from "../extensions/lib/reload-seats/tmux.ts";
+import { SHELL_COMMANDS, tmuxExec, tmuxWindows } from "../extensions/lib/reload-seats/tmux.ts";
 import { acquireLock } from "../extensions/lib/run-lock.ts";
 import {
 	seatSupervisorDir,
@@ -60,12 +60,18 @@ try {
 	// is the start's error like any other.
 	const sendText = async (seat: string, text: string): Promise<void> => {
 		const target = `main:${seat}`;
-		const pane = (): { command: string; text: string } | undefined => {
+		const pane = (): { command: string; path: string; text: string } | undefined => {
 			const w = findWindow(seat);
-			return w === undefined ? undefined : { command: w.command, text: tmuxExec(["capture-pane", "-p", "-t", target]) };
+			return w === undefined ? undefined : { command: w.command, path: w.path, text: tmuxExec(["capture-pane", "-p", "-t", target]) };
 		};
 		const shell = pane();
 		if (shell === undefined) throw new Error(`no window ${target} to type into`);
+		const row = seats.find((s) => s.name === seat);
+		if (row === undefined) throw new Error(`no who row for ${seat}; no keys were typed into ${target}`);
+		// Non-empty captured text is not a prompt: a program that printed a line and waited would
+		// swallow the command. Refuse a pane that is not a shell in the seat's cwd before typing.
+		if (!SHELL_COMMANDS.includes(shell.command)) throw new Error(`${target} runs ${shell.command}, not a shell in ${row.cwd}; no keys were typed for ${text}`);
+		if (shell.path !== row.cwd) throw new Error(`${target} shell is in ${shell.path}, not ${row.cwd}; no keys were typed for ${text}`);
 		// The prompt is the shell's first output: a pane with none is a shell whose line editor is not
 		// reading keys yet, and typing then is what loses them. zsh's new-user menu is the exception
 		// a test fixture has to avoid: it is a prompt that reads no keys (a `~/.zshrc` suppresses it).

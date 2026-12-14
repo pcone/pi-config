@@ -95,7 +95,7 @@ export function permanentSeats(
 	return [...Object.values(lanes).flat(), ...Object.keys(triage), ...extra].filter((name, i, all) => all.indexOf(name) === i);
 }
 
-/** The roster a lane, a triage seat or an extra names, each name once: `vps-setup` integrates twice. */
+/** The roster the sources name, first occurrence kept when they overlap. */
 export const PERMANENT_SEATS: readonly string[] = permanentSeats(LANES, TRIAGE_SEATS, PERMANENT_EXTRA);
 
 /** The integrator of `repo`. A repo with none throws naming it, and the mirror fails that repo's pass. */

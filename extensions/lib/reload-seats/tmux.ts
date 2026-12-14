@@ -24,6 +24,9 @@ export function tmuxExec(args: string[]): string {
 	return execFileSync("tmux", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 }
 
+/** Pane commands that mean a shell is waiting for keys, as `pane_current_command` reports them. */
+export const SHELL_COMMANDS: readonly string[] = ["bash", "dash", "fish", "ksh", "sh", "zsh"];
+
 /** Every pane, unfiltered. The one `list-panes` call in the repo. */
 export function tmuxWindows(exec: (args: string[]) => string = tmuxExec): Window[] {
 	const format = "#{session_name}\t#{window_name}\t#{pane_id}\t#{pane_current_command}\t#{pane_current_path}";

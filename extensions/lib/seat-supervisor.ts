@@ -66,24 +66,35 @@ export const seatCommand = (session: string): string => `pi --session ${session}
 
 const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-function readState(file: string): PassState {
+interface StateFailure {
+	kind: string;
+	detail: string;
+}
+
+function readState(file: string): { state: PassState; failure?: StateFailure } {
 	let text: string;
 	try {
 		text = readFileSync(file, "utf8");
 	} catch (e) {
-		if ((e as NodeJS.ErrnoException).code === "ENOENT") return { seats: {} };
-		throw new Error(`seat-supervisor: cannot read ${file}: ${errText(e)}`);
+		if ((e as NodeJS.ErrnoException).code === "ENOENT") return { state: { seats: {} } };
+		return { state: { seats: {} }, failure: { kind: "unreadable", detail: `cannot read ${file}: ${errText(e)}` } };
 	}
 	let parsed: unknown;
 	try {
 		parsed = JSON.parse(text);
 	} catch (e) {
-		throw new Error(`seat-supervisor: ${file} is not JSON: ${errText(e)}`);
+		return { state: { seats: {} }, failure: { kind: "not JSON", detail: `${file} is not JSON: ${errText(e)}` } };
 	}
 	if (!parsed || typeof parsed !== "object" || typeof (parsed as PassState).seats !== "object" || (parsed as PassState).seats === null) {
-		throw new Error(`seat-supervisor: ${file} has no seats table`);
+		return { state: { seats: {} }, failure: { kind: "no seats table", detail: `${file} has no seats table` } };
 	}
-	return parsed as PassState;
+	return { state: parsed as PassState };
+}
+
+/** Keep the broken file for diagnosis, then let the pass write a fresh one under the same path. */
+function quarantineState(file: string, failure: StateFailure): void {
+	const kind = failure.kind.replace(/[^a-z0-9]+/gi, "-");
+	renameSync(file, `${file}.bad-${kind}-${Date.now()}`);
 }
 
 /** A rejected alert is a journal line, never a failed pass. */
@@ -142,8 +153,14 @@ async function startedAlert(
  */
 export async function superviseOnce(io: SupervisorIo, opts: { root: string; permanent: readonly string[] }): Promise<string[]> {
 	const file = statePath(opts.root);
-	const state = readState(file);
+	const { state, failure } = readState(file);
 	const lines: string[] = [];
+	if (failure !== undefined) {
+		// State is an optimization: one alert names the broken file, and a fresh state prevents
+		// a repeat on every timer tick. A quarantine that fails is named by the journal.
+		await notify(io, lines, `seat-supervisor cannot read its state: ${failure.detail}; starting with an empty state`);
+		quarantineState(file, failure);
+	}
 	const rows = await io.seats();
 	const byName = new Map(rows.map((row) => [row.name, row]));
 	const wake = io.wakeFiles();
