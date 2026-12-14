@@ -42,4 +42,4 @@ The notice carries the last 20 log lines and nothing else. The reporter writes `
 
 ## Cleanup
 
-`dropOldJobDirs({cutoffMs, root?})` removes a job dir whose newest file mtime is at or before the cutoff, then removes a session dir left empty. A failure is a `problems` entry naming the path and the dir stays; it never throws. The checkout reaper's one pass calls it with `cutoffMs = Date.now() − IDLE_DAYS * 86_400_000`, sets `report.jobsDropped` and appends its problems. There is no second sweeper, timer, lock or `bin/` script for jobs. `docs/design/checkout-reaper.md` is the pass's home.
+`dropOldJobDirs({cutoffMs, root?})` removes a job dir whose newest file mtime is at or before the cutoff, then removes a session dir left empty. A missing root removes nothing. A failure is a `problems` entry naming the path and the dir stays; it never throws. The checkout reaper's one pass calls it with `cutoffMs = Date.now() − IDLE_DAYS * 86_400_000`, sets `report.jobsDropped` and appends its problems. There is no second sweeper, timer, lock or `bin/` script for jobs. `docs/design/checkout-reaper.md` is the pass's home.

@@ -104,6 +104,7 @@ async function chain(selfSessionId: string): Promise<ReaperReport> {
 	const notes = await dropIdleNotesBuildOutput();
 	report.notesDropped = notes.dropped;
 	report.problems.push(...notes.problems);
+	// The jobs step: the one sweep of ~/.cache/pi-jobs, under this pass's lock.
 	const jobs = await dropOldJobDirs({ cutoffMs: Date.now() - IDLE_DAYS * 86_400_000 });
 	report.jobsDropped = jobs.dropped;
 	report.problems.push(...jobs.problems);
