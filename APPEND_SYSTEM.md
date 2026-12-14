@@ -66,7 +66,7 @@ The search applies to a reviewer's expected outputs and a brief's stated rules t
 
 **Green before push** (owner 2026-11-29). The one hard rule: the full test suite passes on the exact tip before it is pushed to the remote mainline. Never push red. The mainline is green, so a failing build or test is yours to investigate and fix.
 
-**No real model calls in a regular suite** (owner 2026-12-02: "none should have real model calls, all should be simulated. Real model calls are only for one off/manual tests"). A test that reaches a model provider runs only when `LIVE_MODEL_TESTS=1` is set; the default `bun test`, a gate and a cross-repo run never bill. Simulate with pi's faux provider (`tests/helpers/faux-provider.ts`).
+**No real model calls in a regular suite** (owner 2026-12-02: "none should have real model calls, all should be simulated. Real model calls are only for one off/manual tests"). A test that reaches a model provider runs only when `LIVE_MODEL_TESTS=1` is set; the default `bun test`, a gate and a cross-repo run never bill. Simulate with pi's faux provider (`tests/helpers/faux-provider.ts`), or record one real session once and replay its messages (owner 2026-12-14: "either simulate, or record one real session and replay messages in the test"). A replayed recording pins the provider's real response shape, which a hand-written fake can drift from.
 
 **Before that push, run tests only when they help the work:** to check a change, reproduce a bug or show a mutation red. Run the rows the change can affect, not the full suite. Implementers and reviewers leave the full suite to whoever pushes.
 
