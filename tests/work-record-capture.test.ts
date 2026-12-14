@@ -435,11 +435,15 @@ describe("verifyWorkRecord — the close-time gate", () => {
 		// reachable spawn failure: the process cannot start where the record says it lives.
 		const root = makeRepo({ record: false });
 		const record = written(root);
-		commitAll(root, "base");
-		fs.rmSync(root, { recursive: true, force: true });
+		// A path no run ever created, so the spawn's cwd is missing on every run. Removing `root`
+		// is not that: the detached `git maintenance run --auto` that `git commit` leaves behind
+		// writes into `.git` while `rmSync` walks it, and `force` hides the failure, so the tree
+		// can survive the removal.
+		const gone = `${root}-gone`;
+		const missing = { ...record, cwd: gone, paths: [path.join(gone, path.relative(root, recordFile(root)))] };
 
-		const failures = verifyWorkRecord(record, true);
-		expect(failures).toContain(`record file ${recordFile(root)} not checked: ENOENT: no such file or directory, posix_spawn 'git'`);
+		const failures = verifyWorkRecord(missing, true);
+		expect(failures).toContain(`record file ${recordFile(gone)} not checked: ENOENT: no such file or directory, posix_spawn 'git'`);
 	}, 30_000);
 
 	it("reports a record the tool does not hold instead of reading it as empty", () => {
