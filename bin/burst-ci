@@ -105,8 +105,10 @@ class Run:
 
 def burst(sha):
     """Boot one box, run the suite at sha, fetch its log, delete the box in finally."""
-    out = os.path.join(CACHE, "runs", f"{sha[:9]}-{time.strftime('%Y%m%d-%H%M%S')}")
-    os.makedirs(out)
+    runs = os.path.join(CACHE, "runs")
+    os.makedirs(runs, exist_ok=True)
+    # mkdtemp, not a timestamp name: a tick may boot the same sha twice within one second.
+    out = tempfile.mkdtemp(prefix=f"{sha[:9]}-{time.strftime('%Y%m%d-%H%M%S')}-", dir=runs)
     logf = open(os.path.join(out, "burst.log"), "a")
 
     def log(msg):
@@ -168,6 +170,11 @@ def refresh_mirror():
         git("clone", "-q", "--bare", "--single-branch", "--branch", TFD_BRANCH, TFD_URL, MIRROR)
     git("-C", MIRROR, "fetch", "-q", "origin", f"+refs/heads/{TFD_BRANCH}:refs/heads/{TFD_BRANCH}")
     return git("-C", MIRROR, "rev-parse", f"refs/heads/{TFD_BRANCH}")
+
+
+def log_flake(entry):
+    with open(os.path.join(CACHE, "flakes.jsonl"), "a") as f:
+        f.write(json.dumps(entry) + "\n")
 
 
 def load_state():
@@ -263,6 +270,22 @@ def tick():
         record(run)
         print(f"burst-ci: {tip[:9]} fails {run.fails}; the baseline is unchanged", flush=True)
         return 0
+    # A differing set may be a flake: run the tip once more on a fresh box before blaming a landing.
+    again = burst(tip)
+    added = sorted(set(run.fails) - set(st["fails"]))
+    removed = sorted(set(st["fails"]) - set(run.fails))
+    if again.fails == st["fails"]:
+        log_flake({"kind": "flake", "tip": tip, "added": added, "removed": removed,
+                   "runs": [run.dir, again.dir]})
+        record(again)
+        print(f"burst-ci: {tip[:9]} fails the baseline set on its second run; a flake", flush=True)
+        return 0
+    if again.fails != run.fails:
+        log_flake({"kind": "unstable", "tip": tip, "baseline": st["fails"], "first": run.fails,
+                   "second": again.fails, "runs": [run.dir, again.dir]})
+        print(f"burst-ci: {tip[:9]} fails a new set on each of two runs; unstable, retried next tick", flush=True)
+        return 0
+    cache[tip] = again
     culprit = bisect(st["sha"], tip, st["fails"], cache)
     text, added, removed = report(tip, st["sha"], st["fails"], culprit)
     record(run)  # before the post, so a refused post is not retried by the next tick

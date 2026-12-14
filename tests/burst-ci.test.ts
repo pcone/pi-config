@@ -26,7 +26,11 @@ case "$cmd" in
   *Developer/tfd\\ checkout*) grep -oE 'Developer/tfd checkout -q [0-9a-f]+' <<<"$cmd" | awk '{print $NF}' > "$FAKE_BOX/sha"; exit 0 ;;
   *run-suite.sh*)
     sha=$(cat "$FAKE_BOX/sha")
-    cp "$FAKE_FIXTURES/$sha.log" "$FAKE_BOX/suite.log" || exit 1
+    n=$(( $(cat "$FAKE_BOX/boot.$sha" 2>/dev/null || echo 0) + 1 ))
+    echo "$n" > "$FAKE_BOX/boot.$sha"
+    src="$FAKE_FIXTURES/$sha.$n.log"
+    [ -f "$src" ] || src="$FAKE_FIXTURES/$sha.log"
+    cp "$src" "$FAKE_BOX/suite.log" || exit 1
     rc=0; sed 's/\x1b\[[0-9;]*m//g' "$FAKE_BOX/suite.log" | grep -q '^FAIL' && rc=1
     echo "rc=$rc wall=1s" > "$FAKE_BOX/suite.done"; exit 0 ;;
   *suite.done*) cat "$FAKE_BOX/suite.done"; exit 0 ;;
@@ -102,11 +106,14 @@ function makeRepo(dir: string): void {
 	git(dir, "commit", "-q", "-m", "init");
 }
 
-/** A fixture log whose FAIL lines are `fails`, in the suite.log form the box writes (ANSI included). */
-function writeLog(w: World, sha: string, fails: string[]): void {
+/**
+ * A fixture log whose FAIL lines are `fails`, in the suite.log form the box writes (ANSI included).
+ * With `attempt`, it is the log of that boot of sha (`<sha>.<n>.log`); without, the fallback for every boot.
+ */
+function writeLog(w: World, sha: string, fails: string[], attempt?: number): void {
 	const lines = fails.map((r) => `\x1b[0;31mFAIL\x1b[0m  ${r}  (tfd exited with code -8)`);
 	lines.push(`  folded:     5968 passed · ${fails.length} failed · 2 nyi-passed · 4 skip`);
-	writeFileSync(join(w.fixtures, `${sha}.log`), `${lines.join("\n")}\n`);
+	writeFileSync(join(w.fixtures, `${sha}${attempt ? `.${attempt}` : ""}.log`), `${lines.join("\n")}\n`);
 }
 
 function instance(id: string, name: string, ageSeconds: number): Inst {
@@ -252,7 +259,45 @@ describe("bin/burst-ci tick", () => {
 		expect(text).toContain("land 3");
 		expect(text).toContain("box/row_new");
 		expect(state(w).sha).toBe(w.shas[4]);
-		expect(boots(w)).toBe(3); // the tip, then the bisect's midpoint and its lower half
+		expect(boots(w)).toBe(4); // the tip, its confirming second run, then the bisect's midpoint and its lower half
+	}, 30_000);
+
+	it("a flake logs to flakes.jsonl, records the tip, boots two boxes and posts nothing", async () => {
+		const w = world(2);
+		seedState(w, { sha: w.shas[0], fails: BASE });
+		writeLog(w, w.shas[1], [BASE[0], "box/row_new"], 1);
+		writeLog(w, w.shas[1], BASE, 2);
+		setTip(w, w.shas[1]);
+		const r = await tick(w);
+		expect(r.code).toBe(0);
+		expect(boots(w)).toBe(2);
+		expect(deletes(w)).toEqual(["new-1", "new-2"]);
+		expect(posts(w)).toBe("");
+		const flakes = readFileSync(join(w.cache, "flakes.jsonl"), "utf8").trim().split("\n");
+		expect(flakes).toHaveLength(1);
+		const entry = JSON.parse(flakes[0]);
+		expect(entry).toMatchObject({ kind: "flake", tip: w.shas[1], added: ["box/row_new"], removed: ["box/row_616"] });
+		expect(entry.runs).toHaveLength(2);
+		expect(state(w)).toMatchObject({ sha: w.shas[1], fails: BASE });
+	}, 30_000);
+
+	it("an unstable tip logs all three sets, leaves state alone and posts nothing", async () => {
+		const w = world(2);
+		seedState(w, { sha: w.shas[0], fails: BASE });
+		writeLog(w, w.shas[1], [BASE[0], "box/row_new"], 1);
+		writeLog(w, w.shas[1], ["box/row_other"], 2);
+		setTip(w, w.shas[1]);
+		const r = await tick(w);
+		expect(r.code).toBe(0);
+		expect(boots(w)).toBe(2);
+		expect(posts(w)).toBe("");
+		expect(existsSync(join(w.cache, "misses.jsonl"))).toBe(false);
+		const flakes = readFileSync(join(w.cache, "flakes.jsonl"), "utf8").trim().split("\n");
+		expect(flakes).toHaveLength(1);
+		expect(JSON.parse(flakes[0])).toMatchObject({
+			kind: "unstable", tip: w.shas[1], baseline: BASE, first: [BASE[0], "box/row_new"], second: ["box/row_other"],
+		});
+		expect(state(w)).toMatchObject({ sha: w.shas[0], fails: BASE });
 	}, 30_000);
 
 	it("the bisect records the culprit, the tip, the changed rows and its files in misses.jsonl", async () => {
