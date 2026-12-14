@@ -514,6 +514,26 @@ describe("core tokens and the fair share (WO-heavy-sharing)", () => {
 		},
 		TIMEOUT,
 	);
+
+	it(
+		"a slot() whose job record is gone at exit still releases its token",
+		async () => {
+			const code = [
+				"import os",
+				"try:",
+				'    with h.slot(["x"]):',
+				"        os.unlink(h._job_path(os.getpid()))",
+				"except FileNotFoundError as e:",
+				'    print("raised", type(e).__name__)',
+				"token = h._take_token(1)",
+				'print("free", token is not None)',
+			].join("\n");
+			const r = await py(code, { HEAVY_CORES: "1" });
+			expect(r.status).toBe(0);
+			expect(r.out.trim().split("\n")).toEqual(["raised FileNotFoundError", "free True"]);
+		},
+		TIMEOUT,
+	);
 });
 
 describe("job_kind (WO-heavy-sharing § Mechanism 5)", () => {

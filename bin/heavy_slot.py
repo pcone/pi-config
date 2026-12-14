@@ -569,10 +569,14 @@ def slot(command, *, report_every=60):
         _restore_env(previous_env)
         if sampler is not None:
             sampler.stopped.set()
-        if job_lock is not None:
-            os.unlink(_job_path(pid))
-            os.close(job_lock)
-        job.release_all()
+        try:
+            if job_lock is not None:
+                os.unlink(_job_path(pid))
+        finally:
+            # Release even when the unlink fails: a token left open stays locked for the process.
+            if job_lock is not None:
+                os.close(job_lock)
+            job.release_all()
 
 
 def scratch_path():
