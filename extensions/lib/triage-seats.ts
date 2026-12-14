@@ -84,7 +84,7 @@ export const PERMANENT_EXTRA: readonly string[] = [
 ];
 
 /** Alert-only seats: sessions/008 item 4. Nothing starts a Claude process for them. */
-export const CLAUDE_SEATS: readonly string[] = ["vps-setup", "charlie"];
+export const CLAUDE_SEATS: readonly string[] = ["rokusho", "charlie"];
 
 /** The permanent roster: lanes, triage seats and extras, first occurrence kept. */
 export function permanentSeats(

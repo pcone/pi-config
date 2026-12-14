@@ -254,7 +254,7 @@ describe("permanent seats", () => {
 
 	it("T3 — the roster extra is one pi seat; the Claude seats are alert-only", () => {
 		expect(PERMANENT_EXTRA).toEqual(["pi-01a18bfd-6d15-71e2-8aca-ce95f67d87ae"]);
-		expect(CLAUDE_SEATS).toEqual(["vps-setup", "charlie"]);
+		expect(CLAUDE_SEATS).toEqual(["rokusho", "charlie"]);
 		for (const name of Object.values(INTEGRATORS)) expect(PERMANENT_SEATS).not.toContain(name);
 		for (const name of CLAUDE_SEATS) expect(PERMANENT_SEATS).not.toContain(name);
 	});
@@ -1006,14 +1006,15 @@ describe("bin/supervise-seats — acceptance", () => {
 	});
 
 	it("A5 — a down permanent Claude seat alerts; no stub starts", async () => {
+		const seat = CLAUDE_SEATS[0];
 		const fx = await seatFixture({
-			seats: [{ name: "vps-setup", kind: "claude", online: false, session: "s-claude", cwd: "/work" }],
-			sessions: { "s-claude": "vps-setup" },
+			seats: [{ name: seat, kind: "claude", online: false, session: "s-claude", cwd: "/work" }],
+			sessions: { "s-claude": seat },
 		});
 		const pass = await fx.pass();
 		expect(pass.err).toBe("");
 		expect(pass.code).toBe(0);
-		expect(pass.out).toContain("vps-setup is down; it is a claude seat");
+		expect(pass.out).toContain(`${seat} is down; it is a claude seat`);
 		expect(fx.starts()).toEqual([]);
 	});
 
