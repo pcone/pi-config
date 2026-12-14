@@ -23,7 +23,7 @@ Owner questions from `work-orders/WO-spend-why.md`, `work-orders/WO-idle-lanes.m
 | SL13 | — | After a lane seat switches session, should chatd also count the subagents the seat's own process owns, so one started before the switch is not missed? (recommended: match the seat, adopting by its pid) | answered | not-started | 2026-12-10 | — | vps-setup | — |
 | SL14 | — | When Jerry's ChatGPT Plus allowance runs out, what should Jerry run on until the reset: DeepSeek V4.1 Flash, nothing (pause), or GPT-6 Luna? (recommended: DeepSeek V4.1 Flash) (ruled: stop at the cap; later, a separate relief seat on GPT-6.2 Sol via OpenRouter) | answered | not-started | 2026-12-14 | — | — | — |
 | SL15 | — | What should the footer's `openai` row show for a window not yet calibrated: its spend in dollars, no row, or a percent from a seeded allowance? (recommended: the spend in dollars) | answered | not-started | 2026-12-14 | — | — | — |
-| SL16 | blocking | New plan lines red a test pinning the spend CLI's whole output list, which the order forbids editing: may that test gain the three keys, or print them only after GPT spend? (recommended: extend the test's expected list) | open | not-started | — | — | pi-01a18bfd-6d15-71e2-8aca-ce95f67d87ae | — |
+| SL16 | — | New plan lines red a test pinning the spend CLI's whole output list, which the order forbids editing: may that test gain the three keys, or print them only after GPT spend? (recommended: extend the test's expected list) (ruled: extend the test's expected list) | answered | not-started | 2026-12-14 | — | — | — |
 | sweep-floor-review | later | After the first Fable sweep, should the 30% quota-left floor for starting it (SL7, `settings/012`) stay, move or go? | deferred | not-started | — | The first sweep has logged its start and end 7-day use (tfd `docs/fable-sweeps.md`, stage 0 of `agent-chat:work-orders/WO-sweep-due.md`) | vps-setup | — |
 
 ## SL1
@@ -534,6 +534,8 @@ Not asking: the new lines' text or their age format (§ 6 fixes both); how a win
 **Settled by** nothing. The conflict is between the order's § 6 and its Files-NOT-to-modify clause, not between two rulings; the mechanism (one calibrated estimate per window, printed by `status`) is settled by SL15's answer and the parent order.
 
 **Example** The implementer inserted one line after `implied skipped` and the row printed `@@ -19,2 +19,3 @@ "implied skipped", + "openai 5h",` — `1 fail, 0 pass` — then reverted it.
+
+**Ruling (owner, 2026-12-14).** Asked whether that row's expected list may take the three keys, or the new lines must be conditional, with the first recommended: "Agree" (`$Ft3aduPyqi-vsbBdILy171Sdx_EYK4uzOlGwQ8FFTAo`). The row takes the three keys — `openai 5h`, `openai 7d` and the calibration line — and every other expectation in it stands. The order's files-not-to-modify clause carries the exception (`work-orders/WO-jerry-spend-calibrate.md`).
 
 **Options**
 

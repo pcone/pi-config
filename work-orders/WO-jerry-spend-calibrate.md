@@ -73,6 +73,7 @@ Status: **ready**, 2026-12-14. Sequence 2 of 3 of `work-orders/WO-jerry-spend.md
 - `extensions/spend-pace.ts`, `extensions/lib/spend-pace/{compose,pace,hold,notice,report,anchor,lean,sweep-due,files,index}.ts` — out of scope.
 - `tests/spend-pace-plans.test.ts`'s existing rows — this order adds rows; it changes none.
 - Any existing test row: if one must change, stop with `PLAN MISMATCH` and name it. (The render-call change in `footer-session-id.ts` must leave `tests/footer-quota-characterisation.test.ts` and `tests/footer-*.test.ts` green unedited.)
+  - **One exception (owner, 2026-12-14, `$Ft3aduPyqi-vsbBdILy171Sdx_EYK4uzOlGwQ8FFTAo`).** `tests/spend-pace-cli.test.ts`'s "an armed pace prints …" row compares `status`'s whole key list with `toEqual`, which §6's three unconditional lines red. That row's expected list takes the three keys — `openai 5h`, `openai 7d` and the calibration line — and every other expectation in it stands (question SL16, `docs/reviews/spend-and-lanes.md`).
 
 **Out of scope**: the cap reading and its `cap` display (§4, the next order); the miss record; a monthly window for `openai`; any hold on `openai`.
 
