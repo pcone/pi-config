@@ -85,7 +85,7 @@ function readState(file: string): { state: PassState; failure?: StateFailure } {
 	} catch (e) {
 		return { state: { seats: {} }, failure: { kind: "not JSON", detail: `${file} is not JSON: ${errText(e)}` } };
 	}
-	if (!parsed || typeof parsed !== "object" || typeof (parsed as PassState).seats !== "object" || (parsed as PassState).seats === null) {
+	if (!parsed || typeof parsed !== "object" || typeof (parsed as PassState).seats !== "object" || (parsed as PassState).seats === null || Array.isArray((parsed as PassState).seats)) {
 		return { state: { seats: {} }, failure: { kind: "no seats table", detail: `${file} has no seats table` } };
 	}
 	return { state: parsed as PassState };

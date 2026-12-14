@@ -36,7 +36,7 @@ export interface FakeChatd {
 }
 
 /** One socket per fixture, under a dir the row owns. `refuseWho` answers like a chatd that still guards `who` behind a `hello`. */
-export async function startFakeChatd(dir: string, seats: FakeSeat[], opts: { refuseWho?: boolean } = {}): Promise<FakeChatd> {
+export async function startFakeChatd(dir: string, seats: FakeSeat[], opts: { refuseWho?: boolean; onWho?: () => void } = {}): Promise<FakeChatd> {
 	mkdirSync(dir, { recursive: true });
 	const socket = join(dir, "chatd.sock");
 	const requests: ChatdRequest[] = [];
@@ -68,6 +68,7 @@ export async function startFakeChatd(dir: string, seats: FakeSeat[], opts: { ref
 				}
 				requests.push({ verb: req.verb, text: req.text, session: req.session });
 				if (req.verb === "who") {
+					opts.onWho?.();
 					if (opts.refuseWho) answer(conn, req.id, false, undefined, "no registration: send hello first (did the session-start hook run?)");
 					else answer(conn, req.id, true, seats.map((s) => ({ ...s })));
 				} else if (req.verb === "alert") {

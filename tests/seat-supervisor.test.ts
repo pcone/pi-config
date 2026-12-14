@@ -5,7 +5,7 @@
  */
 
 import { afterAll, afterEach, describe, expect, it, setDefaultTimeout } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { childEnv } from "./helpers/subagent-env.ts";
@@ -72,6 +72,12 @@ interface DecisionFixture {
 	setNow(now: number): void;
 	state(): Record<string, SeatState>;
 	pass(): Promise<string[]>;
+}
+
+function quarantine(root: string, kind: string): string {
+	const matches = readdirSync(root).filter((name) => name.startsWith(`state.json.bad-${kind}-`));
+	if (matches.length !== 1) throw new Error(`${root} has ${matches.length} quarantines for ${kind}: ${matches.join(", ")}`);
+	return join(root, matches[0]);
 }
 
 function decisionFixture(opts: {
@@ -183,23 +189,40 @@ describe("the cache root and the socket", () => {
 		expect(sent).toEqual(["pi --session s1"]);
 	});
 
-	it("C4 — a state file that is not JSON alerts once, then leaves fresh state", async () => {
+	it("C4 — a state file that is not JSON is quarantined with its bytes, alerts once, then leaves fresh state", async () => {
 		const fx = decisionFixture();
-		writeFileSync(statePath(fx.root), "{not json\n");
+		const text = "{not json\n";
+		writeFileSync(statePath(fx.root), text);
 		expect((await fx.pass()).join("\n")).toContain("cannot read its state");
 		expect(fx.calls.alerts).toHaveLength(1);
 		expect(fx.calls.alerts[0]).toContain("not JSON");
+		expect(readFileSync(quarantine(fx.root, "not-JSON"), "utf8")).toBe(text);
 		expect(fx.state()).toEqual({});
 		await fx.pass();
 		expect(fx.calls.alerts).toHaveLength(1);
 	});
 
-	it("C5 — a state file with no seats table alerts once, then leaves fresh state", async () => {
+	it("C5 — a state file with no seats table is quarantined with its bytes, alerts once, then leaves fresh state", async () => {
 		const fx = decisionFixture();
-		writeFileSync(statePath(fx.root), '{"rows":{}}\n');
+		const text = '{"rows":{}}\n';
+		writeFileSync(statePath(fx.root), text);
 		expect((await fx.pass()).join("\n")).toContain("cannot read its state");
 		expect(fx.calls.alerts).toHaveLength(1);
 		expect(fx.calls.alerts[0]).toContain("no seats table");
+		expect(readFileSync(quarantine(fx.root, "no-seats-table"), "utf8")).toBe(text);
+		expect(fx.state()).toEqual({});
+		await fx.pass();
+		expect(fx.calls.alerts).toHaveLength(1);
+	});
+
+	it("C7 — a seats array is quarantined: one alert, then a quiet pass", async () => {
+		const fx = decisionFixture();
+		const text = '{"seats":[]}\n';
+		writeFileSync(statePath(fx.root), text);
+		expect((await fx.pass()).join("\n")).toContain("cannot read its state");
+		expect(fx.calls.alerts).toHaveLength(1);
+		expect(fx.calls.alerts[0]).toContain("no seats table");
+		expect(readFileSync(quarantine(fx.root, "no-seats-table"), "utf8")).toBe(text);
 		expect(fx.state()).toEqual({});
 		await fx.pass();
 		expect(fx.calls.alerts).toHaveLength(1);
@@ -589,6 +612,7 @@ async function seatFixture(opts: {
 	windows?: string[];
 	hello?: boolean;
 	refuseWho?: boolean;
+	onWho?: () => void;
 	seed?: Record<string, SeatState>;
 	stateText?: string;
 	sessionFileIsDirectory?: boolean;
@@ -637,7 +661,7 @@ async function seatFixture(opts: {
 			sessionFile: sessionFile,
 		})),
 	];
-	const chatd = await startFakeChatd(join(root, "chatd"), seats, { refuseWho: opts.refuseWho });
+	const chatd = await startFakeChatd(join(root, "chatd"), seats, { refuseWho: opts.refuseWho, onWho: opts.onWho });
 	teardown.push(() => chatd.stop());
 	const stubEnv = writeSeatStub({ binDir, socket: chatd.socket, sessions: opts.sessions, startLog, hello: opts.hello });
 	if (opts.stateText !== undefined) writeFileSync(statePath(cache), opts.stateText);
@@ -1025,6 +1049,31 @@ describe("bin/supervise-seats — acceptance", () => {
 		expect(second.code).toBe(0);
 		expect(second.out.trim()).toBe("seat-supervisor: nothing to do");
 		expect(fx.chatd.alerts).toHaveLength(1);
+	});
+
+	it("F3 — a quarantine the filesystem refuses fails the pass, names the rename error and alerts once", async () => {
+		let cache = "";
+		// `who` is answered after the lock is taken and before the state is read: the rename
+		// then fails on a read-only root without blocking the lock's own files.
+		const fx = await seatFixture({
+			seats: [{ name: "alpha", kind: "pi", online: true, session: "s-alpha", cwd: "/work", sessionFile: "/work/log" }],
+			sessions: { "s-alpha": "alpha" },
+			stateText: "{not json\n",
+			onWho: () => chmodSync(cache, 0o500),
+		});
+		cache = fx.cache;
+		teardown.push(() => chmodSync(fx.cache, 0o700));
+		try {
+			const pass = await fx.pass();
+			expect(pass.code).toBe(1);
+			expect(pass.err).toMatch(/EACCES|EPERM/);
+			expect(pass.err).toContain("rename");
+			expect(fx.chatd.alerts).toHaveLength(1);
+			expect(fx.chatd.alerts[0]).toContain("not JSON");
+			expect(readFileSync(statePath(fx.cache), "utf8")).toBe("{not json\n");
+		} finally {
+			chmodSync(fx.cache, 0o700);
+		}
 	});
 
 	it("A6 — the pass uses the fixture socket and tmux dir, and asks only who then alert", async () => {
