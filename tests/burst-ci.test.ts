@@ -345,7 +345,7 @@ describe("bin/burst-ci tick", () => {
 		mkdirSync(w.cache, { recursive: true });
 		const holder: ChildProcess = spawn("python3", ["-I", "-c",
 			"import fcntl,sys,time; f=open(sys.argv[1],'w'); fcntl.flock(f, fcntl.LOCK_EX); print('locked', flush=True); time.sleep(30)",
-			join(w.cache, "tick.lock")], { stdio: ["ignore", "pipe", "ignore"] });
+			join(w.cache, "tick.lock")], { env: childEnv(), stdio: ["ignore", "pipe", "ignore"] });
 		try {
 			await new Promise<void>((resolve) => holder.stdout?.once("data", () => resolve()));
 			const r = await tick(w);
