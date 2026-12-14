@@ -1,6 +1,6 @@
 # WO-seat-supervisor — keep permanent seats up, start any named pi seat on mail, alert when a seat cannot start
 
-Status: **draft**, 2026-12-13. Integrator: vps-setup.
+Status: **landed**, 2026-12-14. Integrator: vps-setup. agent-chat `f4373a7` (wake write, attach-only `who` and `alert`), pi-config `e3c4def` (the pass, the permanent table, the timer, the rows). The timer's units are installed by `bin/setup` and enabled there; on this box they stay unarmed until chatd runs `f4373a7`.
 
 ## Ruling
 
