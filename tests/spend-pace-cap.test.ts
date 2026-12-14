@@ -133,6 +133,7 @@ describe("the plan table's cap patterns", () => {
 		try {
 			h.emit(assistant("opencode-go", `request failed: ${EXCEEDED}`));
 			expect(existsSync(join(go, "cap", "opencode-go.json"))).toBe(false);
+			expect(new Ledger(go).rows(Date.now() - HOUR, Date.now() + HOUR)).toHaveLength(1);
 		} finally {
 			h.done();
 		}
@@ -177,6 +178,19 @@ describe("the recorder's cap write", () => {
 			h.done();
 		}
 		expect(existsSync(join(dir, "cap"))).toBe(false);
+		expect(new Ledger(dir).rows(Date.now() - HOUR, Date.now() + HOUR)).toHaveLength(1);
+	});
+
+	it("a non-error assistant message carrying cap text writes no cap", () => {
+		const dir = tempDir();
+		const h = withHook(dir);
+		try {
+			h.emit(assistant("openai", `request failed: ${EXCEEDED}`, "astra-1", "aborted"));
+		} finally {
+			h.done();
+		}
+		expect(existsSync(join(dir, "cap"))).toBe(false);
+		expect(new Ledger(dir).rows(Date.now() - HOUR, Date.now() + HOUR)).toHaveLength(1);
 	});
 
 	it("a failed cap write warns once as an error and leaves the turn row", () => {
@@ -335,6 +349,20 @@ describe("status", () => {
 		expect(after.some((line) => line.startsWith("miss:"))).toBe(false);
 		expect(after.some((line) => line.includes("cap since"))).toBe(false);
 		expect(planMeter(dir, "openai", passedAt).miss).toBeNull();
+	});
+
+	it("keeps the weekly miss after the 5-hour cap has passed", () => {
+		const dir = tempDir();
+		spend(dir, NOW - HOUR, 9.6);
+		writeCalibration(dir, "openai", "rolling", { at: NOW - HOUR, percent: 96, allowance: 10, ownerEvent: "$r" });
+		writeCalibration(dir, "openai", "weekly", { at: NOW - HOUR, percent: 88, allowance: 9.6 * 100 / 88, ownerEvent: "$w" });
+		capAt(dir, NOW, { rolling: 96, weekly: 88 }, { window: "weekly", estimate: 88, gap: 12 });
+
+		const lines = statusLines(dir, NOW + 6 * HOUR);
+		expect(planMeter(dir, "openai", NOW + 6 * HOUR).windows.map((w) => w.capped)).toEqual([false, true]);
+		expect(lines).toContain("openai 5h: ~0%, calibrated 7h ago (owner event $r), $0.00 over the window");
+		expect(lines).toContain(`openai 7d: cap since ${iso(NOW)}, 6h ago`);
+		expect(lines).toContain("miss: openai weekly at 88%, 12 points under 100 (calibration miss)");
 	});
 });
 
