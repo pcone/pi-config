@@ -65,12 +65,14 @@ interface World {
 }
 
 const worlds: World[] = [];
+const dirs: string[] = [];
 
 afterEach(() => {
 	for (const w of worlds.splice(0)) {
 		w.server.stop(true);
 		rmSync(w.root, { recursive: true, force: true });
 	}
+	for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 function git(cwd: string, ...args: string[]): string {
@@ -88,6 +90,8 @@ function script(path: string, body: string): void {
 function makeTfd(dir: string, n: number): string[] {
 	mkdirSync(dir);
 	git(dir, "init", "-q", "-b", "hamster");
+	mkdirSync(join(dir, "scripts"));
+	writeFileSync(join(dir, "scripts", "docs_validate.py"), "raise SystemExit(1)\n");
 	const shas: string[] = [];
 	for (let i = 1; i <= n; i++) {
 		writeFileSync(join(dir, `land${i}.txt`), `${i}\n`);
@@ -96,6 +100,46 @@ function makeTfd(dir: string, n: number): string[] {
 		shas.push(git(dir, "rev-parse", "HEAD"));
 	}
 	return shas;
+}
+
+/** `refresh_mirror` has no CLI entry point: bin/burst-ci is imported as a module. */
+const REFRESH_DRIVER = `import importlib.machinery, importlib.util, sys
+loader = importlib.machinery.SourceFileLoader("burst_ci", sys.argv[1])
+spec = importlib.util.spec_from_loader("burst_ci", loader)
+mod = importlib.util.module_from_spec(spec)
+loader.exec_module(mod)
+print(mod.refresh_mirror())
+`;
+
+function refresh(cache: string, url: string): { status: number | null; out: string } {
+	const r = spawnSync("python3", ["-I", "-c", REFRESH_DRIVER, BURST], {
+		encoding: "utf8",
+		env: childEnv({ BURST_CI_CACHE: cache, BURST_CI_TFD_URL: url }),
+	});
+	if (r.status !== 0) throw new Error(`refresh_mirror: ${r.stderr.trim()}`);
+	return { status: r.status, out: r.stdout.trim() };
+}
+
+/** A bare tfd origin with a hamster tip and one bug-triage/x head. */
+function makePinOrigin(dir: string) {
+	const work = join(dir, "work");
+	mkdirSync(work);
+	git(work, "init", "-q", "-b", "hamster");
+	writeFileSync(join(work, "README"), "x\n");
+	git(work, "add", "-A");
+	git(work, "commit", "-q", "-m", "hamster");
+	const hamster = git(work, "rev-parse", "HEAD");
+	git(work, "checkout", "-q", "-b", "bug-triage/x");
+	writeFileSync(join(work, "pin"), "x\n");
+	git(work, "add", "-A");
+	git(work, "commit", "-q", "-m", "pin");
+	const pin = git(work, "rev-parse", "HEAD");
+	git(work, "checkout", "-q", "hamster");
+	const url = join(dir, "origin.git");
+	git(dir, "init", "-q", "--bare", "-b", "hamster", url);
+	git(work, "remote", "add", "origin", url);
+	git(work, "push", "-q", "--all", "origin");
+	return { work, url, hamster, pin };
 }
 
 function makeRepo(dir: string): void {
@@ -210,6 +254,39 @@ const boots = (w: World) => w.reqs.filter((r) => r.method === "POST" && r.path.e
 const deletes = (w: World) => w.reqs.filter((r) => r.method === "DELETE").map((r) => r.path.split("/").pop());
 const posts = (w: World) => (existsSync(join(w.box, "posts.log")) ? readFileSync(join(w.box, "posts.log"), "utf8") : "");
 const state = (w: World) => JSON.parse(readFileSync(join(w.cache, "state.json"), "utf8"));
+
+describe("refresh_mirror", () => {
+	const fixture = () => {
+		const root = realpathSync(mkdtempSync(join(tmpdir(), "burst-mirror-test-")));
+		dirs.push(root);
+		const origin = makePinOrigin(root);
+		return { ...origin, cache: join(root, "cache"), mirror: join(root, "cache", "tfd.git") };
+	};
+
+	it("clones one branch but carries the origin's pin heads in the mirror", () => {
+		const f = fixture();
+
+		const r = refresh(f.cache, f.url);
+
+		expect(r.out).toBe(f.hamster);
+		expect(git(f.mirror, "rev-parse", "refs/heads/bug-triage/x")).toBe(f.pin);
+	});
+
+	it("a later refresh brings a moved pin head into the mirror", () => {
+		const f = fixture();
+		refresh(f.cache, f.url);
+		git(f.work, "checkout", "-q", "bug-triage/x");
+		writeFileSync(join(f.work, "pin"), "moved\n");
+		git(f.work, "add", "-A");
+		git(f.work, "commit", "-q", "-m", "moved pin");
+		const moved = git(f.work, "rev-parse", "HEAD");
+		git(f.work, "push", "-q", "origin", "bug-triage/x");
+
+		refresh(f.cache, f.url);
+
+		expect(git(f.mirror, "rev-parse", "refs/heads/bug-triage/x")).toBe(moved);
+	});
+});
 
 describe("bin/burst-ci tick", () => {
 	it("an unchanged tip boots nothing", async () => {

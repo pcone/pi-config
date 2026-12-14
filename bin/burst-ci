@@ -170,6 +170,7 @@ def refresh_mirror():
     if not os.path.isdir(MIRROR):
         git("clone", "-q", "--bare", "--single-branch", "--branch", TFD_BRANCH, TFD_URL, MIRROR)
     git("-C", MIRROR, "fetch", "-q", "origin", f"+refs/heads/{TFD_BRANCH}:refs/heads/{TFD_BRANCH}")
+    git("-C", MIRROR, "fetch", "-q", "origin", "+refs/heads/bug-triage/*:refs/heads/bug-triage/*")
     return git("-C", MIRROR, "rev-parse", f"refs/heads/{TFD_BRANCH}")
 
 

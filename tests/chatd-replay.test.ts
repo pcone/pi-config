@@ -77,12 +77,13 @@ function run(
 }
 
 /** A stand-in tfd checkout whose validator sends one `quote` and one other verb, then exits `code`. */
-function standIn(dir: string, code = 1): string {
+function standIn(dir: string, code = 1, diagnostic = ""): string {
 	const checkout = join(dir, "tfd");
 	mkdirSync(join(checkout, "scripts"), { recursive: true });
 	writeFileSync(
 		join(checkout, "scripts", "docs_validate.py"),
-		`import json, os, socket
+		`import json, os, socket, sys
+sys.stderr.write(${JSON.stringify(diagnostic)}); sys.stderr.flush()
 def ask(req):
     with socket.socket(socket.AF_UNIX) as s:
         s.connect(os.environ["CHATD_SOCKET"])
@@ -115,7 +116,7 @@ spec.loader.exec_module(mod)
 print("recorded", mod.record_at(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6]))
 `;
 
-/** A bare tfd mirror with two hamster commits and, when asked, a bug-triage/x head.
+/** A bare tfd mirror with two hamster commits, a feature/y head and, when asked, a bug-triage/x head.
  * The stand-in validator writes its ref evidence outside the tree, which record_at deletes. */
 function mirrorFixture(dir: string, pin: boolean) {
 	const work = join(dir, "work");
@@ -143,12 +144,17 @@ print(ask(${JSON.stringify(QUOTE)}))
 	git(work, "add", "citation.md");
 	git(work, "commit", "-q", "-m", "citation");
 	const sha = git(work, "rev-parse", "HEAD");
+	git(work, "checkout", "-q", "-b", "feature/y");
+	writeFileSync(join(work, "feature.txt"), "y\n");
+	git(work, "add", "feature.txt");
+	git(work, "commit", "-q", "-m", "feature");
+	const feature = git(work, "rev-parse", "HEAD");
+	git(work, "checkout", "-q", "hamster");
 	if (pin) git(work, "branch", "bug-triage/x");
 	const mirror = join(dir, "mirror.git");
 	git(dir, "init", "-q", "--bare", "-b", "hamster", mirror);
 	git(work, "remote", "add", "origin", mirror);
-	git(work, "push", "-q", "origin", "hamster");
-	if (pin) git(work, "push", "-q", "origin", "bug-triage/x");
+	git(work, "push", "-q", "--all", "origin");
 	const driver = join(dir, "drive.py");
 	const scratch = join(dir, "scratch");
 	const agentChat = join(dir, "agent-chat");
@@ -156,7 +162,7 @@ print(ask(${JSON.stringify(QUOTE)}))
 	mkdirSync(agentChat);
 	writeFileSync(driver, AT_DRIVER);
 	return {
-		mirror, sha, root, evidence, scratch, agentChat, driver,
+		mirror, sha, root, evidence, scratch, agentChat, driver, feature,
 		head: pin ? git(mirror, "rev-parse", "bug-triage/x") : "",
 		sock: join(dir, "up.sock"), out: join(dir, "snap.json"),
 	};
@@ -225,6 +231,18 @@ describe("record", () => {
 		expect(existsSync(out)).toBe(false);
 	});
 
+	it("passes the validator's stderr through to the job log", async () => {
+		const dir = tmp();
+		const upstream = join(dir, "up.sock");
+		fakeChatd(upstream, []);
+
+		const r = await run(["record", standIn(dir, 1, "validator diagnostic"), join(dir, "snap.json")],
+			{ CHATD_SOCKET: upstream });
+
+		expect(r.code).toBe(0);
+		expect(r.out).toContain("validator diagnostic");
+	});
+
 	it("raises when the live chatd is unreachable", async () => {
 		const dir = tmp();
 		const checkout = standIn(dir);
@@ -243,6 +261,7 @@ describe("record_at", () => {
 		const lines = refs(f);
 		expect(lines).toContain(`refs/remotes/origin/hamster ${f.root}`);
 		expect(lines).toContain(`refs/remotes/origin/bug-triage/x ${f.head}`);
+		expect(lines).toContain(`refs/remotes/origin/feature/y ${f.feature}`);
 	});
 
 	it("records with no bug-triage heads: origin/hamster at the root and no pin refs", async () => {
@@ -252,6 +271,7 @@ describe("record_at", () => {
 		expect(r.code).toBe(0);
 		const lines = refs(f);
 		expect(lines).toContain(`refs/remotes/origin/hamster ${f.root}`);
+		expect(lines).toContain(`refs/remotes/origin/feature/y ${f.feature}`);
 		expect(lines.filter((line) => line.includes("bug-triage"))).toEqual([]);
 	});
 });
