@@ -334,7 +334,7 @@ describe("refresh_mirror", () => {
 			env: childEnv({ BURST_CI_CACHE: f.cache, BURST_CI_TFD_URL: f.url, CHAIN_EVIDENCE: evidence }),
 		});
 
-		expect(r.status).toBe(0); // r.stderr names a failure in the driver or the recorder
+		expect(r.status, r.stderr).toBe(0);
 		const lines = readFileSync(evidence, "utf8").trim().split("\n");
 		expect(lines).toContain(`refs/remotes/origin/hamster ${f.rootCommit}`);
 		expect(lines).toContain(`refs/remotes/origin/bug-triage/x ${f.pin}`);
