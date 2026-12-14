@@ -65,7 +65,12 @@ None — this order *is* the refactor. It lands behind the existing spend-pace, 
 **Files NOT to modify**:
 - `extensions/spend-pace.ts` — the gate is `opencode-go`'s alone. One prohibition below checks it did not move.
 - `extensions/lib/spend-pace/cli.ts`, `state.ts`, `compose.ts`, `pace.ts`, `hold.ts`, `notice.ts`, `report.ts` — later orders.
-- `tests/*` other than the new file — every existing row passes unchanged. If one must change, stop with `PLAN MISMATCH`.
+
+**Test fixtures this order corrects, and no others** (a mandated fixture correction: production's rows gain a field, so the fixtures that encode the row's shape move with it — `work-order-template` § Notes for the Orchestrator). Exactly these edits are in scope, and every other test row passes unchanged:
+1. Each `recordSpend({ … })` call in `tests/` gains `plan: "opencode-go"`, the plan production records those fixtures under. `recordSpend` throws when the row's plan names no plan in the table, so a fixture that omits it cannot pass.
+2. `tests/spend-pace-core.test.ts`'s row "every kind the recorder writes has exactly the nine fields" lists ten, `plan` among them, and its title says ten.
+3. A row that compares a whole written row with a literal (`toEqual`) gains `plan` in the literal. Name each such row in the report.
+No other assertion may change: a row's `cost`, `kind`, `cls`, `model`, `sid`, `seat`, `role` and `wo` keep their expectations. A row that needs more than the three edits above is a `PLAN MISMATCH` stop.
 
 **Out of scope**: the `openai` plan row, calibration, the footer's `openai` row, cap recording, trailing window spans, `status` output.
 
@@ -127,6 +132,8 @@ export function planForProvider(provider: string | undefined): Plan | undefined;
 - `parseRow` normalizes: a row with no `plan` key parses with `plan: "opencode-go"`; a row whose `plan` is not a `PlanName` fails the attributed variant's shape and lands in `malformed` (the existing bucket — the reader has no new variant, no new bucket).
 - Export `planOf(p: Parsed["row"]): PlanName | undefined`: the row's normalized plan, or `undefined` for a row that is `malformed` for its plan (its plan names no plan in the table).
 - `MAX_ROW_BYTES` is unchanged; a row's JSON grows by at most one field.
+
+**4a. `recordSpend` rejects a row that names no plan.** A plan the table does not name is an error at the write, beside the existing non-finite-cost, no-seat and no-role rejections: `spend pace: ledger row names no plan (<value>)`. The row's `plan` is required in `SpendRow`; an in-memory `LegacyRow` never reaches the writer.
 
 **5. `spend-recorder.ts`.** `spend(kind, t, model, cost, planName)`. Each filter asks the table: `message_end` (`planForProvider(m.provider)`), `scanWarm` (per usage entry's `provider`), `session_tree` (`ctx.model?.provider`). A provider no plan names records nothing — that is the table's answer, not a default. The fleet compaction path records under the plan its `FLEET_PROVIDER` names, and throws with that provider named if the table names none.
 
