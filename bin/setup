@@ -237,7 +237,8 @@ else
   install_unit "$REPO/systemd/scratch-sweep.timer" enable
   install_unit "$REPO/systemd/reaper.timer" enable
   install_unit "$REPO/systemd/seat-supervisor.timer" enable
-  install_unit "$REPO/systemd/burst-ci.timer" enable
+  # Written, never enabled: hourly burst runs are out of the planned flow (WO-burst-ci, owner 2026-12-14).
+  install_unit "$REPO/systemd/burst-ci.timer" write-only
   install_unit "$REPO/systemd/transcript-backup.timer" enable
 fi
 

@@ -32,7 +32,7 @@ const HEAVY_SLOT = join(import.meta.dir, "..", "bin", "heavy_slot.py");
 const CARGO = join(import.meta.dir, "..", "bin", "cargo");
 /** The calls a main-checkout run makes for the units: the timer's enable, after the reload. */
 const TIMER_ENABLE =
-	"--user daemon-reload\n--user enable --now scratch-sweep.timer\n--user daemon-reload\n--user enable --now reaper.timer\n--user daemon-reload\n--user enable --now seat-supervisor.timer\n--user daemon-reload\n--user enable --now burst-ci.timer\n--user daemon-reload\n--user enable --now transcript-backup.timer\n";
+	"--user daemon-reload\n--user enable --now scratch-sweep.timer\n--user daemon-reload\n--user enable --now reaper.timer\n--user daemon-reload\n--user enable --now seat-supervisor.timer\n--user daemon-reload\n--user enable --now transcript-backup.timer\n";
 /** name in `~/.pi/agent` -> the repo path it links to. */
 const AGENT_LINKS: Record<string, string> = {
 	agents: "agents",
