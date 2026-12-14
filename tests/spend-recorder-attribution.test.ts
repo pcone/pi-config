@@ -318,6 +318,7 @@ describe("S2d: recordSpend refuses a row with no seat or no role", () => {
 		model: "m",
 		cost: 0.5,
 		kind: "turn",
+		plan: "opencode-go",
 		seat: "seat-a",
 		role: "seat",
 		wo: null,

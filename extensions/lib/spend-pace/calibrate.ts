@@ -4,7 +4,7 @@
  * these against the plan's dollar caps before the hold (S3) is armed.
  */
 import type { Anchor } from "./anchor.ts";
-import { PLAN_DOLLARS, type WindowName } from "./config.ts";
+import { planForProvider, type WindowName } from "./config.ts";
 import type { SumBetween } from "./pace.ts";
 
 export interface ImpliedRate {
@@ -62,7 +62,11 @@ export function impliedRates(history: Anchor[], sumBetween: SumBetween, firstDay
 	return out;
 }
 
-/** The plan's dollars per percent for a window: its cap over 100. */
+/** The plan's dollars per percent for a window: its allowance over 100. */
 export function planDollarsPerPercent(window: WindowName): number {
-	return PLAN_DOLLARS[window] / 100;
+	const plan = planForProvider("opencode-go");
+	if (!plan) throw new Error("spend pace: no plan for opencode-go");
+	const dollars = plan.allowance[window];
+	if (dollars === undefined) throw new Error(`spend pace: the ${plan.name} plan states no ${window} allowance`);
+	return dollars / 100;
 }

@@ -42,7 +42,6 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import {
 	fetchQuotaSnapshot,
-	GO_PROVIDER,
 	quotaDescriptorFor,
 	renderQuotaSnapshot,
 	resetQuotaWarnings,
@@ -50,8 +49,8 @@ import {
 	type QuotaSnapshot,
 } from "./lib/quota.ts";
 import { type NotifyLevel, safeNotify, setWarnSink } from "./lib/safe-notify.ts";
-import { spendPaceDir } from "./lib/spend-pace/index.ts";
-import { goFooterSnapshot } from "./lib/spend-pace/source.ts";
+import { planForProvider, spendPaceDir } from "./lib/spend-pace/index.ts";
+import { METERED_FOOTER_ROWS } from "./lib/spend-pace/source.ts";
 
 // ---------------------------------------------------------------------------
 // Word lists — 64 entries each. Fantasy and sci-fi mixed throughout.
@@ -433,11 +432,11 @@ export async function refreshQuotaNow(
 		cachedQuota = undefined;
 		return;
 	}
-	// Go reads the shared usage anchor, which the spend-pace extension refreshes too.
-	const snapshot =
-		descriptor.provider === GO_PROVIDER
-			? await goFooterSnapshot(spendPaceDir(), Date.now(), key)
-			: await fetchQuotaSnapshot(descriptor, key);
+	// A metered plan reads its row source; a descriptor with no plan fetches as before.
+	const plan = planForProvider(descriptor.provider);
+	const snapshot = plan
+		? await METERED_FOOTER_ROWS[plan.rowSource](spendPaceDir(), Date.now(), key)
+		: await fetchQuotaSnapshot(descriptor, key);
 	if (snapshot) {
 		cachedQuota = snapshot;
 		requestRender?.();

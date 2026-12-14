@@ -155,7 +155,7 @@ describe("S4 status", () => {
 		const dir = tempDir();
 		seed(dir, 52);
 		// The implied rates print only with a ledger day on disk (status reads firstDay()).
-		recordSpend(dir, { t: NOW, sid: SID, seat: SEAT, role: "seat", wo: null, cls: "seat", model: "m", cost: 1, kind: "turn" });
+		recordSpend(dir, { t: NOW, sid: SID, seat: SEAT, role: "seat", wo: null, cls: "seat", model: "m", cost: 1, kind: "turn", plan: "opencode-go" });
 		const r = run(dir, ["status"], NOW + 30_000);
 		expect(r.code).toBe(0);
 		const keys = r.out.map((l) => l.split(":")[0]);

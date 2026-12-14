@@ -400,7 +400,7 @@ describe("row 4: ledger under concurrency", () => {
 			const code = `
 				const { recordSpend } = await import(${JSON.stringify(LEDGER_MODULE)});
 				for (let i = 0; i < ${PER}; i++) {
-					recordSpend(${JSON.stringify(dir)}, { t: ${DAY0 + 12 * 3_600_000} + ${idx} * 1000 + i, sid: "00000000-0000-4000-8000-${String(idx).padStart(12, "0")}", seat: "fixture-seat", role: "seat", wo: null, cls: "seat", model: "m", cost: 0.01, kind: "turn" });
+					recordSpend(${JSON.stringify(dir)}, { t: ${DAY0 + 12 * 3_600_000} + ${idx} * 1000 + i, sid: "00000000-0000-4000-8000-${String(idx).padStart(12, "0")}", seat: "fixture-seat", role: "seat", wo: null, cls: "seat", model: "m", cost: 0.01, kind: "turn", plan: "opencode-go" });
 				}`;
 			return Bun.spawn([process.execPath, "-e", code], { env: process.env, stdout: "ignore", stderr: "pipe" });
 		});
@@ -418,7 +418,7 @@ describe("row 4: ledger under concurrency", () => {
 
 	it("a torn row is skipped and counted, and the row after it is intact", () => {
 		const dir = tempDir();
-		const row = (t: number) => ({ t, sid: SID, seat: SEAT, role: "seat", wo: null, cls: "seat" as const, model: "m", cost: 0.5, kind: "turn" });
+		const row = (t: number) => ({ t, sid: SID, seat: SEAT, role: "seat", wo: null, cls: "seat" as const, model: "m", cost: 0.5, kind: "turn", plan: "opencode-go" as const });
 		recordSpend(dir, row(DAY0 + 1));
 		const segment = join(dir, "ledger", "2026-12-04.jsonl");
 		appendFileSync(segment, '\n{"t":');
@@ -432,7 +432,7 @@ describe("row 4: ledger under concurrency", () => {
 		// Take the bytes recordSpend writes, then append them in two halves.
 		const full = (() => {
 			const src = tempDir();
-			recordSpend(src, { t: DAY0 + 1, sid: SID, seat: SEAT, role: "seat", wo: null, cls: "seat", model: "m", cost: 0.5, kind: "turn" });
+			recordSpend(src, { t: DAY0 + 1, sid: SID, seat: SEAT, role: "seat", wo: null, cls: "seat", model: "m", cost: 0.5, kind: "turn", plan: "opencode-go" });
 			return readFileSync(join(src, "ledger", "2026-12-04.jsonl"));
 		})();
 		const dir = tempDir();
@@ -451,7 +451,7 @@ describe("row 4: ledger under concurrency", () => {
 	it("recordSpend rejects a non-finite cost and writes nothing", () => {
 		const dir = tempDir();
 		for (const cost of [Number.NaN, Number.POSITIVE_INFINITY]) {
-			expect(() => recordSpend(dir, { t: DAY0 + 1, sid: SID, seat: SEAT, role: "seat", wo: null, cls: "seat", model: "m", cost, kind: "turn" })).toThrow(
+			expect(() => recordSpend(dir, { t: DAY0 + 1, sid: SID, seat: SEAT, role: "seat", wo: null, cls: "seat", model: "m", cost, kind: "turn", plan: "opencode-go" })).toThrow(
 				"non-finite",
 			);
 		}
@@ -460,7 +460,7 @@ describe("row 4: ledger under concurrency", () => {
 
 	it("the tail reader reads only the bytes appended since its last read", () => {
 		const dir = tempDir();
-		const row = (t: number) => ({ t, sid: SID, seat: SEAT, role: "owner", wo: null, cls: "owner" as const, model: "m", cost: 0.25, kind: "turn" });
+		const row = (t: number) => ({ t, sid: SID, seat: SEAT, role: "owner", wo: null, cls: "owner" as const, model: "m", cost: 0.25, kind: "turn", plan: "opencode-go" as const });
 		recordSpend(dir, row(DAY0 + 1));
 		const segment = join(dir, "ledger", "2026-12-04.jsonl");
 		const ledger = new Ledger(dir);
@@ -513,12 +513,12 @@ describe("row 5: day-open", () => {
 describe("row 6: the ledger's rows as written", () => {
 	it("rows() returns sid, cls, kind and model as recorded", () => {
 		const dir = tempDir();
-		const row = { t: DAY0 + 1, sid: SID, seat: SEAT, role: "implement", wo: "WO-spend-why", cls: "subagent" as const, model: "deepseek-v4.1-flash", cost: 0.75, kind: "cache_warm" };
+		const row = { t: DAY0 + 1, sid: SID, seat: SEAT, role: "implement", wo: "WO-spend-why", cls: "subagent" as const, model: "deepseek-v4.1-flash", cost: 0.75, kind: "cache_warm", plan: "opencode-go" as const };
 		recordSpend(dir, row);
 		expect(new Ledger(dir).rows(DAY0, DAY0 + DAY_MS)).toEqual([row]);
 	});
 
-	it("every kind the recorder writes has exactly the nine fields, attributed to the session's seat", () => {
+	it("every kind the recorder writes has exactly the ten fields, plan among them, attributed to the session's seat", () => {
 		const dir = tempDir();
 		const hooks = new Map<string, (...args: any[]) => unknown>();
 		const events = new Map<string, (...args: any[]) => unknown>();
@@ -565,7 +565,7 @@ describe("row 6: the ledger's rows as written", () => {
 			.map((line) => JSON.parse(line) as Record<string, unknown>);
 		expect(rows.map((r) => r.kind).sort()).toEqual(["branch_summary", "cache_warm", "compaction", "turn"]);
 		for (const r of rows) {
-			expect(Object.keys(r).sort()).toEqual(["cls", "cost", "kind", "model", "role", "seat", "sid", "t", "wo"]);
+			expect(Object.keys(r).sort()).toEqual(["cls", "cost", "kind", "model", "plan", "role", "seat", "sid", "t", "wo"]);
 			expect(r.sid).toBe("sess-A");
 			expect(r).toMatchObject({ seat: "test-seat", role: "seat", wo: null });
 		}

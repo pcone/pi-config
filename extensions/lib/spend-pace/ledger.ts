@@ -9,7 +9,7 @@
  */
 import { closeSync, mkdirSync, openSync, readdirSync, readSync, statSync, writeSync } from "node:fs";
 import { join } from "node:path";
-import type { ClassName } from "./config.ts";
+import { METERED_PLANS, type ClassName, type PlanName } from "./config.ts";
 import { DAY_MS, utcDay, utcDayStart } from "./pace.ts";
 
 /** One row as written. `seat` and `role` are non-empty; `wo` is a work-order stem or null (docs/design/spend-pace.md § Ledger). */
@@ -20,13 +20,14 @@ export interface SpendRow {
 	model: string;
 	cost: number;
 	kind: string;
+	plan: PlanName;
 	seat: string;
 	role: string;
 	wo: string | null;
 }
 
-/** A row written before attribution: no `seat` key. Read only. */
-export type LegacyRow = Omit<SpendRow, "seat" | "role" | "wo">;
+/** A row written before attribution: no `seat` key, and no plan. Read only. */
+export type LegacyRow = Omit<SpendRow, "seat" | "role" | "wo" | "plan">;
 
 /** The seat of a subagent row whose dispatcher sent no seat stamp. */
 export const UNSTAMPED_SEAT = "unattributed:unstamped" as const;
@@ -54,6 +55,7 @@ export function recordSpend(dir: string, row: SpendRow): void {
 	if (!Number.isFinite(row.cost)) throw new Error(`spend pace: non-finite ledger cost ${row.cost}`);
 	if (!row.seat) throw new Error("spend pace: ledger row has no seat");
 	if (!row.role) throw new Error("spend pace: ledger row has no role");
+	if (!isPlanName(row.plan)) throw new Error(`spend pace: ledger row names no plan (${String(row.plan)})`);
 	const buf = Buffer.from(`\n${JSON.stringify(row)}\n`);
 	if (buf.length > MAX_ROW_BYTES) throw new Error(`spend pace: ledger row is ${buf.length} bytes`);
 	mkdirSync(join(dir, "ledger"), { recursive: true });
@@ -73,11 +75,23 @@ interface Segment {
 
 const isText = (v: unknown): v is string => typeof v === "string";
 const isName = (v: unknown): v is string => typeof v === "string" && v !== "";
+const isPlanName = (v: unknown): v is PlanName => typeof v === "string" && Object.hasOwn(METERED_PLANS, v);
+
+/** Rows written before the table name no plan; § Ledger makes those opencode-go rows. */
+const PRE_TABLE_PLAN = "opencode-go" as const satisfies PlanName;
+
+/** A row's plan, normalized where the reader has one. A plan the table does not name is undefined. */
+export function planOf(p: Parsed["row"]): PlanName | undefined {
+	const plan: unknown = (p as { plan?: unknown }).plan;
+	if (plan === undefined) return PRE_TABLE_PLAN;
+	return isPlanName(plan) ? plan : undefined;
+}
 
 /**
  * The variant of one line. No `seat` key: legacy, if the six fields are strings. A `seat` key:
- * attributed, if every attribution field is valid; otherwise malformed. A line with numeric `t` and
- * `cost` that is neither still counts toward the sums.
+ * attributed, if every attribution field is valid; otherwise malformed. A row without `plan`
+ * was written before the table and reads as `PRE_TABLE_PLAN`; a named plan must be in the table.
+ * A line with numeric `t` and `cost` that is neither still counts toward the sums.
  */
 function parseRow(line: string): Parsed | undefined {
 	let raw: Record<string, unknown>;
@@ -88,11 +102,15 @@ function parseRow(line: string): Parsed | undefined {
 		return undefined;
 	}
 	const sixFields = isText(raw.sid) && isText(raw.cls) && isText(raw.model) && isText(raw.kind);
+	const planOk = !("plan" in raw) || isPlanName(raw.plan);
 	if (!("seat" in raw)) {
-		return sixFields ? { variant: "legacy", row: raw as LegacyRow } : { variant: "malformed", row: raw as MalformedRow };
+		return sixFields && planOk
+			? { variant: "legacy", row: raw as LegacyRow }
+			: { variant: "malformed", row: raw as MalformedRow };
 	}
-	const attributed = sixFields && isName(raw.seat) && isName(raw.role) && (raw.wo === null || isName(raw.wo));
-	return attributed ? { variant: "attributed", row: raw as SpendRow } : { variant: "malformed", row: raw as MalformedRow };
+	const attributed = sixFields && planOk && isName(raw.seat) && isName(raw.role) && (raw.wo === null || isName(raw.wo));
+	const row: SpendRow = { ...(raw as Omit<SpendRow, "plan">), plan: planOf(raw as Parsed["row"])! };
+	return attributed ? { variant: "attributed", row } : { variant: "malformed", row: raw as MalformedRow };
 }
 
 /** A process's view of the ledger. Each segment is read only from its last offset. */

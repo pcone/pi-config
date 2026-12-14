@@ -1,21 +1,28 @@
 /**
- * The spend recorder: writes each opencode-go spend to the ledger, and holds the class of
+ * The spend recorder: writes each metered plan's spend to the ledger, and holds the class of
  * the run that a row and the gate both read. The gate is spend-pace.ts (docs/design/spend-pace.md).
  *
- * Recorded: each opencode-go assistant turn; each cache refresh (a `usage` entry of
- * kind cache_warm); each compaction that ran on the fleet seat (pi.events, from
- * compaction-model.ts); each branch summary that ran on the session's opencode-go
- * model. A summary made by an extension is not recorded: its model is unknown here.
+ * Recorded: for every provider a plan names, each assistant turn and each cache refresh (a
+ * `usage` entry of kind cache_warm); for the fleet plan, each compaction that ran on the fleet
+ * seat (pi.events, from compaction-model.ts); each branch summary that ran on the session's
+ * metered model. A summary made by an extension is not recorded: its model is unknown here.
  *
  * Each row names its seat, role and work order (docs/design/spend-pace.md § Ledger). The class
  * of a request is the one `classOf` gives (spend-attribution.ts), set by its input and held for the run.
  */
 import { warn } from "./safe-notify.ts";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { FLEET_COMPACTION_EVENT, FLEET_MODEL } from "./fleet-model.ts";
-import { GO_PROVIDER } from "./quota.ts";
+import { FLEET_COMPACTION_EVENT, FLEET_MODEL, FLEET_PROVIDER } from "./fleet-model.ts";
 import { type Attribution, attributionOf, BadSessionName, classOf, UnstampedSubagent } from "./spend-attribution.ts";
-import { type ClassName, BAD_NAME_SEAT, recordSpend, spendPaceDir, UNSTAMPED_SEAT } from "./spend-pace/index.ts";
+import {
+	type ClassName,
+	BAD_NAME_SEAT,
+	planForProvider,
+	type PlanName,
+	recordSpend,
+	spendPaceDir,
+	UNSTAMPED_SEAT,
+} from "./spend-pace/index.ts";
 
 const OWNER_MAIL = /^\[owner, /;
 
@@ -36,6 +43,8 @@ export interface Recorder {
  * The gate's hooks are the caller's.
  */
 export function installRecorder(pi: ExtensionAPI, report: (err: Error) => void): Recorder {
+	const fleetPlan = planForProvider(FLEET_PROVIDER);
+	if (!fleetPlan) throw new Error(`spend pace: no metered plan names the fleet provider ${FLEET_PROVIDER}`);
 	let sid = "";
 	let seen = 0;
 	let runActive = false;
@@ -59,9 +68,9 @@ export function installRecorder(pi: ExtensionAPI, report: (err: Error) => void):
 	}
 
 	/** The row is written before the report, so a failing notice cannot drop the dollars. */
-	function spend(kind: SpendKind, t: number, model: string, cost: number): void {
+	function spend(kind: SpendKind, t: number, model: string, cost: number, planName: PlanName): void {
 		const { attribution, unattributed } = attributionFor();
-		recordSpend(spendPaceDir(), { t, sid, cls: currentClass(), model, cost, kind, ...attribution });
+		recordSpend(spendPaceDir(), { t, sid, cls: currentClass(), model, cost, kind, plan: planName, ...attribution });
 		if (unattributed) report(unattributed);
 	}
 
@@ -69,9 +78,10 @@ export function installRecorder(pi: ExtensionAPI, report: (err: Error) => void):
 	function scanWarm(ctx: ExtensionContext): void {
 		const entries = ctx.sessionManager.getEntries();
 		for (const e of entries.slice(seen)) {
-			if (e.type === "usage" && e.kind === "cache_warm" && e.provider === GO_PROVIDER) {
-				spend("cache_warm", Date.parse(e.timestamp), e.model, e.usage.cost.total);
-			}
+			if (e.type !== "usage" || e.kind !== "cache_warm") continue;
+			const plan = planForProvider(e.provider);
+			if (!plan) continue;
+			spend("cache_warm", Date.parse(e.timestamp), e.model, e.usage.cost.total, plan.name);
 		}
 		seen = entries.length;
 	}
@@ -94,8 +104,9 @@ export function installRecorder(pi: ExtensionAPI, report: (err: Error) => void):
 
 	pi.on("message_end", (event) => {
 		const m = event.message;
-		if (m.role !== "assistant" || m.provider !== GO_PROVIDER) return;
-		spend("turn", Date.now(), m.model, m.usage.cost.total);
+		const plan = planForProvider(m.provider);
+		if (m.role !== "assistant" || !plan) return;
+		spend("turn", Date.now(), m.model, m.usage.cost.total, plan.name);
 	});
 
 	// The emitter is compaction-model.ts, inside a compaction: a failure to record must not fail it.
@@ -103,7 +114,7 @@ export function installRecorder(pi: ExtensionAPI, report: (err: Error) => void):
 		const event = data as { sessionId: string; usage?: { cost: { total: number } } };
 		if (event.sessionId !== sid || !event.usage) return;
 		try {
-			spend("compaction", Date.now(), FLEET_MODEL, event.usage.cost.total);
+			spend("compaction", Date.now(), FLEET_MODEL, event.usage.cost.total, fleetPlan.name);
 		} catch (err) {
 			warn(`spend pace: could not record a fleet compaction: ${err instanceof Error ? err.message : String(err)}`, "error");
 		}
@@ -111,8 +122,9 @@ export function installRecorder(pi: ExtensionAPI, report: (err: Error) => void):
 
 	pi.on("session_tree", (event, ctx) => {
 		const summary = event.summaryEntry;
-		if (!summary?.usage || event.fromExtension || ctx.model?.provider !== GO_PROVIDER) return;
-		spend("branch_summary", Date.now(), ctx.model.id, summary.usage.cost.total);
+		const plan = planForProvider(ctx.model?.provider);
+		if (!summary?.usage || event.fromExtension || !plan) return;
+		spend("branch_summary", Date.now(), ctx.model.id, summary.usage.cost.total, plan.name);
 	});
 
 	pi.on("agent_settled", (_event, ctx) => {
