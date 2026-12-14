@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cachedQuotaSnapshot, refreshQuotaNow } from "../extensions/footer-session-id.ts";
 import { goSnapshot } from "../extensions/lib/quota.ts";
+import { installRecorder } from "../extensions/lib/spend-recorder.ts";
 import {
 	DAY_MS,
 	Ledger,
@@ -127,6 +128,23 @@ describe("the recorder's plan", () => {
 			await h.dispose();
 			restore();
 		}
+		// A pi session swallows a hook's throw, so the row alone cannot tell an ignored
+		// provider from a crashed handler. The hook must also decline the event directly.
+		const hooks = new Map<string, (event: unknown, ctx: unknown) => unknown>();
+		installRecorder(
+			{
+				on: (name: string, fn: (event: unknown, ctx: unknown) => unknown) => hooks.set(name, fn),
+				events: { on: () => undefined },
+				getSessionName: () => "test-seat",
+			} as any,
+			() => undefined,
+		);
+		expect(() =>
+			hooks.get("message_end")!(
+				{ message: { role: "assistant", provider: OTHER, model: "faux-other", usage: { cost: { total: 0.07 } } } },
+				{},
+			),
+		).not.toThrow();
 	});
 
 	it("recordSpend refuses a plan the table does not name, including an omitted one", () => {
@@ -211,6 +229,7 @@ describe("calibration reads the table", () => {
 	});
 
 	it("a window the plan does not state throws naming the plan and window", () => {
+		// Bun runs files sequentially; restore the shared table in finally.
 		const allowance = METERED_PLANS["opencode-go"].allowance as Record<string, number | undefined>;
 		const original = allowance.monthly;
 		try {

@@ -64,7 +64,8 @@ export function impliedRates(history: Anchor[], sumBetween: SumBetween, firstDay
 
 /** The plan's dollars per percent for a window: its allowance over 100. */
 export function planDollarsPerPercent(window: WindowName): number {
-	const plan = planForProvider("opencode-go")!;
+	const plan = planForProvider("opencode-go");
+	if (!plan) throw new Error("spend pace: no plan for opencode-go");
 	const dollars = plan.allowance[window];
 	if (dollars === undefined) throw new Error(`spend pace: the ${plan.name} plan states no ${window} allowance`);
 	return dollars / 100;

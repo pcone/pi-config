@@ -1,11 +1,11 @@
 /**
- * The spend recorder: writes each opencode-go spend to the ledger, and holds the class of
+ * The spend recorder: writes each metered plan's spend to the ledger, and holds the class of
  * the run that a row and the gate both read. The gate is spend-pace.ts (docs/design/spend-pace.md).
  *
- * Recorded: each opencode-go assistant turn; each cache refresh (a `usage` entry of
- * kind cache_warm); each compaction that ran on the fleet seat (pi.events, from
- * compaction-model.ts); each branch summary that ran on the session's opencode-go
- * model. A summary made by an extension is not recorded: its model is unknown here.
+ * Recorded: for every provider a plan names, each assistant turn and each cache refresh (a
+ * `usage` entry of kind cache_warm); for the fleet plan, each compaction that ran on the fleet
+ * seat (pi.events, from compaction-model.ts); each branch summary that ran on the session's
+ * metered model. A summary made by an extension is not recorded: its model is unknown here.
  *
  * Each row names its seat, role and work order (docs/design/spend-pace.md § Ledger). The class
  * of a request is the one `classOf` gives (spend-attribution.ts), set by its input and held for the run.
