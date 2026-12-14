@@ -6,6 +6,7 @@
  * Run: bun test tests/notes-build-output.test.ts
  */
 
+import { execFileSync } from "node:child_process";
 import { afterEach, beforeEach, describe, expect, it, setDefaultTimeout } from "bun:test";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -196,5 +197,165 @@ describe("notes build output: the pass", () => {
 		expect(text).toContain("notes dir(s)");
 		const onDisk = JSON.parse(readFileSync(join(home, "Developer", "wt", ".reaper-report.json"), "utf8"));
 		expect(onDisk.notesDropped.map((d: { path: string }) => d.path)).toEqual([target]);
+	});
+});
+
+/** Injected clocks: a checkout's ctime is the real creation time, so `now` moves the
+ *  idle test without a wait. `now` = creation + 73 h is idle; creation + 71 h is not. */
+describe("notes build output: git checkouts", () => {
+	const idleNow = () => Date.now() + 73 * HOUR;
+
+	/** A clone: a `.git` directory and one work file. */
+	function makeClone(dir: string): void {
+		mkdirSync(join(dir, ".git"), { recursive: true });
+		writeFileSync(join(dir, ".git", "HEAD"), "ref: refs/heads/main\n");
+		writeFileSync(join(dir, "README.md"), "work");
+	}
+
+	function git(cwd: string, ...args: string[]): string {
+		return execFileSync("git", ["-c", "user.email=t@example.invalid", "-c", "user.name=t", ...args], {
+			cwd,
+			encoding: "utf8",
+		});
+	}
+
+	it("removes an idle clone and keeps the text beside it", async () => {
+		const clone = join(notes, "gh573", "clone");
+		makeClone(clone);
+		const note = join(notes, "gh573", "README.md");
+		writeFileSync(note, "notes");
+
+		const result = await dropIdleNotesBuildOutput({ home, now: idleNow(), listCwds: noProcesses });
+
+		expect(result.problems).toEqual([]);
+		expect(result.dropped.map((d) => [d.path, d.kind])).toEqual([[clone, "checkout"]]);
+		expect(existsSync(clone)).toBe(false);
+		expect(readFileSync(note, "utf8")).toBe("notes");
+	});
+
+	it("keeps a checkout whose newest ctime is 71 h old, mtimes months old", async () => {
+		const clone = join(notes, "gh573", "clone");
+		makeClone(clone);
+		ageTree(clone, NOW - 120 * 24 * HOUR);
+
+		const result = await dropIdleNotesBuildOutput({ home, now: Date.now() + 71 * HOUR, listCwds: noProcesses });
+
+		expect(result.dropped).toEqual([]);
+		expect(existsSync(join(clone, ".git", "HEAD"))).toBe(true);
+	});
+
+	it("keeps a cp -p copy: months-old mtimes, fresh ctime", async () => {
+		const src = join(home, "src-clone");
+		makeClone(src);
+		ageTree(src, NOW - 120 * 24 * HOUR);
+		const copy = join(notes, "gh573", "clone");
+		mkdirSync(join(notes, "gh573"));
+		execFileSync("cp", ["-Rp", src, copy]);
+		expect(lstatSync(join(copy, "README.md")).mtimeMs).toBeLessThan(NOW - 100 * 24 * HOUR);
+
+		const result = await dropIdleNotesBuildOutput({ home, now: Date.now(), listCwds: noProcesses });
+
+		expect(result.dropped).toEqual([]);
+		expect(existsSync(join(copy, "README.md"))).toBe(true);
+	});
+
+	it("keeps a checkout at topic depth, notes/<topic>/.git, however idle", async () => {
+		const topic = join(notes, "gh573");
+		makeClone(topic);
+
+		const result = await dropIdleNotesBuildOutput({ home, now: idleNow(), listCwds: noProcesses });
+
+		expect(result.dropped).toEqual([]);
+		expect(existsSync(join(topic, ".git", "HEAD"))).toBe(true);
+	});
+
+	it("does not report a checkout nested in an idle one", async () => {
+		const outer = join(notes, "gh573", "outer");
+		makeClone(outer);
+		const inner = join(outer, "vendor", "inner");
+		makeClone(inner);
+
+		const result = await dropIdleNotesBuildOutput({ home, now: idleNow(), listCwds: noProcesses });
+
+		expect(result.problems).toEqual([]);
+		expect(result.dropped.map((d) => [d.path, d.kind])).toEqual([[outer, "checkout"]]);
+		expect(existsSync(outer)).toBe(false);
+	});
+
+	it("removes a cargo target idle 4h inside a live checkout, and keeps the checkout", async () => {
+		const clone = join(notes, "gh573", "clone");
+		makeClone(clone);
+		const target = join(clone, "target");
+		tagDir(target);
+		writeFileSync(join(target, "debug.bin"), "x".repeat(4096));
+		ageTree(target, NOW - 5 * HOUR);
+
+		const result = await dropIdleNotesBuildOutput({ home, now: Date.now(), listCwds: noProcesses });
+
+		expect(result.problems).toEqual([]);
+		expect(result.dropped.map((d) => [d.path, d.kind])).toEqual([[target, "cargo"]]);
+		expect(existsSync(target)).toBe(false);
+		expect(readFileSync(join(clone, ".git", "HEAD"), "utf8")).toBe("ref: refs/heads/main\n");
+		expect(readFileSync(join(clone, "README.md"), "utf8")).toBe("work");
+	});
+
+	it("reports only the checkout when an idle checkout holds an idle cargo target", async () => {
+		const clone = join(notes, "gh573", "clone");
+		makeClone(clone);
+		const target = join(clone, "target");
+		tagDir(target);
+		ageTree(target, NOW - 5 * HOUR);
+
+		const result = await dropIdleNotesBuildOutput({ home, now: idleNow(), listCwds: noProcesses });
+
+		expect(result.problems).toEqual([]);
+		expect(result.dropped.map((d) => [d.path, d.kind])).toEqual([[clone, "checkout"]]);
+		expect(existsSync(clone)).toBe(false);
+	});
+
+	it("keeps an idle checkout a process has its cwd inside", async () => {
+		const clone = join(notes, "gh573", "clone");
+		makeClone(clone);
+		mkdirSync(join(clone, "src"));
+
+		const result = await dropIdleNotesBuildOutput({
+			home,
+			now: idleNow(),
+			listCwds: async () => ({ cwds: [{ pid: 4321, cwd: join(clone, "src") }], problem: null }),
+		});
+
+		expect(result.dropped).toEqual([]);
+		expect(existsSync(join(clone, ".git", "HEAD"))).toBe(true);
+	});
+
+	it("removes an idle worktree through git worktree remove, so the main repo's list drops it", async () => {
+		const main = join(home, "Developer", "src", "app");
+		mkdirSync(main, { recursive: true });
+		git(main, "init", "-q");
+		git(main, "commit", "-q", "--allow-empty", "-m", "init");
+		const wt = join(notes, "gh573", "wt");
+		git(main, "worktree", "add", "-q", "--detach", wt);
+
+		const result = await dropIdleNotesBuildOutput({ home, now: idleNow(), listCwds: noProcesses });
+
+		expect(result.problems).toEqual([]);
+		expect(result.dropped.map((d) => [d.path, d.kind])).toEqual([[wt, "checkout"]]);
+		expect(existsSync(wt)).toBe(false);
+		const listed = git(main, "worktree", "list", "--porcelain").split("\n").filter((l) => l.startsWith("worktree "));
+		expect(listed).toHaveLength(1);
+	});
+
+	it("keeps a worktree git cannot remove, and names it in problems", async () => {
+		const wt = join(notes, "gh573", "broken");
+		mkdirSync(wt, { recursive: true });
+		writeFileSync(join(wt, ".git"), "gitdir: /nonexistent/main/.git/worktrees/broken\n");
+		writeFileSync(join(wt, "README.md"), "work");
+
+		const result = await dropIdleNotesBuildOutput({ home, now: idleNow(), listCwds: noProcesses });
+
+		expect(result.dropped).toEqual([]);
+		expect(result.problems).toHaveLength(1);
+		expect(result.problems[0]).toContain(`${wt} not removed`);
+		expect(existsSync(join(wt, "README.md"))).toBe(true);
 	});
 });

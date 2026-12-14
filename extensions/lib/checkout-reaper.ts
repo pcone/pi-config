@@ -60,6 +60,11 @@ export const IDLE_DAYS = 7;
  *  and is rebuilt on demand; the tree is not. */
 export const TARGET_IDLE_HOURS = 4;
 
+/** A git checkout under `~/Developer/notes` goes once no entry inside it, `.git` included, has
+ *  changed ctime for this long (owner 2026-12-15, Matrix `$7I_zVZU5bKyLUBEeqeHybrcLc40pFhCHM_Fduk1B8Kk`).
+ *  Reviewers reclone a checkout the pass removed. Design: `docs/design/checkout-reaper.md` § Notes build output. */
+export const CHECKOUT_IDLE_HOURS = 72;
+
 /** Wall-time bound on one pass, gates included. Measured, not asserted:
  *  `docs/design/checkout-reaper.md` §Cost carries the numbers behind it. */
 export const REAPER_PASS_BUDGET_MS = 1_800;
@@ -353,10 +358,11 @@ export interface ReaperRow {
 	checkedAt: string;
 }
 
-/** A cargo target dir under `~/Developer/notes` that the pass removed, with the size
+/** A cargo target dir or git checkout under `~/Developer/notes` that the pass removed, with the size
  *  `du` measured before the removal (`null` when it could not be read). */
 export interface NotesBuildOutputDrop {
 	path: string;
+	kind: "cargo" | "checkout";
 	bytes: number | null;
 }
 
@@ -1153,13 +1159,29 @@ async function ignoredBytesOf(entry: CheckoutEntry, ctx: ReapContext, ignored: r
 
 // ── Gate 5, second half: the tree's own mtimes ─────────────────────────────
 
-/** The newest mtime in the tree at or after `cutoff`, or null when every file
- *  (outside git's own storage and the ignored paths) is older. Ignored paths
+/** Which timestamp a tree walk reads, and whether it enters `.git`. */
+export interface TreeClock {
+	time: "mtimeMs" | "ctimeMs";
+	skipGit: boolean;
+}
+
+/** Work files: mtime, git's own storage left out. */
+export const MTIME_SKIP_GIT: TreeClock = { time: "mtimeMs", skipGit: true };
+/** A checkout's idle test: ctime, `.git` counted. A `cp -p` copy keeps old mtimes but gets a fresh ctime. */
+export const CTIME_WITH_GIT: TreeClock = { time: "ctimeMs", skipGit: false };
+
+/** The newest time (per `clock`) in the tree at or after `cutoff`, or null when every file
+ *  (outside the ignored paths, and outside `.git` when `clock` skips it) is older. Ignored paths
  *  are left out on purpose: build output is not work, and gate 3 already names
  *  the bytes it costs. Stops at the first hit — the caller only asks whether the
  *  tree is fresh. */
-export function treeNewestWithin(root: string, cutoff: number, ignored: readonly string[] = []): number | null {
-	const skip = new Set<string>([".git"]);
+export function treeNewestWithin(
+	root: string,
+	cutoff: number,
+	ignored: readonly string[] = [],
+	clock: TreeClock = MTIME_SKIP_GIT,
+): number | null {
+	const skip = new Set<string>();
 	for (const p of ignored) skip.add(p.replace(/\/$/, ""));
 	const stack: Array<{ dir: string; rel: string }> = [{ dir: root, rel: "" }];
 	while (stack.length > 0) {
@@ -1172,7 +1194,7 @@ export function treeNewestWithin(root: string, cutoff: number, ignored: readonly
 		}
 		for (const ent of ents) {
 			const childRel = rel.length === 0 ? ent.name : `${rel}/${ent.name}`;
-			if (ent.name === ".git" || skip.has(childRel) || (rel.length === 0 && skip.has(ent.name))) continue;
+			if ((clock.skipGit && ent.name === ".git") || skip.has(childRel) || (rel.length === 0 && skip.has(ent.name))) continue;
 			const full = path.join(dir, ent.name);
 			let st: fs.Stats;
 			try {
@@ -1180,7 +1202,7 @@ export function treeNewestWithin(root: string, cutoff: number, ignored: readonly
 			} catch {
 				continue;
 			}
-			if (st.mtimeMs >= cutoff) return st.mtimeMs;
+			if (st[clock.time] >= cutoff) return st[clock.time];
 			if (st.isDirectory()) stack.push({ dir: full, rel: childRel });
 		}
 	}

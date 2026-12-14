@@ -201,24 +201,50 @@ share go at `IDLE_DAYS`.
 
 ## Notes build output
 
-`extensions/lib/notes-build-output.ts`. The pass removes a cargo target dir under
-`~/Developer/notes` when every rule holds (owner 2026-12-07, `work-orders/WO-disk-cruft.md`
-§ D4). This supersedes R7's "never auto-deleted" for build output only. Text notes
-and topic folders are never removed.
+`extensions/lib/notes-build-output.ts`. The pass removes two kinds of dir under
+`~/Developer/notes`, each when every rule holds. Text notes and topic folders are never
+removed. The cargo kind (owner 2026-12-07, `work-orders/WO-disk-cruft.md` § D4)
+supersedes R7's "never auto-deleted" for build output only. The checkout kind (owner
+2026-12-15, Matrix `$7I_zVZU5bKyLUBEeqeHybrcLc40pFhCHM_Fduk1B8Kk`: "resumed reviewers can
+just reclone if their clone gets wiped") extends the removal to git checkouts.
 
-- The dir holds a `CACHEDIR.TAG` regular file whose first line is
-  `Signature: 8a477f597d28d172789f06886806bc55` and whose content names cargo.
+Rules for both kinds:
+
 - The dir is at depth 2 or deeper (`notes/<topic>/…`). A topic folder is never a
-  target, even when tagged.
-- The dir is outermost. The walk does not enter a tagged dir, so a tag nested in a
-  target is not a second target.
-- The newest file in the dir is `TARGET_IDLE_HOURS` old (`treeNewestWithin`).
+  target, even when tagged or a checkout.
+- The dir is outermost among targets of its kind. The walk does not enter a cargo
+  target, so a tag nested in one is not a second target. A checkout nested in a
+  checkout is not a target.
+- A cargo target inside a checkout is its own target under the cargo rule. An idle
+  checkout is removed whole, and the cargo targets inside it get no row of their own.
+  A checkout that is not idle stays, and its cargo targets are judged as usual.
 - No process has its cwd inside the dir (`processInside`). A probe that cannot
   answer keeps it and says so in `problems`.
 
+Cargo target dir:
+
+- It holds a `CACHEDIR.TAG` regular file whose first line is
+  `Signature: 8a477f597d28d172789f06886806bc55` and whose content names cargo.
+- Its newest file mtime is `TARGET_IDLE_HOURS` old (`treeNewestWithin`, default clock).
+
+Git checkout:
+
+- It holds a `.git` directory (a clone) or a `.git` file (a worktree). A checkout
+  wins over a cargo tag, so it is judged here only.
+- The newest ctime of any entry in it, `.git` included, is `CHECKOUT_IDLE_HOURS`
+  old (`treeNewestWithin` with `CTIME_WITH_GIT`). Ctime, not mtime: `cp -p` keeps
+  old mtimes, so a copy made today has a fresh ctime and stays.
+- Not pinned by a row: no seam varies `.git`'s ctime separately, so the `.git`
+  inclusion has no failing test.
+- Removal: a clone is `rmSync` recursive. A worktree is removed with
+  `git --git-dir=<common dir> worktree remove --force <dir>`, so the main repo's
+  worktree list stays clean. A failed `git` call is a `problems` entry, and the dir
+  stays; the pass never `rm`s a worktree.
+
 The walk skips `.git` and never follows a symlink. A failed removal is a `problems`
-entry, and the dir stays. The removal is `rmSync` recursive, and the report row
-carries the bytes `du -sk` measured before it (`null` when unreadable).
+entry, and the dir stays. Each report row (`notesDropped`) carries the `kind`
+(`cargo` or `checkout`), and the bytes `du -sk` measured before removal (`null` when
+unreadable).
 
 The walk reads every directory under `notes/` once per pass: 330 ms over 26,915
 directories on 2026-12-07.
@@ -270,7 +296,7 @@ want to lose the shared cargo cache").
 `ignoredBytes`, `pid`, or `newestFileDays`.
 
 `notesDropped` lists the notes step's removals (§ Notes build output), each with
-its `path` and `bytes`. It is absent when `reapCheckouts` runs alone.
+its `path`, `kind` and `bytes`. It is absent when `reapCheckouts` runs alone.
 
 `jobsDropped` lists the paths removed by the jobs step (§ Job dirs), absent when
 `reapCheckouts` runs alone.
