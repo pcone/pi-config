@@ -129,7 +129,7 @@ export function watchTmux(opts: { env: NodeJS.ProcessEnv; session: string }): Tm
 		failAll(new Error("control client exited"));
 	})();
 
-	const wait = (matches: (pane: Pane) => boolean, description: string): Promise<void> =>
+	const wait = (matches: (pane: Pane) => boolean): Promise<void> =>
 		new Promise<void>((resolve, reject) => {
 			if (terminal !== undefined) {
 				reject(terminal);
@@ -145,8 +145,8 @@ export function watchTmux(opts: { env: NodeJS.ProcessEnv; session: string }): Tm
 		});
 
 	return {
-		command: (seat, command) => wait((pane) => pane.window === seat && pane.command === command, `${seat} never ran ${command}`),
-		output: (seat, text) => wait((pane) => pane.window === seat && pane.output.includes(text), `${seat} never printed ${JSON.stringify(text)}`),
+		command: (seat, command) => wait((pane) => pane.window === seat && pane.command === command),
+		output: (seat, text) => wait((pane) => pane.window === seat && pane.output.includes(text)),
 		stop: () => {
 			if (stopped) return;
 			stopped = true;
