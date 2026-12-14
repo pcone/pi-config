@@ -23,7 +23,7 @@ import {
 import { readAnchor, readAnchorHistory, storedAnchor } from "./anchor.ts";
 import { composePace, type Pace, gateFor } from "./compose.ts";
 import { impliedRates, planDollarsPerPercent, skippedPairs } from "./calibrate.ts";
-import { planMeter } from "./estimate.ts";
+import { planDollars, planMeter } from "./estimate.ts";
 import { Ledger } from "./ledger.ts";
 import { buildReport, renderReport, type Report } from "./report.ts";
 import { DAY_MS, limitsFor, paceDayStart, utcDay, windowResetsAt } from "./pace.ts";
@@ -97,7 +97,7 @@ function calibrate(argv: string[], io: CliIo): number {
 	const usage = "usage: spend-pace calibrate <plan> <window> <percent> --owner-event <event id>";
 	const i = argv.indexOf("--owner-event");
 	const event = i < 0 ? undefined : argv[i + 1];
-	const rest = argv.filter((_, k) => k !== i && k !== i + 1);
+	const rest = i < 0 ? argv : argv.filter((_, k) => k !== i && k !== i + 1);
 	if (rest.length !== 3) {
 		io.err(usage);
 		return 2;
@@ -217,7 +217,9 @@ function status(io: CliIo): number {
 		out("implied: no ledger rows");
 	} else {
 		const history = readAnchorHistory(dir);
-		const rates = impliedRates(history, ledger.sumBetween, firstDay);
+		// The Go reading is calibrated against Go's dollars, not another metered plan's.
+		const goDollars = (from: number, to: number) => planDollars(ledger, "opencode-go", from, to);
+		const rates = impliedRates(history, goDollars, firstDay);
 		for (const window of ["monthly", "rolling"] as const) {
 			const rs = rates.filter((r) => r.window === window);
 			const dollars = rs.reduce((s, r) => s + r.ledgerDollars, 0);

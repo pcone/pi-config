@@ -281,19 +281,21 @@ Explanation: the owner chose fail-open over a hold on an outage (owner O3, 2026-
 
 `impliedRates` (`calibrate.ts`) pairs consecutive readings in one window period. It takes the ledger's spend between them over the window's percent change, in dollars per percent. The plan's dollars per percent is its table allowance over 100 (`planDollarsPerPercent`); a window the plan states no allowance for is an error naming the plan and the window. These dollar figures are for measurement only.
 
+**Rule.** The dollars paired with a Go reading are the `opencode-go` plan's ledger rows (`planDollars`); another plan's rows are not Go spend.
+
 Pairs across a window reset, and pairs with no percent rise, are skipped. A pair that starts before `firstDay()` is skipped too: its days are swept, so its ledger spend would read as $0.
 
 `spend-pace status` prints it from `anchor-history.jsonl` and the ledger. With no ledger day file it prints `implied: no ledger rows` and computes no rate. Otherwise it also prints `implied skipped:`, the number of reading pairs that start before `firstDay()`.
 
 ## Estimate
 
-**Rule.** An `openai` window is trailing from `now`: `rolling` is the last 5 h and `weekly` the last 7 d. Those spans live in `METERED_PLANS` alone. The plan publishes no reset instants, so a calibration and the estimate use one definition.
+**Choice** (this dispatch, not an owner ruling). An `openai` window is trailing from `now`: `rolling` is the last 5 h and `weekly` the last 7 d. Those spans live in `METERED_PLANS` alone. The plan publishes no reset instants, so a calibration and the estimate use one definition. A percent is rounded with `Math.round`; the row's tier is the newest calibration across the plan's windows.
 
 **Rule.** A window's allowance is its calibration's stored `allowance`; the table states none. The estimate is `Math.round(dollars / allowance × 100)`, where dollars are this plan's ledger rows with `now - span <= t < now`.
 
 **Rule.** A window with no calibration shows dollars and no percent: its footer part is `5h:$6.40` and `status` reads `openai 5h: uncalibrated, $6.40 spent`. A percent never prints without an allowance behind it (owner 2026-12-14, `$kPtm1iUUPxG0fhl_IUCag46B-yXIa7iX22mFmg1L7Q4`, question SL15).
 
-**Rule.** A calibrated window's footer part is `5h:~47%`. The `~` marks an estimate. The row's tier is the newest calibration's age across the plan's windows.
+**Rule.** A calibrated window's footer part is `5h:~47%`. The `~` marks an estimate, and the tier prints the newest calibration's age.
 
 ## Open points
 

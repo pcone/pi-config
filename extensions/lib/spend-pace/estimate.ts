@@ -18,6 +18,15 @@ export interface WindowMeter {
 	calibratedAtMs: number | null;
 }
 
+/** Dollars this plan recorded in `[from, to)`, every ledger variant included. */
+export function planDollars(ledger: Ledger, plan: PlanName, from: number, to: number): number {
+	let total = 0;
+	for (const row of ledger.parsed(from, to)) {
+		if (planOf(row.row) === plan) total += row.row.cost;
+	}
+	return total;
+}
+
 export interface PlanMeter {
 	plan: PlanName;
 	windows: WindowMeter[];
@@ -30,10 +39,7 @@ export function planMeter(dir: string, plan: PlanName, now: number): PlanMeter {
 	const calibrations = readCalibrations(dir, plan);
 	const ledger = new Ledger(dir);
 	const windows = METERED_PLANS[plan].estimateWindows.map((w): WindowMeter => {
-		let dollars = 0;
-		for (const row of ledger.parsed(now - w.spanMs, now)) {
-			if (planOf(row.row) === plan) dollars += row.row.cost;
-		}
+		const dollars = planDollars(ledger, plan, now - w.spanMs, now);
 		const calibration = calibrations[w.name];
 		return {
 			name: w.name,

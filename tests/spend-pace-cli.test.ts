@@ -4,7 +4,7 @@
  * real script to pin the entry. No network, no pi.
  */
 import { afterAll, describe, expect, it } from "bun:test";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -285,6 +285,41 @@ describe("S4 status", () => {
 		expect(r.out.some((l) => l.startsWith("implied monthly") || l.startsWith("implied rolling"))).toBe(false);
 	});
 
+	it("the estimate lines follow the implied block even with no ledger day file", () => {
+		const r = run(tempDir(), ["status"]);
+		const at = r.out.indexOf("implied: no ledger rows");
+		expect(at).toBeGreaterThanOrEqual(0);
+		expect(r.out.slice(at + 1)).toEqual([
+			"openai 5h: uncalibrated, $0.00 spent",
+			"openai 7d: uncalibrated, $0.00 spent",
+			"calibration: none",
+		]);
+	});
+
+	it("implied rates measure only Go's dollars, not another plan's rows", () => {
+		const dir = tempDir();
+		const HOUR = 3_600_000;
+		const reading = (at: number, monthly: number, rolling: number) => ({
+			at,
+			rolling: { percent: rolling, resetsAtMs: NOW + 4 * HOUR },
+			weekly: { percent: 10, resetsAtMs: NOW + 3 * 86_400_000 },
+			monthly: { percent: monthly, resetsAtMs: RENEWAL },
+		});
+		const history = [reading(NOW - 2 * HOUR, 52, 1), reading(NOW - HOUR / 2, 53, 2)];
+		writeAnchor(dir, history[1]!);
+		appendFileSync(join(dir, "anchor-history.jsonl"), `${history.map((h) => JSON.stringify(h)).join("\n")}\n`);
+		for (const [plan, cost] of [["opencode-go", 2], ["openai", 10]] as const) {
+			recordSpend(dir, {
+				t: NOW - 3 * HOUR / 2, sid: SID, cls: "seat", model: "m", cost, kind: "turn",
+				plan, seat: SEAT, role: "seat", wo: null,
+			});
+		}
+		const r = run(dir, ["status"]);
+		expect(r.code).toBe(0);
+		expect(r.out).toContain("implied monthly: $2.00 per percent over 1 points, plan $2.00 per percent");
+		expect(r.out).toContain("implied rolling: $2.00 per percent over 1 points, plan $0.40 per percent");
+	});
+
 	it("shows the Claude limits reading the statusline wrote, with each window", () => {
 		const dir = tempDir();
 		writeFileSync(join(dir, "rate-limits.json"), JSON.stringify({
@@ -347,6 +382,30 @@ describe("calibrate and the new status lines", () => {
 		spend(dir, 12.30);
 		expect(run(dir, ["calibrate", "openai", "rolling", "47", "--owner-event", "$evt"]).code).toBe(0);
 		expect(readCalibrations(dir, "openai").rolling?.ownerEvent).toBe("$evt");
+	});
+
+	it("calibrate accepts both ends of the stated range", () => {
+		for (const percent of [1, 100]) {
+			const dir = tempDir();
+			spend(dir, 12.30);
+			const r = run(dir, ["calibrate", "openai", "rolling", String(percent), "--owner-event", "$e"]);
+			expect(r.code).toBe(0);
+			expect(readCalibrations(dir, "openai").rolling?.allowance).toBeCloseTo(12.30 * 100 / percent, 9);
+		}
+	});
+
+	it("status prints the newest calibration across the plan's windows", () => {
+		const dir = tempDir();
+		spend(dir, 6.40);
+		writeCalibration(dir, "openai", "rolling", {
+			at: NOW - HOUR, percent: 47, allowance: 13.6, ownerEvent: "$rolling",
+		});
+		writeCalibration(dir, "openai", "weekly", {
+			at: NOW - 3 * HOUR, percent: 20, allowance: 32, ownerEvent: "$weekly",
+		});
+		expect(run(dir, ["status"]).out).toContain(
+			`calibration: openai rolling 47% at ${new Date(NOW - HOUR).toISOString()}, 1h ago (owner event $rolling)`,
+		);
 	});
 
 	it("calibrate refuses bad arguments and empty spend before writing anything", () => {
