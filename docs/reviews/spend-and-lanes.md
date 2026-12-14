@@ -22,6 +22,7 @@ Owner questions from `work-orders/WO-spend-why.md`, `work-orders/WO-idle-lanes.m
 | SL12 | — | When a held class is held again within 15 s of its "no longer held" line, should it post a new start and end line, or stay silent inside the same episode? (recommended: a new pair per held run) | answered | not-started | 2026-12-11 | — | vps-setup | — |
 | SL13 | — | After a lane seat switches session, should chatd also count the subagents the seat's own process owns, so one started before the switch is not missed? (recommended: match the seat, adopting by its pid) | answered | not-started | 2026-12-10 | — | vps-setup | — |
 | SL14 | — | When Jerry's ChatGPT Plus allowance runs out, what should Jerry run on until the reset: DeepSeek V4.1 Flash, nothing (pause), or GPT-6 Luna? (recommended: DeepSeek V4.1 Flash) (ruled: stop at the cap; later, a separate relief seat on GPT-6.2 Sol via OpenRouter) | answered | not-started | 2026-12-14 | — | — | — |
+| SL15 | later | What should the footer's `openai` row show for a window not yet calibrated: its spend in dollars, no row, or a percent from a seeded allowance? (recommended: the spend in dollars) | open | not-started | — | — | vps-setup | — |
 | sweep-floor-review | later | After the first Fable sweep, should the 30% quota-left floor for starting it (SL7, `settings/012`) stay, move or go? | deferred | not-started | — | The first sweep has logged its start and end 7-day use (tfd `docs/fable-sweeps.md`, stage 0 of `agent-chat:work-orders/WO-sweep-due.md`) | vps-setup | — |
 
 ## SL1
@@ -480,3 +481,39 @@ Not asking: how the cap is measured (WO-jerry-spend, ruled), or whether Jerry ex
 
 **Ruled 2026-12-14 (owner), follow-on:** "also consider: a *separate* fallback agent that steps in, rather than literally taking over the same session?" (`$VqJB-Mr9n6KFKSedFi7dLz-0XCjFlKX1D5pH94tbGuA`), then "yeah lets go with Sol" (`$HS3tzN8Ry8Ekzv8keUh6mWPXH9Ug33HITXCER_arRok`). A relief seat on GPT-6.2 Sol through OpenRouter covers Jerry's lanes during a cap: `work-orders/WO-jerry-relief.md`. Until it lands, Jerry stops at the cap.
 
+## SL15 — The uncalibrated row
+
+**Question** The `openai` row's percents are an estimate: ledger dollars over the plan's allowance, where the allowance comes from the owner's own reading of ChatGPT Settings > Usage through `bin/spend-pace calibrate openai <window> <percent> --owner-event <id>` (`work-orders/WO-jerry-spend.md` Mechanism §2). Before his first calibration a window has no allowance, so there is no percent to show. What should that window's part of the row show?
+
+Not asking: the row's `~` marker, its calibration age, or its `cap` state (Mechanism §3 and §4, settled); or whether the plan table or the calibration states the allowance (they do).
+
+**Terms**
+- **metered plan** — a provider plan whose spend is recorded and shown: `opencode-go` and `openai` (`docs/design/spend-pace.md` § Metered plans).
+- **allowance** — a window's dollars per 100%, from the plan table or from the owner's latest calibration of that window.
+- **estimate marker** — the `~` the row and `status` print for a percent that is a calibrated estimate rather than an endpoint's reading.
+
+**Gap** `work-orders/WO-jerry-spend.md` § Mechanism 2 says "The allowance is configured in list-price dollars per window" and § 3 names the row's states as `~N%`, `cap` and no row when `openai` is not signed in. Neither it nor `docs/design/spend-pace.md` says what a window with no allowance yet shows. The plan publishes its limits as percentages without sizes, so no dollar figure can be configured before the owner reads Settings > Usage; a percent printed from an invented figure is the uncalibrated estimate the owner rejected on 2026-12-14 (`$0ZgITh8tP-tzUL3ZvecM0-F-HWlCM5vYfAVbUgyV_7o`).
+
+**Settled by** nothing. The ruling is the display of one window part; the mechanism (dollars recorded per plan, percent only from an allowance) is settled.
+
+**Example** Jerry has been running for an hour on Astra and the owner has not yet read Settings > Usage. The 5-hour window holds $6.40 of recorded spend and the weekly window $6.40.
+
+**Options**
+
+- **Show the window's spend in dollars (recommended).** The part reads `5h:$6.40` where a calibrated window reads `5h:~47%`, and `status` says `openai 5h: uncalibrated, $6.40 spent`.
+  **Pro:** The row shows what is known, in the unit the allowance is denominated in, and prints no percent that no reading backs.
+  **Con:** A dollar figure sits beside the Go row's percents, so the row's unit changes once.
+- **Show no `openai` row until every window is calibrated.** The footer stays as it is today until the owner calibrates.
+  **Pro:** One unit, always a percent, and the row appears only when it means something.
+  **Con:** Recorded spend is invisible precisely when the plan is new and unknown, which is when watching it matters.
+- **Seed each window's allowance with a dollar figure in the plan table.** A percent always shows.
+  **Pro:** The row keeps one shape from the first turn.
+  **Con:** The seed is a guess with nothing behind it, and the percent it produces is the uncalibrated estimate the owner rejected; the plan publishes no size to derive it from.
+
+**Reversibility** two-way — one branch of the row builder, its `status` line, and one row each.
+
+**Confidence** medium — the mechanism fixes that no percent exists without an allowance; which of the three honest displays the owner wants is a taste call about his own footer.
+
+**Fresh read**: 2026-12-14 deepseek-v4.1-flash: Before the owner has read ChatGPT Settings > Usage, what should the footer's GPT plan row show for a window whose dollars per percent nobody has stated: the dollars recorded in the window (recommended), no row at all until he calibrates, or a percent from a dollar figure someone guessed into the plan table?
+
+**Unblocks** the uncalibrated branch of the `openai` row, in `WO-jerry-spend-cap`. The rest of that order does not wait.
