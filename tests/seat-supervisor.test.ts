@@ -807,6 +807,7 @@ async function seatFixture(opts: {
 				watcher.on("error", (error) => {
 					if (settled) return;
 					settled = true;
+					watcher.close();
 					startWatchers.delete(watcher);
 					reject(error);
 				});
