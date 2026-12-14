@@ -11,7 +11,7 @@ Slug-only until dispatch. Status: **plan**, 2026-12-14.
 1. Once a day, a timer on tfd-box reads the register's Open table. A row whose Due is a date before today sends its carrier one DM naming the row, the decision it gates and its `Where`; a carrier with several overdue rows gets one DM listing them.
 2. A row whose Due is not a date ("set when stage 3 is dispatched", "two days after deploy") is skipped, and the DM to rokusho lists those rows once a week so they gain a date.
 3. A table the reader cannot parse (a missing column, a malformed date) is an error the timer reports to rokusho, never a skipped row.
-4. The sender is whatever non-interactive path tfd-box's other timers use to post (find it before building; WO-burst-ci stage 1 needs the same). With none, stop and report: adding one is new surface.
+4. The sender waits on `docs/reviews/tooling.md` TL1, shared with WO-burst-ci.
 
 ## Preparatory refactor
 
