@@ -23,6 +23,8 @@ date: 2026-12-06
 
 Recorder's correction: the Why above is wrong on one point. chatd's disk watch did warn on 2026-12-06 (99.3% at 12:21, 91.4% at 16:31, with an @owner). The alarm proposal was made without finding it.
 
+**Extended (owner, 2026-12-14, chat `$-JpzERiCU3DxGUEIDodMTxtryV73OEipGAJDr_2ROdc`, "Sounds good" to rokusho's recommendation):** `bin/scratch-sweep` also prunes each main clone's own cargo `target/`. It removes the `deps/`, `build/`, `incremental/` and `.fingerprint/` entries untouched for 7 days, in each profile whose `.cargo-lock` no build holds. Table: README.md § heavy.slice.
+
 ## Daily review
 
 **Ruling (owner, 2026-12-06, chat `$6bMiYNGpjbQ7wlGWAqEkXziVbiw4SRZRCSdo8ir1w4o`):** "Can you set up a daily pi session to scan disk space and identify whether there's anything creeping in that we're not cleaning up".

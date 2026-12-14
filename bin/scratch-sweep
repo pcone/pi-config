@@ -3,11 +3,12 @@
 
 Run daily by systemd/scratch-sweep.timer. Table and rule: README.md § heavy.slice.
 """
+import fcntl
 import os
 import shutil
 import sys
 import time
-from typing import Callable, NamedTuple
+from typing import Callable, NamedTuple, Optional
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I omits the script dir
 from heavy_slot import scratch_path  # noqa: E402
@@ -20,6 +21,8 @@ class Target(NamedTuple):
     match: Callable[[str], bool]  # which entries (full paths) are swept
     max_age: int  # seconds
     depth: int  # levels below an entry whose mtime counts; 0 is the entry's own mtime
+    lock: Callable[[str], Optional[str]] = lambda root: None  # flock file a build holds while using root
+    summary: Callable[[str], Optional[str]] = lambda root: None  # key of the summary line root counts toward
 
 
 def env_path(var, default):
@@ -45,11 +48,43 @@ def jsonl_file(path):
     return path.endswith(".jsonl") and os.path.isfile(path) and not os.path.islink(path)
 
 
+CARGO_DIRS = ("deps", "build", "incremental", ".fingerprint")
+
+
+def cargo_roots():
+    """The build dirs of each profile in each clone's target/. Only <DEV>/<name>/target that
+    holds a CACHEDIR.TAG qualifies: no deeper walk, so <DEV>/wt and <DEV>/scratch are not entered."""
+    dev = env_path("SWEEP_DEV_ROOT", "~/Developer")
+    roots = []
+    if not os.path.isdir(dev):
+        return roots
+    for name in sorted(os.listdir(dev)):
+        target = os.path.join(dev, name, "target")
+        if not os.path.isfile(os.path.join(target, "CACHEDIR.TAG")):
+            continue
+        for profile in sorted(os.listdir(target)):
+            pdir = os.path.join(target, profile)
+            if not os.path.isfile(os.path.join(pdir, ".cargo-lock")):
+                continue
+            roots += [os.path.join(pdir, d) for d in CARGO_DIRS if os.path.isdir(os.path.join(pdir, d))]
+    return roots
+
+
+def cargo_lock(root):
+    return os.path.join(os.path.dirname(root), ".cargo-lock")
+
+
+def cargo_clone(root):
+    return os.path.dirname(os.path.dirname(os.path.dirname(root)))
+
+
 # The loop reads only this table.
 TARGETS = [
     Target(roots=lambda: [scratch_path()], match=any_entry, max_age=DAY, depth=0),
     Target(roots=lambda: [env_path("SWEEP_CARGO_TARGET", "~/.cache/cargo-target")],
            match=cache_dir, max_age=3 * DAY, depth=2),
+    Target(roots=cargo_roots, match=any_entry, max_age=7 * DAY, depth=1,
+           lock=cargo_lock, summary=cargo_clone),
     Target(roots=lambda: [env_path("PI_REQUEST_LOG_DIR", "~/.cache/pi-requests")],
            match=jsonl_file, max_age=14 * DAY, depth=0),
     Target(roots=lambda: [os.path.join(env_path("SPEND_PACE_DIR", "~/.cache/spend-pace"), "ledger")],
@@ -70,21 +105,67 @@ def newest_mtime(path, depth):
     return newest
 
 
+def take_lock(lock):
+    """An fd holding an exclusive flock on lock, or None when another process holds it."""
+    fd = os.open(lock, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(fd)
+        return None
+    return fd
+
+
+def disk_bytes(path):
+    """Allocated bytes of the entry at path and below it. Symlinks are not followed."""
+    total = os.lstat(path).st_blocks * 512
+    if os.path.isdir(path) and not os.path.islink(path):
+        for dirpath, dirs, files in os.walk(path):
+            total += sum(os.lstat(os.path.join(dirpath, n)).st_blocks * 512 for n in dirs + files)
+    return total
+
+
+def sweep_root(target, root, now, freed):
+    """Remove root's entries past max age; freed is [bytes, entries] to add to."""
+    for name in os.listdir(root):
+        path = os.path.join(root, name)
+        if not target.match(path):
+            continue
+        if now - newest_mtime(path, target.depth) <= target.max_age:
+            continue
+        freed[0] += disk_bytes(path)
+        freed[1] += 1
+        if os.path.isdir(path) and not os.path.islink(path):
+            shutil.rmtree(path)
+        else:
+            os.unlink(path)
+
+
 def sweep(target, now):
+    groups = {}  # lock file (None: no lock) -> roots that one flock covers
+    freed = {}  # summary key -> [bytes, entries]
     for root in target.roots():
         if not os.path.isdir(root):
             print(f"scratch-sweep: {root} does not exist; nothing to sweep")
             continue
-        for name in os.listdir(root):
-            path = os.path.join(root, name)
-            if not target.match(path):
+        groups.setdefault(target.lock(root), []).append(root)
+        freed.setdefault(target.summary(root), [0, 0])
+    for lock, group in groups.items():
+        fd = None
+        if lock is not None:
+            fd = take_lock(lock)
+            if fd is None:
+                print(f"scratch-sweep: skipped {os.path.dirname(lock)}: a build holds its lock")
                 continue
-            if now - newest_mtime(path, target.depth) <= target.max_age:
-                continue
-            if os.path.isdir(path) and not os.path.islink(path):
-                shutil.rmtree(path)
-            else:
-                os.unlink(path)
+        try:
+            for root in group:
+                sweep_root(target, root, now, freed[target.summary(root)])
+        finally:
+            if fd is not None:
+                os.close(fd)  # closing the fd releases the flock
+    for key, (size, count) in freed.items():
+        if key is not None:
+            print(f"scratch-sweep: {key} freed {size} bytes in {count} entries")
 
 
 def main():

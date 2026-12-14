@@ -4,7 +4,7 @@
  */
 
 import { afterAll, describe, expect, it } from "bun:test";
-import { spawnSync } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -31,6 +31,7 @@ function targetOverrides(root: string, scratch: string) {
 		SWEEP_CARGO_TARGET: join(root, "cargo-target"),
 		PI_REQUEST_LOG_DIR: join(root, "pi-requests"),
 		SPEND_PACE_DIR: join(root, "spend-pace"),
+		SWEEP_DEV_ROOT: join(root, "dev"),
 	};
 }
 
@@ -235,5 +236,144 @@ describe("bin/scratch-sweep — the env override rule", () => {
 		const r = spawnSync(SWEEP, [], { encoding: "utf-8", env: { ...env, SWEEP_CARGO_TARGET: padded } });
 		expect(r.status).toBe(0);
 		expect(existsSync(join(padded, "old"))).toBe(false);
+	}, 20_000);
+});
+
+const HOLD = "import fcntl, sys, time\nf = open(sys.argv[1], 'rb')\nfcntl.flock(f, fcntl.LOCK_EX)\nprint('locked', flush=True)\ntime.sleep(60)\n";
+
+/** A child process holding an exclusive flock on lock, resolved once it holds it. */
+function holdLock(lock: string): Promise<ChildProcess> {
+	return new Promise((resolve, reject) => {
+		const child = spawn("python3", ["-I", "-c", HOLD, lock], { env: childEnv({}), stdio: ["ignore", "pipe", "inherit"] });
+		child.once("error", reject);
+		child.stdout?.once("data", () => resolve(child));
+	});
+}
+
+describe("bin/scratch-sweep — cargo target roots", () => {
+	/** HOME is the temp root too, so a row that ignored SWEEP_DEV_ROOT still could not reach ~/Developer. */
+	function devFixture() {
+		const root = realpathSync(mkdtempSync(join(tmpdir(), "sweep-test-")));
+		roots.push(root);
+		const scratch = join(root, "scratch");
+		mkdirSync(scratch);
+		return { dev: join(root, "dev"), env: childEnv({ HOME: root, ...targetOverrides(root, scratch) }) };
+	}
+	function run(f: ReturnType<typeof devFixture>) {
+		return spawnSync(SWEEP, [], { encoding: "utf-8", env: f.env });
+	}
+	/** A clone's target/ with a CACHEDIR.TAG and a .cargo-lock in each profile. */
+	function clone(f: ReturnType<typeof devFixture>, name: string, profiles = ["debug"]): string {
+		const target = join(f.dev, name, "target");
+		mkdirSync(target, { recursive: true });
+		writeFileSync(join(target, "CACHEDIR.TAG"), "Signature: 8a477f597d28d172789f06886806bc55\n");
+		for (const profile of profiles) {
+			mkdirSync(join(target, profile), { recursive: true });
+			writeFileSync(join(target, profile, ".cargo-lock"), "");
+		}
+		return target;
+	}
+	/** A file at dir/name, its mtime `hours` old. */
+	function fileEntry(dir: string, name: string, hours: number): string {
+		mkdirSync(dir, { recursive: true });
+		const path = join(dir, name);
+		writeFileSync(path, "x");
+		ageHours(path, hours);
+		return path;
+	}
+	/** A dir at dir/name holding one file, both `hours` old. */
+	function dirEntry(dir: string, name: string, hours: number): string {
+		const path = join(dir, name);
+		fileEntry(path, "f", hours);
+		ageHours(path, hours);
+		return path;
+	}
+
+	it("removes entries untouched 7 days in deps, build, incremental and .fingerprint, keeps fresh ones", () => {
+		const f = devFixture();
+		const debug = join(clone(f, "a"), "debug");
+		const stale = [
+			fileEntry(join(debug, "deps"), "old.rlib", 192),
+			dirEntry(join(debug, "build"), "old-pkg", 192),
+			dirEntry(join(debug, "incremental"), "old-sess", 192),
+			dirEntry(join(debug, ".fingerprint"), "old-fp", 192),
+		];
+		const fresh = [
+			fileEntry(join(debug, "deps"), "new.rlib", 1),
+			dirEntry(join(debug, "build"), "new-pkg", 1),
+			dirEntry(join(debug, "incremental"), "new-sess", 1),
+			dirEntry(join(debug, ".fingerprint"), "new-fp", 1),
+		];
+		expect(run(f).status).toBe(0);
+		for (const path of stale) expect(existsSync(path)).toBe(false);
+		for (const path of fresh) expect(existsSync(path)).toBe(true);
+	}, 20_000);
+
+	it("keeps an incremental session dir with a fresh file inside, though the dir is old (depth 1)", () => {
+		const f = devFixture();
+		const sess = dirEntry(join(clone(f, "a"), "debug", "incremental"), "sess", 1);
+		ageHours(sess, 192);
+		expect(run(f).status).toBe(0);
+		expect(existsSync(sess)).toBe(true);
+	}, 20_000);
+
+	it("leaves a clone without CACHEDIR.TAG untouched", () => {
+		const f = devFixture();
+		const debug = join(f.dev, "a", "target", "debug");
+		mkdirSync(debug, { recursive: true });
+		writeFileSync(join(debug, ".cargo-lock"), "");
+		const stale = fileEntry(join(debug, "deps"), "old.rlib", 192);
+		expect(run(f).status).toBe(0);
+		expect(existsSync(stale)).toBe(true);
+	}, 20_000);
+
+	it("leaves <DEV>/wt/<x>/target untouched, though it has a CACHEDIR.TAG", () => {
+		const f = devFixture();
+		const stale = fileEntry(join(clone(f, "wt/x"), "debug", "deps"), "old.rlib", 192);
+		expect(run(f).status).toBe(0);
+		expect(existsSync(stale)).toBe(true);
+	}, 20_000);
+
+	it("skips a profile whose .cargo-lock a running build holds, names it, and sweeps the other profile", async () => {
+		const f = devFixture();
+		const target = clone(f, "a", ["debug", "release"]);
+		const held = fileEntry(join(target, "debug", "deps"), "old.rlib", 192);
+		const free = fileEntry(join(target, "release", "deps"), "old.rlib", 192);
+		const holder = await holdLock(join(target, "debug", ".cargo-lock"));
+		try {
+			const r = run(f);
+			expect(r.status).toBe(0);
+			expect(r.stdout).toContain(`skipped ${join(target, "debug")}: a build holds its lock`);
+			expect(existsSync(held)).toBe(true);
+			expect(existsSync(free)).toBe(false);
+		} finally {
+			holder.kill();
+		}
+	}, 20_000);
+
+	it("prints one summary line per clone with the entries and bytes its sweep freed", () => {
+		const f = devFixture();
+		const debug = join(clone(f, "a"), "debug");
+		fileEntry(join(clone(f, "b"), "debug", "deps"), "new.rlib", 1);
+		fileEntry(join(debug, "deps"), "old.rlib", 192);
+		dirEntry(join(debug, "build"), "old-pkg", 192);
+		const lines = run(f).stdout.split("\n");
+		const summary = (name: string) => lines.find((l) => l.startsWith(`scratch-sweep: ${join(f.dev, name)} freed `));
+		expect(summary("a")).toMatch(/ bytes in 2 entries$/);
+		expect(summary("b")).toMatch(/ bytes in 0 entries$/);
+	}, 20_000);
+
+	it("keeps top-level files of target/, though they are old", () => {
+		const f = devFixture();
+		const timings = fileEntry(clone(f, "a"), "test-timings.json", 192);
+		expect(run(f).status).toBe(0);
+		expect(existsSync(timings)).toBe(true);
+	}, 20_000);
+
+	it("exits non-zero naming SWEEP_DEV_ROOT when it is empty", () => {
+		const f = devFixture();
+		const r = spawnSync(SWEEP, [], { encoding: "utf-8", env: { ...f.env, SWEEP_DEV_ROOT: "" } });
+		expect(r.status).not.toBe(0);
+		expect(r.stderr).toContain("scratch-sweep: SWEEP_DEV_ROOT is set but empty");
 	}, 20_000);
 });

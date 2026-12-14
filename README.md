@@ -103,10 +103,13 @@ On Linux, `bin/heavy` runs its command in `heavy.slice` (`systemd-run --user --s
 |---|---|---|---|
 | `$HEAVY_SCRATCH`, default `~/Developer/scratch/tmp` | top-level entries | 24 h | its own mtime |
 | `$SWEEP_CARGO_TARGET`, default `~/.cache/cargo-target` | top-level dirs | 72 h | newest mtime of it, its children and grandchildren |
+| `$SWEEP_DEV_ROOT`'s `<name>/target`, default `~/Developer`: each clone's cargo `target/` holding a `CACHEDIR.TAG` | `deps/`, `build/`, `incremental/`, `.fingerprint/` entries of each profile | 7 days | newest mtime of it and its children |
 | `$PI_REQUEST_LOG_DIR`, default `~/.cache/pi-requests` | `*.jsonl` files | 14 days | its mtime |
 | `$SPEND_PACE_DIR`'s `ledger/`, default `~/.cache/spend-pace/ledger` | `*.jsonl` day files | 90 days | its mtime |
 
-A target override (`$SWEEP_CARGO_TARGET`, `$PI_REQUEST_LOG_DIR`, `$SPEND_PACE_DIR`) set to empty or whitespace is an error naming it, and the sweep exits non-zero. Unset takes the table's default. `$HEAVY_SCRATCH` is not on that rule until `work-orders/WO-triage-43a-env-path-unification.md` lands: only an empty value takes the default, and a whitespace-only value is used as a path. That order also resolves every target's path before the sweep deletes anything.
+Only `<name>/target` directly under `$SWEEP_DEV_ROOT` qualifies, so `wt/` and `scratch/` are not entered. A profile is a `target/` subdir holding `.cargo-lock`. The sweep holds that lock while it sweeps the profile, so a cargo build on it waits; a profile a build already holds is skipped and named. Each clone prints one line with the bytes and entries it freed.
+
+A target override (`$SWEEP_CARGO_TARGET`, `$PI_REQUEST_LOG_DIR`, `$SPEND_PACE_DIR`, `$SWEEP_DEV_ROOT`) set to empty or whitespace is an error naming it, and the sweep exits non-zero. Unset takes the table's default. `$HEAVY_SCRATCH` is not on that rule until `work-orders/WO-triage-43a-env-path-unification.md` lands: only an empty value takes the default, and a whitespace-only value is used as a path. That order also resolves every target's path before the sweep deletes anything.
 
 A missing target dir prints one line and is skipped. A child that a running build removes during the age walk is not counted.
 
