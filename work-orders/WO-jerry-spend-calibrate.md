@@ -41,6 +41,12 @@ Status: **ready**, 2026-12-14. Sequence 2 of 3 of `work-orders/WO-jerry-spend.md
 
 **Rejected alternatives**: none the owner rejected for this order.
 
+### Owner readings before the command exists
+
+The first calibration, once `calibrate` lands, replays these against the ledger at the same instant.
+
+- 2026-12-14 04:48 UTC (owner, at rokusho's terminal: "looks like we've hit spend limit for Jerry again - remaining weekly is 69%, 5hr reset is in 1h28m"): 5-hour window at its cap, resetting about 06:16 UTC; weekly window 31% used.
+
 ### Scope
 
 **Invariants** (must not change):
