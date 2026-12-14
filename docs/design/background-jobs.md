@@ -36,7 +36,7 @@
 …
 ```
 
-The notice carries the last 20 log lines and nothing else. A `exit` that is not one integer throws at the first such dir; the tick catches it and that dir stays unreported until the file is fixed or the seven-day sweep removes it. No separate error surface exists. The reporter writes `reported` before awaiting `send`; if `send` throws it deletes `reported` and rethrows, so a later tick retries. Marking first means a process killed between mark and send loses one notice at most; marking after would duplicate notices on every kill in that window. The log and `exit` stay, so `job_output` still answers.
+The notice carries the last 20 log lines and nothing else. An `exit` that is not one integer throws at the first such dir; the tick catches it, leaving that dir and every dir sorting after it in the session unreported until the file is fixed or the seven-day sweep removes them. No separate error surface exists. The reporter writes `reported` before awaiting `send`; if `send` throws it deletes `reported` and rethrows, so a later tick retries. Marking first means a process killed between mark and send loses one notice at most; marking after would duplicate notices on every kill in that window. The log and `exit` stay, so `job_output` still answers.
 
 `extensions/jobs.ts` runs one 1000 ms, unref'd interval per session. Each tick reports, and clears the interval when nothing was reported and no unreported running job remains. A tick's throw is caught there; the marker deletion is its retry. `session_start` rescans once and starts the interval only for an unreported running job, so a job that finished during a reload is reported exactly once. `session_shutdown` clears the interval.
 
