@@ -8,9 +8,13 @@ Owner questions on pi-config's timers and tools. The item table is the list; eac
 
 | id | priority | item | question-state | impl-state | ruled | revisit | asked-by | group |
 |----|----------|------|----------------|------------|-------|---------|--------|-----|
-| TL1 | soon | How should a sessionless timer (burst-ci, the measure-first nudge) post to a peer or a room: let chatd's sessionless system sender take a recipient, post as rokusho, or give the timer its own peer? (recommended: let the system sender take a recipient) | open | not-started | — | — | rokusho | — |
+| TL1 | — | How should a sessionless timer (burst-ci, the measure-first nudge) post to a peer or a room: let chatd's sessionless system sender take a recipient, post as rokusho, or give the timer its own peer? (recommended: let the system sender take a recipient) (ruled: let the system sender take a recipient) | answered | not-started | 2026-12-14 | — | — | — |
 
 ## TL1 — How a timer posts
+
+**Now holds**: option A. chatd's sessionless `alert` verb takes an optional recipient, a peer or a `#room`, and posts as `@pi-system`; with none it DMs the owner.
+
+**Ruling** (owner 2026-12-14, chat `$2mT2n193RSfV6h_aBxfjPMe6MnF_22wUW-iKF3O_uNQ`): "agree with A".
 
 **Question** A timer on tfd-box has no chat session. burst-ci must post a failing landing to `#bug-triage-tfd`, and the measure-first nudge must DM a row's carrier. Which identity sends those posts?
 Not asking: the posts' wording or how often they go out.
