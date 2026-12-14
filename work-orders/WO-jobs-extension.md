@@ -197,3 +197,9 @@ R11/R12/R13 need the tools' `execute` driven through a captured `pi` (`registerT
 ## Completion Report Format
 
 `status / invariant_exhaustiveness / files_modified / tests (each new row with the mutation that reds it, run alone) / structural_checks (each of the 9 prohibitions with its check's output, then the four shared risks) / deviations_from_spec / notes_for_orchestrator`, plus `assumptions_made / unexpected_changes / issues_encountered / test_coverage / adversarial_reviews / review_cap_reached`. `deviations_from_spec` is `none` alone or a list of departures, nothing after `none`.
+
+### Q-jobs-a — resolved 2026-12-14 by the order's author
+
+**Not an owner question.** The retry was this order's addition, not the spec's: `WO-pi-background-jobs.md` §3 asks for one message per finished job and a `reported` marker, and says nothing about a failed delivery. The implementer's finding stands — `pi.sendUserMessage` is `void` on `ExtensionAPI` and swallows rejections, so no rejected send can reach the reporter, and the `as Promise<void>` cast was a false claim about the API. Shaping it away is closing a fallback on the change's own path, which no ruling is needed to allow.
+
+Taken: **option (a)**, in the §4 amendment above — the seam is `(text: string) => void`, the cast goes, the marker is written before the send and the `catch` is deleted. Nothing owner-approved changes; the wake's shape, the notice text and the marker are the spec's and stay. Option (b) — a promise-returning wake API in pi — is a pi-side order, not this one, and no such order exists yet.
