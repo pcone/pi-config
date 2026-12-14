@@ -7,6 +7,18 @@ import { METERED_PLANS, WINDOW_PERCENT, type PlanName, type WindowName } from ".
 import { Ledger, planOf } from "./ledger.ts";
 import { readCalibrations } from "./state.ts";
 
+/** One reader per directory: the footer's 60 s cycle then reads only appended bytes. */
+const ledgers = new Map<string, Ledger>();
+
+function ledgerFor(dir: string): Ledger {
+	let ledger = ledgers.get(dir);
+	if (!ledger) {
+		ledger = new Ledger(dir);
+		ledgers.set(dir, ledger);
+	}
+	return ledger;
+}
+
 export interface WindowMeter {
 	name: WindowName;
 	label: string;
@@ -37,7 +49,7 @@ export interface PlanMeter {
 /** The plan's dollar sums and calibrated percents at `now`. Windows follow the table's order. */
 export function planMeter(dir: string, plan: PlanName, now: number): PlanMeter {
 	const calibrations = readCalibrations(dir, plan);
-	const ledger = new Ledger(dir);
+	const ledger = ledgerFor(dir);
 	const windows = METERED_PLANS[plan].estimateWindows.map((w): WindowMeter => {
 		const dollars = planDollars(ledger, plan, now - w.spanMs, now);
 		const calibration = calibrations[w.name];

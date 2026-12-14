@@ -86,6 +86,14 @@ describe("the plan's windows", () => {
 		expect(readCalibrations(dir, "openai")).toEqual({});
 	});
 
+	it("a second read sees rows appended after the first", () => {
+		const dir = tempDir();
+		spend(dir, NOW - HOUR, 1);
+		expect(planMeter(dir, "openai", NOW).windows[0]!.dollars).toBe(1);
+		spend(dir, NOW - HOUR + 1, 2);
+		expect(planMeter(dir, "openai", NOW).windows[0]!.dollars).toBe(3);
+	});
+
 	it("a calibrated window's percent comes from its own stored allowance, and the newest calibration is the plan's", () => {
 		const dir = tempDir();
 		spend(dir, NOW - HOUR, 12.30);
