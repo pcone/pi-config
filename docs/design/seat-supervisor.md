@@ -127,6 +127,13 @@ and a tmux server under a fixture `TMUX_TMPDIR`, with the compiled `pi` stub
 (`tests/helpers/seat-stub.ts`) on the fixture `$HOME/bin`. No row reaches a real `pi`, the live
 chatd, the `main` session, or a systemd unit.
 
+Every fixture wait is an event. `fs.watch` on the fixture root sees the stub's start line; the
+fixture chatd notifies on a seat's hello and on `markOffline`; a tmux control-mode client
+subscribes to `panes:%*` and reports window commands and pane output; `fakeClock().advance` steps
+the pass's `SuperviseIo.now`. No poll budget, `Bun.sleep` or per-file deadline exists: the suite
+preload (`tests/preload-subagent-roots.ts`) owns the row deadline. tmux checks a subscription once
+a second, so no row asserts wait latency.
+
 ## Cost
 
 One pass makes one `who` and one `alert` per seat that needs one. Window decisions and each

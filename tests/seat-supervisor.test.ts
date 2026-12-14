@@ -4,13 +4,15 @@
  * against a fixture chatd, a fixture tmux server and a `pi` shim on PATH.
  */
 
-import { afterAll, afterEach, describe, expect, it, setDefaultTimeout } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { afterAll, afterEach, describe, expect, it } from "bun:test";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, watch as watchFs, writeFileSync, type FSWatcher } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { fakeClock } from "./helpers/fake-clock.ts";
 import { childEnv } from "./helpers/subagent-env.ts";
 import { chatdEnv, startFakeChatd, type FakeChatd, type FakeSeat } from "./helpers/fake-chatd.ts";
 import { stubDirs, writeSeatStub } from "./helpers/seat-stub.ts";
+import { watchTmux, type TmuxWatch } from "./helpers/tmux-watch.ts";
 import { chatdRequest } from "../extensions/lib/chatd-socket.ts";
 import {
 	ALERT_REPEAT_MS,
@@ -25,10 +27,6 @@ import {
 } from "../extensions/lib/seat-supervisor.ts";
 import { lockLine } from "../extensions/lib/run-lock.ts";
 import { CLAUDE_SEATS, INTEGRATORS, LANES, PERMANENT_EXTRA, PERMANENT_SEATS, TRIAGE_SEATS, permanentSeats } from "../extensions/lib/triage-seats.ts";
-
-// Acceptance rows wait on a tmux server and a subprocess, so the fixture budget is wall clock, not a latency assertion.
-const FIXTURE_WAIT_BUDGET_MS = 150_000;
-setDefaultTimeout(180_000);
 
 const REPO = join(import.meta.dir, "..");
 const roots: string[] = [];
@@ -70,7 +68,8 @@ interface DecisionFixture {
 		cleared: string[];
 	};
 	wakes: string[];
-	setNow(now: number): void;
+	advance(ms: number): void;
+	now(): number;
 	state(): Record<string, SeatState>;
 	pass(): Promise<string[]>;
 }
@@ -93,7 +92,7 @@ function decisionFixture(opts: {
 } = {}): DecisionFixture {
 	const root = mkdtempSync(join(tmpdir(), "seat-sup-decision-"));
 	roots.push(root);
-	let now = opts.now ?? 1_000;
+	const clock = fakeClock(opts.now ?? 1_000);
 	const wakes = [...(opts.wakes ?? [])];
 	const calls: DecisionFixture["calls"] = { ensured: [], sent: [], windows: [], alerts: [], cleared: [] };
 	if (opts.seed !== undefined) writeFileSync(statePath(root), `${JSON.stringify({ seats: opts.seed }, null, 2)}\n`);
@@ -115,14 +114,15 @@ function decisionFixture(opts: {
 			calls.alerts.push(text);
 			if (opts.rejectAlerts) throw new Error("chatd refused the alert");
 		},
-		now: () => now,
+		now: () => clock.now(),
 	};
 	return {
 		root,
 		io,
 		calls,
 		wakes,
-		setNow: (value) => void (now = value),
+		advance: (ms) => clock.advance(ms),
+		now: () => clock.now(),
 		state: () => JSON.parse(readFileSync(statePath(root), "utf8")).seats,
 		pass: () => superviseOnce(io, { root, permanent: opts.permanent ?? [] }),
 	};
@@ -144,6 +144,7 @@ describe("the cache root and the socket", () => {
 		roots.push(root);
 		const sent: string[] = [];
 		const alerts: string[] = [];
+		const clock = fakeClock(1_000);
 		let failing = true;
 		const io: SupervisorIo = {
 			seats: async () => [piSeat("alpha", "s1")],
@@ -154,14 +155,14 @@ describe("the cache root and the socket", () => {
 			sendText: async (seat, text) => void sent.push(text),
 			sessionReadable: () => undefined,
 			alert: async (text) => void alerts.push(text),
-			now: () => 1_000,
+			now: () => clock.now(),
 		};
 		await superviseOnce(io, { root, permanent: ["alpha"] });
 		expect(alerts).toHaveLength(1);
 		expect(sent).toEqual([]);
 		failing = false;
-		const later = { ...io, now: () => 1_000 + GRACE_MS + 1 };
-		await superviseOnce(later, { root, permanent: ["alpha"] });
+		clock.advance(GRACE_MS + 1);
+		await superviseOnce(io, { root, permanent: ["alpha"] });
 		expect(sent).toEqual(["pi --session s1"]);
 	});
 
@@ -169,6 +170,7 @@ describe("the cache root and the socket", () => {
 		const root = mkdtempSync(join(tmpdir(), "seat-sup-retry-inside-"));
 		roots.push(root);
 		const sent: string[] = [];
+		const clock = fakeClock(1_000);
 		let failing = true;
 		const io: SupervisorIo = {
 			seats: async () => [piSeat("alpha", "s1")],
@@ -181,11 +183,12 @@ describe("the cache root and the socket", () => {
 			sendText: async (_seat, text) => void sent.push(text),
 			sessionReadable: () => undefined,
 			alert: async () => {},
-			now: () => 1_000,
+			now: () => clock.now(),
 		};
 		await superviseOnce(io, { root, permanent: ["alpha"] });
 		expect(sent).toEqual([]);
 		failing = false;
+		clock.advance(GRACE_MS - 1);
 		await superviseOnce(io, { root, permanent: ["alpha"] });
 		expect(sent).toEqual(["pi --session s1"]);
 	});
@@ -361,10 +364,12 @@ describe("superviseOnce — seat and alert rules", () => {
 		expect(fx.calls.alerts[0]).toContain("alpha");
 		expect(fx.calls.alerts[0]).toContain("pi --session s1");
 		expect(fx.calls.alerts[0]).toContain("no wake file");
-		fx.setNow(1_000 + GRACE_MS + 1 + ALERT_REPEAT_MS - 60_000);
+		const early = ALERT_REPEAT_MS - 60_000;
+		const late = ALERT_REPEAT_MS + 60_000;
+		fx.advance(early);
 		await fx.pass();
 		expect(fx.calls.alerts).toHaveLength(1);
-		fx.setNow(1_000 + GRACE_MS + 1 + ALERT_REPEAT_MS + 60_000);
+		fx.advance(late - early);
 		await fx.pass();
 		expect(fx.calls.alerts).toHaveLength(2);
 	});
@@ -385,10 +390,12 @@ describe("superviseOnce — seat and alert rules", () => {
 			expect(text).toContain("ENOENT");
 		}
 		const alertAt = fx.state().alpha.alertedAt!;
-		fx.setNow(alertAt + ALERT_REPEAT_MS - 60_000);
+		const early = ALERT_REPEAT_MS - 60_000;
+		const late = ALERT_REPEAT_MS + 60_000;
+		fx.advance(alertAt - fx.now() + early);
 		await fx.pass();
 		expect(fx.calls.alerts).toHaveLength(1);
-		fx.setNow(alertAt + ALERT_REPEAT_MS + 60_000);
+		fx.advance(late - early);
 		await fx.pass();
 		expect(fx.calls.alerts).toHaveLength(2);
 	});
@@ -446,10 +453,12 @@ describe("superviseOnce — seat and alert rules", () => {
 		expect(fx.calls.alerts[0]).toContain("alpha could not start");
 		expect(fx.calls.alerts[0]).toContain("ENOENT");
 		const alertedAt = fx.state().alpha.alertedAt!;
-		fx.setNow(alertedAt + ALERT_REPEAT_MS - 60_000);
+		const early = ALERT_REPEAT_MS - 60_000;
+		const late = ALERT_REPEAT_MS + 60_000;
+		fx.advance(alertedAt - fx.now() + early);
 		await fx.pass();
 		expect(fx.calls.alerts).toHaveLength(1);
-		fx.setNow(alertedAt + ALERT_REPEAT_MS + 60_000);
+		fx.advance(late - early);
 		await fx.pass();
 		expect(fx.calls.alerts).toHaveLength(2);
 	});
@@ -625,6 +634,8 @@ interface SeatFixture {
 	stubErrors(): string[];
 	pass(extra?: Record<string, string | undefined>): Promise<{ code: number; out: string; err: string }>;
 	stub(session: string): ReturnType<typeof Bun.spawn>;
+	/** The pane-event source; reading it on a fixture with no tmux server throws. */
+	watch: TmuxWatch;
 	waitSeat(name: string, online: boolean): Promise<void>;
 	startInPane(seat: string, command: string): void;
 	waitForPane(seat: string, command: string): Promise<void>;
@@ -711,23 +722,34 @@ async function seatFixture(opts: {
 		const p = Bun.spawnSync(["tmux", "-f", "/dev/null", ...args], { env, stdout: "pipe", stderr: "pipe" });
 		return { code: p.exitCode, out: p.stdout.toString(), err: p.stderr.toString() };
 	};
+	let tmuxWatch: TmuxWatch | undefined;
 	if (opts.windows) {
-		const main = tmux(["new-session", "-d", "-s", "main", "-c", work]);
+		const main = tmux(["new-session", "-d", "-s", "main", "-n", "main", "-c", work, "sh"]);
 		if (main.code !== 0) throw new Error(`fixture tmux new-session: ${main.err}`);
 		for (const name of opts.windows) {
 			const r = tmux(["new-window", "-d", "-t", "main:", "-n", name, "-c", work]);
 			if (r.code !== 0) throw new Error(`fixture tmux new-window ${name}: ${r.err}`);
 		}
+		const watch = watchTmux({ env, session: "main" });
+		tmuxWatch = watch;
+		teardown.push(() => watch.stop());
+		// The client is attached and subscribed before a row can act on a pane.
+		await watch.command("main", "sh");
 	}
-	const children: ReturnType<typeof Bun.spawn>[] = [];
-	const errors: string[] = [];
-	const waitSeat = async (name: string, online: boolean) => {
-		for (let i = 0; i < 2000; i++) {
-			if (chatd.seats.find((s) => s.name === name)?.online === online) return;
-			await Bun.sleep(25);
-		}
-		throw new Error(`seat ${name} did not become ${online ? "online" : "offline"}: ${JSON.stringify(chatd.requests)} ${errors.join(" | ")}`);
+	const requireWatch = (): TmuxWatch => {
+		if (tmuxWatch === undefined) throw new Error(`fixture ${root} has no tmux watch`);
+		return tmuxWatch;
 	};
+	const starts = () => (existsSync(startLog) ? readFileSync(startLog, "utf8").trim().split("\n").filter(Boolean) : []);
+	const startWatchers = new Set<FSWatcher>();
+	const closeStartWatchers = (): void => {
+		for (const watcher of startWatchers) {
+			watcher.close();
+			startWatchers.delete(watcher);
+		}
+	};
+	teardown.push(closeStartWatchers);
+	const children: ReturnType<typeof Bun.spawn>[] = [];
 	return {
 		root,
 		chatd,
@@ -749,32 +771,50 @@ async function seatFixture(opts: {
 			const child = Bun.spawn([join(binDir, "pi"), "--session", session], { env, stdout: "pipe", stderr: "pipe" });
 			children.push(child);
 			teardown.push(() => void child.kill("SIGTERM"));
-			void new Response(child.stderr).text().then((text) => errors.push(text));
+			void new Response(child.stderr).text();
 			return child;
 		},
-		waitSeat,
+		get watch() {
+			return requireWatch();
+		},
+		waitSeat: (name, online) => chatd.watchSeat(name, online),
 		startInPane: (seat, command) => {
 			tmux(["send-keys", "-t", `main:${seat}`, "Enter"]);
 			tmux(["send-keys", "-t", `main:${seat}`, "-l", command]);
 			tmux(["send-keys", "-t", `main:${seat}`, "Enter"]);
 		},
-		waitForPane: async (seat, command) => {
-			for (let i = 0; i < FIXTURE_WAIT_BUDGET_MS / 25; i++) {
-				const panes = tmux(["list-panes", "-a", "-F", "#{window_name}\t#{pane_current_command}"]).out;
-				if (panes.split("\n").some((line) => line === `${seat}\t${command}`)) return;
-				await Bun.sleep(25);
-			}
-			throw new Error(`pane ${seat} never ran ${command}`);
-		},
-		waitStarts: async (count) => {
-			for (let i = 0; i < FIXTURE_WAIT_BUDGET_MS / 25; i++) {
-				const lines = existsSync(startLog) ? readFileSync(startLog, "utf8").trim().split("\n").filter(Boolean) : [];
-				if (lines.length >= count) return lines;
-				await Bun.sleep(25);
-			}
-			throw new Error(`the stub never reached ${count} start(s)`);
-		},
-		starts: () => (existsSync(startLog) ? readFileSync(startLog, "utf8").trim().split("\n").filter(Boolean) : []),
+		waitForPane: (seat, command) => requireWatch().command(seat, command),
+		waitStarts: (count) =>
+			new Promise<string[]>((resolve, reject) => {
+				const first = starts();
+				if (first.length >= count) {
+					resolve(first);
+					return;
+				}
+				let settled = false;
+				let watcher: FSWatcher;
+				const finish = (lines: string[]): void => {
+					if (settled) return;
+					settled = true;
+					watcher.close();
+					startWatchers.delete(watcher);
+					resolve(lines);
+				};
+				watcher = watchFs(root, () => {
+					const lines = starts();
+					if (lines.length >= count) finish(lines);
+				});
+				watcher.on("error", (error) => {
+					if (settled) return;
+					settled = true;
+					startWatchers.delete(watcher);
+					reject(error);
+				});
+				startWatchers.add(watcher);
+				const sinceEntry = starts();
+				if (sinceEntry.length >= count) finish(sinceEntry);
+			}),
+		starts,
 		state: () => JSON.parse(readFileSync(statePath(cache), "utf8")).seats as Record<string, SeatState>,
 		stubErrors: () => [...errors],
 		tmux,
@@ -953,7 +993,8 @@ describe("bin/supervise-seats — acceptance", () => {
 		writeFileSync(program, "#!/bin/sh\necho fake-prompt\nexec sleep 60\n", { mode: 0o755 });
 		expect(fx.tmux(["new-window", "-d", "-t", "main:", "-n", "alpha", "-c", join(fx.root, "work"), program]).code).toBe(0);
 		await fx.waitForPane("alpha", "sleep");
-		for (let i = 0; i < 100 && fx.tmux(["capture-pane", "-p", "-t", "main:alpha"]).out.trim() === ""; i++) await Bun.sleep(25);
+		const watch = fx.watch;
+		await watch.output("alpha", "fake-prompt");
 		expect(fx.tmux(["capture-pane", "-p", "-t", "main:alpha"]).out).toContain("fake-prompt");
 		const pass = await fx.pass();
 		expect(pass.code).toBe(0);
