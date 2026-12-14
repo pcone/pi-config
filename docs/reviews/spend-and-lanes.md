@@ -23,6 +23,7 @@ Owner questions from `work-orders/WO-spend-why.md`, `work-orders/WO-idle-lanes.m
 | SL13 | — | After a lane seat switches session, should chatd also count the subagents the seat's own process owns, so one started before the switch is not missed? (recommended: match the seat, adopting by its pid) | answered | not-started | 2026-12-10 | — | vps-setup | — |
 | SL14 | — | When Jerry's ChatGPT Plus allowance runs out, what should Jerry run on until the reset: DeepSeek V4.1 Flash, nothing (pause), or GPT-6 Luna? (recommended: DeepSeek V4.1 Flash) (ruled: stop at the cap; later, a separate relief seat on GPT-6.2 Sol via OpenRouter) | answered | not-started | 2026-12-14 | — | — | — |
 | SL15 | — | What should the footer's `openai` row show for a window not yet calibrated: its spend in dollars, no row, or a percent from a seeded allowance? (recommended: the spend in dollars) | answered | not-started | 2026-12-14 | — | — | — |
+| SL16 | blocking | New plan lines red a test pinning the spend CLI's whole output list, which the order forbids editing: may that test gain the three keys, or print them only after GPT spend? (recommended: extend the test's expected list) | open | not-started | — | — | pi-01a18bfd-6d15-71e2-8aca-ce95f67d87ae | — |
 | sweep-floor-review | later | After the first Fable sweep, should the 30% quota-left floor for starting it (SL7, `settings/012`) stay, move or go? | deferred | not-started | — | The first sweep has logged its start and end 7-day use (tfd `docs/fable-sweeps.md`, stage 0 of `agent-chat:work-orders/WO-sweep-due.md`) | vps-setup | — |
 
 ## SL1
@@ -517,4 +518,37 @@ Not asking: the row's `~` marker, its calibration age, or its `cap` state (Mecha
 **Fresh read**: 2026-12-14 deepseek-v4.1-flash: Before the owner has read ChatGPT Settings > Usage, what should the footer's GPT plan row show for a window whose dollars per percent nobody has stated: the dollars recorded in the window (recommended), no row at all until he calibrates, or a percent from a dollar figure someone guessed into the plan table?
 
 **Unblocks** the uncalibrated branch of the `openai` row, in `WO-jerry-spend-cap`. The rest of that order does not wait.
+
+## SL16 — A test that pins the whole status list
+
+**Question** `WO-jerry-spend-calibrate` § 6 adds three lines to `bin/spend-pace status` on every run: one per `openai` estimate window (`openai 5h`, `openai 7d`) and one calibration line, after the `implied` block. `tests/spend-pace-cli.test.ts`'s "an armed pace prints the anchor, windows, day, each class's limits, the lift and the implied rates" compares `status`'s full key list with `toEqual`, ending at `implied skipped`, so the three new lines red it. The same order forbids editing an existing test row: "Any existing test row: if one must change, stop with `PLAN MISMATCH` and name it." May that row's expected list take the three keys, or must the new lines be conditional so an `opencode-go`-only directory prints none?
+
+Not asking: the new lines' text or their age format (§ 6 fixes both); how a window with no allowance reads (SL15, answered).
+
+**Terms**
+- **estimate window** — one of `openai`'s two spans in `METERED_PLANS`, `rolling` (5 h) and `weekly` (7 d), summed from the ledger's dollars (`docs/design/spend-pace.md` § Estimate).
+- **key list** — `status`'s lines, each split on `:`, the first field compared as a list by the row above.
+
+**Gap** The order wanted its new lines without rewriting old rows, and both cannot hold: the row's `toEqual` over every line's key is red the moment a line is appended, whatever the fixture holds, and the row's own fixture is an `opencode-go` directory.
+
+**Settled by** nothing. The conflict is between the order's § 6 and its Files-NOT-to-modify clause, not between two rulings; the mechanism (one calibrated estimate per window, printed by `status`) is settled by SL15's answer and the parent order.
+
+**Example** The implementer inserted one line after `implied skipped` and the row printed `@@ -19,2 +19,3 @@ "implied skipped", + "openai 5h",` — `1 fail, 0 pass` — then reverted it.
+
+**Options**
+
+- **Extend that row's expected keys by three (recommended).** It gains `openai 5h`, `openai 7d` and `calibration`; every other expectation in it stands unchanged, and the order names the row that may change and why.
+  **Pro:** The row keeps pinning the whole of `status`'s output, which is what it is for, and the new lines stay unconditional, so an uncalibrated window is still reported.
+  **Con:** An existing assertion is edited, and the next line added to `status` edits it again.
+- **Print the `openai` and calibration lines only when the directory holds `openai` spend or a calibration.** The fixture prints none and the row stays untouched.
+  **Pro:** No existing row changes.
+  **Con:** `status` says nothing about the plan until it has spend, which is a second rule the order does not state, in exactly the state a reader goes looking for it.
+
+**Reversibility** two-way — one expected list in one row, or one condition in `status`.
+
+**Confidence** high — the mechanical fact is a `toEqual` list; which of the two clauses gives is the owner's call.
+
+**Fresh read**: 2026-12-14 deepseek-v4.1-flash: The new command prints three lines of `status` on every run, but a test already lists every line `status` prints and the order says not to touch it. Should that test gain the three keys, or should nothing extra print until there is GPT spend?
+
+**Unblocks** `WO-jerry-spend-calibrate` (sequence 2 of `WO-jerry-spend`), and `WO-jerry-spend-cap` behind it. Nothing else waits.
 **Ruling (owner, 2026-12-14).** "Yeah sounds good" (`$kPtm1iUUPxG0fhl_IUCag46B-yXIa7iX22mFmg1L7Q4`) to the recommended option: an uncalibrated window's part of the row shows the dollars the ledger holds for that window, `5h:$6.40` where a calibrated window reads `5h:~47%`, and `status` reads `openai 5h: uncalibrated, $6.40 spent`. A percent is never printed for a window with no allowance behind it. `work-orders/WO-jerry-spend.md` § Mechanism 3 carries the sentence.
