@@ -33,16 +33,13 @@ function failure(e: unknown) {
 }
 
 export default function jobsExtension(pi: ExtensionAPI): void {
-	let currentSessionId: string | undefined;
 	let watcher: ReturnType<typeof setInterval> | undefined;
 	const send = (text: string): Promise<void> => pi.sendUserMessage(text, { deliverAs: "followUp" }) as Promise<void>;
 
 	const ensureWatcher = (ctx: ExtensionContext): void => {
-		currentSessionId = ctx.sessionManager.getSessionId();
+		const sessionId = ctx.sessionManager.getSessionId();
 		if (watcher) return;
 		const interval = setInterval(async () => {
-			const sessionId = currentSessionId;
-			if (sessionId === undefined) return;
 			try {
 				const reported = await reportFinishedJobs({ sessionId, send });
 				if (reported.length === 0 && !hasUnreportedRunningJob(sessionId)) {
@@ -141,14 +138,13 @@ export default function jobsExtension(pi: ExtensionAPI): void {
 	});
 
 	pi.on("session_start", async (_event, ctx) => {
-		currentSessionId = ctx.sessionManager.getSessionId();
-		await reportFinishedJobs({ sessionId: currentSessionId, send });
-		if (hasUnreportedRunningJob(currentSessionId)) ensureWatcher(ctx);
+		const sessionId = ctx.sessionManager.getSessionId();
+		await reportFinishedJobs({ sessionId, send });
+		if (hasUnreportedRunningJob(sessionId)) ensureWatcher(ctx);
 	});
 
 	pi.on("session_shutdown", () => {
 		if (watcher) clearInterval(watcher);
 		watcher = undefined;
-		currentSessionId = undefined;
 	});
 }
