@@ -186,6 +186,24 @@ describe("bash_background", () => {
 		expect(join(dir, "log").startsWith(join(home, ".cache", "pi-jobs") + sep)).toBe(true);
 	});
 
+	it("an id retries when its first candidate dir already exists", async () => {
+		const taken = jobDir("dup-session", "20261214T000001-0000");
+		mkdirSync(taken, { recursive: true });
+		const realRandom = Math.random;
+		let calls = 0;
+		Math.random = () => (calls++ === 0 ? 0 : 0.5);
+		setSystemTime(new Date("2026-12-14T00:00:01Z"));
+		try {
+			const started = await startJob({ sessionId: "dup-session", command: "printf ok", cwd: home });
+			expect(started.id).toBe("20261214T000001-8000");
+			expect(existsSync(taken)).toBe(true);
+			expect(readdirSync(taken)).toEqual([]);
+		} finally {
+			setSystemTime();
+			Math.random = realRandom;
+		}
+	});
+
 	it("R1b cwd defaults to the session cwd", async () => {
 		const { tools } = loadTools();
 		const started = await call(tools.get("bash_background")!, { command: "pwd" });
@@ -255,6 +273,16 @@ describe("bash_background", () => {
 		expect(existsSync(jobsRoot())).toBe(false);
 	});
 
+	it("R9c a regular file as cwd is an error and leaves no job dir", async () => {
+		const { tools } = loadTools();
+		const cwd = join(home, "not-a-dir");
+		writeFileSync(cwd, "x\n");
+		const result = await call(tools.get("bash_background")!, { command: "printf ok", cwd });
+		expect(result.isError).toBe(true);
+		expect(result.content[0].text).toContain(`cwd "${cwd}" is not a directory`);
+		expect(existsSync(jobsRoot())).toBe(false);
+	});
+
 	it("R12 a command with both quote kinds runs and its exit is reported", async () => {
 		const { tools } = loadTools();
 		const sent: string[] = [];
@@ -290,6 +318,36 @@ describe("job_output", () => {
 		expect(readFileSync(join(corrupt.dir, "exit"), "utf8")).toBe("oops\n");
 	});
 
+	it("R5b exit values decimal in 0..255, including leading zeros", async () => {
+		const { tools } = loadTools();
+		for (const [id, text, code] of [["limit", "255", 255], ["leading", "007", 7], ["space", " 7 ", 7]] as const) {
+			fixtureJob("exit-session", id, "x\n", text);
+			expect(readJob({ sessionId: "exit-session", id })).toMatchObject({ state: "exited", code });
+		}
+		const noNewline = fixtureJob("exit-session", "no-newline", "x\n");
+		writeFileSync(join(noNewline.dir, "exit"), "7");
+		expect(readJob({ sessionId: "exit-session", id: noNewline.id })).toMatchObject({ state: "exited", code: 7 });
+		const tooBig = fixtureJob("exit-session", "over", "x\n", "256");
+		expect(() => readJob({ sessionId: "exit-session", id: "over" })).toThrow(/bad exit/);
+		expect(() => readJob({ sessionId: "exit-session", id: "over" })).toThrow(/over\/exit/);
+		expect(() => readJob({ sessionId: "exit-session", id: "over" })).toThrow(/256/);
+		const out = await call(tools.get("job_output")!, { id: "over" });
+		expect(out.isError).toBe(true);
+	});
+
+	it("job_output renders the exit-to-cmd mtime gap", async () => {
+		const { tools } = loadTools();
+		const fixture = fixtureJob("duration-session", "d-1", "tail\n", "0");
+		const start = Date.UTC(2026, 0, 1);
+		utimesSync(join(fixture.dir, "cmd"), start / 1000, start / 1000);
+		utimesSync(join(fixture.dir, "exit"), (start + 65_000) / 1000, (start + 65_000) / 1000);
+		const sent: string[] = [];
+		await reportFinishedJobs({ sessionId: "duration-session", send: async (text) => { sent.push(text); } });
+		expect(sent[0].split("\n")[0]).toBe(`[job done] d-1 exit=0 (1m 5s) log=${fixture.logPath}`);
+		const out = await call(tools.get("job_output")!, { id: fixture.id }, "duration-session");
+		expect(out.content[0].text.split("\n")[0]).toBe("job d-1 exit=0 (1m 5s)");
+	});
+
 	it("R6 unknown and invalid ids are errors without creating paths", async () => {
 		const { tools } = loadTools();
 		for (const id of ["unknown", "../x", "a/b"]) {
@@ -319,6 +377,9 @@ describe("job_output", () => {
 		expect(readJob({ sessionId: "sess-1", id: fixture.id })).toMatchObject({ state: "running" });
 		expect((readJob({ sessionId: "sess-1", id: fixture.id }) as { elapsedMs: number }).elapsedMs).toBeGreaterThanOrEqual(0);
 		expect(existsSync(join(fixture.dir, "exit"))).toBe(false);
+		const timed = fixtureJob("sess-1", "timed-running", "x\n");
+		utimesSync(join(timed.dir, "cmd"), 1_700_000_000, 1_700_000_000);
+		expect(readJob({ sessionId: "sess-1", id: timed.id, now: 1_700_000_004_000 })).toMatchObject({ state: "running", elapsedMs: 4000 });
 	});
 
 	it("R10 tail defaults to 40, clamps to 1..1000, and rejects a non-integer", async () => {
@@ -353,6 +414,21 @@ describe("job_output", () => {
 		const unreadable = await call(tools.get("job_output")!, { id: "unreadable" });
 		expect(unreadable.isError).toBe(true);
 		expect(unreadable.content[0].text).toContain(fixture.logPath);
+	});
+
+	it("an unreadable exit is an error naming the file", async () => {
+		const { tools } = loadTools();
+		const fixture = fixtureJob("sess-1", "closed-exit", "x\n", "0");
+		const exitPath = join(fixture.dir, "exit");
+		chmodSync(exitPath, 0o000);
+		try {
+			const out = await call(tools.get("job_output")!, { id: fixture.id });
+			expect(out.isError).toBe(true);
+			expect(out.content[0].text).toContain("cannot read");
+			expect(out.content[0].text).toContain(exitPath);
+		} finally {
+			chmodSync(exitPath, 0o600);
+		}
 	});
 });
 
@@ -453,6 +529,13 @@ describe("reportFinishedJobs", () => {
 		const file = join(home, "big.log");
 		writeFileSync(file, "A".repeat(300 * 1024) + "\nline1\nline2\n");
 		expect(readTail(file, 3)).toEqual(["line1", "line2"]);
+	});
+
+	it("readTail keeps the first line when the window starts at a line start", async () => {
+		const file = join(home, "boundary.log");
+		const line = "B".repeat(256 * 1024);
+		writeFileSync(file, `prelude\n${line}`);
+		expect(readTail(file, 1)).toEqual([line]);
 	});
 });
 
@@ -693,5 +776,8 @@ describe("surface and helpers", () => {
 		expect(formatDuration(63_400)).toBe("1m 3s");
 		expect(formatDuration(2 * 3_600_000 + 5 * 60_000)).toBe("2h 5m");
 		expect(formatDuration(-5)).toBe("0.0s");
+		expect(formatDuration(1000)).toBe("1s");
+		expect(formatDuration(60_000)).toBe("1m 0s");
+		expect(formatDuration(3_600_000)).toBe("1h 0m");
 	});
 });

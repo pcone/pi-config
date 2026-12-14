@@ -12,7 +12,7 @@ import * as path from "node:path";
 import { treeNewestWithin } from "./checkout-reaper.ts";
 
 const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-const EXIT_VALUE = /^(0|[1-9][0-9]*)$/;
+const EXIT_VALUE = /^[0-9]+$/;
 const TAIL_BYTES = 256 * 1024;
 /** Lines in a completion notice. The tool's own default is 40. */
 export const JOB_DONE_TAIL_LINES = 20;
