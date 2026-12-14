@@ -297,6 +297,16 @@ Pairs across a window reset, and pairs with no percent rise, are skipped. A pair
 
 **Rule.** A calibrated window's footer part is `5h:~47%`. The `~` marks an estimate, and the tier prints the newest calibration's age.
 
+**Rule.** `METERED_PLANS` holds each plan's cap-refusal patterns. The recorder's one `message_end` hook records a cap when an assistant error's `errorMessage` matches its plan's pattern, before writing that turn's spend row. A failed cap write is warned once as an error and leaves the turn's own path alone. A provider's refusal carries the refusal text, not a percentage.
+
+**Rule.** `cap/<plan>.json` holds the latest cap: its time, the percents of the plan's windows that had an estimate at that instant, and its miss or null. The file is written whole. No file is no cap. A malformed file throws naming it.
+
+**Rule.** A cap marks every window of the plan. Each mark clears one trailing window span after the cap was seen, since the plan publishes no reset instants. A capped window's footer part is `5h:cap` in the error colour, with no percent or `~`; its estimate is unchanged in the meter. `status` prints `openai 5h: cap since <iso>, 20m ago`, or `; uncalibrated, $6.40 spent` when the window has no allowance. A later calibration does not rewrite a recorded cap.
+
+**Rule.** At cap time the miss compares the highest window estimate with `CAP_MISS_UNDER` (90). At or above it there is no miss; under it the miss names that window and the gap to `WINDOW_PERCENT`. No window carrying an estimate is no miss. `status` prints the miss while any window's cap still holds: `miss: openai weekly at 88%, 12 points under 100 (calibration miss)`.
+
+**Choices** (this dispatch, not owner rulings). A low weekly estimate beside a near-full 5-hour one is not a miss, because the highest estimate decides. Ties name the first window in the table. `planMeter` publishes the cap's time and miss, so the row reader and `status` need no second state read.
+
 ## Open points
 
 - A compaction that falls back to the session's own model is not recorded. Compaction normally runs on the fleet seat.

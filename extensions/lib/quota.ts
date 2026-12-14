@@ -54,8 +54,11 @@ export type QuotaPart =
 			throughOf?: ThroughFn;
 			/** Marks a percent estimated from stored spend, rendered with a leading `~`. */
 			estimated?: true;
+			/** A percent window is never capped; the capped variant carries no percent. */
+			capped?: false;
 			dropOrder: number;
 	  }
+	| { kind: "window"; label: string; capped: true; dropOrder: number }
 	| { kind: "spend"; label: string; dollars: number; dropOrder: number }
 	| { kind: "tier"; text: string; dropOrder: number };
 
@@ -164,6 +167,7 @@ function formatPart(part: QuotaPart, theme: QuotaTheme, resetNowMs: number): str
 		case "spend":
 			return theme.fg("dim", `${part.label}:$${part.dollars.toFixed(2)}`);
 		case "window": {
+			if (part.capped === true) return theme.fg("error", `${part.label}:cap`);
 			const bits = [`${part.label}:${part.estimated ? "~" : ""}${colorUsedPct(theme, part.usedPct)}`];
 			if (part.throughOf && part.resetAtMs !== undefined) {
 				bits.push(theme.fg("dim", `thru${Math.round(part.throughOf(resetNowMs, part.resetAtMs))}%`));
