@@ -21,17 +21,18 @@ resolves.
 
 One cache root, `~/.cache/seat-supervisor`, resolved by `seatSupervisorDir()`.
 `SEAT_SUPERVISOR_DIR` is a test seam, not a deployment setting: chatd writes to the fixed
-`~/.cache/seat-supervisor/wake` path (`agent-chat:apps/chatd/wake.ts:22`), so a live override loses
+`~/.cache/seat-supervisor/wake` path (`agent-chat:apps/chatd/wake.ts:20`), so a live override loses
 on-mail starts with no alert.
 
 | Path | Holds |
 |---|---|
 | `wake/<seat>` | an empty file chatd writes for a seat with undelivered mail; `<seat>` is a roster name |
 | `state.json` | `startedAt`, `alertedAt`, `command`, `error`, `noSessionAlerted` per seat |
+| `state.json.bad-*` | a state file the pass could not read, kept for diagnosis |
 | `pass.lock` | the pass lock (`extensions/lib/run-lock.ts`), so two passes never overlap |
 
 State is an optimization, not a source of truth: everything but the alert and start times is
-recomputed each pass, and losing it costs a repeated alert at worst.
+recomputed each pass, and losing it costs one alert for the broken file at worst.
 
 ### The wake file
 
@@ -42,7 +43,7 @@ retried with its mail still marked.
 
 ## Seat rules
 
-The entry passes `[...PERMANENT_SEATS, ...CLAUDE_SEATS]` as `permanent` (`bin/supervise-seats:135`);
+The entry passes `[...PERMANENT_SEATS, ...CLAUDE_SEATS]` as `permanent` (`bin/supervise-seats:141`);
 the wake names follow. Per seat in `[...permanent, ...wakeNames]`, deduped, in that order:
 
 | Condition | Action |
@@ -68,6 +69,12 @@ A start, in order:
    at once. A success records `{startedAt, command}` and, when the seat had a wake file, alerts
    that it is starting.
 
+Before any keys, `sendText` checks the pane's foreground command is a shell (the set tmux reports
+in `pane_current_command`) and its path equals the seat's cwd. Non-empty captured text is not a
+prompt: a program that printed a line and then slept would swallow the command. Either mismatch
+throws naming both values, and the refusal alerts like any other start failure. This covers a
+window the pass just created and one that was already there.
+
 A shell created moments earlier is not reading keys yet, so `sendText` types once the pane's
 captured text shows the shell's prompt, and types the command once. It then confirms that the
 pane's foreground command replaced the shell; a command that never leaves the prompt throws, and
@@ -92,6 +99,12 @@ chatd that refuses `who` is not a seat retrying — the pass cannot see a single
 state it could trust, and has nothing to pace against. Waiting 30 minutes would leave the box
 unsupervised for 15 passes, so the alarm repeats at the timer's own cadence and clears itself the
 first time `who` answers.
+
+**Normative.** A state file the pass cannot read — unreadable, not JSON, or without a seats table —
+is the same class of broken invariant. The pass alerts once (`seat-supervisor cannot read its
+state: <detail>; starting with an empty state`), renames the file aside under the same root, and
+runs with empty state. The next pass finds a fresh state file, so the alert does not repeat every
+two minutes. A quarantine that cannot be renamed fails the pass with the error in the journal.
 
 ## What the pass never does
 

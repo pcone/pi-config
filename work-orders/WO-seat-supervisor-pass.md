@@ -190,7 +190,8 @@ Each with the check that shows it at the tip:
      ...Object.values(LANES).flat(), ...Object.keys(TRIAGE_SEATS), ...PERMANENT_EXTRA,
    ].filter((name, i, all) => all.indexOf(name) === i);
    ```
-   `vps-setup` appears twice in `INTEGRATORS`' values, so the dedupe is load-bearing; pin it with a row.
+   No source repeats a name today; `permanentSeats()` still keeps the first occurrence when sources
+   overlap, and T1 pins that with overlapping inputs.
    The pass's second list is the alert-only `CLAUDE_SEATS`, passed as permanent names by
    `bin/supervise-seats` and never started (D1 ruling, sessions/008 item 4).
 2. **`extensions/lib/chatd-socket.ts`** — `export async function chatdRequest(socket: string, req:
