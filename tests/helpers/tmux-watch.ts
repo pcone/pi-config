@@ -13,6 +13,7 @@ export interface TmuxWatch {
 }
 
 interface Pane {
+	windowId?: string;
 	window?: string;
 	command?: string;
 	output: string;
@@ -24,8 +25,8 @@ interface Waiter {
 	reject(error: Error): void;
 }
 
-/** Control echoes the client sends on attach; none of them answers a waiter. */
-const ECHOES = ["%begin ", "%end ", "%exit", "%window-add ", "%layout-change ", "%unlinked-window-close "];
+/** Notifications that change no matched pane state. */
+const ECHOES = ["%begin ", "%end ", "%exit", "%window-add ", "%layout-change "];
 
 const SUBSCRIPTION = "refresh-client -B 'panes:%*:#{window_name}|#{pane_current_command}|#{pane_id}'\n";
 
@@ -44,13 +45,15 @@ export function watchTmux(opts: { env: NodeJS.ProcessEnv; session: string }): Tm
 	const panes = new Map<string, Pane>();
 	const waiters = new Set<Waiter>();
 	let stopped = false;
+	let terminal: Error | undefined;
 	let stderr = "";
 	void new Response(child.stderr).text().then((text) => void (stderr = text));
 
 	const failAll = (error: Error): void => {
+		if (terminal === undefined) terminal = new Error(`tmux-watch: ${error.message}${stderr ? `: ${stderr.trim()}` : ""}`);
 		for (const waiter of [...waiters]) {
 			waiters.delete(waiter);
-			waiter.reject(new Error(`tmux-watch: ${error.message}${stderr ? `: ${stderr.trim()}` : ""}`));
+			waiter.reject(terminal);
 		}
 	};
 	const evaluate = (): void => {
@@ -69,12 +72,21 @@ export function watchTmux(opts: { env: NodeJS.ProcessEnv; session: string }): Tm
 		if (line.startsWith("%subscription-changed panes ")) {
 			const sep = line.indexOf(" : ");
 			const fields = sep < 0 ? [] : line.slice(sep + 3).split("|");
-			if (fields.length !== 3 || fields.some((field) => field === "")) throw new Error(`bad pane report ${JSON.stringify(line)}`);
+			const header = sep < 0 ? [] : line.slice(0, sep).split(" ");
+			if (fields.length !== 3 || fields.some((field) => field === "") || !/^@\d+$/.test(header[3] ?? "")) throw new Error(`bad pane report ${JSON.stringify(line)}`);
 			const [window, command, pane] = fields;
 			const current = panes.get(pane) ?? { output: "" };
+			current.windowId = header[3];
 			current.window = window;
 			current.command = command;
 			panes.set(pane, current);
+			evaluate();
+			return;
+		}
+		if (line.startsWith("%unlinked-window-close ")) {
+			const windowId = line.slice("%unlinked-window-close ".length);
+			if (!/^@\d+$/.test(windowId)) throw new Error(`bad window-close report ${JSON.stringify(line)}`);
+			for (const [pane, current] of panes) if (current.windowId === windowId) panes.delete(pane);
 			evaluate();
 			return;
 		}
@@ -114,13 +126,13 @@ export function watchTmux(opts: { env: NodeJS.ProcessEnv; session: string }): Tm
 			failAll(error instanceof Error ? error : new Error(String(error)));
 			return;
 		}
-		if (!stopped) failAll(new Error("control client exited"));
+		failAll(new Error("control client exited"));
 	})();
 
 	const wait = (matches: (pane: Pane) => boolean, description: string): Promise<void> =>
 		new Promise<void>((resolve, reject) => {
-			if (stopped) {
-				reject(new Error(`tmux-watch: ${description}: the watch was stopped`));
+			if (terminal !== undefined) {
+				reject(terminal);
 				return;
 			}
 			const waiter: Waiter = {

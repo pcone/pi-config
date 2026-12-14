@@ -706,7 +706,9 @@ async function seatFixture(opts: {
 	const stubEnv = writeSeatStub({ binDir, socket: chatd.socket, sessions: opts.sessions, startLog, hello: opts.hello });
 	if (opts.stateText !== undefined) writeFileSync(statePath(cache), opts.stateText);
 	else if (opts.seed !== undefined) writeFileSync(statePath(cache), `${JSON.stringify({ seats: opts.seed }, null, 2)}\n`);
+	let tmuxWatch: TmuxWatch | undefined;
 	teardown.push(() => {
+		tmuxWatch?.stop();
 		Bun.spawnSync(["tmux", "-f", "/dev/null", "kill-server"], { stdout: "ignore", stderr: "ignore", env: chatdEnv(chatd, { ...stubEnv, TMUX_TMPDIR: tmuxDir, TMUX: undefined }) });
 	});
 	const env: NodeJS.ProcessEnv = chatdEnv(chatd, {
@@ -722,7 +724,6 @@ async function seatFixture(opts: {
 		const p = Bun.spawnSync(["tmux", "-f", "/dev/null", ...args], { env, stdout: "pipe", stderr: "pipe" });
 		return { code: p.exitCode, out: p.stdout.toString(), err: p.stderr.toString() };
 	};
-	let tmuxWatch: TmuxWatch | undefined;
 	if (opts.windows) {
 		const main = tmux(["new-session", "-d", "-s", "main", "-n", "main", "-c", work, "sh"]);
 		if (main.code !== 0) throw new Error(`fixture tmux new-session: ${main.err}`);
@@ -732,7 +733,6 @@ async function seatFixture(opts: {
 		}
 		const watch = watchTmux({ env, session: "main" });
 		tmuxWatch = watch;
-		teardown.push(() => watch.stop());
 		// The client is attached and subscribed before a row can act on a pane.
 		await watch.command("main", "sh");
 	}
@@ -750,6 +750,7 @@ async function seatFixture(opts: {
 	};
 	teardown.push(closeStartWatchers);
 	const children: ReturnType<typeof Bun.spawn>[] = [];
+	const errors: string[] = [];
 	return {
 		root,
 		chatd,
@@ -771,7 +772,7 @@ async function seatFixture(opts: {
 			const child = Bun.spawn([join(binDir, "pi"), "--session", session], { env, stdout: "pipe", stderr: "pipe" });
 			children.push(child);
 			teardown.push(() => void child.kill("SIGTERM"));
-			void new Response(child.stderr).text();
+			void new Response(child.stderr).text().then((text) => errors.push(text));
 			return child;
 		},
 		get watch() {
