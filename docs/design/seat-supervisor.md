@@ -61,21 +61,19 @@ A start, in order:
 
 1. `main:<seat>` exists and its pane runs `pi` → the seat is up or coming up: no start.
 2. `startedAt` inside `GRACE_MS` (3 minutes) with no `error` recorded → no second start.
-3. Otherwise `ensureWindow` creates `main` when absent and gives `main:<seat>` a shell in the
-   seat's `cwd`: it creates the window with `new-window -d`, or repairs an existing one whose pane
-   runs a shell in another cwd with `respawn-window -k -c <cwd>`. It never `select-window`. The
-   session file is then checked readable, and `pi --session <id>` is typed into the pane. An absent
-   or empty `sessionFile` means chatd named no file to check: `sessionReadable` answers no error,
-   and the start proceeds.
+3. Otherwise `ensureWindow` creates `main` when absent and `main:<seat>` with a shell in the
+   seat's `cwd` (`new-window -d`, never `select-window`), the session file is checked readable,
+   and `pi --session <id>` is typed into the pane. An absent or empty `sessionFile` means chatd
+   named no file to check: `sessionReadable` answers no error, and the start proceeds.
 4. A start failure — the check, or the typing — records `{startedAt, command, error}` and alerts
    at once. A success records `{startedAt, command}` and, when the seat had a wake file, alerts
    that it is starting.
 
-**Normative.** A shell in another cwd has no work to lose, so the pass respawns that pane in the
-seat's cwd before typing. A pane whose foreground command is not a shell is never respawned: it may
-be doing work. `sendText` refuses it, naming the command and the paths it saw, and the refusal
-alerts like any other start failure. Non-empty captured text is not a prompt: a program that printed
-a line and then slept would swallow the command.
+**Normative.** A `main:<seat>` window whose shell is in the wrong cwd is reported and never
+repaired: the pass sends no keys to it. `sendText` checks the foreground command is a shell in the
+seat's cwd and refuses a mismatch, naming the command and the paths it saw; the refusal alerts like
+any other start failure. Non-empty captured text is not a prompt: a program that printed a line and
+then slept would swallow the command.
 
 A shell created moments earlier is not reading keys yet, so `sendText` types once the pane's
 captured text shows the shell's prompt, and types the command once. It then confirms that the

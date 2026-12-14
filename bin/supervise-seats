@@ -70,7 +70,7 @@ try {
 		if (row === undefined) throw new Error(`no who row for ${seat}; no keys were typed into ${target}`);
 		// Non-empty captured text is not a prompt: a program that printed a line and waited would
 		// swallow the command. Refuse a pane that is not a shell in the seat's cwd before typing.
-		if (!SHELL_COMMANDS.includes(shell.command)) throw new Error(`${target} runs ${shell.command}, not a shell in ${row.cwd}; no keys were typed for ${text}`);
+		if (!SHELL_COMMANDS.includes(shell.command)) throw new Error(`${target} runs ${shell.command} in ${shell.path}, not a shell in ${row.cwd}; no keys were typed for ${text}`);
 		if (shell.path !== row.cwd) throw new Error(`${target} shell is in ${shell.path}, not ${row.cwd}; no keys were typed for ${text}`);
 		// The prompt is the shell's first output: a pane with none is a shell whose line editor is not
 		// reading keys yet, and typing then is what loses them. zsh's new-user menu is the exception
@@ -117,15 +117,8 @@ try {
 		ensureWindow: (seat, cwd) => {
 			const windows = listWindows();
 			if (!windows.some((w) => w.session === "main")) tmuxExec(["new-session", "-d", "-s", "main"]);
-			const existing = windows.find((w) => w.session === "main" && w.window === seat);
-			if (existing === undefined) {
+			if (!windows.some((w) => w.session === "main" && w.window === seat)) {
 				tmuxExec(["new-window", "-d", "-t", "main:", "-n", seat, "-c", cwd]);
-				return;
-			}
-			// A shell has no work to lose: put it in the seat's cwd. Another foreground program
-			// may be doing work, so sendText refuses it instead of destroying its pane.
-			if (existing.path !== cwd && SHELL_COMMANDS.includes(existing.command)) {
-				tmuxExec(["respawn-window", "-k", "-c", cwd, "-t", `main:${seat}`]);
 			}
 		},
 		sendText,
