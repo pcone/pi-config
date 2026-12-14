@@ -9,6 +9,7 @@ import { once } from "node:events";
 import * as fs from "node:fs";
 import { homedir } from "node:os";
 import * as path from "node:path";
+import { treeNewestWithin } from "./checkout-reaper.ts";
 
 const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const EXIT_VALUE = /^(0|[1-9][0-9]*)$/;
@@ -108,6 +109,8 @@ export async function startJob({ sessionId, command, cwd }: StartJobOptions): Pr
 			throw e;
 		}
 		fs.closeSync(fd);
+		// The wrapper keeps running after this process exits.
+		child.unref();
 		const spawnError = once(child, "error");
 		try {
 			await Promise.race([once(child, "spawn"), spawnError]);
@@ -256,16 +259,6 @@ export async function reportFinishedJobs({
 	return ids;
 }
 
-function newestMtime(dir: string): number {
-	let newest = fs.lstatSync(dir).mtimeMs;
-	for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-		const child = path.join(dir, entry.name);
-		const value = entry.isDirectory() ? newestMtime(child) : fs.lstatSync(child).mtimeMs;
-		if (value > newest) newest = value;
-	}
-	return newest;
-}
-
 /** The reaper's jobs step: remove job dirs idle since `cutoffMs`, never throw. */
 export async function dropOldJobDirs({
 	cutoffMs,
@@ -295,14 +288,9 @@ export async function dropOldJobDirs({
 		const jobDirs = jobs.filter((entry) => entry.isDirectory()).sort((a, b) => a.name.localeCompare(b.name));
 		for (const job of jobDirs) {
 			const dir = path.join(sessionDir, job.name);
-			let newest: number;
-			try {
-				newest = newestMtime(dir);
-			} catch (e) {
-				result.problems.push(`${dir} not inspected: ${e instanceof Error ? e.message : String(e)}`);
-				continue;
-			}
-			if (newest > cutoffMs) continue;
+			// The shared newest-file probe returns null when nothing is newer
+			// than the cutoff; +1 keeps the sweep's inclusive `<= cutoffMs`.
+			if (treeNewestWithin(dir, cutoffMs + 1) !== null) continue;
 			try {
 				fs.rmSync(dir, { recursive: true });
 			} catch (e) {

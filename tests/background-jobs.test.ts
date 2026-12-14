@@ -7,7 +7,7 @@
  * Run: bin/test tests/background-jobs.test.ts
  */
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import jobsExtension from "../extensions/jobs.ts";
@@ -164,6 +164,40 @@ describe("bash_background", () => {
 		const dir = jobDir("sess-1", started.details.id);
 		await waitFor(() => existsSync(join(dir, "exit")));
 		expect(readFileSync(join(dir, "log"), "utf8").trim()).toBe(home);
+	});
+
+	it("R1c the starting process exits while the job runs (child.unref)", async () => {
+		const modulePath = join(import.meta.dir, "..", "extensions", "lib", "jobs.ts");
+		const script = join(home, "unref-probe.ts");
+		const pidFile = join(home, "unref.pid");
+		writeFileSync(script, [
+			`import { writeFileSync } from "node:fs";`,
+			`import { startJob, _testSetJobsHome } from ${JSON.stringify(modulePath)};`,
+			`_testSetJobsHome(process.argv[2]);`,
+			`const job = await startJob({ sessionId: "unref-session", command: "exec sleep 60", cwd: process.argv[2] });`,
+			`writeFileSync(process.argv[3], String(job.pid));`,
+		].join("\n"));
+		const before = Date.now();
+		const child = Bun.spawn(["bun", script, home, pidFile], { stdout: "ignore", stderr: "ignore" });
+		await waitFor(() => existsSync(pidFile), "probe did not start a job");
+		const pid = Number(readFileSync(pidFile, "utf8").trim());
+		if (Number.isInteger(pid) && pid > 0) pids.push(pid);
+		const outcome = await Promise.race([
+			child.exited.then((code) => ({ code })),
+			Bun.sleep(1500).then(() => ({ code: null })),
+		]);
+		if (outcome.code === null) {
+			child.kill();
+			if (Number.isInteger(pid) && pid > 0) {
+				try {
+					process.kill(-pid, "SIGKILL");
+				} catch {
+					/* already gone */
+				}
+			}
+		}
+		expect(Date.now() - before).toBeLessThan(1000);
+		expect(outcome.code).toBe(0);
 	});
 
 	it("R9 a missing cwd is an error and leaves no job dir", async () => {
@@ -382,6 +416,13 @@ describe("the reaper's jobs step", () => {
 		expect(describePassRemovals(outcome.report)).toContain("dropped 2 job dir(s)");
 		expect(summarizeReport(outcome.report)).toContain("2 job dirs dropped");
 	});
+
+	it("a dir whose newest mtime equals the cutoff is dropped", async () => {
+		const fixture = fixtureJob("boundary-session", "at-cutoff", "x\n", "0");
+		const cutoff = Math.floor(statSync(join(fixture.dir, "exit")).mtimeMs);
+		await dropOldJobDirs({ cutoffMs: cutoff });
+		expect(existsSync(fixture.dir)).toBe(false);
+	});
 });
 
 describe("session_start, watcher and shutdown", () => {
@@ -403,7 +444,8 @@ describe("session_start, watcher and shutdown", () => {
 		const { handlers } = loadTools(sends);
 		const timer = fakeTicker();
 		try {
-			const started = await startJob({ sessionId: "watch-session", command: "printf tick", cwd: home });
+			const started = await startJob({ sessionId: "watch-session", command: "sleep 0.5", cwd: home });
+			pids.push(started.pid);
 			await handlers.get("session_start")!(START, ctx("watch-session"));
 			expect(timer.delay).toBe(1000);
 			expect(timer.unref).toBe(true);
