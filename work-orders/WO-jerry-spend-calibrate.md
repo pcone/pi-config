@@ -46,6 +46,7 @@ Status: **ready**, 2026-12-14. Sequence 2 of 3 of `work-orders/WO-jerry-spend.md
 The first calibration, once `calibrate` lands, replays these against the ledger at the same instant.
 
 - 2026-12-14 04:48 UTC (owner, at rokusho's terminal: "looks like we've hit spend limit for Jerry again - remaining weekly is 69%, 5hr reset is in 1h28m"): 5-hour window at its cap, resetting about 06:16 UTC; weekly window 31% used.
+- 2026-12-14 (owner: "Weekly reset is in 6d 14h"): the weekly window started about 10 hours before the first reading.
 
 ### Scope
 

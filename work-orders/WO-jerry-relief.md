@@ -8,6 +8,12 @@ Status: **queued** behind WO-jerry-spend, 2026-12-14. Integrator: vps-setup.
 - Owner 2026-12-14, `$VqJB-Mr9n6KFKSedFi7dLz-0XCjFlKX1D5pH94tbGuA`: "also consider: a *separate* fallback agent that steps in, rather than literally taking over the same session?"
 - Owner 2026-12-14, `$HS3tzN8Ry8Ekzv8keUh6mWPXH9Ug33HITXCER_arRok`: "yeah lets go with Sol". This answers vps-setup's comparison: GPT-6.2 Sol (Terminal-Bench 61.5, AA intelligence 57, about $0.035 per typical turn on OpenRouter), against Gemini 4 Neon and Hydrogen.
 
+- Owner 2026-12-14, `$RSDSCUCcnGOyFd7gou_p20aCs7FldsbVzOlIACyIPgA`: "I'm thinking we probably want to just burn one 5hr cycle a day with Jerry and have an automated way for Charlie to pick back up any work Jerry was working on after that daily cycle - restarting every 5hrs is just going to burn the whole weekly limit in a day or so".
+- Owner 2026-12-14, `$OUbMRzgmforyGX4alWxIooTBZFOf1XAZWZvuRSrbWQ0`: "Yeah agree with your deviation", to rokusho's tweak: Jerry runs while his weekly use is at or under the share of the week gone, and holds once ahead, instead of a fixed one window a day.
+- Owner readings 2026-12-14: 5-hour window capped at 04:48 UTC (reset in 1h28m); weekly 31% used with its reset in 6d 14h, so about 15% per 5-hour window.
+
+**Open (asked 2026-12-14):** whether Charlie replaces the Sol relief seat for Jerry's tfd lanes (recommended: yes), and whether Charlie covers all lane work or urgent lane work only while Claude runs over pace. Status stays queued until answered; the mechanism below is rewritten then.
+
 **Recorder's reading.** "go with Sol" takes the recommended shape: a separate relief seat on `openrouter/openai/gpt-6.2-sol`, never a model switch inside the capped integrator's session. Sol on the `openai` provider is out, because it draws on the same capped plan. `jerry-relief` is the one named seat, covering Jerry, Mira or both under the shared plan (WO-mira-seat step 4). A capped integrator stops at the cap until the reset; relief moves its lanes, not its model (SL14).
 
 ## Mechanism
