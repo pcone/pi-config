@@ -18,6 +18,7 @@ A daily nudge to the carrier of each open row past due is carried by pi-config `
 | Shadow-mode selection miss rate at landing | Relaxing green before push (burst CI stage 2) | charlie | set when stage 3 is dispatched | pi-config `work-orders/WO-burst-ci.md` stage 3 |
 | Coverage run overhead; rate of landings touching files the map has never seen | Coverage map rebuild cadence | charlie | set when stage 3 is dispatched | pi-config `work-orders/WO-burst-ci.md` stage 3 |
 | Processes each suite starts, by program, with startup+import time and peak memory | Whether tests that use bun or python only as a runner switch to something lighter (owner 2026-12-14: "For the tests where we're using a js runtime or python purely as a runner, consider switching to something lower overhead"; "it was mostly memory I was thinking of") | rokusho | 2026-12-17 | `~/Developer/notes/test-speed/timer-census-2026-12-14.md` § Runtimes |
+| Runner overhead per `.cases` row (time outside compiling and running the program) | Whether to rewrite tfd's test runner, and then in Rust rather than C (owner 2026-12-14, chat `$6of0jfalHiezYT8lTl3eBuABgw07FROIeSN4bS1dBmo`: "Agree on all your recommendations", to charlie's "(a) measure runner overhead per row first … I recommend (a), and Rust over C if the numbers justify a rewrite") | charlie | 2026-12-16 | `~/Developer/notes/test-speed/runner-tfd-vs-c.md` |
 
 ## Closed
 
