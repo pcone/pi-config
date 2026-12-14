@@ -63,6 +63,11 @@ beforeAll(() => {
 	// WO-2026-105). The copy is 1.6 ms and every row still gets its own tree.
 	templateRoot = fs.mkdtempSync(path.join(os.tmpdir(), "wo-record-capture-template-"));
 	execFileSync("git", ["init", "-q"], { cwd: templateRoot, env: childEnv() });
+	// A commit's detached auto-maintenance keeps writing into .git after it returns, so a row's
+	// rmSync can leave the tree behind; the copies inherit this config.
+	for (const [key, value] of [["maintenance.auto", "false"], ["gc.auto", "0"]]) {
+		execFileSync("git", ["config", key, value], { cwd: templateRoot, env: childEnv() });
+	}
 	fs.mkdirSync(path.join(templateRoot, "work-orders"));
 	fs.writeFileSync(path.join(templateRoot, WO_FILE), "# WO-2026-001 — demo\n\nbody\n");
 	fs.mkdirSync(path.join(templateRoot, "scripts"));
