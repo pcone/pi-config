@@ -369,6 +369,10 @@ describe("cap state and the Go row", () => {
 		capAt(dir, NOW, { rolling: 96, weekly: 88 }, { window: "weekly", estimate: 88, gap: 12 });
 		expect(goMeter()).toEqual(before);
 		expect(goMeter().miss).toBeNull();
+		// A malformed openai cap is not the Go plan's state to read.
+		writeFileSync(join(dir, "cap", "openai.json"), "{not json");
+		expect(goMeter()).toEqual(before);
+		capAt(dir, NOW, { rolling: 96, weekly: 88 }, { window: "weekly", estimate: 88, gap: 12 });
 		expect(await goFooterSnapshot(dir, NOW, "key")).toEqual(rowBefore);
 	});
 });
