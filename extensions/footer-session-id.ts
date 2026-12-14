@@ -384,18 +384,23 @@ export function cachedQuotaSnapshot(): QuotaSnapshot | undefined {
 	return cachedQuota;
 }
 
-/** Resolved API keys per provider; an empty string means "resolved, no key". */
-const quotaKeys = new Map<string, string>();
+/** Resolved API keys per registry, then provider; an empty string means "resolved, no key".
+ * Keyed by the registry that answered, so one registry's key never answers another's lookup (pi-config#74). */
+let quotaKeys = new WeakMap<object, Map<string, string>>();
 
 /** Resolve and memoize a provider's key. The endpoint's response is the
  * authority on whether the key carries a coding plan, never a key prefix.
- * @for-testing-only — the memo is process-wide, so tests use unique providers */
+ */
 export async function quotaKey(fc: FooterFactoryCtx, provider: string): Promise<string | undefined> {
-	const memo = quotaKeys.get(provider);
+	const registry = fc.modelRegistry;
+	if (!registry) return undefined;
+	let keys = quotaKeys.get(registry);
+	if (!keys) quotaKeys.set(registry, (keys = new Map()));
+	const memo = keys.get(provider);
 	if (memo !== undefined) return memo || undefined;
 	try {
-		const key = await fc.modelRegistry?.getApiKeyForProvider?.(provider);
-		quotaKeys.set(provider, key ?? "");
+		const key = await registry.getApiKeyForProvider?.(provider);
+		keys.set(provider, key ?? "");
 		return key || undefined;
 	} catch (err) {
 		// A throw is a missing reading, not a missing key: memoising "" would
@@ -887,7 +892,7 @@ export default function (pi: ExtensionAPI) {
 					if (quotaInterval) clearInterval(quotaInterval);
 					// Reset module-level state so a future re-install starts fresh.
 					cachedQuota = undefined;
-					quotaKeys.clear();
+					quotaKeys = new WeakMap();
 					resetQuotaWarnings();
 					setWarnSink(undefined);
 					cachedBgRgb = undefined;
