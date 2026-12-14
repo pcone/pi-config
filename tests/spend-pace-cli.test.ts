@@ -342,6 +342,13 @@ describe("calibrate and the new status lines", () => {
 		expect(planMeter(dir, "openai", NOW).windows.map((w) => w.percent)).toEqual([47, null]);
 	});
 
+	it("the calibration keeps the owner's event id", () => {
+		const dir = tempDir();
+		spend(dir, 12.30);
+		expect(run(dir, ["calibrate", "openai", "rolling", "47", "--owner-event", "$evt"]).code).toBe(0);
+		expect(readCalibrations(dir, "openai").rolling?.ownerEvent).toBe("$evt");
+	});
+
 	it("calibrate refuses bad arguments and empty spend before writing anything", () => {
 		const dir = tempDir();
 		for (const argv of [
