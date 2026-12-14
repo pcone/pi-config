@@ -6,6 +6,7 @@
  * at any time. Results are delivered as injected user messages.
  */
 
+import { clockNow } from "./clock.ts";
 import { execFile, spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import * as fs from "node:fs";
@@ -1119,7 +1120,7 @@ export function bumpStaleWatchdog(rs: RunningSubagent): void {
 		// is grinding. The turn hasn't completed, but the child is
 		// demonstrably alive; crying "stalled" here invited manual kills of
 		// healthy children (issue #1 family).
-		if (Date.now() - rs.lastActivityMs < STALL_SOFTEN_ACTIVITY_MS) {
+		if (clockNow() - rs.lastActivityMs < STALL_SOFTEN_ACTIVITY_MS) {
 			deliverToParent(
 				`[Subagent streaming] ${rs.agentName} (${rs.sessionId.slice(-8)}) has not completed a turn in ${SUBAGENT_STALE_TURN_MS / 60000} minutes, but is still emitting activity (LLM response streaming or provider retries). This is usually expected under degraded provider latency — use subagent_status to inspect; use subagent_stop only if it seems genuinely stuck.`,
 				what,

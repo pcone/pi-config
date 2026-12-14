@@ -10,6 +10,7 @@
  * Split out of `index.ts` by WO-2026-095. Behaviour is unchanged.
  */
 
+import { clockNow } from "./clock.ts";
 import * as fs from "node:fs";
 import * as net from "node:net";
 import * as path from "node:path";
@@ -574,7 +575,7 @@ function recoverOneOrphan(args: {
 		usageStats: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, latestCacheHitRate: undefined },
 		carried: null,
 		staleTimer: null,
-		lastActivityMs: Date.now(),
+		lastActivityMs: clockNow(),
 		silenceTimer: null,
 		silenceTimeoutMs: 0,
 		killedVia: null,

@@ -8,6 +8,7 @@
  * observes activity, and the timer is what reads the timestamp.
  */
 
+import { clockNow } from "./clock.ts";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
@@ -354,5 +355,5 @@ export function taskDeclaresPolicySkip(task: string): boolean {
  *  silence-kill timer reads this timestamp to tell a hung child from a
  *  slow-but-healthy one. */
 export function bumpActivity(rs: RunningSubagent): void {
-	rs.lastActivityMs = Date.now();
+	rs.lastActivityMs = clockNow();
 }

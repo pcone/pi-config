@@ -24,6 +24,7 @@ import {
 	stopReasonOutcome,
 	type SubagentOutcome,
 } from "../lib/subagent-state.ts";
+import { clockClearInterval, clockClearTimeout, clockNow, clockSetInterval, clockSetTimeout } from "./clock.ts";
 import { appendRunningLogLine } from "./rpc.ts";
 import { getFinalOutput, getLastProgressText } from "./worktree.ts";
 import { turnsUsed } from "./turn-cap.ts";
@@ -56,7 +57,7 @@ export function stillRunning(proc: ChildProcess | null): proc is ChildProcess {
 
 // ── Sleep guard: caffeinate + sleep-aware silence accounting ──────────────
 //
-// macOS system sleep suspends pi and every subagent with it, but Date.now()
+// macOS system sleep suspends pi and every subagent with it, but clockNow()
 // advances across the suspension — so decision 015's silence budget billed
 // sleep as child silence and killed healthy subagents on wake (observed
 // 2026-08-08, recurrent through 2026-08-11/12: auto-kills firing 10–35 min
@@ -85,8 +86,8 @@ export function reconcileSleepGuards(): void {
 }
 
 function startSleepGuards(): void {
-	lastHeartbeatMs = Date.now();
-	heartbeatTimer = setInterval(heartbeatTick, SLEEP_GUARD_HEARTBEAT_MS);
+	lastHeartbeatMs = clockNow();
+	heartbeatTimer = clockSetInterval(heartbeatTick, SLEEP_GUARD_HEARTBEAT_MS);
 	heartbeatTimer.unref();
 	// Hold PreventSystemSleep (-s) + prevent idle sleep (-i) for the running
 	// set's lifetime. -w <pi pid> frees cleanup: caffeinate exits when pi
@@ -102,18 +103,18 @@ function startSleepGuards(): void {
 }
 
 function stopSleepGuards(): void {
-	if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
+	if (heartbeatTimer) { clockClearInterval(heartbeatTimer); heartbeatTimer = null; }
 	if (caffeinateProc) { try { caffeinateProc.kill(); } catch { /* */ } caffeinateProc = null; }
 }
 
 /** Heartbeat: if this tick landed >slack late, the process was suspended
- *  (system sleep). Date.now() advanced across it but the children could not
+ *  (system sleep). clockNow() advanced across it but the children could not
  *  emit activity, so each silence budget is inflated by the suspension —
  *  discount it (bump lastActivityMs forward) and re-arm. Errs slightly toward
  *  over-discounting (forgives ~one heartbeat of legitimate silence per
  *  sleep), the safe direction: never kill healthy work for sleep. */
 function heartbeatTick(): void {
-	const now = Date.now();
+	const now = clockNow();
 	const elapsed = now - lastHeartbeatMs;
 	lastHeartbeatMs = now;
 	if (elapsed <= SLEEP_GUARD_HEARTBEAT_MS + SLEEP_GUARD_SLACK_MS) return;
@@ -131,7 +132,7 @@ function heartbeatTick(): void {
  *  re-checks staleness at fire time). `silenceTimeoutMs <= 0` disables
  *  stage 2 entirely. */
 export function armSilenceTimer(rs: RunningSubagent): void {
-	if (rs.silenceTimer) clearTimeout(rs.silenceTimer);
+	if (rs.silenceTimer) clockClearTimeout(rs.silenceTimer);
 	if (rs.silenceTimeoutMs <= 0) { rs.silenceTimer = null; return; }
 	// Just-woke window (sleep guard): if the heartbeat hasn't reconciled
 	// since the process resumed, the wall-clock silence may still include
@@ -139,11 +140,11 @@ export function armSilenceTimer(rs: RunningSubagent): void {
 	// heartbeat interval instead of evaluating (and firing on) an inflated
 	// gap. The heartbeat tick will discount the slept interval and call
 	// armSilenceTimer again with a corrected budget.
-	if (Date.now() - lastHeartbeatMs > SLEEP_GUARD_HEARTBEAT_MS + SLEEP_GUARD_SLACK_MS) {
-		rs.silenceTimer = setTimeout(() => { rs.silenceTimer = null; armSilenceTimer(rs); }, SLEEP_GUARD_HEARTBEAT_MS);
+	if (clockNow() - lastHeartbeatMs > SLEEP_GUARD_HEARTBEAT_MS + SLEEP_GUARD_SLACK_MS) {
+		rs.silenceTimer = clockSetTimeout(() => { rs.silenceTimer = null; armSilenceTimer(rs); }, SLEEP_GUARD_HEARTBEAT_MS);
 		return;
 	}
-	const silentFor = Date.now() - rs.lastActivityMs;
+	const silentFor = clockNow() - rs.lastActivityMs;
 	const remaining = rs.silenceTimeoutMs - silentFor;
 	if (remaining <= 0) {
 		// Already silent past the budget — fire immediately (guards inside).
@@ -151,12 +152,12 @@ export function armSilenceTimer(rs: RunningSubagent): void {
 		fireSilenceKill(rs);
 		return;
 	}
-	rs.silenceTimer = setTimeout(() => {
+	rs.silenceTimer = clockSetTimeout(() => {
 		rs.silenceTimer = null;
 		// Re-check staleness: activity may have landed while the timer was
 		// pending (e.g. a log line between arm and fire). If so, slide the
 		// deadline rather than killing an active child.
-		if (Date.now() - rs.lastActivityMs < rs.silenceTimeoutMs) {
+		if (clockNow() - rs.lastActivityMs < rs.silenceTimeoutMs) {
 			armSilenceTimer(rs);
 			return;
 		}
@@ -212,7 +213,7 @@ export function dispatchKillSignals(rs: RunningSubagent, via: "kill-tool" | "pro
 	// not enough because the close handler runs `running.delete` AFTER the
 	// cleanup phase.
 	if (rs.staleTimer) { clearTimeout(rs.staleTimer); rs.staleTimer = null; }
-	if (rs.silenceTimer) { clearTimeout(rs.silenceTimer); rs.silenceTimer = null; }
+	if (rs.silenceTimer) { clockClearTimeout(rs.silenceTimer); rs.silenceTimer = null; }
 
 	const viaLabel = via === "kill-tool" ? "subagent_kill" : via;
 

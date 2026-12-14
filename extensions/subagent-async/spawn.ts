@@ -7,6 +7,7 @@
  * Behaviour is unchanged.
  */
 
+import { clockClearTimeout, clockNow } from "./clock.ts";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -273,7 +274,7 @@ export async function spawnSubagent(
 		ownerAsksRequired: reportDeclaresOwnerAsks(agent.systemPrompt),
 		usageStats: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, latestCacheHitRate: undefined },
 		carried: carriedSnapshot ?? null,
-		lastActivityMs: Date.now(),
+		lastActivityMs: clockNow(),
 		silenceTimer: null,
 		silenceTimeoutMs: effectiveSilenceTimeoutMs,
 		killedVia: null,
@@ -766,7 +767,7 @@ export async function spawnSubagent(
 		// Cancel the stalled-turn watchdog and the stage-2 silence timer —
 		// the subagent is leaving the running set, so neither may fire again.
 		if (rs.staleTimer) { clearTimeout(rs.staleTimer); rs.staleTimer = null; }
-		if (rs.silenceTimer) { clearTimeout(rs.silenceTimer); rs.silenceTimer = null; }
+		if (rs.silenceTimer) { clockClearTimeout(rs.silenceTimer); rs.silenceTimer = null; }
 		// Cancel any active wait timer — the subagent's completion delivers
 		// its own result as a steer message, so a follow-up "still running"
 		// wakeup would be redundant. Multiple subagents share one timer, so
