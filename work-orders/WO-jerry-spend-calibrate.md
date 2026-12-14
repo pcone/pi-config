@@ -1,6 +1,6 @@
 # WO-jerry-spend-calibrate: the openai plan's estimate, its calibration, and the footer row
 
-Status: **ready**, 2026-12-14. Sequence 2 of 3 of `work-orders/WO-jerry-spend.md`: Mechanism §2 and §3. The cap (§4) is the next order.
+Status: **landed**, 2026-12-14 (`b8b9bdd`). Sequence 2 of 3 of `work-orders/WO-jerry-spend.md`: Mechanism §2 and §3. The cap (§4) is the next order, landed at `ad6c8f9`.
 
 ### Metadata
 

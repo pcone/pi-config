@@ -1,6 +1,6 @@
 # WO-jerry-spend: track Jerry's ChatGPT-plan use in pi's footer
 
-Status: **ready**, 2026-12-14. Integrator: vps-setup.
+Status: **landed**, 2026-12-14. Integrator: vps-setup. Three sequences: the metered-plan table (`5329ef6`), the `openai` estimate with its calibration and footer row (`b8b9bdd`), and the cap outranking the estimate with its miss record (`ad6c8f9`).
 
 ## Ruling
 

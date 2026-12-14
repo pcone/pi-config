@@ -1,6 +1,6 @@
 # WO-jerry-spend-plan-table: one metered-plan table behind the recorder, the ledger and the footer's row
 
-Status: **ready**, 2026-12-14. Executes the Preparatory refactor of `work-orders/WO-jerry-spend.md` (Mechanism §1) and nothing else: no `openai` row, no calibration, no footer change beyond the row-source lookup.
+Status: **landed**, 2026-12-14 (`5329ef6`). Executes the Preparatory refactor of `work-orders/WO-jerry-spend.md` (Mechanism §1) and nothing else: no `openai` row, no calibration, no footer change beyond the row-source lookup.
 
 ### Metadata
 

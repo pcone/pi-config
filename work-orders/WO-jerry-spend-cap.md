@@ -1,6 +1,6 @@
 # WO-jerry-spend-cap: the plan's cap outranks the estimate
 
-Status: **ready**, 2026-12-14. Sequence 3 of 3 of `work-orders/WO-jerry-spend.md`: Mechanism §4, with §3's row already landed by `WO-jerry-spend-calibrate`.
+Status: **landed**, 2026-12-14 (`ad6c8f9`). Sequence 3 of 3 of `work-orders/WO-jerry-spend.md`: Mechanism §4, with §3's row already landed by `WO-jerry-spend-calibrate`.
 
 ### Metadata
 
