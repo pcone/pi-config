@@ -14,11 +14,13 @@ import jobsExtension from "../extensions/jobs.ts";
 import { _testSetReaperHome, describePassRemovals, formatReport, summarizeReport } from "../extensions/lib/checkout-reaper.ts";
 import {
 	_testSetJobsHome,
+	dropOldJobDirs,
 	formatDuration,
 	hasUnreportedRunningJob,
 	jobDir,
 	jobsRoot,
 	readJob,
+	readTail,
 	reportFinishedJobs,
 	sessionJobsDir,
 	startJob,
@@ -28,7 +30,8 @@ import { runReapPass } from "../extensions/subagent-async/reap-pass.ts";
 const DAY = 86_400_000;
 let home: string;
 const pids: number[] = [];
-type Tool = { name: string; description: string; promptGuidelines?: string[]; parameters: { properties: Record<string, unknown> }; execute: (...args: any[]) => Promise<any> };
+type Tool = { name: string; description: string; promptGuidelines?: string[]; parameters: { properties: Record<string, unknown>; required?: string[] }; execute: (...args: any[]) => Promise<any> };
+type Send = { text: string; options?: { deliverAs?: string } };
 
 beforeEach(() => {
 	home = mkdtempSync(join(tmpdir(), "pi-jobs-home-"));
@@ -60,17 +63,38 @@ afterEach(() => {
 	rmSync(home, { recursive: true, force: true });
 });
 
-function loadTools(send: (text: string) => Promise<void> = async () => undefined): { tools: Map<string, Tool>; handlers: Map<string, (event: any, ctx: any) => Promise<void>> } {
+function loadTools(sends: Send[] = []): { tools: Map<string, Tool>; handlers: Map<string, (event: any, ctx: any) => Promise<void>> } {
 	const tools = new Map<string, Tool>();
 	const handlers = new Map<string, (event: any, ctx: any) => Promise<void>>();
 	const pi = {
 		registerTool: (def: Tool) => tools.set(def.name, def),
 		on: (name: string, handler: (event: any, ctx: any) => Promise<void>) => handlers.set(name, handler),
-		sendUserMessage: async (text: string) => send(text),
+		sendUserMessage: async (text: string, options?: { deliverAs?: string }) => { sends.push({ text, options }); },
 	};
 	jobsExtension(pi as any);
 	return { tools, handlers };
 }
+
+/** Swap the timer for a hand-driven tick so no row waits a real second. */
+function fakeTicker(): { tick: () => Promise<void>; delay: number; unref: boolean; clears: number; restore: () => void } {
+	const state = { tick: async () => undefined as unknown as void, delay: 0, unref: false, clears: 0 };
+	const realSet = globalThis.setInterval;
+	const realClear = globalThis.clearInterval;
+	(globalThis as any).setInterval = (fn: () => Promise<void>, ms: number) => {
+		state.tick = fn;
+		state.delay = ms;
+		return { unref: () => { state.unref = true; } };
+	};
+	(globalThis as any).clearInterval = () => { state.clears++; };
+	state.restore = () => {
+		globalThis.setInterval = realSet;
+		globalThis.clearInterval = realClear;
+	};
+	return state;
+}
+
+const START = { type: "session_start", reason: "startup" };
+const STOP = { type: "session_shutdown", reason: "quit" };
 
 function ctx(sessionId = "sess-1", cwd = home): any {
 	return { sessionManager: { getSessionId: () => sessionId, getCwd: () => cwd } };
@@ -81,7 +105,7 @@ function call(tool: Tool, params: Record<string, unknown>, sessionId = "sess-1")
 }
 
 async function waitFor(predicate: () => boolean, message = "timed out"): Promise<void> {
-	const deadline = Date.now() + 600;
+	const deadline = Date.now() + 1500;
 	while (!predicate()) {
 		if (Date.now() > deadline) throw new Error(message);
 		await Bun.sleep(5);
@@ -122,14 +146,24 @@ describe("bash_background", () => {
 		expect(match).not.toBeNull();
 		pids.push(Number(match![2]));
 		const dir = jobDir("sess-1", match![1]);
+		expect(match![1]).toMatch(/^\d{8}T\d{6}-[0-9a-f]{4}$/);
 		expect(elapsed).toBeLessThan(1000);
 		for (const file of ["cmd", "pid", "log"]) expect(existsSync(join(dir, file))).toBe(true);
+		expect(readFileSync(join(dir, "pid"), "utf8")).toBe(`${match![2]}\n`);
 		expect(existsSync(join(dir, "exit"))).toBe(false);
 		expect(() => process.kill(Number(match![2]), 0)).not.toThrow();
 		expect(result.content[0].text).toContain(`log ${join(dir, "log")}`);
 		expect(result.content[0].text).toContain(`job_output id=${match![1]} for status`);
 		expect(result.details).toEqual({ id: match![1], pid: Number(match![2]), logPath: join(dir, "log") });
 		expect(join(dir, "log").startsWith(join(home, ".cache", "pi-jobs") + sep)).toBe(true);
+	});
+
+	it("R1b cwd defaults to the session cwd", async () => {
+		const { tools } = loadTools();
+		const started = await call(tools.get("bash_background")!, { command: "pwd" });
+		const dir = jobDir("sess-1", started.details.id);
+		await waitFor(() => existsSync(join(dir, "exit")));
+		expect(readFileSync(join(dir, "log"), "utf8").trim()).toBe(home);
 	});
 
 	it("R9 a missing cwd is an error and leaves no job dir", async () => {
@@ -149,6 +183,7 @@ describe("bash_background", () => {
 		expect(started.isError).toBeUndefined();
 		const id = started.details.id;
 		const dir = jobDir("sess-1", id);
+		expect(readFileSync(join(dir, "cmd"), "utf8")).toBe(`${command}\n`);
 		await waitFor(() => existsSync(join(dir, "exit")), "job did not exit");
 		expect(readJob({ sessionId: "sess-1", id })).toMatchObject({ state: "exited", code: 0 });
 		expect(await reportFinishedJobs({ sessionId: "sess-1", send: async (text) => { sent.push(text); } })).toEqual([id]);
@@ -169,7 +204,9 @@ describe("job_output", () => {
 		expect(out.content[0].text).toContain(`job ${started.id} exit=3 (`);
 		expect(out.details).toMatchObject({ id: started.id, state: "exited", exit: 3, tail: 40 });
 		const corrupt = fixtureJob("sess-1", "corrupt", "x\n", "oops");
-		expect(() => readJob({ sessionId: "sess-1", id: "corrupt" })).toThrow(/corrupt/);
+		expect(() => readJob({ sessionId: "sess-1", id: "corrupt" })).toThrow(/bad exit/);
+		expect(() => readJob({ sessionId: "sess-1", id: "corrupt" })).toThrow(/corrupt\/exit/);
+		expect(() => readJob({ sessionId: "sess-1", id: "corrupt" })).toThrow(/oops/);
 		expect(readFileSync(join(corrupt.dir, "exit"), "utf8")).toBe("oops\n");
 	});
 
@@ -220,6 +257,22 @@ describe("job_output", () => {
 		expect(bad.isError).toBe(true);
 		expect(bad.content[0].text).toContain("tail must be an integer");
 	});
+
+	it("a job dir with no cmd and an unreadable log are errors naming the job", async () => {
+		const { tools } = loadTools();
+		const dir = jobDir("sess-1", "no-cmd");
+		mkdirSync(dir, { recursive: true });
+		writeFileSync(join(dir, "log"), "orphan\n");
+		const noCmd = await call(tools.get("job_output")!, { id: "no-cmd" });
+		expect(noCmd.isError).toBe(true);
+		expect(noCmd.content[0].text).toContain("no-cmd");
+		expect(noCmd.content[0].text).toContain("has no cmd");
+		const fixture = fixtureJob("sess-1", "unreadable", "secret\n", "0");
+		chmodSync(fixture.logPath, 0o000);
+		const unreadable = await call(tools.get("job_output")!, { id: "unreadable" });
+		expect(unreadable.isError).toBe(true);
+		expect(unreadable.content[0].text).toContain(fixture.logPath);
+	});
 });
 
 describe("reportFinishedJobs", () => {
@@ -231,13 +284,20 @@ describe("reportFinishedJobs", () => {
 		});
 		await waitFor(() => existsSync(join(started.dir, "exit")), "printf job did not exit");
 		const sent: string[] = [];
-		const ids = await reportFinishedJobs({ sessionId: "sess-2", send: async (text) => { sent.push(text); } });
+		const ids = await reportFinishedJobs({
+			sessionId: "sess-2",
+			send: async (text) => {
+				expect(existsSync(join(started.dir, "reported"))).toBe(true); // marked before send
+				sent.push(text);
+			},
+		});
 		expect(ids).toEqual([started.id]);
 		expect(sent).toHaveLength(1);
 		expect(sent[0]).toMatch(new RegExp(`^\\[job done\\] ${started.id} exit=0 \\(\\d`));
 		expect(sent[0]).toContain(`log=${started.logPath}`);
 		expect(sent[0].split("\n").slice(1)).toEqual(Array.from({ length: 20 }, (_, i) => `line${10 + i}`));
 		expect(existsSync(join(started.dir, "reported"))).toBe(true);
+		expect(readFileSync(join(started.dir, "reported"), "utf8")).toMatch(/^\d{4}-\d{2}-\d{2}T/);
 	});
 
 	it("R3 reports from fresh module state, with no tool call or session-start ctx", async () => {
@@ -266,6 +326,33 @@ describe("reportFinishedJobs", () => {
 		expect(await reportFinishedJobs({ sessionId: "retry-session", send: async (text) => { sent.push(text); } })).toEqual(["retry-1"]);
 		expect(sent).toHaveLength(1);
 	});
+
+	it("a running job is skipped by the reporter but is pending for the watcher", async () => {
+		fixtureJob("mixed-session", "running-1", "partial\n");
+		fixtureJob("mixed-session", "done-1", "done\n", "0");
+		const sent: string[] = [];
+		expect(await reportFinishedJobs({ sessionId: "mixed-session", send: async (text) => { sent.push(text); } })).toEqual(["done-1"]);
+		expect(sent).toHaveLength(1);
+		expect(hasUnreportedRunningJob("mixed-session")).toBe(true);
+		expect(await reportFinishedJobs({ sessionId: "mixed-session", send: async () => undefined })).toEqual([]);
+	});
+
+	it("several finished jobs report one notice each in name order", async () => {
+		fixtureJob("many-session", "a-first", "a\n", "0");
+		fixtureJob("many-session", "b-second", "b\n", "1");
+		const sent: string[] = [];
+		expect(await reportFinishedJobs({ sessionId: "many-session", send: async (text) => { sent.push(text); } })).toEqual(["a-first", "b-second"]);
+		expect(sent.map((text) => text.split("\n")[0])).toEqual([
+			`[job done] a-first exit=0 (${formatDuration(0)}) log=${jobDir("many-session", "a-first")}/log`,
+			`[job done] b-second exit=1 (${formatDuration(0)}) log=${jobDir("many-session", "b-second")}/log`,
+		]);
+	});
+
+	it("readTail drops the partial line at a 256 KiB boundary", async () => {
+		const file = join(home, "big.log");
+		writeFileSync(file, "A".repeat(300 * 1024) + "\nline1\nline2\n");
+		expect(readTail(file, 3)).toEqual(["line1", "line2"]);
+	});
 });
 
 describe("the reaper's jobs step", () => {
@@ -284,7 +371,10 @@ describe("the reaper's jobs step", () => {
 		expect(existsSync(old2.dir)).toBe(false);
 		expect(existsSync(fresh.dir)).toBe(true);
 		expect(existsSync(join(fresh.dir, "log"))).toBe(true);
+		expect(existsSync(sessionJobsDir("old-session"))).toBe(false);
+		expect(existsSync(sessionJobsDir("blocked-session"))).toBe(true);
 		expect(existsSync(blocked.dir)).toBe(true);
+		expect(await dropOldJobDirs({ cutoffMs: Date.now(), root: join(home, "no-root") })).toEqual({ dropped: [], problems: [] });
 		expect(outcome.report.jobsDropped).toEqual([old1.dir, old2.dir]);
 		expect(outcome.report.problems.some((p) => p.includes(blocked.dir))).toBe(true);
 		expect(formatReport(outcome.report)).toContain("job dirs dropped (2):");
@@ -294,12 +384,66 @@ describe("the reaper's jobs step", () => {
 	});
 });
 
+describe("session_start, watcher and shutdown", () => {
+	it("W1 session_start rescans a finished job once and wakes with followUp", async () => {
+		const sends: Send[] = [];
+		const { handlers } = loadTools(sends);
+		fixtureJob("wake-session", "done-1", "wake\n", "0");
+		await handlers.get("session_start")!(START, ctx("wake-session"));
+		expect(sends).toHaveLength(1);
+		expect(sends[0].text).toMatch(/^\[job done\] done-1 exit=0 \(/);
+		expect(sends[0].options).toEqual({ deliverAs: "followUp" });
+		await handlers.get("session_start")!({ ...START, reason: "reload" }, ctx("wake-session"));
+		expect(sends).toHaveLength(1);
+		await handlers.get("session_shutdown")!(STOP, ctx("wake-session"));
+	});
+
+	it("W2 the 1 s tick reports a job that finished after session_start, then clears", async () => {
+		const sends: Send[] = [];
+		const { handlers } = loadTools(sends);
+		const timer = fakeTicker();
+		try {
+			const started = await startJob({ sessionId: "watch-session", command: "printf tick", cwd: home });
+			await handlers.get("session_start")!(START, ctx("watch-session"));
+			expect(timer.delay).toBe(1000);
+			expect(timer.unref).toBe(true);
+			await waitFor(() => existsSync(join(started.dir, "exit")));
+			await timer.tick();
+			expect(sends).toHaveLength(1);
+			expect(sends[0].options).toEqual({ deliverAs: "followUp" });
+			await timer.tick();
+			expect(sends).toHaveLength(1);
+			expect(timer.clears).toBe(1);
+		} finally {
+			timer.restore();
+			await handlers.get("session_shutdown")!(STOP, ctx("watch-session"));
+		}
+	});
+
+	it("W3 session_shutdown clears a live watcher", async () => {
+		const { handlers } = loadTools();
+		const timer = fakeTicker();
+		try {
+			const started = await startJob({ sessionId: "stop-session", command: "exec sleep 60", cwd: home });
+			pids.push(started.pid);
+			await handlers.get("session_start")!(START, ctx("stop-session"));
+			expect(timer.delay).toBe(1000);
+			await handlers.get("session_shutdown")!(STOP, ctx("stop-session"));
+			expect(timer.clears).toBe(1);
+		} finally {
+			timer.restore();
+		}
+	});
+});
+
 describe("surface and helpers", () => {
 	it("R11 registers exactly two tools with the approved parameters", () => {
 		const { tools } = loadTools();
 		expect([...tools.keys()].sort()).toEqual(["bash_background", "job_output"]);
 		expect(Object.keys(tools.get("bash_background")!.parameters.properties)).toEqual(["command", "cwd"]);
 		expect(Object.keys(tools.get("job_output")!.parameters.properties)).toEqual(["id", "tail"]);
+		expect(tools.get("bash_background")!.parameters.required).toEqual(["command"]);
+		expect(tools.get("job_output")!.parameters.required).toEqual(["id"]);
 		expect(tools.get("bash_background")!.description).toContain("two minutes");
 		expect(tools.get("bash_background")!.promptGuidelines!.join(" ")).toContain("`bash`");
 	});
