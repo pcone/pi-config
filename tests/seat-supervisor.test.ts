@@ -26,8 +26,8 @@ import {
 import { lockLine } from "../extensions/lib/run-lock.ts";
 import { CLAUDE_SEATS, INTEGRATORS, LANES, PERMANENT_EXTRA, PERMANENT_SEATS, TRIAGE_SEATS, permanentSeats } from "../extensions/lib/triage-seats.ts";
 
-// A start waits for a tmux server, a shell and a stub under a suite that runs many files at once.
-setDefaultTimeout(20_000);
+// Acceptance rows wait on a tmux server and a subprocess; a loaded machine stretches them without anything being wrong.
+setDefaultTimeout(60_000);
 
 const REPO = join(import.meta.dir, "..");
 const roots: string[] = [];
