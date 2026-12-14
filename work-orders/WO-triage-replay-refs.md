@@ -44,3 +44,15 @@ Build the fixture as a real bare mirror (`git init --bare`, commits on `hamster`
 - No new CLI flag, env var or public surface.
 - `bun test tests/chatd-replay.test.ts` green at the tip. The full suite belongs to the landing seat.
 - Report the two mutations' exact output, and `rg -n 'refs/mirror'` at your tip (it must be 0 hits).
+
+## Revision (same day): the fail-open half
+
+tfd's triage seat measured that tfd already fails closed: `scripts/docs_validate.py` exits 2 for "no verdict" and both in-repo readers block on it. The fail-open is here — `record()` (`bin/lib/chatd_replay.py:129`) discards the validator's exit status, and its docstring says so. `record_at` therefore returns normally after a crashed validator, and the burst job ships a snapshot recorded from a run that asked nothing.
+
+Add to the fix:
+
+- `record()` captures the return code. 0 (valid) and 1 (findings) are verdicts and stay silent: the recording's product is the snapshot, not the verdict. Any other code raises `RuntimeError` naming the code, e.g. `tfd's docs_validate reached no verdict (exit 2)`.
+- stderr stays inherited, so the validator's own message reaches the job log.
+- The docstring's "The validator's own exit status is not checked" becomes what is now true.
+
+Acceptance rows: a stand-in exiting 2 reds with that `RuntimeError`; a stand-in exiting 1 records normally. The existing stand-in exits 3 — change it to 1, so the row it serves keeps testing the recording.
