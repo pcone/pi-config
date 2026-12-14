@@ -10,6 +10,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { createServer } from "node:net";
+import { childEnv } from "./helpers/subagent-env.ts";
 
 const BIN = join(import.meta.dir, "..", "bin", "transcript-backup");
 const roots: string[] = [];
@@ -157,4 +159,34 @@ describe("transcript-backup", () => {
 		expect(r.status).toBe(1);
 		expect(r.stderr).toContain(`no restic password file at ${missing}`);
 	}, 60_000);
+});
+
+it("the cap alert goes through bin/lib/chat-alert.ts to chatd's alert verb, with no recipient", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "backup-alert-"));
+	roots.push(dir);
+	const socket = join(dir, "chatd.sock");
+	const seen: Record<string, unknown>[] = [];
+	const server = createServer((conn) => {
+		conn.on("data", (chunk) => {
+			const req = JSON.parse(chunk.toString().trim());
+			seen.push(req);
+			conn.write(`${JSON.stringify({ id: req.id, ok: true, result: {} })}\n`);
+		});
+	});
+	await new Promise<void>((r) => server.listen(socket, r));
+	try {
+		const call = `
+import importlib.machinery, importlib.util, os, sys
+loader = importlib.machinery.SourceFileLoader("transcript_backup", sys.argv[1])
+spec = importlib.util.spec_from_file_location("transcript_backup", sys.argv[1], loader=loader)
+tb = importlib.util.module_from_spec(spec)
+loader.exec_module(tb)
+tb.chatd_alert("over the cap", dict(os.environ))
+`;
+		const run = Bun.spawn(["python3", "-I", "-c", call, BIN], { env: { ...childEnv(), CHATD_SOCKET: socket }, stderr: "pipe" });
+		expect(await run.exited).toBe(0);
+		expect(seen).toEqual([{ id: 1, verb: "alert", text: "over the cap" }]);
+	} finally {
+		server.close();
+	}
 });

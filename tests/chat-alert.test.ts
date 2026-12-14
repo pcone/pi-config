@@ -55,3 +55,12 @@ it("refuses a missing recipient and empty text without reaching the socket", asy
 	expect(empty.stderr).toContain("chat-alert: empty text");
 	expect(seen).toEqual([]);
 });
+
+it("`owner` sends no recipient, so the verb DMs the owner", async () => {
+	const { socket, seen } = await standIn();
+	const run = Bun.spawn(["bun", SCRIPT, "owner"], {
+		env: { ...childEnv(), CHATD_SOCKET: socket }, stdin: new Blob(["over the cap\n"]), stderr: "pipe",
+	});
+	expect(await run.exited).toBe(0);
+	expect(seen).toEqual([{ id: 1, verb: "alert", text: "over the cap" }]);
+});

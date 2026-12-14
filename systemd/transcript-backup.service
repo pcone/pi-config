@@ -5,5 +5,5 @@ Description=Back up agent transcripts to the encrypted restic repo under the sto
 
 [Service]
 Type=oneshot
-Environment=PATH=%h/bin:/usr/local/bin:/usr/bin:/bin
+Environment=PATH=%h/bin:%h/.bun/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=@REPO@/bin/transcript-backup

@@ -8,7 +8,6 @@ import hashlib
 import hmac
 import json
 import os
-import socket
 import subprocess
 import sys
 import urllib.error
@@ -202,30 +201,14 @@ def s3_total_bytes(creds: Dict[str, str]) -> int:
 
 
 def chatd_alert(text: str, environ: Dict[str, str]) -> None:
-    """DM the owner through chatd's `alert` verb, as bin/supervise-seats does. `chat send` needs a
-    claude process above it, which a timer does not have."""
-    if environ.get("CHATD_SOCKET"):
-        sock_path = environ["CHATD_SOCKET"]
-    elif environ.get("XDG_RUNTIME_DIR"):
-        sock_path = os.path.join(environ["XDG_RUNTIME_DIR"], "chatd.sock")
-    else:
-        raise BackupError("neither CHATD_SOCKET nor XDG_RUNTIME_DIR is set, so chatd cannot be reached")
+    """DM the owner through bin/lib/chat-alert.ts, the timers' one chatd sender: a timer has no chat session."""
+    sender = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib", "chat-alert.ts")
     try:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-            s.settimeout(5)
-            s.connect(sock_path)
-            s.sendall((json.dumps({"id": 1, "verb": "alert", "text": text}) + "\n").encode())
-            buf = b""
-            while b"\n" not in buf:
-                chunk = s.recv(65536)
-                if not chunk:
-                    raise BackupError(f"chatd on {sock_path} closed without a reply")
-                buf += chunk
-    except OSError as e:
-        raise BackupError(f"chatd on {sock_path}: {e.strerror or e}") from None
-    reply = json.loads(buf.split(b"\n", 1)[0])
-    if reply.get("ok") is not True:
-        raise BackupError(f"chatd refused the alert: {reply.get('error')}")
+        r = subprocess.run(["bun", sender, "owner"], input=text, env=environ, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise BackupError(f"chat-alert: {e}") from None
+    if r.returncode != 0:
+        raise BackupError(f"chat-alert exited {r.returncode}: {r.stderr.strip()[-300:]}")
 
 
 def check_cap(total_bytes: Callable[[], int], alert: Callable[[str], None], cap: int = CAP_BYTES) -> int:
