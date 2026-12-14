@@ -141,11 +141,12 @@ The only reporter. Reads the session dir (`ENOENT` → `[]`: a session that star
 
 ### 5. `extensions/jobs.ts` — tools and the watcher
 
-- `bash_background`: description says what it is and when to use it — *for a command expected to run longer than about two minutes (a full test suite, a release build), start it here and keep working or end the turn; the session is woken when it finishes*. `promptGuidelines` adds the complement: a command whose output the seat needs before its next step stays in `bash`. `cwd` defaults to the session's cwd (`ctx.sessionManager.getCwd()`), as `bash` does. Result text: `job <id> started (pid <pid>)`, `log <path>`, and the line `job_output id=<id> for status`. `details: {id, pid, logPath}`.
+- `bash_background`: after `startJob` returns, call `ensureWatcher(ctx)` **before** returning the result, so a job started in a live session is reported by that session's tick. Description says what it is and when to use it — *for a command expected to run longer than about two minutes (a full test suite, a release build), start it here and keep working or end the turn; the session is woken when it finishes*. `promptGuidelines` adds the complement: a command whose output the seat needs before its next step stays in `bash`. `cwd` defaults to the session's cwd (`ctx.sessionManager.getCwd()`), as `bash` does. Result text: `job <id> started (pid <pid>)`, `log <path>`, and the line `job_output id=<id> for status`. `details: {id, pid, logPath}`.
 - `job_output`: `tail` defaults to 40, clamped to `1..1000`; a non-integer is an error. Result text for a running job: `job <id> running (<elapsed> elapsed)`, then `log <path>`, then `--- last <k> lines ---` and the tail. For a finished job: `job <id> exit=<code> (<duration>)` and the same two sections. `details: {id, state, exit?, logPath, tail}`. Every throw from `readJob` becomes `isError: true` with the throw's message.
 - Both tools take the session id from the execute `ctx.sessionManager.getSessionId()`.
 - Watcher: `ensureWatcher(ctx)` starts a 1000 ms `setInterval` (`unref()`d) if none runs; each tick calls `reportFinishedJobs({sessionId, send: (text) => pi.sendUserMessage(text, {deliverAs: "followUp"})})` and, when it reports nothing and no job dir of this session is unreported-and-running, clears the interval. A throw from the tick is caught by the tick (nothing to warn into without a ctx); the marker removal above is the retry.
 - `session_start`: capture the session id, run one `reportFinishedJobs` (the rescan), and `ensureWatcher` only if that left an unreported running job. This is what makes a job that finished during a reload report exactly once.
+- **Amendment 2026-12-14 (orchestrator):** §5 as first dispatched armed the watcher only from `session_start`, which runs before the session holds any job, so a job started in the session was never reported until a reload. The spec order §3 ("The extension watches its session's job dirs and delivers one message per finished job") and acceptance 2 ("On exit, the session gets one `[job done]` message … including when the session was idle") require the tick to cover a job this session started, with no reload. `bash_background` therefore arms it (the bullet above), and row R13 pins the production order. The reviewer's F14 found this; the gap was the order's, not the implementer's.
 - `session_shutdown`: clear the interval.
 
 ### 6. Cleanup (`dropOldJobDirs`) and the reap pass
@@ -172,8 +173,9 @@ Rows live in `tests/background-jobs.test.ts`, each in a temp home via `_testSetJ
 | R10 | `tail: 5` returns 5 lines; no `tail` returns at most 40; `tail: 0` and `tail: 5000` are errors/clamped as the spec says | ignore the `tail` argument |
 | R11 | surface: two tools, `bash_background` params exactly `{command, cwd?}`, `job_output` params exactly `{id, tail?}` | add a third tool |
 | R12 | a command whose text contains both quote kinds (`sh -c 'echo "it'"'"'s"'`) runs and its exit is reported, so the wrapper needs no escaping | inline the command into the `-c` string |
+| R13 | production order, no reload: `session_start` on a session with no job → `bash_background` a `printf` job → wait past one tick → exactly one `followUp` notice naming the job, and the interval is cleared afterwards | drop `ensureWatcher(ctx)` from `bash_background.execute` (F14) |
 
-R11/R12 need the tools' `execute` driven through a captured `pi` (`registerTool` stub); R2–R8 drive `extensions/lib/jobs.ts` directly. Total added wall time ≤ ~4 s.
+R11/R12/R13 need the tools' `execute` driven through a captured `pi` (`registerTool`/`on` stub); R2–R8 drive `extensions/lib/jobs.ts` directly. Total added wall time ≤ ~4 s.
 
 ## Verification Criteria
 
