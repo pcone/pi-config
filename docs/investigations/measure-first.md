@@ -1,0 +1,26 @@
+# Measure-first register
+
+The owner's asks for data before an action, one row each (APPEND_ORCHESTRATE § Who rules). The order or doc linked from a row holds the detail; this table holds only what makes a forgotten row visible: the decision it gates, who carries it and when it is due. A closed row moves to the closed table with its outcome.
+
+A daily nudge to the carrier of each open row past due is carried by pi-config `work-orders/WO-measure-first-nudge.md`; until it lands, rokusho reads this table at each standup.
+
+## Open
+
+| Data | Gates | Carrier | Due | Where |
+|---|---|---|---|---|
+| Rebuild time with and without cargo's incremental cache | Turning incremental off to save disk (R3) | rokusho, with charlie | 2026-12-16 (open since 2026-12-07) | pi-config `work-orders/WO-disk-cruft.md` D4.5 |
+| Jerry's tool-call baseline, then one day on `apply_patch` and the trimmed tool set | Whether Jerry keeps the trimmed set | rokusho | 2026-12-18 | pi-config `work-orders/WO-astra-tooling.md` |
+| GPT overage after the chat-efficiency changes | Whether those changes cut spend enough | rokusho | 2026-12-17 | `~/Developer/notes/gpt-spend/2026-12-14.md` |
+| Broadcast wakes per day before and after the 5-minute thread window (before: 7 in 24 h) | Whether the window does its job | rokusho | two days after deploy | agent-chat `work-orders/WO-chat-context-shrink.md` |
+| Incremental compile time on a burst box for a new tfd commit | Burst CI's per-run cost and the image rebuild cadence | rokusho | 2026-12-16 | pi-config `work-orders/WO-burst-ci.md` § Open |
+| Per-file wall time and peak memory of tfd's Python and Rust tests (quiet burst box) and the bun suites (landing logs) | Which unit-test layers to speed up first (owner 2026-12-14: "the python, bun and rust unit tests have all just happened mostly ad-hoc … I suspect there's low hanging fruit") | rokusho | 2026-12-15 | `~/Developer/notes/test-speed/` |
+| Review of test languages, runtimes and runners against that profile | Whether to rework the test stack (owner 2026-12-14: "don't stop short at just measuring tests - also sanity check our choice of languages, runtimes, runners etc - I'm open to reworking things significantly") | rokusho | 2026-12-17 | `~/Developer/notes/test-speed/` |
+| Shadow-mode selection miss rate at landing | Relaxing green before push (burst CI stage 2) | charlie | set when stage 3 is dispatched | pi-config `work-orders/WO-burst-ci.md` stage 3 |
+| Coverage run overhead; rate of landings touching files the map has never seen | Coverage map rebuild cadence | charlie | set when stage 3 is dispatched | pi-config `work-orders/WO-burst-ci.md` stage 3 |
+
+## Closed
+
+| Data | Outcome | Closed |
+|---|---|---|
+| OVH billing granularity | Compute bills per second from ACTIVE (1-minute minimum); local disk per started hour per instance. Burst runs go ahead on flex flavors. | 2026-12-14 |
+| Burst flavor size against suite time | c3-32-flex (16 vCPU): 108 s, about A$0.03 a run. | 2026-12-14 |
