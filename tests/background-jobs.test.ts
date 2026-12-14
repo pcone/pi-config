@@ -180,6 +180,12 @@ describe("job_output", () => {
 			expect(out.isError).toBe(true);
 			expect(out.content[0].text).toContain(id);
 		}
+		const unknown = await call(tools.get("job_output")!, { id: "unknown" });
+		expect(unknown.content[0].text).toMatch(/jobs: no job unknown in this session/);
+		for (const id of ["../x", "a/b"]) {
+			const out = await call(tools.get("job_output")!, { id });
+			expect(out.content[0].text).toMatch(/jobs: invalid job id/);
+		}
 		expect(() => sessionJobsDir("../x")).toThrow(/jobs: invalid session id/);
 		expect(existsSync(join(home, "x"))).toBe(false);
 		expect(existsSync(jobsRoot())).toBe(false);
