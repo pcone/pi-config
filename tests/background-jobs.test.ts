@@ -26,6 +26,7 @@ import {
 	startJob,
 } from "../extensions/lib/jobs.ts";
 import { runReapPass } from "../extensions/subagent-async/reap-pass.ts";
+import { childEnv } from "./helpers/subagent-env.ts";
 
 const DAY = 86_400_000;
 let home: string;
@@ -224,7 +225,7 @@ describe("bash_background", () => {
 			`writeFileSync(process.argv[3], String(job.pid));`,
 		].join("\n"));
 		const before = Date.now();
-		const child = Bun.spawn(["bun", script, home, pidFile], { stdout: "ignore", stderr: "ignore" });
+		const child = Bun.spawn(["bun", script, home, pidFile], { stdout: "ignore", stderr: "ignore", env: childEnv() });
 		await waitFor(() => existsSync(pidFile), "probe did not start a job");
 		const pid = Number(readFileSync(pidFile, "utf8").trim());
 		if (Number.isInteger(pid) && pid > 0) pids.push(pid);
