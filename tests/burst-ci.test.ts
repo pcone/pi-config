@@ -111,6 +111,16 @@ loader.exec_module(mod)
 print(mod.refresh_mirror())
 `;
 
+/** One child: the real mirror refresh, then the real recording from that mirror. */
+const CHAIN_DRIVER = `import importlib.machinery, importlib.util, sys
+loader = importlib.machinery.SourceFileLoader("burst_ci", sys.argv[1])
+spec = importlib.util.spec_from_loader("burst_ci", loader)
+mod = importlib.util.module_from_spec(spec)
+loader.exec_module(mod)
+mod.refresh_mirror()
+print(mod.chatd_replay.record_at(mod.MIRROR, mod.git("-C", mod.MIRROR, "rev-parse", "refs/heads/hamster"), mod.CACHE, sys.argv[2], sys.argv[3]))
+`;
+
 function refresh(cache: string, url: string): { status: number | null; out: string } {
 	const r = spawnSync("python3", ["-I", "-c", REFRESH_DRIVER, BURST], {
 		encoding: "utf8",
@@ -120,26 +130,48 @@ function refresh(cache: string, url: string): { status: number | null; out: stri
 	return { status: r.status, out: r.stdout.trim() };
 }
 
-/** A bare tfd origin with a hamster tip and one bug-triage/x head. */
+/** A bare tfd origin: hamster, a non-pin head and two pin heads. */
 function makePinOrigin(dir: string) {
 	const work = join(dir, "work");
 	mkdirSync(work);
 	git(work, "init", "-q", "-b", "hamster");
+	mkdirSync(join(work, "scripts"));
+	writeFileSync(join(work, "scripts", "docs_validate.py"), `import os, subprocess
+refs = subprocess.run(["git", "for-each-ref", "--format=%(refname) %(objectname)", "refs/remotes"],
+                      check=True, capture_output=True, text=True).stdout
+open(os.environ["CHAIN_EVIDENCE"], "w").write(refs)
+raise SystemExit(1)
+`);
 	writeFileSync(join(work, "README"), "x\n");
 	git(work, "add", "-A");
 	git(work, "commit", "-q", "-m", "hamster");
+	const rootCommit = git(work, "rev-parse", "HEAD");
+	writeFileSync(join(work, "land"), "x\n");
+	git(work, "add", "land");
+	git(work, "commit", "-q", "-m", "land");
 	const hamster = git(work, "rev-parse", "HEAD");
+	git(work, "checkout", "-q", "-b", "feature/y");
+	writeFileSync(join(work, "feature"), "y\n");
+	git(work, "add", "feature");
+	git(work, "commit", "-q", "-m", "feature");
+	git(work, "checkout", "-q", "hamster");
 	git(work, "checkout", "-q", "-b", "bug-triage/x");
 	writeFileSync(join(work, "pin"), "x\n");
-	git(work, "add", "-A");
-	git(work, "commit", "-q", "-m", "pin");
+	git(work, "add", "pin");
+	git(work, "commit", "-q", "-m", "pin x");
 	const pin = git(work, "rev-parse", "HEAD");
+	git(work, "checkout", "-q", "hamster");
+	git(work, "checkout", "-q", "-b", "bug-triage/y");
+	writeFileSync(join(work, "pin-y"), "y\n");
+	git(work, "add", "pin-y");
+	git(work, "commit", "-q", "-m", "pin y");
+	const pin2 = git(work, "rev-parse", "HEAD");
 	git(work, "checkout", "-q", "hamster");
 	const url = join(dir, "origin.git");
 	git(dir, "init", "-q", "--bare", "-b", "hamster", url);
 	git(work, "remote", "add", "origin", url);
 	git(work, "push", "-q", "--all", "origin");
-	return { work, url, hamster, pin };
+	return { work, url, rootCommit, hamster, pin, pin2 };
 }
 
 function makeRepo(dir: string): void {
@@ -260,7 +292,7 @@ describe("refresh_mirror", () => {
 		const root = realpathSync(mkdtempSync(join(tmpdir(), "burst-mirror-test-")));
 		dirs.push(root);
 		const origin = makePinOrigin(root);
-		return { ...origin, cache: join(root, "cache"), mirror: join(root, "cache", "tfd.git") };
+		return { root, ...origin, cache: join(root, "cache"), mirror: join(root, "cache", "tfd.git") };
 	};
 
 	it("clones one branch but carries the origin's pin heads in the mirror", () => {
@@ -270,21 +302,43 @@ describe("refresh_mirror", () => {
 
 		expect(r.out).toBe(f.hamster);
 		expect(git(f.mirror, "rev-parse", "refs/heads/bug-triage/x")).toBe(f.pin);
+		expect(git(f.mirror, "rev-parse", "refs/heads/bug-triage/y")).toBe(f.pin2);
+		const heads = git(f.mirror, "for-each-ref", "--format=%(refname)", "refs/heads").split("\n");
+		expect(heads).not.toContain("refs/heads/feature/y");
 	});
 
-	it("a later refresh brings a moved pin head into the mirror", () => {
+	it("a later refresh force-updates a rewritten pin head in the mirror", () => {
 		const f = fixture();
 		refresh(f.cache, f.url);
 		git(f.work, "checkout", "-q", "bug-triage/x");
 		writeFileSync(join(f.work, "pin"), "moved\n");
-		git(f.work, "add", "-A");
-		git(f.work, "commit", "-q", "-m", "moved pin");
+		git(f.work, "add", "pin");
+		git(f.work, "commit", "-q", "--amend", "-m", "moved pin");
 		const moved = git(f.work, "rev-parse", "HEAD");
-		git(f.work, "push", "-q", "origin", "bug-triage/x");
+		expect(moved).not.toBe(f.pin);
+		git(f.work, "push", "-q", "--force", "origin", "bug-triage/x");
 
 		refresh(f.cache, f.url);
 
 		expect(git(f.mirror, "rev-parse", "refs/heads/bug-triage/x")).toBe(moved);
+	});
+
+	it("hands the mirror's pin heads to the validator's checkout", () => {
+		const f = fixture();
+		const evidence = join(f.root, "chain-refs.txt");
+		const agentChat = join(f.root, "agent-chat");
+		mkdirSync(agentChat);
+
+		const r = spawnSync("python3", ["-I", "-c", CHAIN_DRIVER, BURST, agentChat, join(f.root, "snap.json")], {
+			encoding: "utf8",
+			env: childEnv({ BURST_CI_CACHE: f.cache, BURST_CI_TFD_URL: f.url, CHAIN_EVIDENCE: evidence }),
+		});
+
+		expect(r.status).toBe(0); // r.stderr names a failure in the driver or the recorder
+		const lines = readFileSync(evidence, "utf8").trim().split("\n");
+		expect(lines).toContain(`refs/remotes/origin/hamster ${f.rootCommit}`);
+		expect(lines).toContain(`refs/remotes/origin/bug-triage/x ${f.pin}`);
+		expect(lines).toContain(`refs/remotes/origin/bug-triage/y ${f.pin2}`);
 	});
 });
 
