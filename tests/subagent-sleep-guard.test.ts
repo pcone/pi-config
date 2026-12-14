@@ -15,7 +15,7 @@
  * Run: bun test tests/subagent-sleep-guard.test.ts
  */
 
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -28,6 +28,9 @@ import subagentFactory, {
 import { scrubSubagentEnv } from "./helpers/subagent-env.ts";
 import { STANDIN_EPILOGUE } from "./helpers/standin-epilogue.ts";
 import { testPi } from "./helpers/fake-pi.ts";
+import { fakeClock } from "./helpers/fake-clock.ts";
+import { _testSetClock } from "../extensions/subagent-async/clock.ts";
+import { reconcileSleepGuards } from "../extensions/subagent-async/sleep-guard.ts";
 
 type RunningSubagent = NonNullable<ReturnType<typeof resolveRunningSession>>;
 
@@ -161,14 +164,25 @@ afterEach(async () => {
 		}
 	}
 	_testRunning.clear();
+	reconcileSleepGuards(); // stops the heartbeat on the clock that started it
+	_testSetClock(undefined);
 });
 
 describe("decision 015 stage-2 silence kill, through the subagent tool", () => {
+	// The silence timer and the guard heartbeat run on a fake clock the row advances.
+	let clock: ReturnType<typeof fakeClock>;
+	beforeEach(() => {
+		_testRunning.clear();
+		reconcileSleepGuards(); // stops a heartbeat an earlier file left on the real clock
+		clock = fakeClock();
+		_testSetClock(clock);
+	});
+
 	it("silenceTimeoutMs: 0 disables stage 2 — a silent child survives its silence budget", async () => {
 		const child = await spawnSilent({ silenceTimeoutMs: 0 });
 
 		// Three times the budget the enabled row below uses, with no kill.
-		await new Promise((r) => setTimeout(r, 600));
+		clock.advance(600);
 
 		expect(child.rs.killedExplicitly).toBe(false);
 		expect(child.rs.silenceTimer).toBeNull();
@@ -182,7 +196,8 @@ describe("decision 015 stage-2 silence kill, through the subagent tool", () => {
 		// the budget itself is 40ms.
 		const child = await spawnSilent({ silenceTimeoutMs: 40 });
 
-		const killed = await waitFor(() => child.rs.killedExplicitly, 15_000);
+		for (let t = 0; t < 30 && !child.rs.killedExplicitly; t++) clock.advance(1_000);
+		const killed = child.rs.killedExplicitly;
 		expect(killed).toBe(true);
 		expect(child.rs.killedVia).toBe("progress-timeout");
 

@@ -24,6 +24,9 @@ import { HOLD_STATUS_KEY, STATUS_KEY } from "../extensions/lib/spend-pace/config
 import { scrubSubagentEnv } from "./helpers/subagent-env.ts";
 import { STANDIN_EPILOGUE } from "./helpers/standin-epilogue.ts";
 import { testPi } from "./helpers/fake-pi.ts";
+import { fakeClock } from "./helpers/fake-clock.ts";
+import { _testSetClock } from "../extensions/subagent-async/clock.ts";
+import { reconcileSleepGuards } from "../extensions/subagent-async/sleep-guard.ts";
 
 type RunningSubagent = NonNullable<ReturnType<typeof resolveRunningSession>>;
 
@@ -177,6 +180,8 @@ afterEach(async () => {
 		}
 	}
 	_testRunning.clear();
+	reconcileSleepGuards(); // stops the heartbeat on the clock that started it
+	_testSetClock(undefined);
 });
 
 describe("the classifier", () => {
@@ -213,23 +218,53 @@ function restoreTimers(): void {
 	globalThis.clearTimeout = realClearTimeout;
 }
 
+/**
+ * The silence kill and the guard heartbeat run on a fake clock the row advances, so the
+ * 10 s guard window and the budget cost no wall time. Only the child's ticks are real IO.
+ */
 describe("only a held child's ticks keep the parent's watchdogs quiet", () => {
+	let clock: ReturnType<typeof fakeClock>;
+	/** Counts the child's tick lines as they reach the parent, so a step advances only after a new one. */
+	const countTicks = (child: Child) => {
+		const seen = { n: 0 };
+		child.rs.proc!.stdout!.on("data", (d: Buffer) => void (seen.n += String(d).split("\n").length - 1));
+		return seen;
+	};
+	/** Start on a clean guard state, on the fake clock. */
+	const useFakeClock = () => {
+		_testRunning.clear();
+		reconcileSleepGuards(); // stops a heartbeat an earlier file left on the real clock
+		clock = fakeClock();
+		_testSetClock(clock);
+	};
 	it("an unheld child emitting the pace refresh's status past the silence budget is still killed", async () => {
+		useFakeClock();
 		const child = await spawnTicking(STATUS_KEY, { silenceTimeoutMs: SILENCE_MS });
-		const killed = await waitFor(() => child.rs.killedExplicitly, 20_000);
-		expect(killed).toBe(true);
+		// A new tick arrives before each step; none of them is activity. The kill lands about one guard window (10 s) plus the budget in.
+		const ticks = countTicks(child);
+		for (let t = 0; t < 30 && !child.rs.killedExplicitly; t++) {
+			const before = ticks.n;
+			expect(await waitFor(() => ticks.n > before, 5_000)).toBe(true);
+			clock.advance(1_000);
+		}
+		expect(child.rs.killedExplicitly).toBe(true);
 		expect(child.rs.killedVia).toBe("progress-timeout");
 	}, 30_000);
 
 	it("a held child's ticks stop the silence kill: it outlives the unheld child's kill by a wide margin", async () => {
+		useFakeClock();
 		const child = await spawnTicking(HOLD_STATUS_KEY, { silenceTimeoutMs: SILENCE_MS });
-		// The unheld child above dies about one guard heartbeat window (10 s) plus the budget in; wait past it.
-		await new Promise((r) => setTimeout(r, 15_000));
+		// Fifteen fake seconds, past the unheld child's kill; each step waits for a new hold tick.
+		for (let t = 0; t < 15; t++) {
+			const seen = child.rs.heldStatus;
+			expect(await waitFor(() => child.rs.heldStatus !== seen, 5_000)).toBe(true);
+			clock.advance(1_000);
+		}
 		expect(child.rs.killedExplicitly).toBe(false);
 		expect(resolveRunningSession(child.sid)).not.toBeNull();
 		expect(child.delivered.join("\n")).not.toContain(PROGRESS_MARKER);
-		expect(Date.now() - child.rs.lastActivityMs).toBeLessThan(SILENCE_MS);
-	}, 40_000);
+		expect(clock.now() - child.rs.lastActivityMs).toBeLessThan(SILENCE_MS);
+	}, 30_000);
 
 	it("the stalled-turn notice: an unheld child's wake is not restarted and says stalled; a held child's is restarted each tick", async () => {
 		watchStaleTimers();
