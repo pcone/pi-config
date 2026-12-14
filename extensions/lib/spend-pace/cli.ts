@@ -160,7 +160,9 @@ function estimateStatusLines(io: CliIo): string[] {
 		const calibrations = readCalibrations(io.dir, plan);
 		for (const w of meter.windows) {
 			const c = calibrations[w.name];
-			if (w.capped && meter.capAtMs !== null) {
+			if (w.capped) {
+				// planMeter sets the time whenever any window is capped; no other reading supplies it.
+				if (meter.capAtMs === null) throw new Error(`spend pace: capped ${plan} ${w.name} has no cap time`);
 				const since = `cap since ${iso(meter.capAtMs)}, ${timeAgo(io.now - meter.capAtMs)}`;
 				lines.push(c && w.percent !== null
 					? `${plan} ${w.label}: ${since}`

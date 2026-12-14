@@ -4,7 +4,7 @@
  * arguments below the hook; the hook row checks its own `Date.now()` window.
  */
 import { afterAll, describe, expect, it } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cachedQuotaSnapshot, refreshQuotaNow } from "../extensions/footer-session-id.ts";
@@ -18,7 +18,6 @@ import {
 	openaiFooterSnapshot,
 	planMeter,
 	readCap,
-	recordCap,
 	recordSpend,
 	runCli,
 	writeAnchor,
@@ -193,7 +192,32 @@ describe("the recorder's cap write", () => {
 		expect(new Ledger(dir).rows(Date.now() - HOUR, Date.now() + HOUR)).toHaveLength(1);
 	});
 
-	it("a failed cap write warns once as an error and leaves the turn row", () => {
+	it("a failed cap write itself warns once as an error and leaves the turn row", () => {
+		const dir = tempDir();
+		const capDir = join(dir, "cap");
+		mkdirSync(capDir);
+		const warnings: { text: string; level: string }[] = [];
+		setWarnSink((text, level) => warnings.push({ text, level }));
+		chmodSync(capDir, 0o500);
+		try {
+			const h = withHook(dir);
+			try {
+				h.emit(assistant("openai", `request failed: ${EXCEEDED}`));
+			} finally {
+				h.done();
+			}
+		} finally {
+			chmodSync(capDir, 0o700);
+			setWarnSink(undefined);
+		}
+		expect(warnings).toHaveLength(1);
+		expect(warnings[0]!.level).toBe("error");
+		const rows = new Ledger(dir).rows(Date.now() - HOUR, Date.now() + HOUR);
+		expect(rows).toHaveLength(1);
+		expect(rows[0]).toMatchObject({ cost: 0.25, kind: "turn", plan: "openai" });
+	});
+
+	it("a failed cap read warns once as an error and leaves the turn row", () => {
 		const dir = tempDir();
 		writeFileSync(join(dir, "cap"), "blocked");
 		const warnings: { text: string; level: string }[] = [];
@@ -264,6 +288,30 @@ describe("the cap outranks the estimate", () => {
 		expect(renderQuotaSnapshot(snapshot, "openai", "astra-1", 200, plain)).toBe("5h:~96% 7d:cap · cal 6h ago");
 	});
 
+	it("the cached row shows the estimate again through refreshQuotaNow after the 5-hour cap passes", async () => {
+		const dir = tempDir();
+		const at = Date.now();
+		spend(dir, at - HOUR, 9.6);
+		writeCalibration(dir, "openai", "rolling", { at: at - HOUR, percent: 96, allowance: 10, ownerEvent: "$r" });
+		writeCalibration(dir, "openai", "weekly", { at: at - HOUR, percent: 96, allowance: 10, ownerEvent: "$w" });
+		capAt(dir, at - 5 * HOUR - 1000, { rolling: 96, weekly: 96 });
+
+		const restoreDir = setEnvForRow("SPEND_PACE_DIR", dir);
+		const noNet = noFetch();
+		try {
+			await refreshOpenai();
+			expect(cachedQuotaSnapshot()?.parts).toEqual([
+				{ kind: "window", label: "5h", usedPct: 96, estimated: true, dropOrder: 0 },
+				{ kind: "window", label: "7d", capped: true, dropOrder: 1 },
+				{ kind: "tier", text: "cal 1h ago", dropOrder: 2 },
+			]);
+			expect(renderQuotaSnapshot(cachedQuotaSnapshot(), "openai", "astra-1", 200, plain)).toBe("5h:~96% 7d:cap · cal 1h ago");
+		} finally {
+			noNet();
+			restoreDir();
+		}
+	});
+
 	it("an uncalibrated cap has no miss and keeps the dollars in the row and status", async () => {
 		const dir = tempDir();
 		spend(dir, Date.now() - HOUR, 6.40);
@@ -304,17 +352,20 @@ describe("the cap outranks the estimate", () => {
 describe("the calibration miss", () => {
 	it("the highest estimate at cap time names the miss and its gap, and a later calibration does not rewrite it", () => {
 		const dir = tempDir();
-		spend(dir, NOW - HOUR, 6);
-		writeCalibration(dir, "openai", "rolling", { at: NOW - HOUR, percent: 60, allowance: 10, ownerEvent: "$r" });
-		writeCalibration(dir, "openai", "weekly", { at: NOW - HOUR, percent: 88, allowance: 6 * 100 / 88, ownerEvent: "$w" });
-		const cap = recordCap(dir, "openai", NOW);
-		expect(cap).toEqual({
-			at: NOW,
-			estimates: { rolling: 60, weekly: 88 },
-			miss: { window: "weekly", estimate: 88, gap: 12 },
-		});
-		expect(rawCap(dir)).toEqual(cap);
-		writeCalibration(dir, "openai", "rolling", { at: NOW, percent: 100, allowance: 6, ownerEvent: "$later" });
+		const at = Date.now();
+		spend(dir, at - HOUR, 6);
+		writeCalibration(dir, "openai", "rolling", { at: at - HOUR, percent: 60, allowance: 10, ownerEvent: "$r" });
+		writeCalibration(dir, "openai", "weekly", { at: at - HOUR, percent: 88, allowance: 6 * 100 / 88, ownerEvent: "$w" });
+		const h = withHook(dir);
+		try {
+			h.emit(assistant("openai", `request failed: ${EXCEEDED}`));
+		} finally {
+			h.done();
+		}
+		const cap = rawCap(dir);
+		expect(cap?.estimates).toEqual({ rolling: 60, weekly: 88 });
+		expect(cap?.miss).toEqual({ window: "weekly", estimate: 88, gap: 12 });
+		writeCalibration(dir, "openai", "rolling", { at: Date.now(), percent: 100, allowance: 6, ownerEvent: "$later" });
 		expect(readCap(dir, "openai")).toEqual(cap);
 	});
 
@@ -322,11 +373,18 @@ describe("the calibration miss", () => {
 		expect(CAP_MISS_UNDER).toBe(90);
 		for (const [percent, dollars] of [[90, 9], [92, 9.2]] as const) {
 			const dir = tempDir();
-			spend(dir, NOW - HOUR, dollars);
+			const at = Date.now();
+			spend(dir, at - HOUR, dollars);
 			writeCalibration(dir, "openai", "rolling", {
-				at: NOW - HOUR, percent, allowance: dollars * 100 / percent, ownerEvent: "$evt",
+				at: at - HOUR, percent, allowance: dollars * 100 / percent, ownerEvent: "$evt",
 			});
-			expect(recordCap(dir, "openai", NOW).miss).toBeNull();
+			const h = withHook(dir);
+			try {
+				h.emit(assistant("openai", `request failed: ${EXCEEDED}`));
+			} finally {
+				h.done();
+			}
+			expect(rawCap(dir)?.miss).toBeNull();
 		}
 	});
 });
