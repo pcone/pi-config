@@ -371,6 +371,8 @@ export interface ReaperReport {
 	/** Set by the pass's notes step (`dropIdleNotesBuildOutput`); absent when the
 	 *  general pass ran alone. */
 	notesDropped?: NotesBuildOutputDrop[];
+	/** Set by the pass's jobs step (`dropOldJobDirs`); absent when the general pass ran alone. */
+	jobsDropped?: string[];
 	/** Failures outside any one row. */
 	problems: string[];
 }
@@ -411,6 +413,7 @@ export function writeReaperReport(root: string, report: ReaperReport): void {
 export function summarizeReport(report: ReaperReport): string {
 	const parts = [`${report.kept.length} held`, `${report.removed.length} removed`];
 	if (report.deferred.length > 0) parts.push(`${report.deferred.length} deferred`);
+	if (report.jobsDropped && report.jobsDropped.length > 0) parts.push(`${report.jobsDropped.length} job dirs dropped`);
 	const dropped = report.kept.filter((row) => row.targetDropped).length;
 	if (dropped > 0) parts.push(`${dropped} target/ dropped`);
 	const byGate = new Map<KeepGate, number>();
@@ -427,7 +430,8 @@ export function summarizeReport(report: ReaperReport): string {
 export function describePassRemovals(report: ReaperReport): string | null {
 	const dropped = report.kept.filter((row) => row.targetDropped);
 	const notes = report.notesDropped ?? [];
-	if (report.removed.length === 0 && dropped.length === 0 && notes.length === 0) return null;
+	const jobs = report.jobsDropped ?? [];
+	if (report.removed.length === 0 && dropped.length === 0 && notes.length === 0 && jobs.length === 0) return null;
 	const parts: string[] = [];
 	if (report.removed.length > 0) {
 		const lines = report.removed.map((row) => `${row.path}${row.removed?.orphaned ? " (orphaned)" : ""}`);
@@ -444,6 +448,7 @@ export function describePassRemovals(report: ReaperReport): string | null {
 		const named = notes.map((drop) => `${drop.path} (${drop.bytes === null ? "size?" : formatBytes(drop.bytes)})`);
 		parts.push(`removed build output of ${notes.length} notes dir(s) (${formatBytes(freed)}${floor}): ${named.join(", ")}`);
 	}
+	if (jobs.length > 0) parts.push(`dropped ${jobs.length} job dir(s): ${jobs.map(shortPath).join(", ")}`);
 	return `[Reaper] ${parts.join("; ")} — /reaper`;
 }
 
@@ -504,6 +509,10 @@ export function formatReport(report: ReaperReport): string {
 		lines.push(
 			`active, not actionable (${active.length}): ${shown.join(", ")}${active.length > shown.length ? `, +${active.length - shown.length} more` : ""}`,
 		);
+	}
+	if (report.jobsDropped && report.jobsDropped.length > 0) {
+		lines.push(`job dirs dropped (${report.jobsDropped.length}):`);
+		for (const dir of report.jobsDropped) lines.push(`  ${shortPath(dir)}`);
 	}
 	if (report.deferred.length > 0) {
 		lines.push(`deferred past the ${report.budgetMs} ms budget (${report.deferred.length}) — evaluated at a later session start:`);

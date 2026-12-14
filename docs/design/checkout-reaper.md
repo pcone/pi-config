@@ -11,7 +11,7 @@ every session start and every hour (owner 2026-12-07, `work-orders/WO-disk-cruft
 
 | where | what |
 |---|---|
-| `runReapPass({selfSessionId})` (`extensions/subagent-async/reap-pass.ts`) | The one pass: takes the lock, runs 027's reap (`reapFinishedWorktrees`), hands its verdicts and the worktree paths its metas name to `reapCheckouts`, which gates everything else and reports 027's rows. Then the notes step (§ Notes build output), and the report is written again with its `notesDropped`. Returns `{ran: false}` when the lock is held, else `{ran: true, report}`. Both triggers call it and nothing else chains the reaps. |
+| `runReapPass({selfSessionId})` (`extensions/subagent-async/reap-pass.ts`) | The one pass: takes the lock, runs 027's reap (`reapFinishedWorktrees`), hands its verdicts and the worktree paths its metas name to `reapCheckouts`, which gates everything else and reports 027's rows. Then the notes step (§ Notes build output) and the jobs step (§ Job dirs), and the report is written again with `notesDropped` and `jobsDropped`. Returns `{ran: false}` when the lock is held, else `{ran: true, report}`. Both triggers call it and nothing else chains the reaps. |
 | `extensions/subagent-async/index.ts` `session_start` | A trigger. Passes the live session's id. Fire-and-forget, and skipped when `PI_SUBAGENT_DEPTH` is set: a spawned child starts no pass, because N children would pay N passes and each would overwrite the report the parent announced. Announces the last report, then the pass's removals. |
 | `bin/reap`, run hourly by `systemd/reaper.timer` (`reaper.service`, `Persistent=true`) | A trigger with no live session. Prints `describePassRemovals`, or `reap: nothing removed`, or `reap: another pass is running`. Installed by `bin/setup` from the main checkout. |
 | `/reaper` | prints the last report. |
@@ -223,6 +223,14 @@ carries the bytes `du -sk` measured before it (`null` when unreadable).
 The walk reads every directory under `notes/` once per pass: 330 ms over 26,915
 directories on 2026-12-07.
 
+## Job dirs
+
+`extensions/lib/jobs.ts` is the home of the directory rule (`docs/design/background-jobs.md`).
+This pass is its only sweeper: `dropOldJobDirs` removes a `~/.cache/pi-jobs/<session>/<job>`
+dir whose newest file mtime is at or before `now − IDLE_DAYS`, then removes a session dir
+left empty. A removal that fails is a `problems` entry naming the path, and the dir stays.
+The jobs step adds no timer, lock or `bin/` script.
+
 ## Shared cargo dirs
 
 The bound pass (`createReapBuildOutput().enforceBound`, run by
@@ -263,6 +271,9 @@ want to lose the shared cargo cache").
 
 `notesDropped` lists the notes step's removals (§ Notes build output), each with
 its `path` and `bytes`. It is absent when `reapCheckouts` runs alone.
+
+`jobsDropped` lists the paths removed by the jobs step (§ Job dirs), absent when
+`reapCheckouts` runs alone.
 
 `unpushedBranches` names the refs git's `%S` reports for the commits no remote
 holds: a branch by its short name, `HEAD` for a detached HEAD, a tag by its tag

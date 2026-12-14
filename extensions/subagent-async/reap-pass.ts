@@ -7,6 +7,7 @@
 
 import path from "node:path";
 import {
+	IDLE_DAYS,
 	type ReaperReport,
 	reapCheckouts,
 	reaperHome,
@@ -14,6 +15,7 @@ import {
 	wtRoots,
 	writeReaperReport,
 } from "../lib/checkout-reaper.ts";
+import { dropOldJobDirs } from "../lib/jobs.ts";
 import { dropIdleNotesBuildOutput } from "../lib/notes-build-output.ts";
 import { acquireLock } from "../lib/run-lock.ts";
 import { debugLog } from "./index.ts";
@@ -102,6 +104,9 @@ async function chain(selfSessionId: string): Promise<ReaperReport> {
 	const notes = await dropIdleNotesBuildOutput();
 	report.notesDropped = notes.dropped;
 	report.problems.push(...notes.problems);
+	const jobs = await dropOldJobDirs({ cutoffMs: Date.now() - IDLE_DAYS * 86_400_000 });
+	report.jobsDropped = jobs.dropped;
+	report.problems.push(...jobs.problems);
 	try {
 		writeReaperReport(wt.root, report);
 	} catch (e) {
