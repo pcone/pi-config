@@ -30,6 +30,8 @@ export interface FakeChatd {
 	seats: FakeSeat[];
 	requests: ChatdRequest[];
 	alerts: string[];
+	/** Resolve on the seat's transition to `online`, at once if it is already there. */
+	watchSeat(name: string, online: boolean): Promise<void>;
 	/** chatd's process watch, driven by a row that killed the stub it started. */
 	markOffline(session: string): void;
 	stop(): Promise<void>;
@@ -42,6 +44,15 @@ export async function startFakeChatd(dir: string, seats: FakeSeat[], opts: { ref
 	const requests: ChatdRequest[] = [];
 	const alerts: string[] = [];
 	const conns = new Set<Socket>();
+	const waiters = new Set<{ name: string; online: boolean; resolve(): void }>();
+	const notify = (): void => {
+		for (const waiter of [...waiters]) {
+			if (seats.find((s) => s.name === waiter.name)?.online === waiter.online) {
+				waiters.delete(waiter);
+				waiter.resolve();
+			}
+		}
+	};
 	let server: Server;
 	const answer = (conn: Socket, id: unknown, ok: boolean, result: unknown, error?: string): void => {
 		conn.write(`${JSON.stringify(ok ? { id, ok, result } : { id, ok, error })}\n`);
@@ -80,6 +91,7 @@ export async function startFakeChatd(dir: string, seats: FakeSeat[], opts: { ref
 				} else if (req.verb === STUB_HELLO_VERB && typeof req.session === "string") {
 					const seat = seats.find((s) => s.session === req.session);
 					if (seat) seat.online = true;
+					notify();
 					answer(conn, req.id, true, {});
 				} else answer(conn, req.id, false, undefined, `unknown verb ${JSON.stringify(req.verb)}`);
 			}
@@ -94,9 +106,15 @@ export async function startFakeChatd(dir: string, seats: FakeSeat[], opts: { ref
 		seats,
 		requests,
 		alerts,
+		watchSeat: (name, online) => {
+			if (!seats.some((s) => s.name === name)) throw new Error(`fixture chatd has no seat ${name}`);
+			if (seats.find((s) => s.name === name)?.online === online) return Promise.resolve();
+			return new Promise<void>((resolve) => void waiters.add({ name, online, resolve }));
+		},
 		markOffline: (session) => {
 			const seat = seats.find((s) => s.session === session);
 			if (seat) seat.online = false;
+			notify();
 		},
 		stop: async () => {
 			for (const conn of conns) conn.destroy();
