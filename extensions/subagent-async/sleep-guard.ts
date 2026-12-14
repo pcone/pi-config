@@ -57,7 +57,7 @@ export function stillRunning(proc: ChildProcess | null): proc is ChildProcess {
 
 // ── Sleep guard: caffeinate + sleep-aware silence accounting ──────────────
 //
-// macOS system sleep suspends pi and every subagent with it, but clockNow()
+// macOS system sleep suspends pi and every subagent with it, but Date.now()
 // advances across the suspension — so decision 015's silence budget billed
 // sleep as child silence and killed healthy subagents on wake (observed
 // 2026-08-08, recurrent through 2026-08-11/12: auto-kills firing 10–35 min
@@ -108,7 +108,7 @@ function stopSleepGuards(): void {
 }
 
 /** Heartbeat: if this tick landed >slack late, the process was suspended
- *  (system sleep). clockNow() advanced across it but the children could not
+ *  (system sleep). Date.now() advanced across it but the children could not
  *  emit activity, so each silence budget is inflated by the suspension —
  *  discount it (bump lastActivityMs forward) and re-arm. Errs slightly toward
  *  over-discounting (forgives ~one heartbeat of legitimate silence per
