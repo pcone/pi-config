@@ -1,0 +1,23 @@
+# WO-experiment-retro: record eleven past results as experiment pages
+
+Status: **ready**, 2026-12-15. Carrier: rokusho. Owner 2026-12-15 (`$MQ0-Blg33GXalOpCz_WP_OYEdWkaxZdpcO_sRVk7et0`), "Yeah agree with all", approving the retro-record list with the rules in APPEND_SYSTEM § Experiments.
+
+Each row becomes one page in the named repo's `docs/investigations/`, in the § Experiments shape, with its script landed and the scratch citation replaced. A row whose method cannot be recovered says so in Limits and keeps its verdict.
+
+| # | What | Verdict | Today | Goes to |
+|---|---|---|---|---|
+| 1 | 100-request turn stop back-check (2026-12-15) | rejected | one cell in agent-chat `WO-chat-review-recs-2026-12-14.md`; method in chat | agent-chat, with the query over `~/.cache/chat-review/2026-12-14/turns.json` |
+| 2 | billion-context proxy on pi lanes (2026-12-12) | rejected | `notes/billion-context/` | pi-config |
+| 3 | Per-session wake classifier (2026-12-02) | rejected for now | `notes/wake-classifier/` | agent-chat |
+| 4 | Reviewer and implementer model trial (2026-12-12) | adopted; n=6 | `decisions/model-tiers/006` cites `notes/reviewer-trial/`, `notes/implementer-trial/` | pi-config |
+| 5 | Test runner written in tfd (2026-12-14) | rejected: tfd cannot host it | scratch; cited by `measure-first.md` | tfd; does not close the Rust-or-C row |
+| 6 | Why agents re-ask ruled questions (2026-12-15) | study, 18 instances | `notes/ruling-misses/` | tfd, beside `first-review-misses-2026-12.md` |
+| 7 | Real-timer census (2026-12-14/15) | adopted: `quiet()` removed | `notes/test-speed/timer-census-*.md` | agent-chat |
+| 8 | Thread-broadcast wake baseline (2026-12-13) | baseline | number at `measure-first.md`; method in scratch | agent-chat, with the row's Decide |
+| 9 | Token replay behind the chat context shrink (mira, 2026-12-14) | baseline | numbers in agent-chat `WO-chat-context-shrink.md`; method in mira's reply | agent-chat |
+| 10 | Linker and PTI bench on tfd-box (2026-11-26) | none written | scratch | write the verdict or delete |
+| 11 | OVH billing and flavor rows (closed 2026-12-14) | adopted | closed rows, no link | pi-config, with the `notes/ovh` scripts |
+
+Also carried here: the chat-review prompt (agent-chat `apps/chat-review/PROMPT.md`) runs the § Experiments verdict query for agent-chat and pi-config before recommending.
+
+Source survey: `~/Developer/notes/science-practice/recommendations.md` (scratch; lands as the first page of this order).

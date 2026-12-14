@@ -4,6 +4,8 @@ The owner's asks for data before an action, one row each (APPEND_ORCHESTRATE § 
 
 A daily nudge to the carrier of each open row past due is carried by pi-config `work-orders/WO-measure-first-nudge.md`; until it lands, rokusho reads this table at each standup.
 
+Each row states the result that decides it (`Decide`), before the data is taken; a row closes with a link to the landed experiment page (APPEND_SYSTEM § Experiments; owner 2026-12-15). Rows written before that rule gain their `Decide` from their carrier.
+
 ## Open
 
 | Data | Gates | Carrier | Due | Where |
