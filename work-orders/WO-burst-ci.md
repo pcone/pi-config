@@ -35,6 +35,10 @@ Each matched tfd-box's folded line (`5968 passed · 2 failed · 2 nyi-passed · 
    - These choose how often the map is rebuilt: nightly, or by the hourly run itself when the overhead is small.
 4. **Suite floor (charlie's queue; tfd).** Split the four 20 s Python files so their tests run in parallel, and try `cargo nextest`. Target: the full suite in about a minute on c3-32-flex.
 
+## pi version on burst boxes
+
+A box that runs pi-config's or agent-chat's suite uses the pi version tfd-box runs (owner 2026-12-14: "we should keep the pi version used for tests in sync with the one we actually run here"). The run reads `pi --version` on tfd-box and installs that version on the box when the image's differs; the daily image rebuild (stage 1b) bakes in the current one.
+
 ## Open
 
 - c3-16-flex (8 vCPU) is unmeasured: its first run hit a slice sized for tfd-box (`run-suite.sh` now sizes `heavy.slice` to 85% of RAM).
