@@ -23,7 +23,7 @@ const SETUP = join(import.meta.dir, "..", "bin", "setup");
 const HOOK = join(import.meta.dir, "..", "bin", "pre-push");
 const INSTALL_SH = join(import.meta.dir, "..", "bin", "lib", "install.sh");
 const SYSTEMD_DIR = join(import.meta.dir, "..", "systemd");
-const SYSTEMD_FILES = ["heavy.slice", "scratch-sweep.service", "scratch-sweep.timer", "reaper.service", "reaper.timer", "seat-supervisor.service", "seat-supervisor.timer"];
+const SYSTEMD_FILES = ["heavy.slice", "scratch-sweep.service", "scratch-sweep.timer", "reaper.service", "reaper.timer", "seat-supervisor.service", "seat-supervisor.timer", "burst-ci.service", "burst-ci.timer"];
 const SWEEP = join(import.meta.dir, "..", "bin", "scratch-sweep");
 const REAP = join(import.meta.dir, "..", "bin", "reap");
 const SUPERVISE = join(import.meta.dir, "..", "bin", "supervise-seats");
@@ -31,7 +31,7 @@ const HEAVY_SLOT = join(import.meta.dir, "..", "bin", "heavy_slot.py");
 const CARGO = join(import.meta.dir, "..", "bin", "cargo");
 /** The calls a main-checkout run makes for the units: the timer's enable, after the reload. */
 const TIMER_ENABLE =
-	"--user daemon-reload\n--user enable --now scratch-sweep.timer\n--user daemon-reload\n--user enable --now reaper.timer\n--user daemon-reload\n--user enable --now seat-supervisor.timer\n";
+	"--user daemon-reload\n--user enable --now scratch-sweep.timer\n--user daemon-reload\n--user enable --now reaper.timer\n--user daemon-reload\n--user enable --now seat-supervisor.timer\n--user daemon-reload\n--user enable --now burst-ci.timer\n";
 /** name in `~/.pi/agent` -> the repo path it links to. */
 const AGENT_LINKS: Record<string, string> = {
 	agents: "agents",
