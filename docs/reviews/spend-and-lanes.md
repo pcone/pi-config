@@ -556,36 +556,44 @@ Not asking: the new lines' text or their age format (§ 6 fixes both); how a win
 **Unblocks** `WO-jerry-spend-calibrate` (sequence 2 of `WO-jerry-spend`), and `WO-jerry-spend-cap` behind it. Nothing else waits.
 **Ruling (owner, 2026-12-14).** "Yeah sounds good" (`$kPtm1iUUPxG0fhl_IUCag46B-yXIa7iX22mFmg1L7Q4`) to the recommended option: an uncalibrated window's part of the row shows the dollars the ledger holds for that window, `5h:$6.40` where a calibrated window reads `5h:~47%`, and `status` reads `openai 5h: uncalibrated, $6.40 spent`. A percent is never printed for a window with no allowance behind it. `work-orders/WO-jerry-spend.md` § Mechanism 3 carries the sentence.
 
-## SL17 — A test pinning a plan row's shape
+## SL17 — Four rows pinning a shape gain a field
 
-**Question** `WO-jerry-spend-cap` adds `capErrors: readonly RegExp[]` to `MeteredPlan` and gives every row a value: two patterns on `openai`, `[]` on `opencode-go` (`work-orders/WO-jerry-spend-cap.md` § Implementation Specification 1). Two rows in `tests/spend-pace-plans.test.ts` compare a plan row's whole shape with `toEqual` — "the Go row holds its providers, allowance, row source and estimate windows" and "the openai row has no stated allowance and two estimate windows" — so one more field reds both. That order also forbids editing an existing test row: "Any existing test row: if one must change, stop with `PLAN MISMATCH` and name it." May that row's expectation take `capErrors: []`, or must the cap patterns live somewhere the Go row does not carry?
+**Question** `WO-jerry-spend-cap` adds two required fields: `capErrors: readonly RegExp[]` on every `MeteredPlan` (two patterns on `openai`, `[]` on `opencode-go`, § 1), and `capped: boolean` on every `WindowMeter` (§ 5). Four existing test rows compare one of those values with `toEqual` over the whole object, so one more required field reds each. Three of the orders' clauses forbid editing an existing row: the cap order's "Any existing test row: if one must change, stop with `PLAN MISMATCH` and name it" and "`tests/spend-pace-estimate.test.ts`'s existing rows — add rows, change none". May those four expected objects take the new fields, as SL16's row took three keys?
 
-Not asking: where the two OpenAI patterns are matched (`message_end`, § 3), or what `[]` on the Go row means (§ 1 fixes both).
+The four rows, all at `802a980`:
+- `tests/spend-pace-plans.test.ts:97` "the Go row holds its providers, allowance, row source and estimate windows" — the plan row needs `capErrors: []`.
+- `tests/spend-pace-plans.test.ts:108` "the openai row has no stated allowance and two estimate windows" — needs the two patterns.
+- `tests/spend-pace-estimate.test.ts:83` "an uncalibrated window shows its dollars and no percent or calibration time" — the window needs `capped: false`.
+- `tests/spend-pace-estimate.test.ts:104` "a calibrated window's percent comes from its own stored allowance, and the newest calibration is the plan's" — both windows need `capped: false`.
+
+Not asking: where the two OpenAI patterns are matched (`message_end`, § 3), what `[]` on the Go row means (§ 1), or how a capped window reads (§ 5 to 6).
 
 **Terms**
-- **metered-plan row** — one entry of `METERED_PLANS` in `extensions/lib/spend-pace/config.ts`: a plan's providers, allowance, footer row source and estimate windows.
+- **plan row** — one entry of `METERED_PLANS` in `extensions/lib/spend-pace/config.ts`: a plan's providers, allowance, footer row source and estimate windows.
+- **meter window** — one entry of `planMeter(...).windows` (`extensions/lib/spend-pace/estimate.ts`): a window's dollars, calibrated percent and calibration time.
 - **cap pattern** — a regular expression matching a provider's refusal text when the plan's allowance runs out (`subscription_sharing_usage_limit_exceeded` and `subscription_sharing_usage_unavailable`, `work-orders/WO-jerry-spend.md` § What the provider exposes).
-- **the row** — the test row named above; its `toEqual` object is the Go plan's shape, not its behaviour.
 
-**Gap** § 1 of the cap order requires every row to carry `capErrors`, and its Files-NOT-to-modify clause forbids changing the two rows that pin a row's shape. Adding the field is additive and changes no behaviour the row asserts, but the assertion is over the whole object, so it fails either way. Nothing in the order says which clause gives.
+**Gap** The cap order requires the two fields on every plan row and every meter window, and forbids changing the rows that pin those shapes. Adding a field is additive and changes no behaviour the rows assert, but each assertion is over the whole object, so each fails either way. Nothing in the order says which clause gives.
 
-**Settled by** the same shape as SL16 (question `SL16`, `docs/reviews/spend-and-lanes.md`), where the owner extended a whole-list assertion for three added lines rather than making the new output conditional. That ruling names one row, so it does not decide this one by itself.
+**Settled by** the same shape as SL16 (question `SL16`, `docs/reviews/spend-and-lanes.md`), where the owner extended a whole-list assertion for three added lines rather than making the new output conditional. That ruling names one row, so it does not decide these four by itself.
 
-**Example** With § 1 implemented, each row prints `- Expected - 0 + Received + 1`, an extra `"capErrors": []` (or the two patterns) on the received side: `1 fail, 0 pass` each.
+**Example** With § 1 and § 5 implemented, each row prints `- Expected - 0 + Received + 1`: an extra `"capErrors"` or an extra `"capped": false` on the received side, `1 fail, 0 pass`.
 
 **Options**
 
-- **Extend both rows' expected objects with `capErrors` (recommended).** The Go row takes `[]`, the openai row its two patterns; every other expectation stands, and the cap order's files-not-to-modify clause carries the exception, as the calibrate order's did after SL16.
-  **Pro:** The row keeps pinning a whole row's shape, which is what it is for, and the cap patterns stay on the plan they belong to.
-  **Con:** An existing assertion is edited, and the next field added to a row edits it again.
-- **Put the cap patterns in a second table keyed by plan, so the Go row gains no field.** `config.ts` exports, say, `CAP_ERRORS: Partial<Record<PlanName, readonly RegExp[]>>` beside `METERED_PLANS`, and only `openai` appears in it.
-  **Pro:** Every existing plan-row assertion stays untouched.
-  **Con:** The plan-specific data then has two homes, and "does this plan report a cap?" is answered by a lookup that returns nothing for a plan the table does name — the shape the design rules forbid. It also departs from § 1's mechanism, so it needs this ruling too.
+- **Extend all four expected objects with the new fields (recommended).** The two plan rows take `capErrors`, the two meter rows `capped: false`; every other expectation in each row stands, and the cap order's files-not-to-modify clause carries the exception, as the calibrate order's did after SL16.
+  **Pro:** The rows keep pinning their values' whole shape, which is what they are for, and each field stays on the value it belongs to.
+  **Con:** Four existing assertions are edited, and the next field added to either shape edits them again.
+- **Extend the four, and settle the rule for every later additive field.** Same edits, plus a standing rule: a row that pins a value's whole shape may take a field a later order makes required, with the row named in that order. It would be recorded where the work-order rules live, so the next such order does not ask.
+  **Pro:** This question is asked once; the next order with a new required field proceeds without a stop.
+  **Con:** The "an existing row must not change" guard is what keeps a stale expectation from being quietly re-baselined, and a standing exception narrows it everywhere, decided on one instance.
 
-**Reversibility** two-way — two expected objects, or one field moving between tables.
+**Not an option, and why.** Moving the patterns to a second table beside `METERED_PLANS` would leave the two plan rows alone, but it puts plan-specific data in two homes — the shape the design rules forbid, and a departure from § 1, so it needs this ruling too. It does not help the two meter rows either: `capped` is a field of every window, so those assertions change under any route.
 
-**Confidence** high — the failure is a whole-object comparison, which any added required field reds; the choice between the two clauses is the owner's.
+**Reversibility** two-way — four expected objects, or one field moving between tables.
 
-**Fresh read**: 2026-12-14 deepseek-v4.1-flash: Adding a required field to every plan row breaks the two tests that compare a plan row with a fixed object, and the order says not to edit tests. Should that test's expected object gain the field (recommended), or should the field live in a second table the Go row does not carry?
+**Confidence** high — the failures are whole-object comparisons, which any added required field reds; which clause gives is the owner's.
 
-**Unblocks** `WO-jerry-spend-cap` (sequence 3 of `WO-jerry-spend`). `WO-jerry-spend-calibrate` does not wait.
+**Fresh read**: 2026-12-14 deepseek-v4.1-flash: The cap work adds a field to every plan row and to every window of a plan's estimate, which breaks four tests that compare those values with fixed objects, and the order says not to edit tests. May those four expectations take the new fields (recommended)?
+
+**Unblocks** `WO-jerry-spend-cap` (sequence 3 of `WO-jerry-spend`). `WO-jerry-spend-calibrate` is landed (`b8b9bdd`).
