@@ -14,9 +14,9 @@
  */
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import subagentFactory, {
 	_testSetLiveSessionCtx,
 	metaPath,
@@ -59,20 +59,68 @@ function makeRepo(): string {
 }
 
 /** `git worktree list --porcelain` entry for `path`, when registered. git
- *  canonicalises the path (/var → /private/var on macOS), so compare realpaths. */
+ *  canonicalises the path (/var → /private/var on macOS), so compare realpaths —
+ *  of the parent, since the leaf is what disappears when a reap is mid-removal. */
 function worktreeEntry(repo: string, path: string): string | null {
-	let target = path;
-	try { target = realpathSync(path); } catch { /* directory already removed */ }
+	const target = canonical(path);
 	const out = git(repo, ["worktree", "list", "--porcelain"]).out;
 	for (const block of out.split("\n\n")) {
 		const first = block.split("\n")[0];
 		if (!first?.startsWith("worktree ")) continue;
-		let registered = first.slice("worktree ".length);
-		try { registered = realpathSync(registered); } catch { /* gone */ }
-		if (registered === target) return block;
+		if (canonical(first.slice("worktree ".length)) === target) return block;
 	}
 	return null;
 }
+
+/** A path with its parent resolved, so an entry git canonicalised and a leaf that
+ *  has already gone still compare equal. An unresolvable parent is a broken fixture,
+ *  not a path to answer for: throw. */
+function canonical(path: string): string {
+	try {
+		return join(realpathSync(dirname(path)), basename(path));
+	} catch (err) {
+		throw new Error(`cannot resolve the parent of ${path}: ${(err as Error).message}`);
+	}
+}
+
+/** The reap's registration wait: `git worktree remove` unlinks the tree before the
+ *  admin dir, so a listing in between reports the path as prunable (gh #71). An
+ *  rmtree leaves the entry registered, so this still reds when the wiring is dropped. */
+async function waitForWorktreeUnregistered(repo: string, path: string, ms = 20_000): Promise<boolean> {
+	return waitFor(() => worktreeEntry(repo, path) === null, ms);
+}
+
+describe("worktreeEntry", () => {
+	// git canonicalises what it registers (/var → /private/var on macOS, a symlinked
+	// tmpdir here), so the match resolves the parent: the leaf is what a reap removes,
+	// and a whole-path realpath greens vacuously in that window (gh #71).
+	it("finds a prunable entry through a symlinked parent, and only until it is pruned", () => {
+		const base = mkdtempSync(join(tmpdir(), "pi-entry-"));
+		try {
+			const real = join(base, "real");
+			mkdirSync(real);
+			symlinkSync(real, join(base, "link"));
+			const repo = join(real, "repo");
+			mkdirSync(repo);
+			mustGit(repo, ["init", "-q", "."]);
+			mustGit(repo, ["config", "user.email", "test@example.com"]);
+			mustGit(repo, ["config", "user.name", "Test"]);
+			writeFileSync(join(repo, "seed.txt"), "seed\n");
+			mustGit(repo, ["add", "-A"]);
+			mustGit(repo, ["commit", "-q", "-m", "init"]);
+			const tree = join(base, "link", "repo", "tree");
+			mustGit(repo, ["worktree", "add", "-q", "-b", "b", tree]);
+			rmSync(tree, { recursive: true, force: true });
+			const block = worktreeEntry(repo, tree);
+			expect(block).not.toBeNull();
+			expect(block).toContain("prunable");
+			mustGit(repo, ["worktree", "prune"]);
+			expect(worktreeEntry(repo, tree)).toBeNull();
+		} finally {
+			rmSync(base, { recursive: true, force: true });
+		}
+	});
+});
 
 const expectedRepos: string[] = [];
 const expectedDirs: string[] = [];
@@ -243,7 +291,7 @@ describe("worktree lock lifecycle (real git)", () => {
 		const removed = await waitFor(() => !existsSync(worktreePath), 20_000);
 		expect(removed).toBe(true);
 		// The registration is gone too (cleanup used `worktree remove`, not rmtree).
-		expect(worktreeEntry(repo, worktreePath)).toBeNull();
+		expect(await waitForWorktreeUnregistered(repo, worktreePath)).toBe(true);
 	}, 40_000);
 
 	it("a cleanup failure keeps the tree, re-locks it, and warns the parent", async () => {
@@ -290,7 +338,7 @@ describe("worktree lock lifecycle (real git)", () => {
 		await tools.get("subagent_kill").execute("tk", { session_id: sid }, undefined, undefined, ctx);
 		await waitFor(() => !resolveRunningSession(sid), 10_000);
 		expect(await waitFor(() => !existsSync(worktreePath), 10_000)).toBe(true);
-		expect(worktreeEntry(repo, worktreePath)).toBeNull();
+		expect(await waitForWorktreeUnregistered(repo, worktreePath)).toBe(true);
 	}, 40_000);
 });
 
@@ -763,7 +811,7 @@ describe("reapFinishedWorktrees (real git, injected registry)", () => {
 				{ cwd: repo, sessionManager: { getSessionId: () => "sess-lock-wiring" }, ui: {} },
 			);
 			expect(await waitFor(() => !existsSync(worktreePath), 20_000)).toBe(true);
-			expect(worktreeEntry(repo, worktreePath)).toBeNull();
+			expect(await waitForWorktreeUnregistered(repo, worktreePath)).toBe(true);
 			// The general pass ran too, and wrote its report under the pinned home:
 			// with the wiring dropped there is no report at all.
 			expect(await waitFor(() => existsSync(join(home, "Developer", "wt", ".reaper-report.json")), 20_000)).toBe(true);
@@ -829,7 +877,7 @@ describe("reapFinishedWorktrees (real git, injected registry)", () => {
 			// is gone while `git branch -D` is still pending (a 50 ms poll plus one git
 			// spawn, red 2 runs in 20 on this box). A plain rmtree never deletes the
 			// branch, so the poll still goes red when the wiring is dropped.
-			expect(worktreeEntry(repo, tree)).toBeNull();
+			expect(await waitForWorktreeUnregistered(repo, tree)).toBe(true);
 			expect(await waitFor(() => git(repo, ["branch", "--list", branch]).out.trim() === "", 20_000)).toBe(true);
 			expect(await waitFor(() => existsSync(join(root, ".reaper-report.json")), 20_000)).toBe(true);
 			const row = readReaperReport(root)?.removed.find((r) => r.path === tree);
