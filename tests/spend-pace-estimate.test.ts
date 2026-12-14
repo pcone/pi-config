@@ -7,6 +7,7 @@ import { afterAll, describe, expect, it } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { cachedQuotaSnapshot, refreshQuotaNow } from "../extensions/footer-session-id.ts";
 import {
 	METERED_PLANS,
 	planMeter,
@@ -35,6 +36,31 @@ function spend(dir: string, t: number, cost: number, plan: "openai" | "opencode-
 		seat: "fixture-seat", role: "seat", wo: null,
 	});
 }
+
+describe("the openai footer row without a sign-in", () => {
+	it("no key leaves no row and makes no fetch", async () => {
+		const dir = tempDir();
+		const real = globalThis.fetch;
+		let fetches = 0;
+		globalThis.fetch = (async () => {
+			fetches += 1;
+			throw new Error("unexpected fetch");
+		}) as typeof fetch;
+		try {
+			await refreshQuotaNow(
+				{
+					model: { provider: "openai", id: "astra-1" },
+					modelRegistry: { getApiKeyForProvider: async () => undefined },
+				} as any,
+				undefined,
+			);
+			expect(cachedQuotaSnapshot()).toBeUndefined();
+			expect(fetches).toBe(0);
+		} finally {
+			globalThis.fetch = real;
+		}
+	});
+});
 
 describe("the plan's windows", () => {
 	it("dollars are the plan's ledger sum over a trailing window, not another plan's or an older row", () => {

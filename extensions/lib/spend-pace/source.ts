@@ -2,9 +2,11 @@
  * The Go usage readings for pi's processes. The footer and the spend-pace
  * extension read through here, so one fetch per cycle serves both.
  */
-import { fetchGoUsage, goSnapshot, type QuotaSnapshot } from "../quota.ts";
+import { fetchGoUsage, goSnapshot, type QuotaPart, type QuotaSnapshot } from "../quota.ts";
+import { timeAgo } from "../view-text.ts";
 import { type AnchorRead, anchorIsStale, latestReading, readAnchor, refreshAnchor } from "./anchor.ts";
 import type { PlanRowSource } from "./config.ts";
+import { planMeter } from "./estimate.ts";
 
 /** The gate's anchor at `now`. Complete readings only; see refreshAnchor. */
 export function refreshGoAnchor(dir: string, now: number, key: string | undefined): Promise<AnchorRead> {
@@ -26,10 +28,34 @@ export async function goFooterSnapshot(dir: string, now: number, key: string | u
 	return reading.usage ? goSnapshot(reading.usage) : undefined;
 }
 
+/**
+ * The footer's openai row. Its numbers are stored state: the calibration's
+ * allowance and the ledger's dollars. No key means no row, and no fetch.
+ */
+export async function openaiFooterSnapshot(
+	dir: string,
+	now: number,
+	key: string | undefined,
+): Promise<QuotaSnapshot | undefined> {
+	if (!key) return undefined;
+	const meter = planMeter(dir, "openai", now);
+	const parts: QuotaPart[] = meter.windows.map((w, i) => {
+		if (w.percent === null || w.calibratedAtMs === null) {
+			return { kind: "spend", label: w.label, dollars: w.dollars, dropOrder: i };
+		}
+		return { kind: "window", label: w.label, usedPct: w.percent, estimated: true, dropOrder: i };
+	});
+	if (meter.calibratedAtMs !== null) {
+		parts.push({ kind: "tier", text: `cal ${timeAgo(now - meter.calibratedAtMs)}`, dropOrder: 2 });
+	}
+	return { provider: "openai", parts, overflow: "truncate" };
+}
+
 /** The footer's row reader for each plan row source. A new source needs a reader to compile. */
 export const METERED_FOOTER_ROWS: Record<
 	PlanRowSource,
 	(dir: string, now: number, key: string | undefined) => Promise<QuotaSnapshot | undefined>
 > = {
 	anchor: goFooterSnapshot,
+	estimate: openaiFooterSnapshot,
 };

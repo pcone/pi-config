@@ -407,9 +407,9 @@ export async function quotaKey(fc: FooterFactoryCtx, provider: string): Promise<
 }
 
 /**
- * Run one quota cycle for the active model provider: fetch on a supported
- * provider, drop the cached snapshot on any other. A failed fetch keeps the
- * last good snapshot (the renderer still gates it to its own provider).
+ * Run one quota cycle for the active model provider: fetch a descriptor's
+ * endpoint, read a metered plan's stored state, drop the snapshot on any other
+ * provider. A failed fetch keeps the last good snapshot.
  *
  * Fire-and-forget at the call sites — render() reads `cachedQuota` at draw
  * time, so the awaiter never blocks on the network round-trip.
@@ -419,24 +419,24 @@ export async function refreshQuotaNow(
 	requestRender: (() => void) | null | undefined,
 ): Promise<void> {
 	const provider = fc.model?.provider;
+	const plan = planForProvider(provider);
 	const descriptor = quotaDescriptorFor(provider);
-	if (!descriptor) {
-		// Switch-away, or a provider with no quota source: drop the snapshot so
+	if (!plan && !descriptor) {
+		// Switch-away, or a provider with no quota row: drop the snapshot so
 		// another provider's numbers cannot sit under this model.
 		if (cachedQuota) requestRender?.();
 		cachedQuota = undefined;
 		return;
 	}
-	const key = await quotaKey(fc, descriptor.provider);
+	const key = await quotaKey(fc, provider!);
 	if (!key) {
 		cachedQuota = undefined;
 		return;
 	}
 	// A metered plan reads its row source; a descriptor with no plan fetches as before.
-	const plan = planForProvider(descriptor.provider);
 	const snapshot = plan
 		? await METERED_FOOTER_ROWS[plan.rowSource](spendPaceDir(), Date.now(), key)
-		: await fetchQuotaSnapshot(descriptor, key);
+		: await fetchQuotaSnapshot(descriptor!, key);
 	if (snapshot) {
 		cachedQuota = snapshot;
 		requestRender?.();
@@ -703,9 +703,9 @@ export function renderTimelineRow(
 /**
  * Quota surface, re-exported from `extensions/lib/quota.ts`.
  *
- * One renderer (`renderQuotaSnapshot`) behind one descriptor per provider: the
- * footer renders via `quotaDescriptorFor(provider)?.render(...)`, fed by
- * `fetchQuotaSnapshot` → `descriptor.parse` → `snapshotFor`.
+ * One renderer (`renderQuotaSnapshot`) behind one row per provider: a
+ * descriptor's fetch → `parse` → `snapshotFor`, or a metered plan's stored
+ * state read. The footer calls the renderer directly.
  */
 export {
 	getZaiMultiplier,
@@ -1039,16 +1039,13 @@ export default function (pi: ExtensionAPI) {
 					//   row 2: stats                                  model
 					//   row 3: [orchestrate] subagents: ...           5h:9% 1.3h ...
 					// When only one exists, it uses the appropriate alignment alone.
-					// Through the descriptor, so the one renderer the descriptor
-					// names is the one this path calls.
-					const quotaStr =
-						quotaDescriptorFor(model?.provider)?.render(
-							cachedQuota,
-							model?.provider,
-							model?.id,
-							Math.max(30, width),
-							theme,
-						) ?? "";
+					const quotaStr = renderQuotaSnapshot(
+						cachedQuota,
+						model?.provider,
+						model?.id,
+						Math.max(30, width),
+						theme,
+					);
 
 					let statusesStr = "";
 					const extensionStatuses = footerData.getExtensionStatuses();
