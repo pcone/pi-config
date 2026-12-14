@@ -1,0 +1,314 @@
+/**
+ * bin/burst-ci tick: the OVH stub, the box stub (a fake ssh and scp on PATH) and a fixture tfd repo.
+ * Design: work-orders/WO-burst-ci.md (stage 1). No row reaches OVH, a box or chat: HOME, the
+ * endpoint, the cache and the room sender are all under the test's temp root.
+ */
+
+import { afterEach, describe, expect, it } from "bun:test";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { childEnv } from "./helpers/subagent-env.ts";
+
+const BURST = join(import.meta.dir, "..", "bin", "burst-ci");
+const PROJECT = "84e97b111cc248c4976ff86d0fb9aab9";
+const BASE = ["box/row_615", "box/row_616"];
+const ROOM = "#bug-triage-tfd";
+
+const FAKE_SSH = `#!/bin/bash
+# The box: records each call, checks out a sha, runs the suite from its fixture log.
+echo "ssh $*" >> "$FAKE_BOX/calls.log"
+cmd="\${@: -1}"
+case "$cmd" in
+  true) exit 0 ;;
+  *Developer/tfd\\ checkout*) grep -oE 'Developer/tfd checkout -q [0-9a-f]+' <<<"$cmd" | awk '{print $NF}' > "$FAKE_BOX/sha"; exit 0 ;;
+  *run-suite.sh*)
+    sha=$(cat "$FAKE_BOX/sha")
+    cp "$FAKE_FIXTURES/$sha.log" "$FAKE_BOX/suite.log" || exit 1
+    rc=0; sed 's/\x1b\[[0-9;]*m//g' "$FAKE_BOX/suite.log" | grep -q '^FAIL' && rc=1
+    echo "rc=$rc wall=1s" > "$FAKE_BOX/suite.done"; exit 0 ;;
+  *suite.done*) cat "$FAKE_BOX/suite.done"; exit 0 ;;
+  *) exit 0 ;;
+esac
+`;
+
+const FAKE_SCP = `#!/bin/bash
+# Ships files to the box, or fetches its suite.log. FAKE_SCP_FAIL makes a ship fail.
+echo "scp $*" >> "$FAKE_BOX/calls.log"
+last="\${@: -1}"; src="\${@: -2:1}"
+case "$src" in
+  debian@*:suite.log) cp "$FAKE_BOX/suite.log" "$last" ;;
+  *) [ -n "\${FAKE_SCP_FAIL:-}" ] && exit 1 ;;
+esac
+exit 0
+`;
+
+const FAKE_POSTER = `#!/bin/bash
+# The room sender: records the room and the text.
+{ echo "ROOM $1"; cat; } >> "$FAKE_BOX/posts.log"
+`;
+
+interface Inst { id: string; name: string; created: string; status: string; }
+
+interface World {
+	root: string; home: string; bin: string; box: string; fixtures: string; cache: string;
+	dev: string; tfd: string; poster: string; ovh: string; instances: Map<string, Inst>;
+	reqs: { method: string; path: string }[]; server: ReturnType<typeof Bun.serve>;
+	shas: string[];
+	next: number;
+}
+
+const worlds: World[] = [];
+
+afterEach(() => {
+	for (const w of worlds.splice(0)) {
+		w.server.stop(true);
+		rmSync(w.root, { recursive: true, force: true });
+	}
+});
+
+function git(cwd: string, ...args: string[]): string {
+	const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.test", ...args], { cwd, encoding: "utf8", env: childEnv() });
+	if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+	return r.stdout.trim();
+}
+
+function script(path: string, body: string): void {
+	writeFileSync(path, body);
+	chmodSync(path, 0o755);
+}
+
+/** A tfd origin whose hamster has n first-parent commits, land i adding land<i>.txt. */
+function makeTfd(dir: string, n: number): string[] {
+	mkdirSync(dir);
+	git(dir, "init", "-q", "-b", "hamster");
+	const shas: string[] = [];
+	for (let i = 1; i <= n; i++) {
+		writeFileSync(join(dir, `land${i}.txt`), `${i}\n`);
+		git(dir, "add", "-A");
+		git(dir, "commit", "-q", "-m", `land ${i}`);
+		shas.push(git(dir, "rev-parse", "HEAD"));
+	}
+	return shas;
+}
+
+function makeRepo(dir: string): void {
+	mkdirSync(dir, { recursive: true });
+	git(dir, "init", "-q", "-b", "main");
+	writeFileSync(join(dir, "README"), "x\n");
+	git(dir, "add", "-A");
+	git(dir, "commit", "-q", "-m", "init");
+}
+
+/** A fixture log whose FAIL lines are `fails`, in the suite.log form the box writes (ANSI included). */
+function writeLog(w: World, sha: string, fails: string[]): void {
+	const lines = fails.map((r) => `\x1b[0;31mFAIL\x1b[0m  ${r}  (tfd exited with code -8)`);
+	lines.push(`  folded:     5968 passed · ${fails.length} failed · 2 nyi-passed · 4 skip`);
+	writeFileSync(join(w.fixtures, `${sha}.log`), `${lines.join("\n")}\n`);
+}
+
+function instance(id: string, name: string, ageSeconds: number): Inst {
+	return { id, name, created: new Date(Date.now() - ageSeconds * 1000).toISOString(), status: "ACTIVE" };
+}
+
+/** A stub OVH API: one project, a flavor, an image, an ssh key, and an instance table. */
+function world(n: number, seeded: Inst[] = []): World {
+	const root = realpathSync(mkdtempSync(join(tmpdir(), "burst-ci-test-")));
+	const w = {
+		root, home: join(root, "home"), bin: join(root, "bin"), box: join(root, "box"),
+		fixtures: join(root, "fixtures"), cache: join(root, "cache"), dev: join(root, "dev"),
+		tfd: join(root, "tfd-origin"), poster: join(root, "bin", "poster"), ovh: "",
+		instances: new Map(seeded.map((i) => [i.id, i])), reqs: [] as { method: string; path: string }[],
+		server: undefined as unknown as ReturnType<typeof Bun.serve>, shas: [] as string[], next: 0,
+	};
+	for (const d of [w.home, w.bin, w.box, w.fixtures, w.dev]) mkdirSync(d, { recursive: true });
+	writeFileSync(join(w.home, ".ovh.conf"), "[default]\nendpoint=ovh-eu\n\n[ovh-eu]\napplication_key=AK\napplication_secret=AS\nconsumer_key=CK\n");
+	script(join(w.bin, "ssh"), FAKE_SSH);
+	script(join(w.bin, "scp"), FAKE_SCP);
+	script(w.poster, FAKE_POSTER);
+	makeRepo(join(w.dev, "agent-chat"));
+	makeRepo(join(w.dev, "pi-config"));
+	w.shas = makeTfd(w.tfd, n);
+	const p = `/cloud/project/${PROJECT}`;
+	w.server = Bun.serve({
+		port: 0,
+		async fetch(req) {
+			const u = new URL(req.url);
+			const path = u.pathname.replace(/^\/1\.0/, "") + u.search;
+			w.reqs.push({ method: req.method, path });
+			const json = (v: unknown) => new Response(JSON.stringify(v), { headers: { "content-type": "application/json" } });
+			if (path === "/auth/time") return new Response(String(Math.floor(Date.now() / 1000)));
+			if (path.startsWith(`${p}/flavor`)) return json([{ id: "fl1", name: "c3-32-flex" }]);
+			if (path.startsWith(`${p}/snapshot`)) return json([{ id: "img1", name: "tfd-burst-20261214" }]);
+			if (path === `${p}/sshkey`) return json([{ id: "key1", name: "tfd-box-burst", regions: ["SYD1"] }]);
+			if (path === `${p}/instance` && req.method === "GET") return json([...w.instances.keys()]);
+			if (path === `${p}/instance` && req.method === "POST") {
+				const body = (await req.json()) as { name: string };
+				const id = `new-${++w.next}`;
+				w.instances.set(id, { id, name: body.name, created: new Date().toISOString(), status: "ACTIVE" });
+				return json({ id });
+			}
+			const m = path.match(new RegExp(`^${p}/instance/([^/?]+)$`));
+			if (m && req.method === "GET") {
+				const inst = w.instances.get(m[1]);
+				if (!inst) return new Response("gone", { status: 404 });
+				return json({ ...inst, ipAddresses: [{ ip: "192.0.2.10", version: 4, type: "public" }] });
+			}
+			if (m && req.method === "DELETE") {
+				w.instances.delete(m[1]);
+				return json(null);
+			}
+			return new Response(`no route ${req.method} ${path}`, { status: 404 });
+		},
+	});
+	w.ovh = `http://127.0.0.1:${w.server.port}`;
+	worlds.push(w);
+	return w;
+}
+
+function seedState(w: World, st: { sha: string; fails: string[] }): void {
+	mkdirSync(w.cache, { recursive: true });
+	writeFileSync(join(w.cache, "state.json"), JSON.stringify({ rc: st.fails.length ? 1 : 0, ...st }));
+}
+
+function setTip(w: World, sha: string): void {
+	git(w.tfd, "update-ref", "refs/heads/hamster", sha);
+}
+
+/** Async: the stub OVH server runs in this process, so a blocking spawn would never be answered. */
+function tick(w: World, extra: Record<string, string | undefined> = {}): Promise<{ code: number | null; out: string }> {
+	const env = childEnv({
+		HOME: w.home, PATH: `${w.bin}:${process.env.PATH}`, OVH_API_BASE: `${w.ovh}/1.0`,
+		BURST_CI_CACHE: w.cache, BURST_CI_DEV: w.dev, BURST_CI_TFD_URL: w.tfd,
+		BURST_CI_POST_CMD: w.poster, FAKE_BOX: w.box, FAKE_FIXTURES: w.fixtures,
+		CHATD_SOCKET: "/nonexistent/x.sock", ...extra,
+	});
+	return new Promise((resolve, reject) => {
+		const child = spawn("python3", ["-I", BURST, "tick"], { env });
+		let out = "";
+		child.stdout.on("data", (d) => (out += d));
+		child.stderr.on("data", (d) => (out += d));
+		const timer = setTimeout(() => child.kill(), 60_000);
+		child.on("error", reject);
+		child.on("close", (code) => {
+			clearTimeout(timer);
+			resolve({ code, out });
+		});
+	});
+}
+
+const boots = (w: World) => w.reqs.filter((r) => r.method === "POST" && r.path.endsWith("/instance")).length;
+const deletes = (w: World) => w.reqs.filter((r) => r.method === "DELETE").map((r) => r.path.split("/").pop());
+const posts = (w: World) => (existsSync(join(w.box, "posts.log")) ? readFileSync(join(w.box, "posts.log"), "utf8") : "");
+const state = (w: World) => JSON.parse(readFileSync(join(w.cache, "state.json"), "utf8"));
+
+describe("bin/burst-ci tick", () => {
+	it("an unchanged tip boots nothing", async () => {
+		const w = world(2);
+		seedState(w, { sha: w.shas[1], fails: BASE });
+		setTip(w, w.shas[1]);
+		const r = await tick(w);
+		expect(r.code).toBe(0);
+		expect(boots(w)).toBe(0);
+	}, 30_000);
+
+	it("a moved tip boots one box and records its state", async () => {
+		const w = world(2);
+		seedState(w, { sha: w.shas[0], fails: BASE });
+		writeLog(w, w.shas[0], BASE);
+		writeLog(w, w.shas[1], BASE);
+		setTip(w, w.shas[1]);
+		const r = await tick(w);
+		expect(r.code).toBe(0);
+		expect(boots(w)).toBe(1);
+		expect(deletes(w)).toEqual(["new-1"]);
+		expect(state(w)).toMatchObject({ sha: w.shas[1], rc: 1, fails: BASE });
+	}, 30_000);
+
+	it("the same FAIL set posts nothing", async () => {
+		const w = world(2);
+		seedState(w, { sha: w.shas[0], fails: BASE });
+		writeLog(w, w.shas[0], BASE);
+		writeLog(w, w.shas[1], BASE);
+		setTip(w, w.shas[1]);
+		expect((await tick(w)).code).toBe(0);
+		expect(posts(w)).toBe("");
+		expect(existsSync(join(w.cache, "misses.jsonl"))).toBe(false);
+	}, 30_000);
+
+	it("a changed set bisects to the first landing that changed it and posts once", async () => {
+		const w = world(5);
+		seedState(w, { sha: w.shas[0], fails: BASE });
+		const changed = [...BASE, "box/row_new"];
+		w.shas.forEach((sha, i) => writeLog(w, sha, i < 2 ? BASE : changed));
+		const r = await tick(w);
+		expect(r.code).toBe(0);
+		const lines = posts(w).split("\n");
+		expect(lines.filter((l) => l === `ROOM ${ROOM}`)).toHaveLength(1);
+		const text = lines.slice(1).join("\n");
+		expect(text).toContain(w.shas[2].slice(0, 9));
+		expect(text).toContain("land 3");
+		expect(text).toContain("box/row_new");
+		expect(state(w).sha).toBe(w.shas[4]);
+		expect(boots(w)).toBe(3); // the tip, then the bisect's midpoint and its lower half
+	}, 30_000);
+
+	it("the bisect records the culprit, the tip, the changed rows and its files in misses.jsonl", async () => {
+		const w = world(5);
+		seedState(w, { sha: w.shas[0], fails: BASE });
+		const changed = [...BASE, "box/row_new"];
+		w.shas.forEach((sha, i) => writeLog(w, sha, i < 2 ? BASE : changed));
+		expect((await tick(w)).code).toBe(0);
+		const miss = readFileSync(join(w.cache, "misses.jsonl"), "utf8").trim().split("\n");
+		expect(miss).toHaveLength(1);
+		expect(JSON.parse(miss[0])).toEqual({
+			culprit: w.shas[2], tip: w.shas[4], added: ["box/row_new"], removed: [], files: ["land3.txt"],
+		});
+	}, 30_000);
+
+	it("the instance is deleted when the run raises", async () => {
+		const w = world(2);
+		seedState(w, { sha: w.shas[0], fails: BASE });
+		setTip(w, w.shas[1]);
+		const r = await tick(w, { FAKE_SCP_FAIL: "1" });
+		expect(r.code).not.toBe(0);
+		expect(boots(w)).toBe(1);
+		expect(deletes(w)).toEqual(["new-1"]);
+		expect(w.instances.has("new-1")).toBe(false);
+		expect(state(w).sha).toBe(w.shas[0]);
+	}, 30_000);
+
+	it("the watchdog deletes an old burst-* instance and leaves the others", async () => {
+		const w = world(2, [
+			instance("old", "burst-tfd-aaaaaaaaa-c3-32-flex", 2 * 3600),
+			instance("young", "burst-tfd-bbbbbbbbb-c3-32-flex", 600),
+			instance("box", "tfd-box", 5 * 3600),
+		]);
+		seedState(w, { sha: w.shas[1], fails: BASE });
+		setTip(w, w.shas[1]);
+		expect((await tick(w)).code).toBe(0);
+		expect(deletes(w)).toEqual(["old"]);
+		expect([...w.instances.keys()].sort()).toEqual(["box", "young"]);
+	}, 30_000);
+
+	it("a tick that finds the lock held boots nothing", async () => {
+		const w = world(2);
+		seedState(w, { sha: w.shas[0], fails: BASE });
+		setTip(w, w.shas[1]);
+		mkdirSync(w.cache, { recursive: true });
+		const holder: ChildProcess = spawn("python3", ["-I", "-c",
+			"import fcntl,sys,time; f=open(sys.argv[1],'w'); fcntl.flock(f, fcntl.LOCK_EX); print('locked', flush=True); time.sleep(30)",
+			join(w.cache, "tick.lock")], { stdio: ["ignore", "pipe", "ignore"] });
+		try {
+			await new Promise<void>((resolve) => holder.stdout?.once("data", () => resolve()));
+			const r = await tick(w);
+			expect(r.code).toBe(0);
+			expect(r.out).toContain("another tick is running");
+			expect(boots(w)).toBe(0);
+		} finally {
+			holder.kill();
+		}
+	}, 30_000);
+});

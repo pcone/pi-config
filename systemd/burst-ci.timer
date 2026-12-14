@@ -1,0 +1,10 @@
+# Written and enabled by bin/setup. Starts burst-ci.service hourly.
+[Unit]
+Description=Hourly tfd mainline run on an OVH burst box
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+
+[Install]
+WantedBy=timers.target

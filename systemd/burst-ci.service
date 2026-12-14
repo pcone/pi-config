@@ -1,0 +1,8 @@
+# A template: bin/setup writes it to ~/.config/systemd/user/burst-ci.service
+# with @REPO@ filled in. The timer starts it hourly. Design: work-orders/WO-burst-ci.md.
+[Unit]
+Description=Hourly tfd mainline run on an OVH burst box, when hamster moved
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I @REPO@/bin/burst-ci tick
