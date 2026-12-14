@@ -14,7 +14,7 @@ bash bin/setup
 
 It is idempotent, so it is safe to re-run. It:
 
-- links the thirteen entries in `bin/setup`'s `AGENT_LINKS` array into `~/.pi/agent`: the five directories as whole directories, with `auto-checkpoint.json` sourced from `.pi/auto-checkpoint.json`;
+- links the thirteen entries in `bin/setup`'s `AGENT_LINKS` array into `~/.pi/agent`: the six directories (`agents`, `extensions`, `prompts`, `rules`, `skills`, `themes`) as whole directories, with `auto-checkpoint.json` sourced from `.pi/auto-checkpoint.json`;
 - links `node_modules` into the globally installed pi (`@earendil-works/{pi-coding-agent,pi-agent-core,pi-ai,pi-tui}` and `typebox`, resolved from `npm root -g`), so an extension or a test run straight from the checkout can import pi;
 - links `node_modules/agent-chat` to `~/Developer/agent-chat`, the checkout whose `registry/` the scripts import, and stops naming that clone when it is absent;
 - stops naming a `settings.json` extension under `~/Developer/` (agent-chat's) that does not exist, because pi skips a missing path silently;
@@ -210,6 +210,6 @@ Decision: `decisions/subagents/056-subagent-compaction-brief-and-cancel.md`.
 ## Not tracked
 
 - `auth.json`: API keys (stored in macOS Keychain via `~/.pi/agent/auth.json`)
-- `bin/`: Binary tools (rg, fd), installed separately
+- Binary tools in `bin/` (rg, fd), installed separately: `.gitignore` ignores `bin/*` except the listed scripts
 - `sessions/`: session history
 - `.pi/checkpoints/`: per-project checkpoint archives
