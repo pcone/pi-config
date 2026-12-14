@@ -1,7 +1,7 @@
 /**
  * Provider quota/usage for the footer's row-3 slot.
  *
- * One descriptor per provider (`{ provider, endpoint, auth, parse, render }`),
+ * One descriptor per provider (`{ provider, endpoint, auth, parse }`),
  * one fetch path, one cache slot, one segment renderer. A provider's
  * differences are data: the parts its `parse` returns, the header its `auth`
  * builds, and the optional render-time `prefix` (z.ai's peak multiplier).
@@ -24,7 +24,7 @@
 
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { warn } from "./safe-notify.ts";
-import { METERED_PLANS } from "./spend-pace/config.ts";
+import { METERED_PLANS, planForProvider } from "./spend-pace/config.ts";
 
 /** The footer theme surface a segment needs. */
 export type QuotaTheme = { fg: (color: string, text: string) => string };
@@ -52,8 +52,11 @@ export type QuotaPart =
 			usedPct: number;
 			resetAtMs?: number;
 			throughOf?: ThroughFn;
+			/** Marks a percent estimated from stored spend, rendered with a leading `~`. */
+			estimated?: true;
 			dropOrder: number;
 	  }
+	| { kind: "spend"; label: string; dollars: number; dropOrder: number }
 	| { kind: "tier"; text: string; dropOrder: number };
 
 export interface QuotaSnapshot {
@@ -87,8 +90,6 @@ export interface QuotaDescriptor {
 	auth: (key: string) => string;
 	/** Endpoint payload → segment parts, or undefined when it carries no quota. */
 	parse: (json: unknown, ctx: { now: number; warn: QuotaWarn }) => QuotaPart[] | undefined;
-	/** The one renderer. Every descriptor points at it; see `renderQuotaSnapshot`. */
-	render: typeof renderQuotaSnapshot;
 	/** The segment's overflow policy when even its first part exceeds the width. */
 	overflow: QuotaSnapshot["overflow"];
 	/** Render-time leading part (z.ai's peak/off-peak multiplier). */
@@ -160,8 +161,10 @@ function formatPart(part: QuotaPart, theme: QuotaTheme, resetNowMs: number): str
 			return theme.fg(part.color, part.text);
 		case "tier":
 			return theme.fg("dim", `· ${part.text}`);
+		case "spend":
+			return theme.fg("dim", `${part.label}:$${part.dollars.toFixed(2)}`);
 		case "window": {
-			const bits = [`${part.label}:${colorUsedPct(theme, part.usedPct)}`];
+			const bits = [`${part.label}:${part.estimated ? "~" : ""}${colorUsedPct(theme, part.usedPct)}`];
 			if (part.throughOf && part.resetAtMs !== undefined) {
 				bits.push(theme.fg("dim", `thru${Math.round(part.throughOf(resetNowMs, part.resetAtMs))}%`));
 			}
@@ -179,9 +182,9 @@ function formatPart(part: QuotaPart, theme: QuotaTheme, resetNowMs: number): str
 /**
  * Render a snapshot as the footer's quota segment.
  *
- * Gated twice: the provider must have a descriptor, and the snapshot must
- * carry that same provider — so a cached z.ai snapshot can never render under
- * a model that switched to Go.
+ * Gated twice: the provider must have a row (a descriptor, or a metered plan
+ * whose numbers are stored state), and the snapshot must carry that same
+ * provider — so a cached z.ai snapshot cannot render under a switched model.
  */
 export function renderQuotaSnapshot(
 	snapshot: QuotaSnapshot | undefined,
@@ -193,14 +196,14 @@ export function renderQuotaSnapshot(
 ): string {
 	if (!snapshot || !provider || snapshot.provider !== provider) return "";
 	const descriptor = quotaDescriptorFor(provider);
-	if (!descriptor) return "";
+	if (!descriptor && !planForProvider(provider)) return "";
 
 	// No windows means nothing to say — a provider with no quota in its payload
 	// renders nothing, and that includes its own prefix.
 	if (snapshot.parts.length === 0) return "";
 
 	const resetNowMs = (time?.resetNow ?? time?.now ?? new Date()).getTime();
-	const prefix = descriptor.prefix?.(modelId, time?.now ?? time?.resetNow ?? new Date());
+	const prefix = descriptor?.prefix?.(modelId, time?.now ?? time?.resetNow ?? new Date());
 	const parts: QuotaPart[] = prefix
 		? [{ kind: "prefix", ...prefix, dropOrder: 0 }, ...snapshot.parts]
 		: snapshot.parts;
@@ -348,7 +351,6 @@ function tokenWindowDescriptor(
 		endpoint,
 		auth,
 		parse,
-		render: renderQuotaSnapshot,
 		overflow: "clip",
 		prefix,
 		fromQuotaData: tokenWindowParts,
@@ -578,7 +580,6 @@ const goDescriptor: QuotaDescriptor = {
 		const usage = goUsageOf(json, warn);
 		return usage ? goParts(usage) : undefined;
 	},
-	render: renderQuotaSnapshot,
 	overflow: "truncate",
 };
 
@@ -594,7 +595,6 @@ const kimiDescriptor: QuotaDescriptor = {
 		}
 		return kimiParts(usage);
 	},
-	render: renderQuotaSnapshot,
 	overflow: "truncate",
 };
 

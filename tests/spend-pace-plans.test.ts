@@ -103,6 +103,20 @@ describe("the metered-plan table", () => {
 		});
 	});
 
+	it("the openai row has no stated allowance and two estimate windows", () => {
+		expect(Object.keys(METERED_PLANS)).toEqual(["opencode-go", "openai"]);
+		expect(planForProvider("openai")).toEqual({
+			name: "openai",
+			providers: ["openai"],
+			allowance: {},
+			rowSource: "estimate",
+			estimateWindows: [
+				{ name: "rolling", label: "5h", spanMs: 5 * 3_600_000 },
+				{ name: "weekly", label: "7d", spanMs: 7 * 86_400_000 },
+			],
+		});
+	});
+
 	it("a provider no row names, including no provider, has no plan", () => {
 		expect(planForProvider(OTHER)).toBeUndefined();
 		expect(planForProvider(undefined)).toBeUndefined();

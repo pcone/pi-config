@@ -5,6 +5,7 @@
  */
 import { mkdirSync, readFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
+import { METERED_PLANS, type PlanName, type WindowName } from "./config.ts";
 import { publishNew, replaceFile } from "./files.ts";
 
 export interface DayOpen {
@@ -82,6 +83,65 @@ export function readLift(dir: string): Lift | undefined {
 export function writeLift(dir: string, lift: Lift): void {
 	mkdirSync(dir, { recursive: true });
 	replaceFile(liftPath(dir), JSON.stringify(lift));
+}
+
+/** The owner's reading of one window, and the allowance it implies. */
+export interface Calibration {
+	at: number;
+	percent: number;
+	allowance: number;
+	ownerEvent: string;
+}
+
+/** A plan's calibrations by window. An empty record means no window has an allowance. */
+export type Calibrations = Partial<Record<WindowName, Calibration>>;
+
+function calibrationPath(dir: string, plan: PlanName): string {
+	return join(dir, "calibration", `${plan}.json`);
+}
+
+function readCalibrationsFile(file: string, plan: PlanName): Calibrations {
+	let text: string;
+	try {
+		text = readFileSync(file, "utf8");
+	} catch (err) {
+		if ((err as NodeJS.ErrnoException).code === "ENOENT") return {};
+		throw err;
+	}
+	const v = JSON.parse(text) as Record<string, Partial<Calibration>> | null;
+	if (!v || typeof v !== "object" || Array.isArray(v)) {
+		throw new Error(`spend pace: malformed calibration file ${file}`);
+	}
+	const out: Calibrations = {};
+	const windows: readonly WindowName[] = METERED_PLANS[plan].estimateWindows.map((w) => w.name);
+	for (const [window, c] of Object.entries(v)) {
+		if (
+			!windows.includes(window as WindowName) ||
+			!c ||
+			typeof c.at !== "number" || !Number.isFinite(c.at) ||
+			typeof c.percent !== "number" || !Number.isFinite(c.percent) ||
+			typeof c.allowance !== "number" || !Number.isFinite(c.allowance) || c.allowance <= 0 ||
+			typeof c.ownerEvent !== "string" || c.ownerEvent === ""
+		) {
+			throw new Error(`spend pace: malformed calibration file ${file}`);
+		}
+		out[window as WindowName] = { at: c.at, percent: c.percent, allowance: c.allowance, ownerEvent: c.ownerEvent };
+	}
+	return out;
+}
+
+/** The calibrations on record for a plan, with no write. */
+export function readCalibrations(dir: string, plan: PlanName): Calibrations {
+	return readCalibrationsFile(calibrationPath(dir, plan), plan);
+}
+
+/** Record one window's calibration, replacing that window and the file whole. */
+export function writeCalibration(dir: string, plan: PlanName, window: WindowName, c: Calibration): void {
+	const file = calibrationPath(dir, plan);
+	mkdirSync(join(dir, "calibration"), { recursive: true });
+	const values = readCalibrationsFile(file, plan);
+	values[window] = c;
+	replaceFile(file, JSON.stringify(values));
 }
 
 /** Remove the lift. Returns whether one was on record. */

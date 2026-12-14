@@ -97,6 +97,22 @@ describe("S2 row 4: a provider other than opencode-go writes no row", () => {
 	});
 });
 
+describe("an openai turn is recorded under its own plan", () => {
+	it("one Astra turn priced 0.07 appends one openai ledger row of 0.07, kind turn", async () => {
+		const dir = tempDir("spend-pace-ledger-");
+		const restore = setEnvForRow("SPEND_PACE_DIR", dir);
+		const h = await startSession("openai", "astra-1", ["hi"], [0.07]);
+		try {
+			await h.session.prompt("hello", { source: "rpc" });
+			const turns = readRows(dir).filter((r) => r.kind === "turn");
+			expect(turns).toMatchObject([{ plan: "openai", cost: 0.07, kind: "turn", model: "astra-1" }]);
+		} finally {
+			await h.dispose();
+			restore();
+		}
+	});
+});
+
 describe("S2 row 5: compaction and cache-warm usage", () => {
 	it("a fleet compaction's usage, emitted for this session, records one row of kind compaction", async () => {
 		const dir = tempDir("spend-pace-ledger-");

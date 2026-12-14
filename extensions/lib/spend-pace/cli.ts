@@ -6,20 +6,32 @@
  *   status                                    the pace as the gate reads it, the Claude limits reading, and the lean
  *   lean                                      the lean in one line, from stored state only
  *   lift <duration> --owner-event <event id>  hold nothing until then (30m, 6h, 1d; at most 7d)
+ *   calibrate <plan> <window> <pct> --owner-event <event id>  set one window's allowance from the owner's reading
  *   restore                                   remove the lift
  *   report [--since D --until D] [--json]     the window's spend by seat, work order and role (§ Owner surface)
  */
-import { CLASSES, MAX_LIFT_MS, RELEASE_SPREAD_MS, type ClassName } from "./config.ts";
+import {
+	CLASSES,
+	MAX_LIFT_MS,
+	METERED_PLANS,
+	RELEASE_SPREAD_MS,
+	WINDOW_PERCENT,
+	type ClassName,
+	type PlanName,
+	type WindowName,
+} from "./config.ts";
 import { readAnchor, readAnchorHistory, storedAnchor } from "./anchor.ts";
 import { composePace, type Pace, gateFor } from "./compose.ts";
 import { impliedRates, planDollarsPerPercent, skippedPairs } from "./calibrate.ts";
+import { planDollars, planMeter } from "./estimate.ts";
 import { Ledger } from "./ledger.ts";
 import { buildReport, renderReport, type Report } from "./report.ts";
 import { DAY_MS, limitsFor, paceDayStart, utcDay, windowResetsAt } from "./pace.ts";
 import { episodeOngoing, latestEpisode } from "./notice.ts";
 import { holdReason } from "./hold.ts";
 import { type ClaudeReading, leanLine, leanOf, piInputOf, readClaudeLimits } from "./lean.ts";
-import { clearLift, readLift, writeLift } from "./state.ts";
+import { clearLift, readCalibrations, readLift, writeCalibration, writeLift } from "./state.ts";
+import { timeAgo } from "../view-text.ts";
 
 export interface CliIo {
 	dir: string;
@@ -78,6 +90,52 @@ function lift(argv: string[], io: CliIo): number {
 }
 
 /**
+ * `calibrate`: set one estimate window's allowance from the owner's reading of
+ * the ledger's spend over that window. Every refusal precedes the write.
+ */
+function calibrate(argv: string[], io: CliIo): number {
+	const usage = "usage: spend-pace calibrate <plan> <window> <percent> --owner-event <event id>";
+	const i = argv.indexOf("--owner-event");
+	const event = i < 0 ? undefined : argv[i + 1];
+	const rest = i < 0 ? argv : argv.filter((_, k) => k !== i && k !== i + 1);
+	if (rest.length !== 3) {
+		io.err(usage);
+		return 2;
+	}
+	const [planText, windowText, percentText] = rest as [string, string, string];
+	if (!Object.hasOwn(METERED_PLANS, planText)) {
+		io.err(`spend-pace calibrate: no plan ${JSON.stringify(planText)}; plans: ${Object.keys(METERED_PLANS).join(", ")}`);
+		return 2;
+	}
+	const plan = planText as PlanName;
+	const windows = METERED_PLANS[plan].estimateWindows;
+	const window = windows.find((w) => w.name === windowText);
+	if (!window) {
+		io.err(`spend-pace calibrate: no window ${JSON.stringify(windowText)} in plan ${plan}; windows: ${windows.map((w) => w.name).join(", ")}`);
+		return 2;
+	}
+	if (!/^\d+$/.test(percentText) || !Number.isSafeInteger(Number(percentText)) || Number(percentText) < 1 || Number(percentText) > 100) {
+		io.err(`spend-pace calibrate: a reading is a whole percent from 1 to 100: got ${JSON.stringify(percentText)}`);
+		return 2;
+	}
+	const percent = Number(percentText);
+	// The CLI cannot verify the id. Requiring one makes a calibration without the owner's say-so a visible lie.
+	if (event === undefined || !/^\$\S+$/.test(event)) {
+		io.err("spend-pace calibrate: --owner-event <event id> is required: the owner's chat event (it starts with $) that asked for the calibration");
+		return 2;
+	}
+	const dollars = planMeter(io.dir, plan, io.now).windows.find((w) => w.name === window.name)!.dollars;
+	if (dollars === 0) {
+		io.err(`spend-pace calibrate: no ${plan} spend in the ${window.name} window, so there is nothing to scale`);
+		return 1;
+	}
+	const allowance = dollars * WINDOW_PERCENT / percent;
+	writeCalibration(io.dir, plan, window.name, { at: io.now, percent, allowance, ownerEvent: event });
+	io.out(`${plan} ${window.name} calibrated to ${percent}%: $${dollars.toFixed(2)} over the window, $${allowance.toFixed(2)} per 100%`);
+	return 0;
+}
+
+/**
  * `held now`: `none` only when unarmed. Armed, it gives each class's answer from the gate; a held class
  * gives its reason. The answer is the gate's, not the episode's age.
  */
@@ -90,6 +148,32 @@ function heldNow(pace: Pace, now: number): string {
 		return `${cls} yes (${r.what}, resumes ~${r.resumes})`;
 	});
 	return `held now: ${parts.join(", ")}`;
+}
+
+/** One line per estimate window of every plan with one, then the newest calibration of each. */
+function estimateStatusLines(io: CliIo): string[] {
+	const lines: string[] = [];
+	for (const [name, row] of Object.entries(METERED_PLANS)) {
+		if (row.estimateWindows.length === 0) continue;
+		const plan = name as PlanName;
+		const meter = planMeter(io.dir, plan, io.now);
+		const calibrations = readCalibrations(io.dir, plan);
+		for (const w of meter.windows) {
+			const c = calibrations[w.name];
+			lines.push(c && w.percent !== null
+				? `${plan} ${w.label}: ~${w.percent}%, calibrated ${timeAgo(io.now - c.at)} (owner event ${c.ownerEvent}), $${w.dollars.toFixed(2)} over the window`
+				: `${plan} ${w.label}: uncalibrated, $${w.dollars.toFixed(2)} spent`);
+		}
+		let latest: { name: WindowName; c: NonNullable<(typeof calibrations)[WindowName]> } | undefined;
+		for (const w of row.estimateWindows) {
+			const c = calibrations[w.name];
+			if (c && (!latest || c.at > latest.c.at)) latest = { name: w.name, c };
+		}
+		lines.push(latest
+			? `calibration: ${plan} ${latest.name} ${latest.c.percent}% at ${iso(latest.c.at)}, ${timeAgo(io.now - latest.c.at)} (owner event ${latest.c.ownerEvent})`
+			: "calibration: none");
+	}
+	return lines;
 }
 
 function status(io: CliIo): number {
@@ -131,18 +215,21 @@ function status(io: CliIo): number {
 	const firstDay = ledger.firstDay();
 	if (firstDay === null) {
 		out("implied: no ledger rows");
-		return 0;
+	} else {
+		const history = readAnchorHistory(dir);
+		// The Go reading is calibrated against Go's dollars, not another metered plan's.
+		const goDollars = (from: number, to: number) => planDollars(ledger, "opencode-go", from, to);
+		const rates = impliedRates(history, goDollars, firstDay);
+		for (const window of ["monthly", "rolling"] as const) {
+			const rs = rates.filter((r) => r.window === window);
+			const dollars = rs.reduce((s, r) => s + r.ledgerDollars, 0);
+			const points = rs.reduce((s, r) => s + r.percentPoints, 0);
+			const measured = points > 0 ? `$${(dollars / points).toFixed(2)} per percent over ${points} points` : "no data";
+			out(`implied ${window}: ${measured}, plan $${planDollarsPerPercent(window).toFixed(2)} per percent`);
+		}
+		out(`implied skipped: ${skippedPairs(history, firstDay)} reading pairs before ${iso(firstDay)}`);
 	}
-	const history = readAnchorHistory(dir);
-	const rates = impliedRates(history, ledger.sumBetween, firstDay);
-	for (const window of ["monthly", "rolling"] as const) {
-		const rs = rates.filter((r) => r.window === window);
-		const dollars = rs.reduce((s, r) => s + r.ledgerDollars, 0);
-		const points = rs.reduce((s, r) => s + r.percentPoints, 0);
-		const measured = points > 0 ? `$${(dollars / points).toFixed(2)} per percent over ${points} points` : "no data";
-		out(`implied ${window}: ${measured}, plan $${planDollarsPerPercent(window).toFixed(2)} per percent`);
-	}
-	out(`implied skipped: ${skippedPairs(history, firstDay)} reading pairs before ${iso(firstDay)}`);
+	for (const line of estimateStatusLines(io)) out(line);
 	return 0;
 }
 
@@ -228,12 +315,13 @@ export function runCli(argv: string[], io: CliIo): number {
 		if (cmd === "status" && rest.length === 0) return status(io);
 		if (cmd === "lean" && rest.length === 0) return leanCmd(io);
 		if (cmd === "lift") return lift(rest, io);
+		if (cmd === "calibrate") return calibrate(rest, io);
 		if (cmd === "restore" && rest.length === 0) {
 			io.out(clearLift(io.dir) ? "lift removed" : "no lift on record");
 			return 0;
 		}
 		if (cmd === "report") return reportCmd(rest, io);
-		io.err("usage: spend-pace status | lean | lift <duration> --owner-event <event id> | restore | report [--since <YYYY-MM-DD> --until <YYYY-MM-DD>] [--json]");
+		io.err("usage: spend-pace status | lean | lift <duration> --owner-event <event id> | calibrate <plan> <window> <percent> --owner-event <event id> | restore | report [--since <YYYY-MM-DD> --until <YYYY-MM-DD>] [--json]");
 		return 2;
 	} catch (err) {
 		io.err(`spend-pace: ${err instanceof Error ? err.message : String(err)}`);
