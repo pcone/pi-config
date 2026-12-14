@@ -1,8 +1,8 @@
 # WO-experiment-retro: record eleven past results as experiment pages
 
-Status: **ready**, 2026-12-15. Carrier: rokusho. Owner 2026-12-15 (`$MQ0-Blg33GXalOpCz_WP_OYEdWkaxZdpcO_sRVk7et0`), "Yeah agree with all", approving the retro-record list with the rules in APPEND_SYSTEM § Experiments.
+Status: **ready**, 2026-12-15. Carrier: rokusho. Owner 2026-12-15 (`$MQ0-Blg33GXalOpCz_WP_OYEdWkaxZdpcO_sRVk7et0`), "Yeah agree with all", approving the retro-record list with the rules in `docs/design/experiments.md`.
 
-Each row becomes one page in the named repo's `docs/investigations/`, in the § Experiments shape, with its script landed and the scratch citation replaced. A row whose method cannot be recovered says so in Limits and keeps its verdict.
+Each row becomes one page in the named repo's `docs/investigations/`, in the `docs/design/experiments.md` shape, with its script landed and the scratch citation replaced. A row whose method cannot be recovered says so in Limits and keeps its verdict.
 
 | # | What | Verdict | Today | Goes to |
 |---|---|---|---|---|
@@ -18,6 +18,6 @@ Each row becomes one page in the named repo's `docs/investigations/`, in the § 
 | 10 | Linker and PTI bench on tfd-box (2026-11-26) | none written | scratch | write the verdict or delete |
 | 11 | OVH billing and flavor rows (closed 2026-12-14) | adopted | closed rows, no link | pi-config, with the `notes/ovh` scripts |
 
-Also carried here: the chat-review prompt (agent-chat `apps/chat-review/PROMPT.md`) runs the § Experiments verdict query for agent-chat and pi-config before recommending.
+Also carried here: the chat-review prompt (agent-chat `apps/chat-review/PROMPT.md`) runs the verdict query of `docs/design/experiments.md` for agent-chat and pi-config before recommending.
 
 Source survey: `~/Developer/notes/science-practice/recommendations.md` (scratch; lands as the first page of this order).
