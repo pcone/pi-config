@@ -262,15 +262,6 @@ def backup(env: Dict[str, str], sources: list) -> int:
     return int(summary["data_added"])
 
 
-def forget(env: Dict[str, str]) -> None:
-    p = run(
-        ["restic", "forget", "--tag", TAG, "--keep-daily", "30", "--keep-monthly", "1000", "--prune"],
-        env,
-    )
-    if p.returncode != 0:
-        raise BackupError(f"restic forget exited {p.returncode}")
-
-
 def repo_bytes(env: Dict[str, str]) -> int:
     p = run(["restic", "stats", "--mode", "raw-data", "--json"], env, capture=True)
     if p.returncode != 0:
@@ -298,7 +289,6 @@ def main(environ: Optional[Dict[str, str]] = None, total_bytes=None, alert=None)
             alert = lambda text: chatd_alert(text, environ)  # noqa: E731
         check_cap(total_bytes, alert)
         added = backup(env, [os.path.expanduser(s) for s in SOURCES])
-        forget(env)
         repo_total = repo_bytes(env)
     except BackupError as e:
         print(f"transcript-backup: {e}", file=sys.stderr)

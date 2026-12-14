@@ -121,7 +121,7 @@ Hand-run heavy cargo subcommands take a slot through the `bin/cargo` stand-in (`
 
 ## Transcript backup
 
-`bin/transcript-backup`, run daily at 03:30 local time by `transcript-backup.timer`, backs up `~/.claude/projects` and `~/.pi/agent/sessions` to an encrypted restic repo on OVH S3 (`tfd-box-transcripts`, region `sgp`). Each run tags its snapshot `transcripts`, then `restic forget` keeps 30 daily and 1000 monthly snapshots and prunes the rest. Data in any kept snapshot stays.
+`bin/transcript-backup`, run daily at 03:30 local time by `transcript-backup.timer`, backs up `~/.claude/projects` and `~/.pi/agent/sessions` to an encrypted restic repo on OVH S3 (`tfd-box-transcripts`, region `sgp`). Each run tags its snapshot `transcripts`, and no snapshot is ever forgotten: the repo is the archive of transcripts the box has since cleaned up, and restic stores each chunk once, so an unchanged file costs nothing more per snapshot.
 
 The cap: the run sums every object in every bucket the S3 credentials can list. At or above 1200 GB (`CAP_BYTES`), it uploads nothing, DMs the owner through chatd's `alert` verb, and exits non-zero. The cap is $10 a month at $0.008 per GB-month, which is 1250 GB; the 50 GB margin sits under that. A listing error exits non-zero with no backup, so a run never backs up blind. The cap is future proofing for other data saved to the same storage.
 

@@ -6,7 +6,7 @@
 
 import { afterAll, describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -109,6 +109,22 @@ function snapshots(fx: Fixture): number {
 }
 
 describe("transcript-backup", () => {
+	it("keeps every snapshot, so a transcript the box has deleted stays restorable", () => {
+		const fx = fixture();
+		const brief = join(fx.env.HOME!, ".claude", "projects", "p", "brief.jsonl");
+		expect(run(fx, "under").status).toBe(0);
+		writeFileSync(brief, '{"turn":3}\n');
+		expect(run(fx, "under").status).toBe(0);
+		rmSync(brief);
+		expect(run(fx, "under").status).toBe(0);
+		// Only the middle snapshot holds brief.jsonl: a keep-daily policy keeps the oldest and newest of a day and prunes it.
+		const list = spawnSync("restic", ["snapshots", "-r", fx.repo, "--password-file", fx.env.RESTIC_PASSWORD_FILE!, "--json"], { env: fx.env, encoding: "utf8" });
+		const ids = (JSON.parse(list.stdout) as { id: string; time: string }[]).sort((x, y) => x.time.localeCompare(y.time)).map((x) => x.id);
+		expect(ids).toHaveLength(3);
+		const middle = spawnSync("restic", ["ls", "-r", fx.repo, "--password-file", fx.env.RESTIC_PASSWORD_FILE!, ids[1]], { env: fx.env, encoding: "utf8" });
+		expect(middle.stdout).toContain("brief.jsonl");
+	}, 120_000);
+
 	it("under the cap, backs up into the local repo and makes a snapshot", () => {
 		const fx = fixture();
 		const r = run(fx, "under");
