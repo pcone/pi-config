@@ -56,6 +56,8 @@ Owner 2026-12-14, #bug-triage-tfd thread `$oFZs-y_TqeWDFiwAVavc3cZKlI_OvEJU_NzLh
 - *Measurement.* Today's rows cannot classify a kind. `cores_start` counts tokens granted, not workers run: a run logged at 1 core ran 2 fixture workers (jerry), and the preflight fans out further (tfd #740). Classifying needs workers that follow the grant (stage 3) and a log of the time spent at each width. Rows from before that stay out of the fit. Fit at comparable box load. The kind key may need to be finer than repo + program + subcommand, for example to tell a whole suite from a single-file run.
 - *A required minimum, if one is ever derived.* It needs all-or-nothing admission for N tokens with one head waiter, or two such jobs can deadlock: `slot()` today takes its first token alone and then grabs greedily (bug-triage-tfd). That ordering is #61 (A3). It helps a fixed-width job too, because its start width sets `CARGO_BUILD_JOBS` (jerry). A minimum above `HEAVY_CORES` is an error at admission, not a wait (jerry). The reservation is one lock for the next waiter, honoured by `slot()` and `widen()`. It is not the queue daemon with priorities that external-tools/010 rejected (mira).
 
+Review (mira, 2026-12-15, `$kgwxAsCfdjRpOsHLTWiFtD7F1R8uLm1TF_eaLhJEQeE`): 7e2b9b5 and ba0686a agree with the 2026-12-14 scaling ruling; no blocking issue. At dispatch, the stage-4 brief says an unknown kind that runs at a fixed width is sampled at admission: widening alone never yields a row for it.
+
 ## Stages
 
 1. **pi-config: tokens, share, kinds, process memory, reaping, log** (Mechanism 1–9). The `sccache` unit lands first, as its own commit.
