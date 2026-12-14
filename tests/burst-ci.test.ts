@@ -6,7 +6,7 @@
 
 import { afterEach, describe, expect, it } from "bun:test";
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -232,6 +232,22 @@ describe("bin/burst-ci tick", () => {
 		expect(boots(w)).toBe(1);
 		expect(deletes(w)).toEqual(["new-1"]);
 		expect(state(w)).toMatchObject({ sha: w.shas[1], rc: 1, fails: BASE });
+	}, 30_000);
+
+	it("ships the chatd snapshot and replay server, and runs the suite with CHATD_SOCKET at the replay", async () => {
+		const w = world(2);
+		seedState(w, { sha: w.shas[0], fails: BASE });
+		writeLog(w, w.shas[0], BASE);
+		writeLog(w, w.shas[1], BASE);
+		setTip(w, w.shas[1]);
+		expect((await tick(w)).code).toBe(0);
+		const calls = readFileSync(join(w.box, "calls.log"), "utf8").split("\n");
+		const scp = calls.find((l) => l.startsWith("scp") && l.includes("chatd-snapshot.json"));
+		expect(scp).toContain("chatd_replay.py");
+		const suite = calls.find((l) => l.startsWith("ssh") && l.includes("run-suite.sh"));
+		expect(suite).toContain("CHATD_SOCKET=$sock ~/run-suite.sh");
+		expect(suite).toContain("chatd_replay.py serve");
+		expect(readdirSync(w.cache).filter((n) => n.startsWith("tfd-"))).toEqual([]); // the temporary checkout is gone
 	}, 30_000);
 
 	it("the same FAIL set posts nothing", async () => {

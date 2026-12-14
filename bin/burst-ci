@@ -9,6 +9,7 @@ import datetime, fcntl, json, os, re, shutil, subprocess, sys, tempfile, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "lib"))
 from ovh import PROJECT as P, call  # noqa: E402
+import chatd_replay  # noqa: E402
 
 TFD_URL = os.environ.get("BURST_CI_TFD_URL", "https://github.com/pcone/tfd.git")
 TFD_BRANCH = "hamster"
@@ -119,6 +120,8 @@ def burst(sha):
     ship_dir = tempfile.mkdtemp(prefix="bundles-", dir=CACHE)
     try:
         bs = bundles(sha, ship_dir)
+        chatd_replay.record_at(MIRROR, sha, CACHE, os.path.join(DEV, "agent-chat"),
+                               os.path.join(ship_dir, "chatd-snapshot.json"))
         fl = [f for f in call("GET", f"/cloud/project/{P}/flavor?region={REGION}") if f["name"] == FLAVOR][0]
         img = [s for s in call("GET", f"/cloud/project/{P}/snapshot?region={REGION}") if s["name"] == IMAGE][0]
         kid = [k for k in call("GET", f"/cloud/project/{P}/sshkey")
@@ -139,12 +142,14 @@ def burst(sha):
             time.sleep(5)
         else:
             raise RuntimeError("ssh never came up")
-        subprocess.run(["scp", "-q", *SSH, *[p for p, _ in bs.values()], SUITE, f"debian@{ip}:"], check=True)
+        subprocess.run(["scp", "-q", *SSH, *[p for p, _ in bs.values()], SUITE,
+                        os.path.join(HERE, "lib", "chatd_replay.py"), os.path.join(ship_dir, "chatd-snapshot.json"),
+                        f"debian@{ip}:"], check=True)
         ssh(ip, " && ".join(f"git -C ~/Developer/{r} fetch -q ~/{r}.bundle refs/burst/{r} && "
                             f"git -C ~/Developer/{r} checkout -q {s}" for r, (_, s) in bs.items()))
         marks["shipped"] = time.time()
         log(f"active +{marks['active'] - start:.0f}s, shipped +{marks['shipped'] - marks['active']:.0f}s; running suite")
-        ssh(ip, "~/run-suite.sh", check=False)
+        ssh(ip, chatd_replay.suite_command(), check=False)
         rc = parse_done(ssh(ip, "cat ~/suite.done").stdout)
         subprocess.run(["scp", "-q", *SSH, f"debian@{ip}:suite.log", os.path.join(out, "suite.log")], check=True)
         fails = fail_rows(os.path.join(out, "suite.log"))
