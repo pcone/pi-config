@@ -1,6 +1,6 @@
 /**
  * WO-jobs-extension: the two registered tools, the job files and the reaper's
- * jobs step (R1–R12). Every row uses a temp home through `_testSetJobsHome` /
+ * jobs step (R1–R13). Every row uses a temp home through `_testSetJobsHome` /
  * `_testSetReaperHome`; no row reads the box's `~/.cache` or runs a model.
  * Long commands are `exec sleep 60`, killed by process group in teardown.
  *
@@ -32,6 +32,8 @@ let home: string;
 const pids: number[] = [];
 type Tool = { name: string; description: string; promptGuidelines?: string[]; parameters: { properties: Record<string, unknown>; required?: string[] }; execute: (...args: any[]) => Promise<any> };
 type Send = { text: string; options?: { deliverAs?: string } };
+type Handlers = Map<string, (event: any, ctx: any) => Promise<void>>;
+const loaded: { handlers: Handlers; closed: boolean }[] = [];
 
 beforeEach(() => {
 	home = mkdtempSync(join(tmpdir(), "pi-jobs-home-"));
@@ -40,7 +42,11 @@ beforeEach(() => {
 	_testSetReaperHome(home);
 });
 
-afterEach(() => {
+afterEach(async () => {
+	// A tool call can arm a real watcher now; no tick may outlive its test.
+	for (const entry of loaded.splice(0)) {
+		if (!entry.closed) await entry.handlers.get("session_shutdown")!(STOP, ctx());
+	}
 	_testSetJobsHome(undefined);
 	_testSetReaperHome(undefined);
 	for (const pid of pids.splice(0)) {
@@ -63,15 +69,22 @@ afterEach(() => {
 	rmSync(home, { recursive: true, force: true });
 });
 
-function loadTools(sends: Send[] = []): { tools: Map<string, Tool>; handlers: Map<string, (event: any, ctx: any) => Promise<void>> } {
+function loadTools(sends: Send[] = []): { tools: Map<string, Tool>; handlers: Handlers } {
 	const tools = new Map<string, Tool>();
-	const handlers = new Map<string, (event: any, ctx: any) => Promise<void>>();
+	const handlers: Handlers = new Map();
+	const entry = { handlers, closed: false };
 	const pi = {
 		registerTool: (def: Tool) => tools.set(def.name, def),
-		on: (name: string, handler: (event: any, ctx: any) => Promise<void>) => handlers.set(name, handler),
+		on: (name: string, handler: (event: any, ctx: any) => Promise<void>) => {
+			handlers.set(name, async (event, ctx) => {
+				await handler(event, ctx);
+				if (name === "session_shutdown") entry.closed = true;
+			});
+		},
 		sendUserMessage: async (text: string, options?: { deliverAs?: string }) => { sends.push({ text, options }); },
 	};
 	jobsExtension(pi as any);
+	loaded.push(entry);
 	return { tools, handlers };
 }
 
@@ -525,6 +538,36 @@ describe("session_start, watcher and shutdown", () => {
 		} finally {
 			timer.restore();
 			await handlers.get("session_shutdown")!(STOP, ctx("clear-session"));
+		}
+	});
+
+	it("R13 a job started with no reload is reported once by the real tick, then clears", async () => {
+		const sends: Send[] = [];
+		const { tools, handlers } = loadTools(sends);
+		const realClear = globalThis.clearInterval;
+		let clears = 0;
+		(globalThis as any).clearInterval = (id: any) => { clears++; return realClear(id); };
+		try {
+			await handlers.get("session_start")!(START, ctx());
+			expect(sends).toHaveLength(0);
+			const started = await call(tools.get("bash_background")!, { command: "printf tick-notice" });
+			expect(started.isError).toBeUndefined();
+			const id = started.details.id;
+			const dir = jobDir("sess-1", id);
+			await waitFor(() => existsSync(join(dir, "exit")));
+			const until = Date.now() + 3000;
+			while (sends.length === 0 && Date.now() < until) await Bun.sleep(5);
+			expect(sends[0].options).toEqual({ deliverAs: "followUp" });
+			expect(sends[0].text.startsWith(`[job done] ${id} exit=0 (`)).toBe(true);
+			expect(sends[0].text).toContain(`log=${started.details.logPath}`);
+			expect(readFileSync(join(dir, "log"), "utf8").trim()).toBe("tick-notice");
+			const clearUntil = Date.now() + 3000;
+			while (clears === 0 && Date.now() < clearUntil) await Bun.sleep(5);
+			expect(clears).toBe(1); // the next tick finds nothing to report
+			expect(sends).toHaveLength(1);
+		} finally {
+			globalThis.clearInterval = realClear;
+			await handlers.get("session_shutdown")!(STOP, ctx());
 		}
 	});
 

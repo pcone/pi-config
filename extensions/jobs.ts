@@ -80,6 +80,7 @@ export default function jobsExtension(pi: ExtensionAPI): void {
 					command: params.command,
 					cwd: params.cwd ?? ctx.sessionManager.getCwd(),
 				});
+				ensureWatcher(ctx);
 				return {
 					content: [
 						{
