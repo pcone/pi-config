@@ -100,6 +100,7 @@ describe("the metered-plan table", () => {
 			allowance: { rolling: 40, weekly: 100, monthly: 200 },
 			rowSource: "anchor",
 			estimateWindows: [],
+			capErrors: [],
 		});
 	});
 
@@ -113,6 +114,10 @@ describe("the metered-plan table", () => {
 			estimateWindows: [
 				{ name: "rolling", label: "5h", spanMs: 5 * 3_600_000 },
 				{ name: "weekly", label: "7d", spanMs: 7 * 86_400_000 },
+			],
+			capErrors: [
+				/subscription_sharing_usage_limit_exceeded/,
+				/subscription_sharing_usage_unavailable/,
 			],
 		});
 	});

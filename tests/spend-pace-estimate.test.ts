@@ -81,7 +81,7 @@ describe("the plan's windows", () => {
 		const dir = tempDir();
 		spend(dir, NOW - HOUR, 6.40);
 		expect(planMeter(dir, "openai", NOW).windows[0]).toEqual({
-			name: "rolling", label: "5h", dollars: 6.40, percent: null, calibratedAtMs: null,
+			name: "rolling", label: "5h", dollars: 6.40, percent: null, calibratedAtMs: null, capped: false,
 		});
 		expect(readCalibrations(dir, "openai")).toEqual({});
 	});
@@ -103,9 +103,9 @@ describe("the plan's windows", () => {
 		});
 		expect(planMeter(dir, "openai", NOW).windows).toEqual([
 			{
-				name: "rolling", label: "5h", dollars: 12.30, percent: 47, calibratedAtMs: rollingAt,
+				name: "rolling", label: "5h", dollars: 12.30, percent: 47, calibratedAtMs: rollingAt, capped: false,
 			},
-			{ name: "weekly", label: "7d", dollars: 12.30, percent: null, calibratedAtMs: null },
+			{ name: "weekly", label: "7d", dollars: 12.30, percent: null, calibratedAtMs: null, capped: false },
 		]);
 		const weeklyAt = NOW - HOUR;
 		writeCalibration(dir, "openai", "weekly", {

@@ -40,6 +40,7 @@ export async function openaiFooterSnapshot(
 	if (!key) return undefined;
 	const meter = planMeter(dir, "openai", now);
 	const parts: QuotaPart[] = meter.windows.map((w, i) => {
+		if (w.capped) return { kind: "window", label: w.label, capped: true, dropOrder: i };
 		if (w.percent === null || w.calibratedAtMs === null) {
 			return { kind: "spend", label: w.label, dollars: w.dollars, dropOrder: i };
 		}

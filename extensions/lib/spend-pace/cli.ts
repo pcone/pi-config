@@ -160,9 +160,22 @@ function estimateStatusLines(io: CliIo): string[] {
 		const calibrations = readCalibrations(io.dir, plan);
 		for (const w of meter.windows) {
 			const c = calibrations[w.name];
+			if (w.capped) {
+				// planMeter sets the time whenever any window is capped; no other reading supplies it.
+				if (meter.capAtMs === null) throw new Error(`spend pace: capped ${plan} ${w.name} has no cap time`);
+				const since = `cap since ${iso(meter.capAtMs)}, ${timeAgo(io.now - meter.capAtMs)}`;
+				lines.push(c && w.percent !== null
+					? `${plan} ${w.label}: ${since}`
+					: `${plan} ${w.label}: ${since}; uncalibrated, $${w.dollars.toFixed(2)} spent`);
+				continue;
+			}
 			lines.push(c && w.percent !== null
 				? `${plan} ${w.label}: ~${w.percent}%, calibrated ${timeAgo(io.now - c.at)} (owner event ${c.ownerEvent}), $${w.dollars.toFixed(2)} over the window`
 				: `${plan} ${w.label}: uncalibrated, $${w.dollars.toFixed(2)} spent`);
+		}
+		if (meter.miss) {
+			const m = meter.miss;
+			lines.push(`miss: ${plan} ${m.window} at ${m.estimate}%, ${m.gap} points under ${WINDOW_PERCENT} (calibration miss)`);
 		}
 		let latest: { name: WindowName; c: NonNullable<(typeof calibrations)[WindowName]> } | undefined;
 		for (const w of row.estimateWindows) {

@@ -144,6 +144,72 @@ export function writeCalibration(dir: string, plan: PlanName, window: WindowName
 	replaceFile(file, JSON.stringify(values));
 }
 
+/** The window whose estimate fell short at a cap, and how far short it fell. */
+export interface CapMiss {
+	window: WindowName;
+	estimate: number;
+	gap: number;
+}
+
+/** The plan's latest refusal, with the estimates taken at that instant. */
+export interface Cap {
+	at: number;
+	estimates: Partial<Record<WindowName, number>>;
+	miss: CapMiss | null;
+}
+
+function capPath(dir: string, plan: PlanName): string {
+	return join(dir, "cap", `${plan}.json`);
+}
+
+function validMiss(value: unknown, windows: readonly WindowName[]): boolean {
+	if (value === null) return true;
+	if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+	const m = value as Partial<CapMiss>;
+	return windows.includes(m.window as WindowName) &&
+		typeof m.estimate === "number" && Number.isFinite(m.estimate) &&
+		typeof m.gap === "number" && Number.isFinite(m.gap);
+}
+
+function readCapFile(file: string, plan: PlanName): Cap {
+	const text = readFileSync(file, "utf8");
+	let v: Partial<Cap>;
+	try {
+		v = JSON.parse(text) as Partial<Cap>;
+	} catch {
+		throw new Error(`spend pace: malformed cap file ${file}`);
+	}
+	const windows = METERED_PLANS[plan].estimateWindows.map((w) => w.name);
+	if (
+		!v || typeof v !== "object" || Array.isArray(v) ||
+		typeof v.at !== "number" || !Number.isFinite(v.at) ||
+		!v.estimates || typeof v.estimates !== "object" || Array.isArray(v.estimates) ||
+		!Object.entries(v.estimates).every(([window, value]) =>
+			windows.includes(window as WindowName) && typeof value === "number" && Number.isFinite(value)) ||
+		!(Object.hasOwn(v, "miss") && validMiss(v.miss, windows))
+	) {
+		throw new Error(`spend pace: malformed cap file ${file}`);
+	}
+	return { at: v.at, estimates: v.estimates, miss: v.miss as CapMiss | null };
+}
+
+/** The plan's latest cap, or undefined when none was recorded. */
+export function readCap(dir: string, plan: PlanName): Cap | undefined {
+	try {
+		return readCapFile(capPath(dir, plan), plan);
+	} catch (err) {
+		if ((err as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+		throw err;
+	}
+}
+
+/** Record a cap, replacing any earlier one and writing the file whole. */
+export function writeCap(dir: string, plan: PlanName, cap: Cap): void {
+	const file = capPath(dir, plan);
+	mkdirSync(join(dir, "cap"), { recursive: true });
+	replaceFile(file, JSON.stringify(cap));
+}
+
 /** Remove the lift. Returns whether one was on record. */
 export function clearLift(dir: string): boolean {
 	try {

@@ -29,6 +29,9 @@ export const CHAT_POST_WAIT_MS = 3_000;
 /** The size of every window in the gate's unit: 100 percent. */
 export const WINDOW_PERCENT = 100;
 
+/** A cap below this highest-window estimate is a calibration miss. */
+export const CAP_MISS_UNDER = 90;
+
 export type WindowName = "rolling" | "weekly" | "monthly";
 
 /** Where a metered plan's footer row gets its percents. */
@@ -50,6 +53,8 @@ export interface MeteredPlan {
 	rowSource: PlanRowSource;
 	/** Windows the plan's spend is estimated over. Empty: its percents are its endpoint's reading. */
 	estimateWindows: readonly PlanWindow[];
+	/** Provider refusal texts that mean the plan is capped. Empty: the provider reports no cap. */
+	capErrors: readonly RegExp[];
 }
 
 /** The one table of metered plans: their providers, windows, allowances and footer row sources. */
@@ -59,6 +64,7 @@ export const METERED_PLANS = {
 		allowance: { rolling: 40, weekly: 100, monthly: 200 },
 		rowSource: "anchor",
 		estimateWindows: [],
+		capErrors: [],
 	},
 	openai: {
 		providers: ["openai"],
@@ -68,6 +74,7 @@ export const METERED_PLANS = {
 			{ name: "rolling", label: "5h", spanMs: 5 * 3_600_000 },
 			{ name: "weekly", label: "7d", spanMs: 7 * 86_400_000 },
 		],
+		capErrors: [/subscription_sharing_usage_limit_exceeded/, /subscription_sharing_usage_unavailable/],
 	},
 } as const satisfies Record<string, MeteredPlan>;
 
