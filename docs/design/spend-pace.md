@@ -8,7 +8,7 @@ Normative statements are marked **Rule**. Other text explains a rule.
 
 **Rule.** `METERED_PLANS` (`extensions/lib/spend-pace/config.ts`) is the one table of metered plans. A row names the pi providers whose spend it records, the dollars per 100% of each window, where its footer row gets its percents, and the windows its spend is estimated over. `planForProvider` is the one provider lookup; a provider no row names is not metered.
 
-**Rule.** The table's only row today is `opencode-go`: provider `["opencode-go"]`, allowance 40/100/200 rolling/weekly/monthly, footer row source `anchor`, no estimate windows. The recorder, `planDollarsPerPercent`, each ledger row and the footer's row reader table all derive from it.
+**Rule.** The table holds two rows. `opencode-go`: provider `["opencode-go"]`, allowance 40/100/200 rolling/weekly/monthly, footer row source `anchor`, no estimate windows. `openai`: provider `["openai"]`, no table allowance, footer row source `estimate`, rolling 5 h and weekly 7 d estimate windows. The recorder, `planDollarsPerPercent`, each ledger row and the footer's row reader table all derive from it.
 
 ## Cost
 
@@ -166,6 +166,7 @@ Explanation: the lift goes through a session because the owner is on chat and on
 - `status` prints the stored anchor and its age, the three windows, whether the pace is armed, `held now` (`none (unarmed: <why>)` when unarmed; else each class's gate answer, `yes` with its reason or `no`), the day's opening, `use` (today, 5 h and 7 d), each class's thresholds as `held above`, the lean, the lift, the latest hold episode as `ongoing` or `ended`, and the implied dollars per percent next to the plan's. It also shows the Claude subscription limits that agent-chat's statusline writes to `~/.cache/claude-code/rate-limits.json` (display only; the gate does not read them).
 - `lean` prints the lean in one line (§ Lean). It reads stored state only, exits 0, and prints `pace lean: unknown (<error>)` when it cannot compute.
 - `lift <duration> --owner-event <event id>` writes `override.json`. A duration is whole minutes, hours or days: `30m`, `6h`, `1d`. The event id is required and starts with `$`: it is the owner's chat event that asked for the lift. No agent lifts on its own say-so, and a dispatcher's message is not the owner's.
+- `calibrate <plan> <window> <percent> --owner-event <event id>` writes one window's calibration under `calibration/<plan>.json`: `allowance = dollars × 100 / percent`, from that window's ledger sum at `now`. The plan and window must be named in the table, the reading a whole 1..100 and the event id `$`-prefixed; each refusal is exit 2, and no spend in the window is exit 1. `status` prints one line per estimate window and the newest calibration's age.
 - `restore` removes the lift.
 - `report [--since <YYYY-MM-DD> --until <YYYY-MM-DD>] [--json]` prints the spend in a window as leaves (pace day, seat, work order, role) and buckets. Give both dates or neither; both days are included. The default window is the current pace day. `--json` prints the same numbers as one object.
 
@@ -283,6 +284,16 @@ Explanation: the owner chose fail-open over a hold on an outage (owner O3, 2026-
 Pairs across a window reset, and pairs with no percent rise, are skipped. A pair that starts before `firstDay()` is skipped too: its days are swept, so its ledger spend would read as $0.
 
 `spend-pace status` prints it from `anchor-history.jsonl` and the ledger. With no ledger day file it prints `implied: no ledger rows` and computes no rate. Otherwise it also prints `implied skipped:`, the number of reading pairs that start before `firstDay()`.
+
+## Estimate
+
+**Rule.** An `openai` window is trailing from `now`: `rolling` is the last 5 h and `weekly` the last 7 d. Those spans live in `METERED_PLANS` alone. The plan publishes no reset instants, so a calibration and the estimate use one definition.
+
+**Rule.** A window's allowance is its calibration's stored `allowance`; the table states none. The estimate is `Math.round(dollars / allowance × 100)`, where dollars are this plan's ledger rows with `now - span <= t < now`.
+
+**Rule.** A window with no calibration shows dollars and no percent: its footer part is `5h:$6.40` and `status` reads `openai 5h: uncalibrated, $6.40 spent`. A percent never prints without an allowance behind it (owner 2026-12-14, `$kPtm1iUUPxG0fhl_IUCag46B-yXIa7iX22mFmg1L7Q4`, question SL15).
+
+**Rule.** A calibrated window's footer part is `5h:~47%`. The `~` marks an estimate. The row's tier is the newest calibration's age across the plan's windows.
 
 ## Open points
 

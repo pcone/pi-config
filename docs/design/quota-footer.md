@@ -1,8 +1,9 @@
 # Provider quota in the footer
 
 The footer's row-3 slot shows the active model provider's plan usage. One
-descriptor per provider: `{ provider, endpoint, auth, parse, render }`, plus the
-segment's overflow policy and an optional render-time prefix. One fetch path,
+descriptor per provider: `{ provider, endpoint, auth, parse }`, plus the
+segment's overflow policy and an optional render-time prefix. A metered plan
+with no descriptor holds its numbers in stored state instead. One fetch path,
 one warn-once, one renderer.
 
 Code: `extensions/lib/quota.ts` (mechanism), `extensions/footer-session-id.ts`
@@ -39,7 +40,16 @@ MiniMax hosts share one parser and still tag their own provider.
 
 A window renders `<label>:<used%>` with the shared pressure colours (≥85 error,
 ≥60 warning, else success), then `thru<N>%` where the window length is
-knowable, then the time to reset. A tier renders dimmed as `· <text>`.
+knowable, then the time to reset. An estimated percent puts `~` before the
+coloured percent: `5h:~47%`. A spend part renders dimmed as `7d:$6.40`; no
+percent is printed where no allowance backs one. A tier renders dimmed as
+`· <text>`.
+
+Descriptors carry no render function. The footer calls `renderQuotaSnapshot`
+directly, gated by whether the provider has a row: a descriptor, or a metered
+plan. The `openai` row has no descriptor and makes no fetch. Its parts are the
+plan's calibrated windows, spend in dollars for uncalibrated windows, and the
+newest calibration's age as `· cal 3h ago`.
 
 The width ladder drops parts by `dropOrder` — highest first, 0 never — and
 falls back to the first part when nothing droppable is left: z.ai drops its MCP

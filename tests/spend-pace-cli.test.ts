@@ -11,12 +11,15 @@ import {
 	composePace,
 	gateFor,
 	parseDuration,
+	planMeter,
+	readCalibrations,
 	readLift,
 	recordSpend,
 	runCli,
 	storedAnchor,
 	touchEpisode,
 	writeAnchor,
+	writeCalibration,
 } from "../extensions/lib/spend-pace/index.ts";
 import { childEnv } from "./helpers/subagent-env.ts";
 
@@ -178,6 +181,9 @@ describe("S4 status", () => {
 			"implied monthly",
 			"implied rolling",
 			"implied skipped",
+			"openai 5h",
+			"openai 7d",
+			"calibration",
 		]);
 		expect(r.out[0]).toContain("30s ago");
 		expect(r.out.find((l) => l.startsWith("day:"))).toBe("day: opened at 52%, 0% used today of 4.00% allowed");
@@ -309,6 +315,68 @@ describe("S4 status", () => {
 		const r = run(dir, ["status"]);
 		expect(r.out).toContain("claude 5h: 88% used, resets 2026-12-04T09:59:59.000Z (reset since)");
 		expect(r.out).toContain("claude 7d: 7% used, resets 2026-12-05T10:00:00.000Z");
+	});
+});
+
+describe("calibrate and the new status lines", () => {
+	const HOUR = 3_600_000;
+
+	function spend(dir: string, dollars: number): void {
+		recordSpend(dir, {
+			t: NOW - HOUR, sid: SID, cls: "seat", model: "astra-1", cost: dollars, kind: "turn",
+			plan: "openai", seat: SEAT, role: "seat", wo: null,
+		});
+	}
+
+	it("calibrate rescales one window and keeps the owner event", () => {
+		const dir = tempDir();
+		spend(dir, 12.30);
+		const r = run(dir, ["calibrate", "openai", "rolling", "47", "--owner-event", "$evt"]);
+		expect(r.code).toBe(0);
+		expect(r.out).toEqual([`openai rolling calibrated to 47%: $12.30 over the window, $${(12.30 * 100 / 47).toFixed(2)} per 100%`]);
+		const calibrations = readCalibrations(dir, "openai");
+		expect(calibrations.rolling).toEqual({
+			at: NOW, percent: 47, allowance: 12.30 * 100 / 47, ownerEvent: "$evt",
+		});
+		expect(calibrations.weekly).toBeUndefined();
+		expect(planMeter(dir, "openai", NOW).windows.map((w) => w.percent)).toEqual([47, null]);
+	});
+
+	it("calibrate refuses bad arguments and empty spend before writing anything", () => {
+		const dir = tempDir();
+		for (const argv of [
+			["calibrate", "nope", "rolling", "47", "--owner-event", "$e"],
+			["calibrate", "openai", "monthly", "47", "--owner-event", "$e"],
+			["calibrate", "openai", "rolling", "0", "--owner-event", "$e"],
+			["calibrate", "openai", "rolling", "101", "--owner-event", "$e"],
+			["calibrate", "openai", "rolling", "47"],
+			["calibrate", "openai", "rolling", "47", "--owner-event", "evt"],
+		]) {
+			expect(run(dir, argv).code).toBe(2);
+		}
+		const empty = tempDir();
+		const noSpend = run(empty, ["calibrate", "openai", "rolling", "47", "--owner-event", "$e"]);
+		expect(noSpend.code).toBe(1);
+		expect(noSpend.err.join("\n")).toBe("spend-pace calibrate: no openai spend in the rolling window, so there is nothing to scale");
+		expect(existsSync(join(dir, "calibration", "openai.json"))).toBe(false);
+		expect(existsSync(join(empty, "calibration", "openai.json"))).toBe(false);
+	});
+
+	it("status shows uncalibrated dollars, then the calibrated percent and the newest reading's age", () => {
+		const dir = tempDir();
+		spend(dir, 6.40);
+		const before = run(dir, ["status"]);
+		expect(before.out).toContain("openai 5h: uncalibrated, $6.40 spent");
+		expect(before.out).toContain("openai 7d: uncalibrated, $6.40 spent");
+		expect(before.out).toContain("calibration: none");
+		const at = NOW - 3 * HOUR;
+		writeCalibration(dir, "openai", "rolling", {
+			at, percent: 47, allowance: 6.40 * 100 / 47, ownerEvent: "$evt",
+		});
+		const after = run(dir, ["status"]);
+		expect(after.out).toContain("openai 5h: ~47%, calibrated 3h ago (owner event $evt), $6.40 over the window");
+		expect(after.out).toContain("openai 7d: uncalibrated, $6.40 spent");
+		expect(after.out).toContain(`calibration: openai rolling 47% at ${new Date(at).toISOString()}, 3h ago (owner event $evt)`);
 	});
 });
 
