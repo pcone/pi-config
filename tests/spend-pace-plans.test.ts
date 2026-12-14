@@ -79,6 +79,19 @@ function seedAnchor(dir: string, at = NOW): void {
 	});
 }
 
+function fakeRecorder() {
+	const hooks = new Map<string, (event: any, ctx: any) => unknown>();
+	const recorder = installRecorder(
+		{
+			on: (name: string, fn: (event: any, ctx: any) => unknown) => hooks.set(name, fn),
+			events: { on: () => undefined },
+			getSessionName: () => "test-seat",
+		} as any,
+		() => undefined,
+	);
+	return { hooks, recorder };
+}
+
 describe("the metered-plan table", () => {
 	it("the Go row holds its providers, allowance, row source and estimate windows", () => {
 		expect(planForProvider(GO)).toEqual({
@@ -130,21 +143,40 @@ describe("the recorder's plan", () => {
 		}
 		// A pi session swallows a hook's throw, so the row alone cannot tell an ignored
 		// provider from a crashed handler. The hook must also decline the event directly.
-		const hooks = new Map<string, (event: unknown, ctx: unknown) => unknown>();
-		installRecorder(
-			{
-				on: (name: string, fn: (event: unknown, ctx: unknown) => unknown) => hooks.set(name, fn),
-				events: { on: () => undefined },
-				getSessionName: () => "test-seat",
-			} as any,
-			() => undefined,
-		);
+		const { hooks } = fakeRecorder();
 		expect(() =>
 			hooks.get("message_end")!(
 				{ message: { role: "assistant", provider: OTHER, model: "faux-other", usage: { cost: { total: 0.07 } } } },
 				{},
 			),
 		).not.toThrow();
+	});
+
+	it("a non-metered cache refresh and branch summary write nothing", () => {
+		const dir = tempDir("spend-pace-plans-warm-");
+		const restore = setEnvForRow("SPEND_PACE_DIR", dir);
+		try {
+			const { hooks, recorder } = fakeRecorder();
+			const entries: unknown[] = [];
+			const ctx = { sessionManager: { getSessionId: () => "s", getEntries: () => entries } };
+			hooks.get("session_start")!({}, ctx);
+			entries.push({
+				type: "usage",
+				kind: "cache_warm",
+				provider: OTHER,
+				model: "faux-other",
+				timestamp: new Date(NOW).toISOString(),
+				usage: { cost: { total: 0.07 } },
+			});
+			recorder.scanWarm(ctx as any);
+			hooks.get("session_tree")!(
+				{ summaryEntry: { usage: { cost: { total: 0.07 } } }, fromExtension: false },
+				{ model: { provider: OTHER, id: "faux-other" } },
+			);
+			expect(readRows(dir)).toEqual([]);
+		} finally {
+			restore();
+		}
 	});
 
 	it("recordSpend refuses a plan the table does not name, including an omitted one", () => {
@@ -183,6 +215,12 @@ describe("the ledger row's plan", () => {
 		expect(report.ledgerSum).toBe(0.75);
 		expect(report.reconciled).toBe(true);
 	});
+
+	it("planOf reads a named plan and the plan of a plan-less row", () => {
+		expect(planOf(attributed(NOW - 1000, "opencode-go"))).toBe("opencode-go");
+		const { plan: _plan, ...planless } = attributed(NOW - 1000);
+		expect(planOf(planless)).toBe("opencode-go");
+	});
 });
 
 describe("the footer row source", () => {
@@ -219,6 +257,34 @@ describe("the footer row source", () => {
 			restore();
 		}
 	});
+
+	it("refreshQuotaNow still fetches for a descriptor no plan names", async () => {
+		const dir = ledgerDir();
+		const restore = setEnvForRow("SPEND_PACE_DIR", dir);
+		const real = globalThis.fetch;
+		let fetches = 0;
+		globalThis.fetch = (async () => {
+			fetches += 1;
+			return new Response(
+				JSON.stringify({
+					limits: [{ window: { duration: 300, timeUnit: "TIME_UNIT_MINUTE" }, detail: { limit: "100", used: "18", remaining: "82", resetTime: "2030-01-01T00:00:00Z" } }],
+					usages: { limit_5h: { used_ratio: 0.18, reset_time: "2030-01-01T00:00:00Z" }, limit_month_total: { used_ratio: 0.11, reset_time: "2030-02-01T00:00:00Z" }, limit_month_code: { used_ratio: 0.11, reset_time: "2030-02-01T00:00:00Z" } },
+				}),
+				{ status: 200 },
+			);
+		}) as typeof fetch;
+		try {
+			await refreshQuotaNow(
+				{ model: { provider: "kimi-coding" }, modelRegistry: { getApiKeyForProvider: async () => "kimi-key" } } as any,
+				undefined,
+			);
+			expect(fetches).toBe(1);
+			expect(cachedQuotaSnapshot()?.provider).toBe("kimi-coding");
+		} finally {
+			globalThis.fetch = real;
+			restore();
+		}
+	});
 });
 
 describe("calibration reads the table", () => {
@@ -240,6 +306,17 @@ describe("calibration reads the table", () => {
 		}
 	});
 
+	it("a table with no Go row fails by name, not with a TypeError", () => {
+		const table = METERED_PLANS as Record<string, unknown>;
+		const row = table["opencode-go"];
+		try {
+			delete table["opencode-go"];
+			expect(() => planDollarsPerPercent("rolling")).toThrow("spend pace: no plan for opencode-go");
+		} finally {
+			table["opencode-go"] = row;
+		}
+	});
+
 	it("the per-percent rate derives from the table, not a second copy of the numbers", () => {
 		const allowance = METERED_PLANS["opencode-go"].allowance as Record<string, number | undefined>;
 		const original = allowance.weekly;
@@ -256,6 +333,7 @@ describe("the CLI is unchanged", () => {
 	it("status on a fixture prints no plan line and the same rate lines", () => {
 		const dir = ledgerDir();
 		seedAnchor(dir, NOW - 1000);
+		recordSpend(dir, { t: NOW - 1000, sid: "s", cls: "seat", model: "m", cost: 1, kind: "turn", plan: "opencode-go", seat: "x", role: "seat", wo: null });
 		const out: string[] = [];
 		const code = runCli(["status"], {
 			dir,
@@ -265,17 +343,24 @@ describe("the CLI is unchanged", () => {
 			err: () => undefined,
 		});
 		expect(code).toBe(0);
-		expect(out.join("\n")).not.toMatch(/plan/i);
-		expect(out.filter((l) => l.startsWith("implied"))).toEqual(["implied: no ledger rows"]);
+		expect(out.some((l) => /^plan\b/i.test(l))).toBe(false);
+		expect(out.filter((l) => l.startsWith("implied"))).toEqual([
+			"implied monthly: no data, plan $2.00 per percent",
+			"implied rolling: no data, plan $0.40 per percent",
+			"implied skipped: 0 reading pairs before 2026-12-04T00:00:00.000Z",
+		]);
 	});
 
 	it("the bin's status output carries no plan line either", () => {
 		const dir = ledgerDir();
 		seedAnchor(dir, NOW - 1000);
+		recordSpend(dir, { t: NOW - 1000, sid: "s", cls: "seat", model: "m", cost: 1, kind: "turn", plan: "opencode-go", seat: "x", role: "seat", wo: null });
 		const home = ledgerDir();
 		const bin = join(import.meta.dir, "..", "bin", "spend-pace");
 		const p = Bun.spawnSync([bin, "status"], { env: { ...childEnv(), SPEND_PACE_DIR: dir, HOME: home } });
 		expect(p.exitCode).toBe(0);
-		expect(new TextDecoder().decode(p.stdout)).not.toMatch(/plan/i);
+		const text = new TextDecoder().decode(p.stdout);
+		expect(text.split("\n").some((l) => /^plan\b/i.test(l))).toBe(false);
+		expect(text).toContain("implied rolling: no data, plan $0.40 per percent");
 	});
 });
