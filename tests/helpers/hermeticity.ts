@@ -55,7 +55,7 @@ export function hermeticityRows(opts: HermeticityOptions): void {
 	});
 
 	it("a spawned child carries PI_PEER_NAME unless an override or a scrub removes it", () => {
-		// The harness sets PI_PEER_NAME in every subagent process (README.md:37), so a suite run
+		// The harness sets PI_PEER_NAME in every subagent process (docs/design/subagent-tools.md § The child), so a suite run
 		// inside a named session leaks the name to every child a file that does not scrub it
 		// spawns. Three spawns separate the paths: `childEnv({ PI_PEER_NAME: undefined })` deletes
 		// the live value; a plain `childEnv()` still carries it, which pins the spread; and a

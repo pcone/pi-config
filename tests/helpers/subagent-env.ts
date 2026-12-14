@@ -5,7 +5,7 @@
  * into every subagent process, and the gate (extensions/subagent-async) reads
  * them: an inherited allowlist refuses the `implement`/`orchestrator` spawns a
  * boundary row is about, and an inherited depth counts against the nesting cap.
- * It also sets PI_PEER_NAME to the session id (README.md:37), so a suite run
+ * It also sets PI_PEER_NAME to the session id (docs/design/subagent-tools.md § The child), so a suite run
  * inside a named session hands that name to every child a file that does not
  * scrub it spawns, and sibling subagents collide on one chat account. That env
  * sensitivity is the feature under test, so the suite must not inherit it

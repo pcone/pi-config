@@ -63,7 +63,7 @@ describe("scrubSubagentEnv", () => {
 	});
 
 	it("clears PI_PEER_NAME too, and the row restores everything both helpers unset", () => {
-		// A named session carries PI_PEER_NAME (README.md:37), so the scrub must clear it or every
+		// A named session carries PI_PEER_NAME (docs/design/subagent-tools.md § The child), so the scrub must clear it or every
 		// child of a scrubbing file inherits the session's chat name.
 		const saved = SUBAGENT_ENV_VARS.map((key) => [key, process.env[key]] as const);
 		try {
