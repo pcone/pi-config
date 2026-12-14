@@ -32,7 +32,7 @@ export const WINDOW_PERCENT = 100;
 export type WindowName = "rolling" | "weekly" | "monthly";
 
 /** Where a metered plan's footer row gets its percents. */
-export type PlanRowSource = "anchor";
+export type PlanRowSource = "anchor" | "estimate";
 
 /** A window a plan's spend is summed over, and the footer's label for it. */
 export interface PlanWindow {
@@ -59,6 +59,15 @@ export const METERED_PLANS = {
 		allowance: { rolling: 40, weekly: 100, monthly: 200 },
 		rowSource: "anchor",
 		estimateWindows: [],
+	},
+	openai: {
+		providers: ["openai"],
+		allowance: {},
+		rowSource: "estimate",
+		estimateWindows: [
+			{ name: "rolling", label: "5h", spanMs: 5 * 3_600_000 },
+			{ name: "weekly", label: "7d", spanMs: 7 * 86_400_000 },
+		],
 	},
 } as const satisfies Record<string, MeteredPlan>;
 

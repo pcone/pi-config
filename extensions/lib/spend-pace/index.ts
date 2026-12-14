@@ -15,6 +15,7 @@ export * from "./anchor.ts";
 export * from "./state.ts";
 export * from "./compose.ts";
 export * from "./calibrate.ts";
+export * from "./estimate.ts";
 export * from "./source.ts";
 export * from "./hold.ts";
 export * from "./notice.ts";
