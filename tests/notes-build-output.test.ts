@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { _testSetReaperHome, describePassRemovals } from "../extensions/lib/checkout-reaper.ts";
 import { dropIdleNotesBuildOutput, findCargoTargetDirs } from "../extensions/lib/notes-build-output.ts";
 import { runReapPass } from "../extensions/subagent-async/reap-pass.ts";
+import { childEnv } from "./helpers/subagent-env.ts";
 
 setDefaultTimeout(60_000);
 
@@ -215,6 +216,7 @@ describe("notes build output: git checkouts", () => {
 	function git(cwd: string, ...args: string[]): string {
 		return execFileSync("git", ["-c", "user.email=t@example.invalid", "-c", "user.name=t", ...args], {
 			cwd,
+			env: childEnv(),
 			encoding: "utf8",
 		});
 	}
@@ -250,7 +252,7 @@ describe("notes build output: git checkouts", () => {
 		ageTree(src, NOW - 120 * 24 * HOUR);
 		const copy = join(notes, "gh573", "clone");
 		mkdirSync(join(notes, "gh573"));
-		execFileSync("cp", ["-Rp", src, copy]);
+		execFileSync("cp", ["-Rp", src, copy], { env: childEnv() });
 		expect(lstatSync(join(copy, "README.md")).mtimeMs).toBeLessThan(NOW - 100 * 24 * HOUR);
 
 		const result = await dropIdleNotesBuildOutput({ home, now: Date.now(), listCwds: noProcesses });
