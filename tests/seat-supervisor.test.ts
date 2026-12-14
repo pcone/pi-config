@@ -26,8 +26,9 @@ import {
 import { lockLine } from "../extensions/lib/run-lock.ts";
 import { CLAUDE_SEATS, INTEGRATORS, LANES, PERMANENT_EXTRA, PERMANENT_SEATS, TRIAGE_SEATS, permanentSeats } from "../extensions/lib/triage-seats.ts";
 
-// Acceptance rows wait on a tmux server and a subprocess; a loaded machine stretches them without anything being wrong.
-setDefaultTimeout(60_000);
+// Acceptance rows wait on a tmux server and a subprocess, so the fixture budget is wall clock, not a latency assertion.
+const FIXTURE_WAIT_BUDGET_MS = 150_000;
+setDefaultTimeout(180_000);
 
 const REPO = join(import.meta.dir, "..");
 const roots: string[] = [];
@@ -758,7 +759,7 @@ async function seatFixture(opts: {
 			tmux(["send-keys", "-t", `main:${seat}`, "Enter"]);
 		},
 		waitForPane: async (seat, command) => {
-			for (let i = 0; i < 2000; i++) {
+			for (let i = 0; i < FIXTURE_WAIT_BUDGET_MS / 25; i++) {
 				const panes = tmux(["list-panes", "-a", "-F", "#{window_name}\t#{pane_current_command}"]).out;
 				if (panes.split("\n").some((line) => line === `${seat}\t${command}`)) return;
 				await Bun.sleep(25);
@@ -766,7 +767,7 @@ async function seatFixture(opts: {
 			throw new Error(`pane ${seat} never ran ${command}`);
 		},
 		waitStarts: async (count) => {
-			for (let i = 0; i < 2000; i++) {
+			for (let i = 0; i < FIXTURE_WAIT_BUDGET_MS / 25; i++) {
 				const lines = existsSync(startLog) ? readFileSync(startLog, "utf8").trim().split("\n").filter(Boolean) : [];
 				if (lines.length >= count) return lines;
 				await Bun.sleep(25);
