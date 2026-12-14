@@ -16,7 +16,7 @@ DAY = 24 * 3600
 
 
 class Target(NamedTuple):
-    path: Callable[[], str]  # the dir to sweep
+    roots: Callable[[], list[str]]  # the dirs whose top-level entries are swept
     match: Callable[[str], bool]  # which entries (full paths) are swept
     max_age: int  # seconds
     depth: int  # levels below an entry whose mtime counts; 0 is the entry's own mtime
@@ -47,12 +47,12 @@ def jsonl_file(path):
 
 # The loop reads only this table.
 TARGETS = [
-    Target(path=scratch_path, match=any_entry, max_age=DAY, depth=0),
-    Target(path=lambda: env_path("SWEEP_CARGO_TARGET", "~/.cache/cargo-target"),
+    Target(roots=lambda: [scratch_path()], match=any_entry, max_age=DAY, depth=0),
+    Target(roots=lambda: [env_path("SWEEP_CARGO_TARGET", "~/.cache/cargo-target")],
            match=cache_dir, max_age=3 * DAY, depth=2),
-    Target(path=lambda: env_path("PI_REQUEST_LOG_DIR", "~/.cache/pi-requests"),
+    Target(roots=lambda: [env_path("PI_REQUEST_LOG_DIR", "~/.cache/pi-requests")],
            match=jsonl_file, max_age=14 * DAY, depth=0),
-    Target(path=lambda: os.path.join(env_path("SPEND_PACE_DIR", "~/.cache/spend-pace"), "ledger"),
+    Target(roots=lambda: [os.path.join(env_path("SPEND_PACE_DIR", "~/.cache/spend-pace"), "ledger")],
            match=jsonl_file, max_age=90 * DAY, depth=0),
 ]
 
@@ -71,20 +71,20 @@ def newest_mtime(path, depth):
 
 
 def sweep(target, now):
-    root = target.path()
-    if not os.path.isdir(root):
-        print(f"scratch-sweep: {root} does not exist; nothing to sweep")
-        return
-    for name in os.listdir(root):
-        path = os.path.join(root, name)
-        if not target.match(path):
+    for root in target.roots():
+        if not os.path.isdir(root):
+            print(f"scratch-sweep: {root} does not exist; nothing to sweep")
             continue
-        if now - newest_mtime(path, target.depth) <= target.max_age:
-            continue
-        if os.path.isdir(path) and not os.path.islink(path):
-            shutil.rmtree(path)
-        else:
-            os.unlink(path)
+        for name in os.listdir(root):
+            path = os.path.join(root, name)
+            if not target.match(path):
+                continue
+            if now - newest_mtime(path, target.depth) <= target.max_age:
+                continue
+            if os.path.isdir(path) and not os.path.islink(path):
+                shutil.rmtree(path)
+            else:
+                os.unlink(path)
 
 
 def main():
