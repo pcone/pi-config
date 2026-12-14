@@ -6,7 +6,7 @@
  *
  * Run: bin/test tests/background-jobs.test.ts
  */
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, setSystemTime } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
@@ -139,7 +139,16 @@ describe("bash_background", () => {
 	it("R1 starts a 60-second command, returns at once, and keeps answering", async () => {
 		const { tools } = loadTools();
 		const before = Date.now();
-		const result = await call(tools.get("bash_background")!, { command: "exec sleep 60" });
+		// One frozen second: a second job must still get a different id.
+		setSystemTime(new Date("2026-12-14T00:00:00Z"));
+		let result: any;
+		let another: any;
+		try {
+			result = await call(tools.get("bash_background")!, { command: "exec sleep 60" });
+			another = await call(tools.get("bash_background")!, { command: "printf second" });
+		} finally {
+			setSystemTime();
+		}
 		const elapsed = Date.now() - before;
 		expect(result.isError).toBeUndefined();
 		const match = result.content[0].text.match(/^job (\S+) started \(pid (\d+)\)$/m);
@@ -147,6 +156,7 @@ describe("bash_background", () => {
 		pids.push(Number(match![2]));
 		const dir = jobDir("sess-1", match![1]);
 		expect(match![1]).toMatch(/^\d{8}T\d{6}-[0-9a-f]{4}$/);
+		expect(another.details.id).not.toBe(match![1]);
 		expect(elapsed).toBeLessThan(1000);
 		for (const file of ["cmd", "pid", "log"]) expect(existsSync(join(dir, file))).toBe(true);
 		expect(readFileSync(join(dir, "pid"), "utf8")).toBe(`${match![2]}\n`);
@@ -286,6 +296,7 @@ describe("job_output", () => {
 		expect(defaulted.content[0].text).toContain("--- last 40 lines ---");
 		expect(defaulted.details.tail).toBe(40);
 		expect(await call(tool, { id: "tail-job", tail: 0 }).then((r) => r.details.tail)).toBe(1);
+		expect(await call(tool, { id: "tail-job", tail: -5 }).then((r) => r.details.tail)).toBe(1);
 		expect(await call(tool, { id: "tail-job", tail: 5000 }).then((r) => r.details.tail)).toBe(1000);
 		const bad = await call(tool, { id: "tail-job", tail: 1.5 });
 		expect(bad.isError).toBe(true);
@@ -417,11 +428,34 @@ describe("the reaper's jobs step", () => {
 		expect(summarizeReport(outcome.report)).toContain("2 job dirs dropped");
 	});
 
-	it("a dir whose newest mtime equals the cutoff is dropped", async () => {
+	it("the cutoff is inclusive at its exact value and exclusive just above it", async () => {
 		const fixture = fixtureJob("boundary-session", "at-cutoff", "x\n", "0");
 		const cutoff = Math.floor(statSync(join(fixture.dir, "exit")).mtimeMs);
+		for (const name of readdirSync(fixture.dir)) utimesSync(join(fixture.dir, name), cutoff / 1000, cutoff / 1000);
+		utimesSync(fixture.dir, cutoff / 1000, cutoff / 1000);
 		await dropOldJobDirs({ cutoffMs: cutoff });
 		expect(existsSync(fixture.dir)).toBe(false);
+		const above = fixtureJob("fraction-session", "above-cutoff", "x\n", "0");
+		const base = Math.floor(statSync(join(above.dir, "exit")).mtimeMs);
+		const fractional = base + 0.4;
+		for (const name of readdirSync(above.dir)) utimesSync(join(above.dir, name), fractional / 1000, fractional / 1000);
+		utimesSync(above.dir, fractional / 1000, fractional / 1000);
+		expect(statSync(join(above.dir, "exit")).mtimeMs).toBeGreaterThan(base);
+		await dropOldJobDirs({ cutoffMs: base });
+		expect(existsSync(above.dir)).toBe(true);
+	});
+
+	it("an unreadable session dir is a problem and stays", async () => {
+		const session = sessionJobsDir("unreadable-session");
+		fixtureJob("unreadable-session", "job-1", "x\n", "0", 8 * DAY);
+		chmodSync(session, 0o000);
+		try {
+			const result = await dropOldJobDirs({ cutoffMs: Date.now() });
+			expect(result.problems.some((p) => p.includes(session))).toBe(true);
+			expect(existsSync(session)).toBe(true);
+		} finally {
+			chmodSync(session, 0o700);
+		}
 	});
 });
 
@@ -429,14 +463,20 @@ describe("session_start, watcher and shutdown", () => {
 	it("W1 session_start rescans a finished job once and wakes with followUp", async () => {
 		const sends: Send[] = [];
 		const { handlers } = loadTools(sends);
+		const timer = fakeTicker();
 		fixtureJob("wake-session", "done-1", "wake\n", "0");
-		await handlers.get("session_start")!(START, ctx("wake-session"));
-		expect(sends).toHaveLength(1);
-		expect(sends[0].text).toMatch(/^\[job done\] done-1 exit=0 \(/);
-		expect(sends[0].options).toEqual({ deliverAs: "followUp" });
-		await handlers.get("session_start")!({ ...START, reason: "reload" }, ctx("wake-session"));
-		expect(sends).toHaveLength(1);
-		await handlers.get("session_shutdown")!(STOP, ctx("wake-session"));
+		try {
+			await handlers.get("session_start")!(START, ctx("wake-session"));
+			expect(sends).toHaveLength(1);
+			expect(sends[0].text).toMatch(/^\[job done\] done-1 exit=0 \(/);
+			expect(sends[0].options).toEqual({ deliverAs: "followUp" });
+			expect(timer.delay).toBe(0); // nothing pending: no interval
+			await handlers.get("session_start")!({ ...START, reason: "reload" }, ctx("wake-session"));
+			expect(sends).toHaveLength(1);
+		} finally {
+			timer.restore();
+			await handlers.get("session_shutdown")!(STOP, ctx("wake-session"));
+		}
 	});
 
 	it("W2 the 1 s tick reports a job that finished after session_start, then clears", async () => {
@@ -459,6 +499,24 @@ describe("session_start, watcher and shutdown", () => {
 		} finally {
 			timer.restore();
 			await handlers.get("session_shutdown")!(STOP, ctx("watch-session"));
+		}
+	});
+
+	it("W2b a tick with an unreported running job does not clear the watcher", async () => {
+		const sends: Send[] = [];
+		const { handlers } = loadTools(sends);
+		const timer = fakeTicker();
+		try {
+			const running = await startJob({ sessionId: "clear-session", command: "exec sleep 60", cwd: home });
+			pids.push(running.pid);
+			await handlers.get("session_start")!(START, ctx("clear-session"));
+			expect(timer.delay).toBe(1000);
+			await timer.tick();
+			expect(sends).toHaveLength(0);
+			expect(timer.clears).toBe(0);
+		} finally {
+			timer.restore();
+			await handlers.get("session_shutdown")!(STOP, ctx("clear-session"));
 		}
 	});
 

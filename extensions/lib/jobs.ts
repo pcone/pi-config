@@ -259,6 +259,14 @@ export async function reportFinishedJobs({
 	return ids;
 }
 
+/** The next representable double above a positive ms cutoff. */
+function afterCutoff(cutoff: number): number {
+	const view = new DataView(new ArrayBuffer(8));
+	view.setFloat64(0, cutoff);
+	view.setBigUint64(0, view.getBigUint64(0) + 1n);
+	return view.getFloat64(0);
+}
+
 /** The reaper's jobs step: remove job dirs idle since `cutoffMs`, never throw. */
 export async function dropOldJobDirs({
 	cutoffMs,
@@ -289,8 +297,8 @@ export async function dropOldJobDirs({
 		for (const job of jobDirs) {
 			const dir = path.join(sessionDir, job.name);
 			// The shared newest-file probe returns null when nothing is newer
-			// than the cutoff; +1 keeps the sweep's inclusive `<= cutoffMs`.
-			if (treeNewestWithin(dir, cutoffMs + 1) !== null) continue;
+			// than the cutoff; the next double keeps `<= cutoffMs` inclusive.
+			if (treeNewestWithin(dir, afterCutoff(cutoffMs)) !== null) continue;
 			try {
 				fs.rmSync(dir, { recursive: true });
 			} catch (e) {
