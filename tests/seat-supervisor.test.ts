@@ -941,10 +941,12 @@ describe("bin/supervise-seats — acceptance", () => {
 			wake: ["alpha"],
 			windows: [],
 		});
-		const program = join(fx.root, "other-cwd-sleeper");
-		writeFileSync(program, "#!/bin/sh\necho fake-prompt\nexec sleep 60\n", { mode: 0o755 });
-		expect(fx.tmux(["new-window", "-d", "-t", "main:", "-n", "alpha", "-c", fx.root, program]).code).toBe(0);
+		expect(fx.tmux(["new-window", "-d", "-t", "main:", "-n", "alpha", "-c", fx.root, "sh"]).code).toBe(0);
+		await fx.waitForPane("alpha", "sh");
+		fx.tmux(["send-keys", "-t", "main:alpha", "-l", "exec sleep 60"]);
+		fx.tmux(["send-keys", "-t", "main:alpha", "Enter"]);
 		await fx.waitForPane("alpha", "sleep");
+		expect(fx.tmux(["list-panes", "-a", "-F", "#{window_name}\t#{pane_current_path}"]).out).toContain(`alpha\t${fx.root}`);
 		const pass = await fx.pass();
 		expect(pass.code).toBe(0);
 		expect(fx.starts()).toEqual([]);

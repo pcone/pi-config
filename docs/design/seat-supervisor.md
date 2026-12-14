@@ -43,7 +43,7 @@ retried with its mail still marked.
 
 ## Seat rules
 
-The entry passes `[...PERMANENT_SEATS, ...CLAUDE_SEATS]` as `permanent` (`bin/supervise-seats:141`);
+The entry passes `[...PERMANENT_SEATS, ...CLAUDE_SEATS]` as `permanent` (`bin/supervise-seats`);
 the wake names follow. Per seat in `[...permanent, ...wakeNames]`, deduped, in that order:
 
 | Condition | Action |
