@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
 import { createServer, connect, type Server } from "node:net";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -76,8 +76,8 @@ function run(
 	});
 }
 
-/** A stand-in tfd checkout whose validator sends one `quote` and one other verb, saving both replies. */
-function standIn(dir: string): string {
+/** A stand-in tfd checkout whose validator sends one `quote` and one other verb, then exits `code`. */
+function standIn(dir: string, code = 1): string {
 	const checkout = join(dir, "tfd");
 	mkdirSync(join(checkout, "scripts"), { recursive: true });
 	writeFileSync(
@@ -90,7 +90,7 @@ def ask(req):
         return json.loads(s.makefile().readline())
 out = [ask(${JSON.stringify(QUOTE)}), ask({"id": 2, "verb": "attach", "room": "!r:x"})]
 json.dump(out, open("replies.json", "w"))
-raise SystemExit(3)
+raise SystemExit(${code})
 `,
 	);
 	return checkout;
@@ -188,7 +188,7 @@ describe("record", () => {
 
 		const r = await run(["record", checkout, out], { CHATD_SOCKET: upstream });
 
-		expect(r.code).toBe(0); // the validator exited 3; that is not the recording's status
+		expect(r.code).toBe(0); // the validator exited 1 on findings; that is not the recording's status
 		expect(seen).toEqual([QUOTE]);
 		const [quoted, other] = JSON.parse(readFileSync(join(checkout, "replies.json"), "utf8"));
 		expect(quoted).toEqual({ id: 1, ...ANSWER });
@@ -196,6 +196,33 @@ describe("record", () => {
 		const snap = JSON.parse(readFileSync(out, "utf8"));
 		const { id: _id, ...request } = QUOTE;
 		expect(snap).toEqual([{ request, reply: ANSWER }]);
+	});
+
+	it("accepts exit 1 from the validator and still writes the snapshot", async () => {
+		const dir = tmp();
+		const upstream = join(dir, "up.sock");
+		fakeChatd(upstream, []);
+		const out = join(dir, "snap.json");
+
+		const r = await run(["record", standIn(dir, 1), out], { CHATD_SOCKET: upstream });
+
+		expect(r.code).toBe(0);
+		expect(r.out).toContain("recorded 1 quote answers");
+		const { id: _id, ...request } = QUOTE;
+		expect(JSON.parse(readFileSync(out, "utf8"))).toEqual([{ request, reply: ANSWER }]);
+	});
+
+	it("raises naming exit 2 when the validator reaches no verdict", async () => {
+		const dir = tmp();
+		const upstream = join(dir, "up.sock");
+		fakeChatd(upstream, []);
+		const out = join(dir, "snap.json");
+
+		const r = await run(["record", standIn(dir, 2), out], { CHATD_SOCKET: upstream });
+
+		expect(r.code).not.toBe(0);
+		expect(r.out).toContain("tfd's docs_validate reached no verdict (exit 2)");
+		expect(existsSync(out)).toBe(false);
 	});
 
 	it("raises when the live chatd is unreachable", async () => {
