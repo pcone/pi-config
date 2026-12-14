@@ -4,6 +4,7 @@
  */
 import { fetchGoUsage, goSnapshot, type QuotaSnapshot } from "../quota.ts";
 import { type AnchorRead, anchorIsStale, latestReading, readAnchor, refreshAnchor } from "./anchor.ts";
+import type { PlanRowSource } from "./config.ts";
 
 /** The gate's anchor at `now`. Complete readings only; see refreshAnchor. */
 export function refreshGoAnchor(dir: string, now: number, key: string | undefined): Promise<AnchorRead> {
@@ -24,3 +25,11 @@ export async function goFooterSnapshot(dir: string, now: number, key: string | u
 	const reading = await latestReading(dir, now, () => fetchGoUsage(key));
 	return reading.usage ? goSnapshot(reading.usage) : undefined;
 }
+
+/** The footer's row reader for each plan row source. A new source needs a reader to compile. */
+export const METERED_FOOTER_ROWS: Record<
+	PlanRowSource,
+	(dir: string, now: number, key: string | undefined) => Promise<QuotaSnapshot | undefined>
+> = {
+	anchor: goFooterSnapshot,
+};

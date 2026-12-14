@@ -4,16 +4,22 @@ Status: the extension records spend, shows the pace and holds opencode-go reques
 
 Normative statements are marked **Rule**. Other text explains a rule.
 
+## Metered plans
+
+**Rule.** `METERED_PLANS` (`extensions/lib/spend-pace/config.ts`) is the one table of metered plans. A row names the pi providers whose spend it records, the dollars per 100% of each window, where its footer row gets its percents, and the windows its spend is estimated over. `planForProvider` is the one provider lookup; a provider no row names is not metered.
+
+**Rule.** The table's only row today is `opencode-go`: provider `["opencode-go"]`, allowance 40/100/200 rolling/weekly/monthly, footer row source `anchor`, no estimate windows. The recorder, `planDollarsPerPercent`, each ledger row and the footer's row reader table all derive from it.
+
 ## Cost
 
-**Rule.** The spend recorded is pi's `usage.cost.total`, for the `opencode-go` provider only, from four sources:
+**Rule.** The spend recorded is pi's `usage.cost.total`, for the providers a metered plan names, from four sources:
 
 - each assistant message (`message_end`);
 - each cache refresh, a `usage` entry of kind `cache_warm`, read from the session at the next `cache_warming_decision`, `agent_settled` or `session_shutdown`;
 - each compaction that ran on the fleet seat. `compaction-model.ts` emits `FLEET_COMPACTION_EVENT` on `pi.events` with the usage after its summary succeeds. A compaction that fell back to the session's own model emits nothing;
-- each branch summary (`session_tree`) whose session model is opencode-go and that an extension did not make.
+- each branch summary (`session_tree`) whose session model belongs to a metered plan and that an extension did not make.
 
-**Rule.** Other providers record nothing.
+**Rule.** Every recorded row names the plan its spend belongs to. Other providers record nothing.
 
 **Rule.** Every row names whom its spend was for: `seat`, `role` and `wo` (§ Ledger). The row is written with them; no session file or meta file is read later to fill them in.
 
@@ -35,7 +41,9 @@ The leading newline ends a crashed writer's fragment on its own line, so the fra
 
 `Ledger.firstDay()` is the UTC midnight of the oldest day file that remains, or `null` for an empty ledger.
 
-**Rule.** A row is `{t, sid, cls, model, cost, kind, seat, role, wo}`. `seat` and `role` are non-empty strings; `wo` is a work-order stem or `null`. `recordSpend` rejects a row without a `seat` or `role`.
+**Rule.** A row is `{t, sid, cls, model, cost, kind, plan, seat, role, wo}`. `seat` and `role` are non-empty strings; `wo` is a work-order stem or `null`. `recordSpend` rejects a row without a `seat` or `role`, and a row whose `plan` is not a name in `METERED_PLANS`.
+
+**Rule.** A row written before the table names no `plan`. It reads as an `opencode-go` row, the only plan that could have written it. A `plan` the table does not name is malformed; its dollars still count toward the sums. The reader has no other bucket for it.
 
 - `seat` is the seat the spend was for. A top-level session's seat is its peer name (`piPeerName`, `extensions/lib/peer-name.ts`): `PI_PEER_NAME` as given, else the session name slugged, else `pi-<session id>`. A subagent's seat is `PI_SPEND_SEAT`, which its dispatcher sets at spawn to the dispatcher's own seat, so a chain of subagents ends at one seat. A headless run's seat is its job.
 - `role` is the agent spec of a subagent (`PI_SPEND_ROLE`), the phase of a headless run, else the class (`seat` or `owner`) of a top-level session.
@@ -270,7 +278,7 @@ Explanation: the owner chose fail-open over a hold on an outage (owner O3, 2026-
 
 ## Calibration
 
-`impliedRates` (`calibrate.ts`) pairs consecutive readings in one window period. It takes the ledger's spend between them over the window's percent change, in dollars per percent. The plan's dollars per percent is `PLAN_DOLLARS` over 100 (`planDollarsPerPercent`). These dollar figures are for measurement only.
+`impliedRates` (`calibrate.ts`) pairs consecutive readings in one window period. It takes the ledger's spend between them over the window's percent change, in dollars per percent. The plan's dollars per percent is its table allowance over 100 (`planDollarsPerPercent`); a window the plan states no allowance for is an error naming the plan and the window. These dollar figures are for measurement only.
 
 Pairs across a window reset, and pairs with no percent rise, are skipped. A pair that starts before `firstDay()` is skipped too: its days are swept, so its ledger spend would read as $0.
 

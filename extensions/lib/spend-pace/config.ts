@@ -29,12 +29,55 @@ export const CHAT_POST_WAIT_MS = 3_000;
 /** The size of every window in the gate's unit: 100 percent. */
 export const WINDOW_PERCENT = 100;
 
+export type WindowName = "rolling" | "weekly" | "monthly";
+
+/** Where a metered plan's footer row gets its percents. */
+export type PlanRowSource = "anchor";
+
+/** A window a plan's spend is summed over, and the footer's label for it. */
+export interface PlanWindow {
+	name: WindowName;
+	label: string;
+	spanMs: number;
+}
+
+export interface MeteredPlan {
+	/** The pi model providers whose spend this plan's row records. */
+	providers: readonly string[];
+	/** Dollars per 100% of each window. A window absent here has no stated allowance. */
+	allowance: Partial<Record<WindowName, number>>;
+	/** Where the footer's row for this plan gets its percents (source.ts, METERED_FOOTER_ROWS). */
+	rowSource: PlanRowSource;
+	/** Windows the plan's spend is estimated over. Empty: its percents are its endpoint's reading. */
+	estimateWindows: readonly PlanWindow[];
+}
+
+/** The one table of metered plans: their providers, windows, allowances and footer row sources. */
+export const METERED_PLANS = {
+	"opencode-go": {
+		providers: ["opencode-go"],
+		allowance: { rolling: 40, weekly: 100, monthly: 200 },
+		rowSource: "anchor",
+		estimateWindows: [],
+	},
+} as const satisfies Record<string, MeteredPlan>;
+
+export type PlanName = keyof typeof METERED_PLANS;
+export interface Plan extends MeteredPlan {
+	name: PlanName;
+}
+
 /**
- * Dollars per 100% of each window, verified on opencode.ai/go 2026-12-03. Used by
- * calibration only (`impliedRates`); the gate never converts to dollars.
+ * The metered plan a provider's spend belongs to, or undefined: the provider is not metered,
+ * and nothing is recorded.
  */
-export const PLAN_DOLLARS = { rolling: 40, weekly: 100, monthly: 200 } as const;
-export type WindowName = keyof typeof PLAN_DOLLARS;
+export function planForProvider(provider: string | undefined): Plan | undefined {
+	if (provider === undefined) return undefined;
+	for (const [name, row] of Object.entries(METERED_PLANS)) {
+		if ((row.providers as readonly string[]).includes(provider)) return { name: name as PlanName, ...row };
+	}
+	return undefined;
+}
 
 /** The surplus is paid out over this many days (owner 2026-12-03). */
 export const SURPLUS_DAYS = 7;

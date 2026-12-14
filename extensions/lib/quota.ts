@@ -24,6 +24,7 @@
 
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { warn } from "./safe-notify.ts";
+import { METERED_PLANS } from "./spend-pace/config.ts";
 
 /** The footer theme surface a segment needs. */
 export type QuotaTheme = { fg: (color: string, text: string) => string };
@@ -381,7 +382,7 @@ export function normalizeGoUsage(json: unknown): GoUsage | undefined {
 	return out.rolling || out.weekly || out.monthly ? out : undefined;
 }
 
-export const GO_PROVIDER = "opencode-go";
+export const GO_PROVIDER: string = METERED_PLANS["opencode-go"].providers[0];
 
 /** Go's three windows as segments — the display spec is decisions/external-tools/006:
  *  rolling percent + time left; weekly and monthly percent + %-through + time left.
