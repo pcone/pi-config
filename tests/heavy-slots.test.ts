@@ -32,7 +32,14 @@ let slotDir: string;
 beforeEach(() => {
 	home = mkdtempSync(join(tmpdir(), "heavy-test-"));
 	slotDir = join(home, ".cache", "heavy-slots");
+	makeTokens(slotDir, 8); // the fixture bin/setup gives a box: a take never creates a token file (#65)
 });
+
+/** The token files bin/setup creates for `n` cores. */
+function makeTokens(dir: string, n: number) {
+	mkdirSync(dir, { recursive: true });
+	for (let i = 0; i < n; i++) writeFileSync(join(dir, `core-${i}.lock`), "");
+}
 
 afterEach(() => {
 	rmSync(home, { recursive: true, force: true });
@@ -1042,6 +1049,48 @@ describe("process memory and reaping (WO-heavy-sharing § Mechanism 6, 7)", () =
 			const [rec] = usageRecords();
 			expect(rec.cores_start).toBe(3);
 			expect([rec.anon_peak_bytes, rec.mem_peak_bytes, rec.user_s, rec.sys_s]).toEqual([null, null, null, null]);
+		},
+		TIMEOUT,
+	);
+});
+
+describe("core token files (#65, owner ruling 2026-12-15)", () => {
+	it(
+		"a missing token file refuses the run by its path and the fix, and the take does not create it",
+		async () => {
+			rmSync(join(slotDir, "core-0.lock"));
+			const run = heavy(["true"], { HEAVY_CORES: "1" });
+			const [err, status] = await Promise.all([new Response(run.stderr).text(), run.exited]);
+			expect(status).not.toBe(0);
+			expect(err).toContain(join(slotDir, "core-0.lock"));
+			expect(err).toContain("bin/setup");
+			expect(existsSync(join(slotDir, "core-0.lock"))).toBe(false);
+			expect(usageRecords()).toEqual([]);
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"a token file missing for a later index refuses the run and is not created",
+		async () => {
+			rmSync(join(slotDir, "core-1.lock"));
+			const run = heavy(["true"], { HEAVY_CORES: "2" });
+			const [err, status] = await Promise.all([new Response(run.stderr).text(), run.exited]);
+			expect(status).not.toBe(0);
+			expect(err).toContain(join(slotDir, "core-1.lock"));
+			expect(existsSync(join(slotDir, "core-1.lock"))).toBe(false);
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"the setup step creates one token file per HEAVY_CORES index and nothing more",
+		async () => {
+			rmSync(slotDir, { recursive: true, force: true });
+			const r = await py("h.create_core_tokens()", { HEAVY_CORES: "3" });
+			expect(r.status).toBe(0);
+			expect(["core-0.lock", "core-1.lock", "core-2.lock"].map((f) => existsSync(join(slotDir, f)))).toEqual([true, true, true]);
+			expect(existsSync(join(slotDir, "core-3.lock"))).toBe(false);
 		},
 		TIMEOUT,
 	);

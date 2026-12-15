@@ -13,7 +13,7 @@
 
 import { afterAll, describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -33,6 +33,9 @@ afterAll(async () => {
 function tempRoot(): string {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "heavy-slice-test-")));
 	roots.push(root);
+	// The one core token file bin/setup gives HEAVY_CORES=1 (a take never creates it, #65).
+	mkdirSync(join(root, ".cache", "heavy-slots"), { recursive: true });
+	writeFileSync(join(root, ".cache", "heavy-slots", "core-0.lock"), "");
 	return root;
 }
 

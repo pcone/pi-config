@@ -1,6 +1,7 @@
 """Machine-wide heavy-job core tokens (decisions/external-tools/010-heavy-job-slots.md, work-orders/WO-heavy-sharing.md).
 
 slot() holds core tokens, exclusive flock() locks on `core-<i>.lock` files, for its with-block.
+bin/setup creates those files (create_core_tokens); a take never creates one.
 A job starts with its fair share of the HEAVY_CORES tokens, and widen()/narrow() move that share.
 Each job also holds `jobs/job-<pid>.lock` for its life, which is what counts the running jobs.
 The kernel drops a lock when its holder dies, so no lock goes stale.
@@ -53,6 +54,26 @@ def _core_count():
 
 def _core_path(i):
     return os.path.join(_slot_dir(), f"core-{i}.lock")
+
+
+def _open_token(i):
+    """The fd of core token i's file, for a take to lock. The one place a token file is opened.
+
+    Owner ruling 2026-12-15 (Matrix `$9SXQonppBWsy7rq3d6muF5L4nAQKx3I-JZSnqF1VWok`, #65): a missing file is an error,
+    never created here: a take that recreated it would give a second job the same index on a new inode.
+    """
+    path = _core_path(i)
+    try:
+        return os.open(path, os.O_RDWR)
+    except FileNotFoundError:
+        sys.exit(f"heavy: core token file {path} is missing; run bin/setup, which creates the files for {ENV_CORES}={_core_count()}")
+
+
+def create_core_tokens():
+    """Create the token file of each HEAVY_CORES index that lacks one; bin/setup calls this."""
+    os.makedirs(_slot_dir(), exist_ok=True)
+    for i in range(_core_count()):
+        os.close(os.open(_core_path(i), os.O_RDWR | os.O_CREAT, 0o644))
 
 
 def _jobs_dir():
@@ -433,7 +454,7 @@ def _holder_line(cores, now, own):
 def _take_token(cores):
     """(index, fd) of a free core token, or None when all are held."""
     for i in range(cores):
-        fd = os.open(_core_path(i), os.O_RDWR | os.O_CREAT, 0o644)
+        fd = _open_token(i)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:

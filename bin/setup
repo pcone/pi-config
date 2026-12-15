@@ -255,3 +255,7 @@ if [ "$MAIN_CHECKOUT" = 1 ]; then
 else
   echo "~/bin/cargo: not linked; $CHECKOUT is not \$HOME/Developer/pi-config"
 fi
+
+# ── heavy-job core tokens: one file per HEAVY_CORES index (decisions/external-tools/010-heavy-job-slots.md) ──
+# heavy_slot takes a token only from an existing file, so rerun setup after HEAVY_CORES grows.
+python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import heavy_slot; heavy_slot.create_core_tokens()' "$REPO/bin"

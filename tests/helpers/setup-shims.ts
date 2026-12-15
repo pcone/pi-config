@@ -61,7 +61,8 @@ export async function run(env: { repo: string; home: string; bin: string }, extr
 	const path = [env.bin, "/usr/bin", "/bin", "/usr/sbin", "/sbin"].join(":");
 	const proc = Bun.spawn(["bash", join(env.repo, "bin", "setup")], {
 		cwd: env.repo,
-		env: { ...process.env, HOME: env.home, PATH: path, GLOBAL_MODULES: "", PI_CODING_AGENT_DIR: "", ...extraEnv },
+		// HEAVY_CORES: bin/setup creates the heavy-job token files for it, and a box's shell sets it (#65).
+		env: { ...process.env, HOME: env.home, PATH: path, GLOBAL_MODULES: "", PI_CODING_AGENT_DIR: "", HEAVY_CORES: "8", ...extraEnv },
 		stdout: "pipe",
 		stderr: "pipe",
 	});

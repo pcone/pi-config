@@ -130,10 +130,15 @@ function runProbe(): string {
 			`  console.log("CGROUP " + readFileSync("/proc/self/cgroup", "utf8").trim());\n` +
 			`});\n`,
 	);
+	const home = mkdtempSync(join(tmp, "home-"));
+	// One core token file, as bin/setup makes for HEAVY_CORES=1: a take never creates one (#65).
+	mkdirSync(join(home, ".cache", "heavy-slots"), { recursive: true });
+	writeFileSync(join(home, ".cache", "heavy-slots", "core-0.lock"), "");
 	const env: Record<string, string | undefined> = {
 		...process.env,
 		XDG_RUNTIME_DIR: `/run/user/${process.getuid?.()}`,
-		HOME: mkdtempSync(join(tmp, "home-")),
+		HOME: home,
+		HEAVY_CORES: "1",
 	};
 	delete env[ENV_HELD];
 	const r = Bun.spawnSync([process.execPath, "test", "probe.test.ts"], {

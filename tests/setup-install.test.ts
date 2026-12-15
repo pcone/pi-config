@@ -174,6 +174,17 @@ async function skeleton(opts: {
 	return { root, repo, home, bin, globalRoot, bunCalls };
 }
 
+describe("bin/setup — heavy-job core token files (#65, owner ruling 2026-12-15)", () => {
+	it("creates one token file per HEAVY_CORES index in $HOME and leaves out the rest", async () => {
+		const env = await skeleton({ baba: "repo" });
+		const result = await run(env, { HEAVY_CORES: "3" });
+		expect(result.code).toBe(0);
+		const dir = join(env.home, ".cache", "heavy-slots");
+		expect(["core-0.lock", "core-1.lock", "core-2.lock"].map((f) => existsSync(join(dir, f)))).toEqual([true, true, true]);
+		expect(existsSync(join(dir, "core-3.lock"))).toBe(false);
+	});
+});
+
 describe("bin/setup — node_modules links into the global pi", () => {
 	it("links every package the extensions import, plus typebox, resolved from npm root -g", async () => {
 		const env = await skeleton({ baba: "repo" });
