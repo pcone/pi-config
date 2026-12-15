@@ -138,7 +138,7 @@ class Driver {
 	private proc: ReturnType<typeof Bun.spawn>;
 	constructor(extra: Record<string, string>) {
 		const code = [
-			"import sys, os",
+			"import sys, os, subprocess",
 			`sys.path.insert(0, ${JSON.stringify(BIN)})`,
 			"import heavy_slot as h",
 			'with h.slot(["driver"]):',
@@ -147,6 +147,7 @@ class Driver {
 			"        cmd = line.strip()",
 			'        if cmd == "widen": print("widen", str(h.widen()).lower(), flush=True)',
 			'        elif cmd == "narrow": h.narrow(); print("narrow", flush=True)',
+			'        elif cmd == "child": print("child", subprocess.run(["sh", "-c", "echo $HEAVY_CORES_HELD $CARGO_BUILD_JOBS $RUST_TEST_THREADS"], capture_output=True, text=True).stdout.strip(), flush=True)',
 			'        elif cmd == "quit": break',
 		].join("\n");
 		this.proc = Bun.spawn(["python3", "-I", "-c", code], { env: hermeticEnv(extra), stdin: "pipe", stdout: "pipe", stderr: "pipe" });
@@ -583,6 +584,24 @@ describe("core tokens and the fair share (WO-heavy-sharing)", () => {
 				} finally {
 					await b.quit();
 				}
+			} finally {
+				await a.quit();
+			}
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"sharing row 12: a child spawned after narrow() or widen() inherits the share the job holds then (#76)",
+		async () => {
+			const a = new Driver({ HEAVY_CORES: "4" });
+			try {
+				expect(await a.line()).toBe("held 4 4 4");
+				expect(await a.send("narrow")).toBe("narrow");
+				expect(await a.send("narrow")).toBe("narrow");
+				expect(await a.send("child")).toBe("child 2 2 2"); // the start share is 4; this job holds 2
+				expect(await a.send("widen")).toBe("widen true");
+				expect(await a.send("child")).toBe("child 3 3 3");
 			} finally {
 				await a.quit();
 			}

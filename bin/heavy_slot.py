@@ -520,6 +520,16 @@ def _current_job(what):
     return _JOB
 
 
+def _share_env(job):
+    """The share a child spawned now inherits: the tokens the job holds now.
+
+    Owner ruling 2026-12-15 (Matrix `$sfhKTBV6Avr_7Amz0iNRBXnUrE-xLRoreIK0lfl0E7o`): widen() and
+    narrow() move the share that children see.
+    """
+    count = str(len(job.tokens))
+    return {ENV_CORES_HELD: count, **{name: count for name in JOB_THREAD_ENVS}}
+
+
 def widen():
     """Take one more free core token when the job holds fewer than its share; whether it did."""
     job = _current_job("widen")
@@ -531,6 +541,7 @@ def widen():
         if token is None:
             return False
         job.add(token)
+        os.environ.update(_share_env(job))
         return True
 
 
@@ -542,6 +553,7 @@ def narrow():
             raise RuntimeError("heavy: narrow() would release the job's last core token")
         _, fd = job.tokens.pop()
         os.close(fd)
+        os.environ.update(_share_env(job))
 
 
 def _set_env(updates):
@@ -579,7 +591,8 @@ def slot(command, *, report_every=60):
     take none, and a value that names no token raises SystemExit. Child processes
     started inside the block inherit HEAVY_SLOT_HELD, HEAVY_CORES_HELD,
     CARGO_BUILD_JOBS and RUST_TEST_THREADS, the last three set to the tokens held
-    at start. On exit a holder appends one usage line; a nested call writes none.
+    now, which widen() and narrow() keep current. On exit a holder appends one usage
+    line; a nested call writes none.
     """
     global _JOB
     if ENV_HELD in os.environ:
@@ -616,11 +629,7 @@ def slot(command, *, report_every=60):
         if cgroup is not None:
             sampler = _AnonSampler(cgroup)
             sampler.start()
-        previous_env = _set_env({
-            ENV_HELD: str(first[0]),
-            ENV_CORES_HELD: str(cores_start),
-            **{name: str(cores_start) for name in JOB_THREAD_ENVS},
-        })
+        previous_env = _set_env({ENV_HELD: str(first[0]), **_share_env(job)})
         _JOB = job
         try:
             yield first[0]
