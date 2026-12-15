@@ -536,12 +536,13 @@ def _drop_job_fds_in_child():
 os.register_at_fork(after_in_child=_drop_job_fds_in_child)
 
 
-def _check_held(cores):
-    """Refuse a HEAVY_SLOT_HELD value that names no core token of this box.
+def check_held():
+    """Refuse a HEAVY_SLOT_HELD value that names no core token of this box; bin/cargo calls it too.
 
     Owner ruling 2026-12-15 (Matrix `$9SXQonppBWsy7rq3d6muF5L4nAQKx3I-JZSnqF1VWok`): presence still
     marks a nested call, and a value that is not a token index below the core count is an error.
     """
+    cores = _core_count()
     raw = os.environ[ENV_HELD]
     if re.fullmatch(r"[0-9]+", raw) is None or int(raw) >= cores:
         sys.exit(f"heavy: {ENV_HELD} must be a token index below {ENV_CORES}={cores}, got {raw!r}")
@@ -629,7 +630,7 @@ def slot(command, *, report_every=60):
     """
     global _JOB
     if ENV_HELD in os.environ:
-        _check_held(_core_count())
+        check_held()
         yield None
         return
     start = time.time()

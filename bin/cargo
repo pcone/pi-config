@@ -3,7 +3,8 @@
 
 Linked as ~/bin/cargo by bin/setup from the main checkout, so it is first on PATH.
 A routed subcommand runs as `bin/heavy -- <real cargo> <args>`; anything else, and any
-call under a held slot (HEAVY_SLOT_HELD), execs the real cargo directly.
+call under a held slot (HEAVY_SLOT_HELD) execs the real cargo directly. A held call first
+passes heavy_slot's check_held(), which refuses a malformed value.
 A test or gate run drops CARGO_TARGET_DIR first, so it builds in this checkout's own
 `target/` instead of the clone's shared dir (WO-2026-113).
 
@@ -36,6 +37,8 @@ SUBCOMMANDS = {
     "bench": True,
 }
 HERE = os.path.dirname(os.path.realpath(__file__))  # this checkout's bin/
+sys.path.insert(0, HERE)  # -I leaves the script dir off sys.path
+from heavy_slot import check_held  # noqa: E402 - the validator slot() uses (#63)
 
 
 def find_real(path, self_path):
@@ -103,6 +106,8 @@ def main(args):
     if real is None:
         print(f"cargo: no cargo on PATH besides {self_path}; PATH={os.environ.get('PATH', '')}", file=sys.stderr)
         return 127
+    if "HEAVY_SLOT_HELD" in os.environ:
+        check_held()  # refuses a malformed value before any side effect, as slot() does (owner ruling 2026-12-15, #63)
     sub = subcommand(args)
     if SUBCOMMANDS.get(sub):
         # Before the exec branch, so a held slot drops it too: execv carries this

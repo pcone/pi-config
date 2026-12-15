@@ -42,7 +42,7 @@ The full suite: `bin/heavy -- bun test --parallel=3`, one heavy job for the run.
 
 The stand-in `bin/setup` links as `~/bin/cargo` from the main checkout.
 
-- `build test check clippy run bench rustc doc` run through `bin/heavy --` with the real cargo. Any other subcommand, and any call with `HEAVY_SLOT_HELD` set, whatever its value, execs the real cargo directly. A `+toolchain` first argument is skipped.
+- `build test check clippy run bench rustc doc` run through `bin/heavy --` with the real cargo. Any other subcommand execs the real cargo directly. A call with `HEAVY_SLOT_HELD` set first gets the same check as `slot()`: a value that is no token index below `HEAVY_CORES` refuses the run; a valid one execs the real cargo directly (owner ruling 2026-12-15, #63). A `+toolchain` first argument is skipped.
 - `test`, `check`, `clippy` and `bench` also drop `CARGO_TARGET_DIR`, so they build in the checkout's own `target/` instead of the clone's shared dir. `build`, `run`, `rustc` and `doc` keep it (decision `subagents/045`; `tests/cargo-standin.test.ts`).
 - With `RUSTC_WRAPPER=sccache` and nothing listening on the sccache port, a routed subcommand first starts the server in its own user unit (`sccache-server`), so no heavy job's scope holds it (`work-orders/WO-heavy-sharing.md` § Mechanism 7).
 

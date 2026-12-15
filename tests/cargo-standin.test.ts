@@ -40,6 +40,9 @@ afterAll(async () => {
 function tempRoot(): string {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "cargo-standin-test-")));
 	roots.push(root);
+	// The core token files bin/setup gives HEAVY_CORES=8: a routed run takes one, and a take never creates it (#65).
+	mkdirSync(join(root, ".cache", "heavy-slots"), { recursive: true });
+	for (let i = 0; i < 8; i++) writeFileSync(join(root, ".cache", "heavy-slots", `core-${i}.lock`), "");
 	return root;
 }
 
@@ -67,6 +70,7 @@ function cargo(args: string[], path: string[], extra: Record<string, string | un
 			HOME: root,
 			HEAVY_SCRATCH: join(root, "scratch"),
 			HEAVY_SLOT_HELD: undefined,
+			HEAVY_CORES: "8",
 			XDG_RUNTIME_DIR: USER_RUNTIME,
 			...extra,
 		}),
@@ -309,6 +313,7 @@ function cargoKit(dir: string, shared: string) {
 			// libtest prints a test's name inline, ahead of its output, at one thread: `printed` reads line starts.
 			RUST_TEST_THREADS: "4",
 			HEAVY_SLOT_HELD: "1",
+			HEAVY_CORES: "8",
 			XDG_RUNTIME_DIR: USER_RUNTIME,
 		}),
 	});
@@ -370,6 +375,17 @@ describe("bin/cargo — pass-through", () => {
 			expect(s.targetDir).toBe(SHARED);
 		}, 30_000);
 	}
+
+	it("refuses a HEAVY_SLOT_HELD value that is no token index below HEAVY_CORES, before the real cargo runs (#63)", () => {
+		// Owner ruling 2026-12-15 (#63 follow-up): the validator slot() uses, applied on bin/cargo's held branch.
+		for (const value of ["bogus", "8", "-1", ""]) {
+			const fake = fakeCargoDir();
+			const r = cargo(["build"], [BIN, fake, ...SYSTEM_DIRS], { HEAVY_SLOT_HELD: value });
+			expect(r.status).not.toBe(0);
+			expect(r.stderr).toContain("HEAVY_SLOT_HELD must be a token index below HEAVY_CORES=8");
+			expect(r.stdout).not.toContain("ARG=");
+		}
+	}, 30_000);
 
 	it("passes `cargo build` straight through when HEAVY_SLOT_HELD is already set", () => {
 		const fake = fakeCargoDir();
