@@ -10,6 +10,7 @@ Runs a command holding core tokens, inside `heavy.slice`, with `TMPDIR` on disk 
 
 - A job waits for one free token, then takes up to its fair share, `HEAVY_CORES` ÷ running jobs (at least 1).
 - It exports the share as `HEAVY_CORES_HELD`, `CARGO_BUILD_JOBS` and `RUST_TEST_THREADS`.
+- `HEAVY_SLOT_HELD` marks a nested call. Its value must be a token index below `HEAVY_CORES`; any other value refuses the run (owner ruling 2026-12-15, #63).
 - A running job's `jobs/job-<pid>.lock` counts it. Dead jobs' scopes are reaped by the next job that starts (`README.md` § heavy.slice).
 
 **Module.** `bin/heavy_slot.py` is the same `slot()` and slice step as an importable module. `widen()` and `narrow()` serve a runner that adds and returns tokens. `job_kind(argv, cwd)` names a job by its repo, program and subcommand.
@@ -37,7 +38,7 @@ The full suite: `bin/heavy -- bun test --parallel=3`, one heavy job for the run.
 
 The stand-in `bin/setup` links as `~/bin/cargo` from the main checkout.
 
-- `build test check clippy run bench rustc doc` run through `bin/heavy --` with the real cargo. Any other subcommand, and any call with `HEAVY_SLOT_HELD` set, execs the real cargo directly. A `+toolchain` first argument is skipped.
+- `build test check clippy run bench rustc doc` run through `bin/heavy --` with the real cargo. Any other subcommand, and any call with `HEAVY_SLOT_HELD` set, whatever its value, execs the real cargo directly. A `+toolchain` first argument is skipped.
 - `test`, `check`, `clippy` and `bench` also drop `CARGO_TARGET_DIR`, so they build in the checkout's own `target/` instead of the clone's shared dir. `build`, `run`, `rustc` and `doc` keep it (decision `subagents/045`; `tests/cargo-standin.test.ts`).
 - With `RUSTC_WRAPPER=sccache` and nothing listening on the sccache port, a routed subcommand first starts the server in its own user unit (`sccache-server`), so no heavy job's scope holds it (`work-orders/WO-heavy-sharing.md` § Mechanism 7).
 

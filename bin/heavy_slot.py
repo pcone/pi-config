@@ -461,6 +461,17 @@ def _drop_job_fds_in_child():
 os.register_at_fork(after_in_child=_drop_job_fds_in_child)
 
 
+def _check_held(cores):
+    """Refuse a HEAVY_SLOT_HELD value that names no core token of this box.
+
+    Owner ruling 2026-12-15 (Matrix `$9SXQonppBWsy7rq3d6muF5L4nAQKx3I-JZSnqF1VWok`): presence still
+    marks a nested call, and a value that is not a token index below the core count is an error.
+    """
+    raw = os.environ[ENV_HELD]
+    if re.fullmatch(r"[0-9]+", raw) is None or int(raw) >= cores:
+        sys.exit(f"heavy: {ENV_HELD} must be a token index below {ENV_CORES}={cores}, got {raw!r}")
+
+
 def _current_job(what):
     if _JOB is None:
         raise RuntimeError(f"heavy: {what}() needs a slot() held by this process")
@@ -523,12 +534,14 @@ def slot(command, *, report_every=60):
 
     `command` is the argv list recorded in the job's info file. When
     HEAVY_SLOT_HELD is already set, the caller holds a slot: yield None and
-    take none. Child processes started inside the block inherit HEAVY_SLOT_HELD,
-    HEAVY_CORES_HELD, CARGO_BUILD_JOBS and RUST_TEST_THREADS, the last three set to
-    the tokens held at start. On exit a holder appends one usage line; a nested call writes none.
+    take none, and a value that names no token raises SystemExit. Child processes
+    started inside the block inherit HEAVY_SLOT_HELD, HEAVY_CORES_HELD,
+    CARGO_BUILD_JOBS and RUST_TEST_THREADS, the last three set to the tokens held
+    at start. On exit a holder appends one usage line; a nested call writes none.
     """
     global _JOB
     if ENV_HELD in os.environ:
+        _check_held(_core_count())
         yield None
         return
     start = time.time()

@@ -277,6 +277,39 @@ describe("bin/heavy", () => {
 		TIMEOUT,
 	);
 
+	// Owner ruling 2026-12-15 (#63): a malformed HEAVY_SLOT_HELD is refused; a valid index nests.
+	for (const [label, value] of [
+		["a non-integer", "bogus"],
+		["an empty value", ""],
+		["a negative index", "-1"],
+		["an index at the core count", "8"],
+	] as const) {
+		it(
+			`HEAVY_SLOT_HELD of ${label} refuses the run, naming the variable, and runs nothing (#63)`,
+			async () => {
+				const marker = join(home, "ran");
+				const run = heavy(["touch", marker], { HEAVY_SLOT_HELD: value, HEAVY_CORES: "8" });
+				expect(await run.exited).not.toBe(0);
+				expect(await new Response(run.stderr).text()).toContain("HEAVY_SLOT_HELD must be a token index below HEAVY_CORES=8");
+				expect(existsSync(marker)).toBe(false);
+			},
+			TIMEOUT,
+		);
+	}
+
+	it(
+		"HEAVY_SLOT_HELD at the top token index nests without waiting (#63 guard: the valid side stays presence-based)",
+		async () => {
+			const holder = heavy(["sleep", "3"], { HEAVY_CORES: "8" });
+			await waitFor(jobInfoWritten);
+			const nested = heavy(["echo", "nested"], { HEAVY_SLOT_HELD: "7", HEAVY_CORES: "8" });
+			expect(await nested.exited).toBe(0);
+			expect(await new Response(nested.stdout).text()).toBe("nested\n");
+			expect(await holder.exited).toBe(0);
+		},
+		TIMEOUT,
+	);
+
 	// Usage-log rows (WO-heavy-usage-log); numbered apart from the rows above.
 	it(
 		"usage row 1 and sharing row 11: a run appends one line with every field, outcome ok",
