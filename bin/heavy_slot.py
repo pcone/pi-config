@@ -291,7 +291,10 @@ def _reap(pid, info, own, live_scopes):
     shares it (WO-heavy-sharing § Prohibitions).
     """
     if "entered" not in info:
-        raise RuntimeError(f"heavy: job record {_job_path(pid)} has no 'entered' time")
+        raise RuntimeError(
+            f"heavy: job record {_job_path(pid)} has no 'entered' time: an older heavy_slot.py wrote it, "
+            f"and its job {pid} is dead. Remove the file to let admissions continue."
+        )
     scope = info.get("cgroup")
     if scope is None or scope == own or scope in live_scopes:
         return
