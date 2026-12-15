@@ -21,6 +21,8 @@ Growth findings are delta-based, never absolute thresholds. A repo may set a sma
 
 **Keep the mainline's first-parent line the list of landings** (semi-linear history; tfd R98, owner 2026-11-23). Rebase unpushed commits onto the remote (`git pull --rebase`); never push a merge of the remote into your HEAD, because it takes landings off the first-parent line. Land a branch by rebasing it, then merging it `--no-ff` from a detached remote tip. Merging the mainline into a branch mid-work is fine.
 
+**Land from the worktree the work was made in** (owner 2026-12-15, `$reZISkYdQ6H7DUjId30DFNZ_6jAE6r4akZFLuLFqKbE`). Rebase the worker's branch onto the current remote tip inside its own worktree, test there, and land that tip. When the remote moves mid-landing, rebase the same worktree again. Never cherry-pick or copy the work into another checkout: the worktree's commits must reach the mainline under their own ids, or the reaper keeps the worktree as unpushed. Never push a branch with the mainline merged into it; that is a foxtrot, which pre-push rule (C) refuses.
+
 **Land a small code change apart from docs work.** A reviewer reads a landing's whole diff, so a one-line fix inside a docs landing makes the docs review noise. Land a substantial code change with the docs that describe it.
 
 ## Peers
