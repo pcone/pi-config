@@ -896,47 +896,60 @@ async function gateAndReap(entry: CheckoutEntry, ctx: ReapContext): Promise<Reap
 	const stash = stashesFor(entry, status.branch);
 	if (stash.lost > 0) return hold("stash", { unsaved: { ...unsaved, stashes: stash.lost }, detail: stash.detail });
 
-	// gate 2 — nothing only local.
-	const local = await unpushed(entry, ctx, status);
-	if (!local.ok) return hold("git-error", { detail: local.detail });
-	unsaved.unpushedCommits = local.commits;
-	if (local.branches.length > 0) unsaved.unpushedBranches = local.branches;
-	if (local.commits > 0) return hold("unpushed", { unsaved });
+		// gate 2 — nothing only local, by reachability. The patch-equivalence probe
+		// is spent at most once per tree, below, after the other gates have passed.
+		const reach = await unpushedCandidates(entry, ctx, status);
+		if (!reach.ok) return hold("git-error", { detail: reach.detail });
+		const candidates = reach.candidates;
+		let probe: Promise<Mainline> | null = null;
+		const mainline = (): Promise<Mainline> => (probe ??= mainlineOf(entry, ctx));
 
-	// gate 5 again, on the tree: metadata is not the whole checkout.
-	const fresh = treeIdle ? treeNewestWithin(entry.path, ctx.now - IDLE_DAYS * MS_PER_DAY, status.ignoredPaths) : null;
-	const wholeTreeIdle = treeIdle && fresh === null;
-	let merged = false;
-	if (wholeTreeIdle) {
-		// gate 4b — unused, and the last expensive probe before a removal: a pass
-		// that removes nothing never pays for the cwd sweep. Without the probe
-		// there is no evidence either way, and "probably fine" is a keep.
-		const busy = await unusedCheck(entry, ctx);
-		if (busy) return keep(busy.gate, { unsaved: busy.unsaved, detail: busy.detail });
-	} else {
-		// The tree stays unless it is merged and has been idle `TARGET_IDLE_HOURS`
-		// (D3); its `target/` can still go (R2).
-		const stays =
-			fresh === null
-				? keep("active")
-				: keep("active", {
-						unsaved: { ...unsaved, newestFileDays: (ctx.now - fresh) / MS_PER_DAY },
-						detail: "a file in the tree changed inside the idle window",
-					});
-		if (treeNewestWithin(entry.path, ctx.now - TARGET_IDLE_MS, status.ignoredPaths) !== null) return stays;
-		merged = (await mergedIntoMainline(entry, ctx)) === "merged";
-		if (!merged) return dropIdleTarget(entry, ctx, target, stays);
-		if (await unusedCheck(entry, ctx)) return stays;
-	}
+		// gate 5 again, on the tree: metadata is not the whole checkout.
+		const fresh = treeIdle ? treeNewestWithin(entry.path, ctx.now - IDLE_DAYS * MS_PER_DAY, status.ignoredPaths) : null;
+		const wholeTreeIdle = treeIdle && fresh === null;
+		let merged = false;
+		if (wholeTreeIdle) {
+			// gate 4b — unused, and the last expensive probe before a removal: a pass
+			// that removes nothing never pays for the cwd sweep. Without the probe
+			// there is no evidence either way, and "probably fine" is a keep.
+			const busy = await unusedCheck(entry, ctx);
+			if (busy) return keep(busy.gate, { unsaved: busy.unsaved, detail: busy.detail });
+			if (candidates.length > 0) {
+				const left = unpushedAfter(candidates, await mainline());
+				if (left.length > 0) return keep("unpushed", { unsaved: withUnpushed(unsaved, left, status) });
+			}
+		} else {
+			// The tree stays unless it is merged and has been idle `TARGET_IDLE_HOURS`
+			// (D3); its `target/` can still go (R2).
+			const stays =
+				fresh === null
+					? keep("active")
+					: keep("active", {
+							unsaved: { ...unsaved, newestFileDays: (ctx.now - fresh) / MS_PER_DAY },
+							detail: "a file in the tree changed inside the idle window",
+						});
+			if (treeNewestWithin(entry.path, ctx.now - TARGET_IDLE_MS, status.ignoredPaths) !== null) return stays;
+			if (await unusedCheck(entry, ctx)) return stays;
+			// Merged: main holds every commit of HEAD, under its own id or another. A merge
+			// commit is never `-`, so a merge main lacks blocks it.
+			const m = await mainline();
+			const left = unpushedAfter(candidates, m);
+			merged = m.ok && m.lacking === 0 && left.length === 0;
+			if (!merged) {
+				if (left.length > 0) return hold("unpushed", { unsaved: withUnpushed(unsaved, left, status) });
+				return dropIdleTarget(entry, ctx, target, stays);
+			}
+		}
 
 	// Every gate holds. R12's scan runs before the removal deletes its evidence.
 	const sharedWith = sharedWithLive(entry, ctx);
-	const row: ReaperRow = { ...baseRow(entry, ctx.checkedAt), unsaved, removed: { sharedWith } };
+	const settled = withUnpushed(unsaved, [], status);
+	const row: ReaperRow = { ...baseRow(entry, ctx.checkedAt), unsaved: settled, removed: { sharedWith } };
 	if (sharedWith.length === 0) delete row.removed;
 	if (ctx.dryRun) return { ...row, gate: "dry-run", detail: "every gate holds: dry run, nothing removed" };
 
 	const removal = await removeCheckout(entry, ctx, status, sharedWith);
-	if (!removal.ok) return keep(removal.gate ?? "git-error", { unsaved, detail: removal.detail });
+	if (!removal.ok) return keep(removal.gate ?? "git-error", { unsaved: settled, detail: removal.detail });
 	return {
 		...row,
 		state: "removed",
@@ -987,28 +1000,53 @@ async function dropIdleTarget(
  *  resolve the branch. */
 export const MAINLINE_REF = "origin/HEAD";
 
-/** D3: is every commit of the worktree's HEAD on the remote mainline, under its own
- *  id or another? `rev-list HEAD --not <mainline>` prints the commits the mainline
- *  does not hold by id; empty output is "merged", and each listed commit must be
- *  patch-equivalent to the mainline (`mainlineEquivalents`), so the rule agrees
- *  with the unpushed gate. A failed run (no `origin/HEAD`, a bad ref) is reported
- *  and "unknown" keeps the 7-day rule. A standalone clone is never judged here: it
- *  takes every local ref with it, which no HEAD test covers. */
-async function mergedIntoMainline(entry: CheckoutEntry, ctx: ReapContext): Promise<"merged" | "unmerged" | "unknown"> {
-	if (entry.kind !== "worktree") return "unmerged";
-	const result = await ctx.git(entry.path, ["rev-list", "HEAD", "--not", MAINLINE_REF]);
-	if (!result.ok) {
-		ctx.report.problems.push(`${entry.path}: not checked against ${MAINLINE_REF}: ${result.err}`);
-		return "unknown";
+/** A worktree's HEAD against the remote mainline, from one `git cherry origin/HEAD HEAD`
+ *  (at most one per tree, see gateAndReap). `equal` holds the commits marked `-`: main
+ *  has the same patch id. `lacking` counts the `+` commits. `ok` is false when git
+ *  cannot answer, which adds a problems row, and for a clone, which has several heads
+ *  and is never checked: its candidates stay unpushed. */
+interface Mainline {
+	ok: boolean;
+	equal: ReadonlySet<string>;
+	lacking: number;
+}
+
+async function mainlineOf(entry: CheckoutEntry, ctx: ReapContext): Promise<Mainline> {
+	if (entry.kind !== "worktree") return { ok: false, equal: new Set(), lacking: 0 };
+	const result = await ctx.git(entry.path, ["cherry", MAINLINE_REF, "HEAD"]);
+	const equal = new Set<string>();
+	let lacking = 0;
+	let problem: string | null = result.ok ? null : result.err;
+	if (result.ok) {
+		for (const line of result.out.split("\n")) {
+			if (line.length === 0) continue;
+			const mark = /^([-+]) ([0-9a-f]+)$/.exec(line);
+			if (mark === null) {
+				problem = `unexpected git cherry line: ${line}`;
+				break;
+			}
+			if (mark[1] === "-") equal.add(mark[2]!);
+			else lacking++;
+		}
 	}
-	const lacking = result.out.split("\n").filter((line) => line.length > 0);
-	if (lacking.length === 0) return "merged";
-	const equivalent = await mainlineEquivalents(entry, ctx);
-	if (!equivalent.ok) {
-		ctx.report.problems.push(`${entry.path}: not checked against ${MAINLINE_REF}: ${equivalent.err}`);
-		return "unknown";
+	if (problem !== null) {
+		ctx.report.problems.push(`${entry.path}: not checked against ${MAINLINE_REF}: ${problem}`);
+		return { ok: false, equal: new Set(), lacking: 0 };
 	}
-	return lacking.every((sha) => equivalent.equivalent.has(sha)) ? "merged" : "unmerged";
+	return { ok: true, equal, lacking };
+}
+
+/** The candidates main does not hold under their own id or another. */
+function unpushedAfter(candidates: readonly Candidate[], mainline: Mainline): Candidate[] {
+	return candidates.filter((c) => !mainline.equal.has(c.sha));
+}
+
+/** The unpushed facts a row reports: the count, and the branches that hold the commits. */
+function withUnpushed(unsaved: UnsavedFacts, left: readonly Candidate[], status: StatusResult): UnsavedFacts {
+	const branches = [...new Set(left.map((c) => (c.name === "HEAD" ? (status.branch ?? "HEAD") : c.name.replace(/^refs\/heads\//, ""))))]
+		.filter((name) => name !== "")
+		.sort();
+	return { ...unsaved, unpushedCommits: left.length, ...(branches.length > 0 ? { unpushedBranches: branches } : {}) };
 }
 
 /**
@@ -1159,14 +1197,20 @@ function commonDirOf(gitDir: string): string {
  *  has no branch naming its commit, and `--tags` because a local tag can be a
  *  commit's only ref. `%S` names the ref that reached each commit, so the count
  *  and the refs come out of one spawn. */
-async function unpushed(
+/** One commit only local, by reachability: `sha` and the ref that reached it (`%S`). */
+interface Candidate {
+	sha: string;
+	name: string;
+}
+
+async function unpushedCandidates(
 	entry: CheckoutEntry,
 	ctx: ReapContext,
 	status: StatusResult,
-): Promise<{ ok: true; commits: number; branches: string[] } | { ok: false; detail: string }> {
+): Promise<{ ok: true; candidates: Candidate[] } | { ok: false; detail: string }> {
 	// A worktree in sync with its upstream has nothing only local: `ahead 0`
 	// means every commit on HEAD is reachable from that remote ref.
-	if (entry.kind === "worktree" && status.upstream !== null && status.ahead === 0) return { ok: true, commits: 0, branches: [] };
+	if (entry.kind === "worktree" && status.upstream !== null && status.ahead === 0) return { ok: true, candidates: [] };
 	const spec = entry.kind === "clone" ? ["--branches", "HEAD", "--tags"] : ["HEAD"];
 	const result = await ctx.git(entry.path, [
 		"-c",
@@ -1181,51 +1225,14 @@ async function unpushed(
 		"--pretty=format:%H%x09%S",
 	]);
 	if (!result.ok) return { ok: false, detail: `git log --not --remotes failed: ${result.err}` };
-	let local = result.out
+	const candidates = result.out
 		.split("\n")
 		.filter((line) => line.length > 0)
 		.map((line) => {
 			const [sha, source] = line.split("\t");
 			return { sha: sha ?? "", name: source?.trim() ?? "" };
 		});
-	// A worktree commit whose change the mainline already holds under another id
-	// (a cherry-pick) is pushed. A clone has several heads, which `git cherry`
-	// takes one at a time, so a clone keeps the reachability test alone.
-	if (entry.kind === "worktree" && local.length > 0) {
-		const equivalent = await mainlineEquivalents(entry, ctx);
-		if (equivalent.ok) {
-			local = local.filter((commit) => !equivalent.equivalent.has(commit.sha));
-		} else {
-			// Unproven is not pushed: a failed check keeps every commit unpushed, and the problem names it.
-			ctx.report.problems.push(`${entry.path}: not checked against ${MAINLINE_REF} by patch id: ${equivalent.err}`);
-		}
-	}
-	const branches = new Set<string>();
-	for (const { name } of local) {
-		if (!name) continue;
-		// `%S` prints "HEAD" for the spec itself, which is the branch git has out.
-		branches.add(name === "HEAD" ? (status.branch ?? "HEAD") : name.replace(/^refs\/heads\//, ""));
-	}
-	return { ok: true, commits: local.length, branches: [...branches].sort() };
-}
-
-/** The commits of a worktree's HEAD that the mainline holds under another id:
- *  `git cherry` marks them `-` (same patch id). It marks `+` the commits whose
- *  change main lacks, and it marks no merge commit, so a merge is never in the set. */
-async function mainlineEquivalents(
-	entry: CheckoutEntry,
-	ctx: ReapContext,
-): Promise<{ ok: true; equivalent: Set<string> } | { ok: false; err: string }> {
-	const result = await ctx.git(entry.path, ["cherry", MAINLINE_REF, "HEAD"]);
-	if (!result.ok) return { ok: false, err: result.err };
-	const equivalent = new Set<string>();
-	for (const line of result.out.split("\n")) {
-		if (line.length === 0) continue;
-		const mark = /^([-+]) ([0-9a-f]+)$/.exec(line);
-		if (mark === null) return { ok: false, err: `unexpected git cherry line: ${line}` };
-		if (mark[1] === "-") equivalent.add(mark[2]!);
-	}
-	return { ok: true, equivalent };
+	return { ok: true, candidates };
 }
 
 // ── Gate 3: the bytes git ignores ──────────────────────────────────────────

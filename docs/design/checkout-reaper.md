@@ -106,7 +106,7 @@ processes it could not read, so the pass states its own reach
 | idle | newest mtime among the checkout's **own** git metadata (`index`, `HEAD`, `ORIG_HEAD`, `MERGE_HEAD`, `REBASE_HEAD`, `locked`, `logs/HEAD`; a clone adds `packed-refs`, `FETCH_HEAD`) is ≥ 7 days old | 7 `stat`s |
 | clean | `git --no-optional-locks status --porcelain --branch --ignored=matching -uall` reports no changed path | 1 spawn |
 | no stash | `logs/refs/stash` holds no entry made on this worktree's branch (a clone: no entry at all) | file read |
-| nothing only local | `git log --source <HEAD\|--branches HEAD --tags> --not --remotes` is empty, after dropping a worktree's commits that `git cherry origin/HEAD HEAD` marks `-` (see [Patch-equivalent commits](#patch-equivalent-commits)); a worktree in sync with its upstream (`ahead 0` in the status header) skips the spawn | 0–1 spawn, +1 when the log lists a worktree's commit |
+| nothing only local | `git log --source <HEAD\|--branches HEAD --tags> --not --remotes` lists the commits no remote ref holds; a worktree in sync with its upstream (`ahead 0` in the status header) skips the spawn. The candidates are kept unless [patch-equivalent](#patch-equivalent-commits) to main, decided once per tree and only after the other gates pass | 0–1 spawn, plus one `git cherry` for a tree that reaches it |
 | ignored bytes | `du -csk` over the paths git ignores — reported, never a blocker | 1 spawn, only when something is ignored |
 | idle again | the newest file mtime in the tree (`.git` and git-ignored paths excluded) is ≥ 7 days old | stat walk, removal candidates only |
 | unused | one cwd sweep for the whole box, resolved on first need: `lsof -d cwd -Fpn` on macOS, one `readlink` per pid over `/proc/<pid>/cwd` on Linux (`cwd-probe.ts`) | 1 spawn per pass on macOS, none on Linux |
@@ -181,17 +181,14 @@ been idle `TARGET_IDLE_HOURS`, 4 hours (owner 2026-12-07, `work-orders/WO-disk-c
 § D4, superseding § D3's 1 day). This supersedes the 7-day idle rule for merged
 trees; an unmerged tree keeps it.
 
-- **Merged** means every commit of the worktree's HEAD is on `origin/HEAD`, the
-  remote's default branch as last fetched (`MAINLINE_REF`), under its own id or as a
-  [patch-equivalent commit](#patch-equivalent-commits). One spawn per candidate:
-  `git rev-list HEAD --not origin/HEAD`, empty output meaning merged. A listed commit
-  needs one more spawn, `git cherry`, and passes only when it is marked `-`; a merge
-  commit is never marked, so it is never merged this way. A failed run (no
-  `origin/HEAD`; reported in `problems`, the 7-day rule applies) is told apart from
-  "not merged".
-- It runs only after the tree has passed clean, no stash, nothing unpushed and the
-  4-hour file idle test, and before the cwd sweep. A tree fully idle for `IDLE_DAYS`
-  is removed by the old rule and never asked.
+- **Merged** means main holds every commit of the worktree's HEAD, under its own id or
+  as a [patch-equivalent commit](#patch-equivalent-commits). The same `git cherry
+  origin/HEAD HEAD` as the unpushed gate decides it. The tree is merged when that run
+  marks no commit `+` and every candidate is `-`. A failed run is reported in
+  `problems`, and the 7-day rule applies.
+- The probe runs only after the tree has passed clean, no stash, the 4-hour file idle
+  test and the unused sweep. A tree fully idle for `IDLE_DAYS` runs it only when it has
+  candidates, and a tree with none is removed by the old rule without it.
 - The gates, the unused sweep and the removal (`removeWorktreeTree`) are the 7-day
   rule's. The removed row carries `mergedInto`, and `/reaper` prints
   "merged into origin/HEAD".
@@ -201,19 +198,21 @@ trees; an unmerged tree keeps it.
 
 ## Patch-equivalent commits
 
-A worktree commit whose change the remote mainline already holds under another id
-counts as pushed (owner 2026-12-15, Matrix `$aARsDEB_6TZ_nsYQysZI9XB1sT3hsQIrjXl5Khog5z4`:
-"A sounds good" to "count a commit as pushed when main holds the same change"). The
-reaper runs `git cherry origin/HEAD HEAD`. A commit it marks `-` (its patch id matches a
-mainline commit) is pushed. A commit it marks `+` blocks removal, so a tree with any
-change main lacks is kept.
+A commit whose change the remote mainline already holds under another id counts as
+pushed (owner 2026-12-15, Matrix `$aARsDEB_6TZ_nsYQysZI9XB1sT3hsQIrjXl5Khog5z4`: "A
+sounds good" to "count a commit as pushed when main holds the same change"). The
+reaper runs `git cherry origin/HEAD HEAD` at most once per worktree, after the other
+gates have passed. A commit it marks `-` (main holds its patch id) is pushed. A commit
+it marks `+` is not, so a tree with any change main lacks is kept.
 
-- The match is by patch id. A change edited on the way to main (picked with a fix) has
-  a different patch id, so its tree is kept.
-- `git cherry` marks no merge commit. A merge the mainline lacks blocks removal.
-- A clone has several heads and `git cherry` takes one, so a clone keeps the
-  reachability test alone.
-- A failed `git cherry` is a `git-error` row, never "pushed".
+- The match is by patch id. A change edited on the way to main has a different patch
+  id, so its tree is kept.
+- `git cherry` skips merge commits. A merge that no remote ref holds is a candidate, so
+  it blocks the unpushed gate. A merge held only by a non-main remote branch is not a
+  candidate and does not block the merged rule; its content stays on that remote.
+- A clone is not checked. A clone has several heads and `git cherry` takes one head, so
+  a clone's commits count as pushed only by reachability.
+- A failed `git cherry` keeps the tree and adds a `problems` row. It is never "pushed".
 
 ## Idle build output
 
@@ -225,8 +224,8 @@ superseding R2's 1 day), and no process is inside it:
 
 - The age is the same two-part idle test as the removal's, with the shorter
   window: the checkout's own git metadata, then the newest non-ignored file.
-- "Landed" is the reaper's own gate 2: every commit is on a remote ref. A pushed
-  branch not yet merged qualifies (owner 2026-12-04, "agree").
+- "Landed" is the reaper's own gate 2: every commit is on a remote ref or
+  [patch-equivalent](#patch-equivalent-commits) to the mainline. A pushed
 - The removal is `removeWorktreeTarget` (091 M1); a symlinked `target/` is never
   followed. The row stays in `kept` with `targetDropped.bytes`, the size `du`
   measured before the removal (`null` when it could not be read). `/reaper` lists

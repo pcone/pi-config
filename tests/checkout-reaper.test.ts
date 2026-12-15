@@ -1303,9 +1303,7 @@ describe("D3 — a clean, pushed, unused tree merged into the remote mainline, i
 
 		expect(rowFor(report, merged)?.state).toBe("removed");
 		expect(rowFor(report, old)?.state).toBe("removed");
-		// The unmerged tree is probed twice: `rev-list` lists its commits, and `git cherry`
-		// checks each one for a patch-equivalent on main. Only those two trees are probed.
-		expect([...new Set(probes)].sort()).toEqual([merged, unmerged].sort());
+		expect(probes.sort()).toEqual([merged, unmerged].sort());
 	});
 });
 
