@@ -560,6 +560,35 @@ describe("core tokens and the fair share (WO-heavy-sharing)", () => {
 		},
 		TIMEOUT,
 	);
+
+	it(
+		"a forked child that leaves slot() leaves the parent's job record and usage line alone",
+		async () => {
+			// The child returns out of the block normally, so slot()'s teardown runs in it, then exits.
+			const code = [
+				"import os",
+				"me = os.getpid()",
+				"child = None",
+				"def run():",
+				"    global child",
+				'    with h.slot(["x"]):',
+				"        child = os.fork()",
+				"        if child == 0:",
+				"            return",
+				"        os.waitpid(child, 0)",
+				'        print("record", os.path.exists(h._job_path(me)), flush=True)',
+				"run()",
+				"if os.getpid() != me:",
+				"    os._exit(0)",
+				'print("usage", sum(1 for _ in open(h._usage_path())), flush=True)',
+				'print("free", h._take_token(1) is not None, flush=True)',
+			].join("\n");
+			const r = await py(code, { HEAVY_CORES: "1" });
+			expect(r.out.trim().split("\n")).toEqual(["record True", "usage 1", "free True"]);
+			expect(r.status).toBe(0);
+		},
+		TIMEOUT,
+	);
 });
 
 describe("job_kind (WO-heavy-sharing § Mechanism 5)", () => {

@@ -572,7 +572,7 @@ def slot(command, *, report_every=60):
             previous_env = {}
             anon_peak = None if sampler is None else sampler.finish()
             user1, sys1 = _cpu(cgroup)
-            _append_usage({
+            usage = {
                 "start": start,
                 "waited_s": acquired - start,
                 "held_s": time.time() - acquired,
@@ -589,19 +589,24 @@ def slot(command, *, report_every=60):
                 "cores_max": job.cores_max,
                 "jobs_at_start": running,
                 "outcome": _outcome(exc),
-            })
+            }
+            if os.getpid() == pid:  # one line per job: a forked child's exit writes none
+                _append_usage(usage)
     finally:
-        _restore_env(previous_env)
-        if sampler is not None:
-            sampler.stopped.set()
-        try:
-            if job_lock is not None:
-                os.unlink(_job_path(pid))
-        finally:
-            # Release even when the unlink fails: a token left open stays locked for the process.
-            if job_lock is not None:
-                os.close(job_lock)
-            job.release_all()
+        # A forked child runs this too. The record, lock and tokens are the parent's, so the
+        # child leaves them alone and the parent's own exit releases them.
+        if os.getpid() == pid:
+            _restore_env(previous_env)
+            if sampler is not None:
+                sampler.stopped.set()
+            try:
+                if job_lock is not None:
+                    os.unlink(_job_path(pid))
+            finally:
+                # Release even when the unlink fails: a token left open stays locked for the process.
+                if job_lock is not None:
+                    os.close(job_lock)
+                job.release_all()
 
 
 def scratch_path():
