@@ -94,7 +94,7 @@ const jobsDir = () => join(slotDir, "jobs");
 const usagePath = () => join(slotDir, "usage.jsonl");
 const jobFiles = () => (existsSync(jobsDir()) ? readdirSync(jobsDir()).filter((f) => f.endsWith(".lock")) : []);
 /** The info of the first job file that has one. */
-const jobInfo = (): { pid: number; cgroup: string | null; kind: string; command: string[] } =>
+const jobInfo = (): { pid: number; cgroup: string | null; kind: string; command: string[]; entered: number; start: number } =>
 	JSON.parse(readFileSync(join(jobsDir(), jobFiles()[0]), "utf8"));
 const jobInfoWritten = () => jobFiles().some((f) => readFileSync(join(jobsDir(), f), "utf8") !== "");
 
@@ -684,6 +684,9 @@ describe("process memory and reaping (WO-heavy-sharing § Mechanism 6, 7)", () =
 				expect(reaped).toHaveLength(1);
 				expect(reaped[0].killed_pids as number[]).toContain(sleeper);
 				expect(reaped[0].pid).toBe(info.pid);
+				expect(reaped[0].start).toBe(info.entered);
+				expect(reaped[0].waited_s).toBe(info.start - info.entered);
+				expect(Number.isInteger(reaped[0].mem_peak_bytes)).toBe(true);
 			} finally {
 				if (alive(sleeper)) process.kill(sleeper, "SIGKILL");
 			}
@@ -702,7 +705,7 @@ describe("process memory and reaping (WO-heavy-sharing § Mechanism 6, 7)", () =
 				// A dead job's file naming the live job's scope: nothing holds its lock.
 				writeFileSync(
 					join(jobsDir(), "job-999999.lock"),
-					JSON.stringify({ pid: 999999, kind: "x: dead", command: ["dead"], cwd: home, start: 0, cgroup: live.cgroup }),
+					JSON.stringify({ pid: 999999, kind: "x: dead", command: ["dead"], cwd: home, entered: 0, start: 0, cgroup: live.cgroup }),
 				);
 
 				// The live job holds both of its 2 tokens, so the next job runs on a third.
@@ -743,6 +746,19 @@ describe("process memory and reaping (WO-heavy-sharing § Mechanism 6, 7)", () =
 			const r = await py(`h._job_cgroup = lambda read=None: ${JSON.stringify(scope)}\nwith h.slot(["x"]):\n    pass`, { HEAVY_CORES: "1" });
 			expect(r.status).not.toBe(0);
 			expect(r.err).toContain(join(scope, "memory.stat"));
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"a dead job record without its entered time fails hard, naming the file",
+		async () => {
+			mkdirSync(jobsDir(), { recursive: true });
+			const path = join(jobsDir(), "job-999999.lock");
+			writeFileSync(path, JSON.stringify({ pid: 999999, kind: "x: dead", command: ["dead"], cwd: home, start: 0, cgroup: null }));
+			const r = await py("h._live_jobs(None)", { HEAVY_CORES: "1" });
+			expect(r.status).not.toBe(0);
+			expect(r.err).toContain(path);
 		},
 		TIMEOUT,
 	);

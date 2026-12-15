@@ -290,6 +290,8 @@ def _reap(pid, info, own, live_scopes):
     The scope is left alone when it is this process's own or a live job's: a live holder
     shares it (WO-heavy-sharing § Prohibitions).
     """
+    if "entered" not in info:
+        raise RuntimeError(f"heavy: job record {_job_path(pid)} has no 'entered' time")
     scope = info.get("cgroup")
     if scope is None or scope == own or scope in live_scopes:
         return
@@ -300,15 +302,19 @@ def _reap(pid, info, own, live_scopes):
         return
     if not pids:
         return
+    peak = _mem_peak(scope)  # read before the kill: the scope's counters go with it
     with open(os.path.join(scope, "cgroup.kill"), "w") as f:
         f.write("1")
     _append_usage({
-        "start": time.time(),
+        "start": info["entered"],
+        "waited_s": info["start"] - info["entered"],
         "pid": pid,
         "cwd": info["cwd"],
         "command": info["command"],
         "kind": info["kind"],
         "scope": scope,
+        "mem_peak_bytes": peak,
+        "anon_peak_bytes": None,  # the sampler died with the job's wrapper
         "killed_pids": pids,
         "outcome": "reaped",
     })
@@ -536,7 +542,7 @@ def slot(command, *, report_every=60):
     previous_env = {}
     exc = None
     try:
-        job_lock = _register({"pid": pid, "kind": kind, "command": list(command), "cwd": cwd, "start": acquired, "cgroup": cgroup})
+        job_lock = _register({"pid": pid, "kind": kind, "command": list(command), "cwd": cwd, "entered": start, "start": acquired, "cgroup": cgroup})
         job.lock_fd = job_lock
         running = len(_live_jobs(cgroup))  # counts this job: its lock is held
         for _ in range(_share(cores, running) - 1):

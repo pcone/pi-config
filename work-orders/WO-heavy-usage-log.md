@@ -29,7 +29,9 @@ A full tfd suite runs 312 s on 2 of 8 cores, and nothing records heavy-job use (
 | `slot` | the index held |
 | `load1` | 1-minute load average at acquire |
 | `pid`, `cwd`, `command` | as in the holder's info file |
-| `outcome` | `"ok"` or `"raised"` |
+| `outcome` | `"ok"`; `"exit <n>"` for a `SystemExit` with an integer code (`"exit 1"` for any other code); `"raised"`; `"reaped"` on a reaped row |
+
+A reaped row's `anon_peak_bytes` is `null`: the sampler died with the job's wrapper.
 
 **The job's cgroup** is the scope `slot()` runs in: `bin/heavy` enters `heavy.slice` (`enter_slice`) before it takes the slot, as tfd's `run_tests.py` already does, so the wrapper and every descendant share one scope. The cgroup counts a descendant its parent never reaps; `getrusage(RUSAGE_CHILDREN)` does not (replanned 2026-12-10: charlie's tfd cross-run logged 282 s of CPU where `/usr/bin/time` measured 578 s). Where there is no cgroup file (macOS), `user_s`, `sys_s` and `mem_peak_bytes` are `null`. Where there is one, a missing `cpu.stat` or `memory.peak`, or a `slot()` outside `heavy.slice`, raises.
 
