@@ -371,8 +371,8 @@ pass, `dryRun`, nothing removable:
 | `du -csk` of one tree's in-tree `target/` (2.8 GiB) | 76 ms |
 
 A tree idle for `TARGET_IDLE_HOURS` or more costs one `git status` per pass (about
-75 ms each, from the 150 ms for two above) and, once it has passed the other gates and
-is not yet idle for `IDLE_DAYS`, one `rev-list` for the mainline test. The oldest-first
+75 ms each, from the 150 ms for two above) and, once it has passed the other gates, one
+`git cherry` for the mainline (at most one per tree; see [Merged trees](#merged-trees)). The oldest-first
 order and the budget below bound the total; trees the budget does not reach are
 `deferred`.
 
