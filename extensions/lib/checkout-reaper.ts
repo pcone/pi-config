@@ -201,11 +201,14 @@ function realDirs(dir: string): string[] {
 		.filter(isRealDir);
 }
 
+/** Absent is an answer; any other lstat failure (EACCES, EIO) is not, and throws. */
 function isRealDir(p: string): boolean {
 	try {
 		return fs.lstatSync(p).isDirectory();
-	} catch {
-		return false;
+	} catch (e) {
+		const code = (e as NodeJS.ErrnoException).code;
+		if (code === "ENOENT" || code === "ENOTDIR") return false;
+		throw e;
 	}
 }
 
