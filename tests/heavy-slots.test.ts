@@ -1142,3 +1142,49 @@ describe("the wait line (#75, owner ruling 2026-12-15)", () => {
 		TIMEOUT,
 	);
 });
+
+describe("the child dies with its wrapper (#79, owner ruling 2026-12-15)", () => {
+	it(
+		"SIGKILL of the wrapper kills its direct child, which holds the pipe",
+		async () => {
+			const wrapper = heavy(["sh", "-c", "echo $$; exec sleep 60"], { HEAVY_CORES: "1" });
+			const childPid = Number(await readFirstLine(wrapper.stdout));
+			// A refused wrapper prints no pid; kill(0) would signal this test's own process group.
+			expect(childPid).toBeGreaterThan(0);
+			try {
+				process.kill(wrapper.pid, "SIGKILL");
+				await wrapper.exited;
+				// The child holds the stdout pipe, so the stream ends only once the child is dead.
+				const reader = wrapper.stdout.getReader();
+				while (!(await reader.read()).done) {
+					// drain to end of stream
+				}
+			} finally {
+				if (childPid > 0 && alive(childPid)) process.kill(childPid, "SIGKILL"); // the pid this test started
+			}
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"a child whose wrapper is not its parent SIGKILLs itself before it runs",
+		async () => {
+			// The race branch: a wrapper that died before the signal was armed leaves a child with no parent to signal it.
+			const r = await py(
+				[
+					"import importlib.machinery, importlib.util, subprocess",
+					`loader = importlib.machinery.SourceFileLoader("heavy_bin", ${JSON.stringify(HEAVY)})`,
+					'spec = importlib.util.spec_from_loader("heavy_bin", loader)',
+					"mod = importlib.util.module_from_spec(spec)",
+					"loader.exec_module(mod)",
+					'p = subprocess.Popen(["sh", "-c", "echo ran"], stdout=subprocess.PIPE, preexec_fn=lambda: mod._die_with_wrapper(1))',
+					"out = p.communicate()[0]",
+					'print("rc", p.returncode, "out", out.decode().strip())',
+				].join("\n"),
+			);
+			expect(r.status).toBe(0);
+			expect(r.out.trim()).toBe("rc -9 out");
+		},
+		TIMEOUT,
+	);
+});

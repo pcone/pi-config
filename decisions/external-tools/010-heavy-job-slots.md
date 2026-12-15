@@ -45,7 +45,7 @@ releases each lock when its holder dies.
 
 **Superseded in part (owner ruling 2026-12-15, Matrix `$sfhKTBV6Avr_7Amz0iNRBXnUrE-xLRoreIK0lfl0E7o`, #78):** a run from outside `heavy.slice` refuses (exit 2, naming the unit) when the unit is not loaded. With no unit file, `systemd-run --slice=<name>` makes an uncapped slice (checked on `heavytest.slice`).
 
-Open: when the holder is SIGKILLed, the child keeps running without a slot. Nothing stops it.
+**Accepted (owner ruling 2026-12-15, Matrix `$sfhKTBV6Avr_7Amz0iNRBXnUrE-xLRoreIK0lfl0E7o`, #79):** when `bin/heavy` is SIGKILLed, its direct child dies too (`PR_SET_PDEATHSIG`, Linux only). The child's own descendants run on without a slot until the next admission reaps their scope.
 
 ## Slots per machine — three on the box (owner, 2026-11-27, Claude session 6af3ba2a)
 

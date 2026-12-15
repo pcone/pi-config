@@ -6,6 +6,7 @@ Usage: heavy -- <cmd> [args...]
 Exit status and stdout are the child's. Waiter lines go to stderr. On Linux the
 command runs in heavy.slice with TMPDIR on disk (README.md § heavy.slice).
 """
+import functools
 import os
 import signal
 import subprocess
@@ -15,6 +16,22 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I omits the s
 from heavy_slot import UsageLogError, enter_slice, slot  # noqa: E402
 
 USAGE = "usage: heavy -- <cmd> [args...]"
+PR_SET_PDEATHSIG = 1
+
+
+def _die_with_wrapper(wrapper):
+    """Make the child SIGKILLed when this wrapper dies (owner ruling 2026-12-15, #79). Runs in the child before exec.
+
+    The check after prctl covers a wrapper that died before the signal was armed: the child is then re-parented
+    and would never get it.
+    """
+    import ctypes
+
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.prctl(PR_SET_PDEATHSIG, signal.SIGKILL) != 0:
+        raise OSError(ctypes.get_errno(), "prctl(PR_SET_PDEATHSIG)")
+    if os.getppid() != wrapper:
+        os.kill(os.getpid(), signal.SIGKILL)
 
 
 def main(argv):
@@ -31,7 +48,9 @@ def main(argv):
     status = None
     try:
         with slot(cmd):
-            child = subprocess.Popen(cmd)  # inherits HEAVY_SLOT_HELD from slot() and TMPDIR from enter_slice
+            # Linux only: a macOS box has no PR_SET_PDEATHSIG, so its child outlives a killed wrapper until admission reaps it.
+            preexec = functools.partial(_die_with_wrapper, os.getpid()) if sys.platform.startswith("linux") else None
+            child = subprocess.Popen(cmd, preexec_fn=preexec)  # inherits HEAVY_SLOT_HELD from slot() and TMPDIR from enter_slice
             for sig in (signal.SIGINT, signal.SIGTERM):
                 signal.signal(sig, lambda signum, _frame: child.send_signal(signum))
             rc = child.wait()
