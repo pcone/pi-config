@@ -446,6 +446,55 @@ describe("bin/heavy", () => {
 		},
 		TIMEOUT,
 	);
+
+	// Owner ruling 2026-12-15 (#80): a failed usage write keeps the command's status, else it fails the run.
+	it(
+		"a failed usage write keeps a non-zero command status and prints the write error (#80)",
+		async () => {
+			mkdirSync(usagePath(), { recursive: true });
+			const run = heavy(["sh", "-c", "exit 7"], { HEAVY_CORES: "1" });
+			expect(await run.exited).toBe(7);
+			expect(await new Response(run.stderr).text()).toContain(`heavy: usage log not written: `);
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"a failed usage write with a zero command status exits 1 and prints the write error (#80)",
+		async () => {
+			mkdirSync(usagePath(), { recursive: true });
+			const run = heavy(["true"], { HEAVY_CORES: "1" });
+			expect(await run.exited).toBe(1);
+			expect(await new Response(run.stderr).text()).toContain("heavy: usage log not written: ");
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"a failed usage write does not mask a raised body exception (#80)",
+		async () => {
+			mkdirSync(usagePath(), { recursive: true });
+			const r = await py(
+				['try:', '    with h.slot(["boom"]):', '        raise ValueError("boom")', 'except ValueError as e:', '    print("reached", e)'].join("\n"),
+				{ HEAVY_CORES: "1" },
+			);
+			expect(r.status).toBe(0);
+			expect(r.out).toBe("reached boom\n");
+			expect(r.err).toContain("heavy: usage log not written: ");
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"a failed usage write does not replace a body's non-zero SystemExit (#80)",
+		async () => {
+			mkdirSync(usagePath(), { recursive: true });
+			const r = await py('with h.slot(["x"]):\n    raise SystemExit(7)', { HEAVY_CORES: "1" });
+			expect(r.status).toBe(7);
+			expect(r.err).toContain("heavy: usage log not written: ");
+		},
+		TIMEOUT,
+	);
 });
 
 describe("core tokens and the fair share (WO-heavy-sharing)", () => {

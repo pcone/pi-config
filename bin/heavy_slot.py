@@ -76,6 +76,24 @@ def _append_usage(line):
         os.close(usage)
 
 
+class UsageLogError(RuntimeError):
+    """A job's usage line could not be written, and the job's own status did not already say otherwise."""
+
+
+def _log_usage(usage, exc):
+    """Append a job's usage line. On failure, print the error, and raise UsageLogError unless the body already failed.
+
+    Owner ruling 2026-12-15 (Matrix `$sfhKTBV6Avr_7Amz0iNRBXnUrE-xLRoreIK0lfl0E7o`): a non-zero status, or a
+    body exception, is the status the caller sees; a write error only replaces an ok one.
+    """
+    try:
+        _append_usage(usage)
+    except OSError as err:
+        print(f"heavy: usage log not written: {err}", file=sys.stderr, flush=True)
+        if exc is None or _outcome(exc) == "ok":
+            raise UsageLogError(str(err)) from err
+
+
 CGROUP_ROOT = "/sys/fs/cgroup"
 
 
@@ -634,7 +652,7 @@ def slot(command, *, report_every=60):
                 "outcome": _outcome(exc),
             }
             if os.getpid() == pid:  # one line per job: a forked child's exit writes none
-                _append_usage(usage)
+                _log_usage(usage, exc)
     finally:
         # A forked child runs this too. The record, lock and tokens are the parent's, so the
         # child leaves them alone and the parent's own exit releases them.
