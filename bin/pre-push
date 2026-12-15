@@ -196,7 +196,7 @@ wo_pathspec='work-orders/ :!work-orders/records/'
 others=
 others_read=0
 empty_tree=
-added_ids=$(
+added_pairs=$(
     while read -r local_ref local_sha remote_ref remote_sha; do
         [ -z "${remote_ref:-}" ] && continue
         [ "$local_sha" = "$zero" ] && continue   # a delete adds nothing
@@ -235,22 +235,34 @@ added_ids=$(
         fi
         not_args="--not $base_not $others"
         [ -n "$base_not$others" ] || not_args=
-        walk_adds=$(git log -c --no-renames --format= --name-only --diff-filter=A "$local_sha" \
+        walk_raw=$(git log -c --no-renames --format=%H --name-only --diff-filter=A "$local_sha" \
             $not_args -- $wo_pathspec) || die "cannot read the commits of $local_ref."
+        # Each walk path with the commit that adds it. A header is a bare hex sha; no path is, since
+        # every path starts with `work-orders/`.
+        walk_adds=$(printf '%s\n' "$walk_raw" | awk '/^[0-9a-f]+$/ { commit = $0; next } NF { print commit "\t" $0 }') \
+            || die "cannot read the paths the commits of $local_ref add."
+        walk_paths=$(printf '%s\n' "$walk_adds" | cut -f2) \
+            || die "cannot read the paths the commits of $local_ref add."
         # Paths both measures name, over sorted input, so a path either side omits is out. Every
         # stage the decision reads is checked: a filter that fails prints nothing, and an empty list
         # is the same answer as "no path", so a broken `sort` or `comm` aborts here. `printf | sort`
         # in `$( )` reports sort's status, not printf's.
         tree_sorted=$(printf '%s\n' "$tree_adds" | sort -u) \
             || die "cannot sort the paths the tip of $local_ref adds."
-        walk_sorted=$(printf '%s\n' "$walk_adds" | sort -u) \
+        walk_sorted=$(printf '%s\n' "$walk_paths" | sort -u) \
             || die "cannot sort the paths the commits of $local_ref add."
-        comm -12 <(printf '%s\n' "$tree_sorted") <(printf '%s\n' "$walk_sorted") \
+        common=$(comm -12 <(printf '%s\n' "$tree_sorted") <(printf '%s\n' "$walk_sorted")) \
             || die "cannot compare the paths $local_ref adds against the commits it carries."
+        # The walk's lines of those paths, each with the commit that adds it. The holder check needs
+        # that commit.
+        pairs=$(awk -F'\t' 'NR == FNR { common[$0]; next } ($2 in common)' \
+            <(printf '%s\n' "$common") <(printf '%s\n' "$walk_adds")) \
+            || die "cannot pair the paths $local_ref adds with the commits that add them."
+        printf '%s\n' "$pairs"
     done <<< "$pushed"
 ) || exit 1
 
-case "$added_ids" in
+case "$added_pairs" in
     *WO-*) : ;;
     *) exit 0 ;;
 esac
@@ -266,19 +278,22 @@ id_re="${id_core}${id_sep}"
 # A hit is the core plus one separator. Both readers strip that trailing separator with `id_sep`,
 # so the strip cannot drift from `id_re`.
 
-# The id list reads two filters too, checked the same way. `grep` 1 is "these paths hold no full
-# id", which is an answer; 2 is a failure.
-id_hits=$(printf '%s\n' "$added_ids" | grep -o "$id_re")
-case $? in
-    0) ;;
-    1) exit 0 ;;
-    *) die "cannot read the work-order ids from the paths this push adds." ;;
-esac
-# Drop each hit's trailing separator before comparing claims, using the rule above.
-ids=
-while read -r hit; do
-    ids="$ids${ids:+$'\n'}${hit%$id_sep}"
-done <<< "$id_hits"
+# Each add as `<commit> TAB <id>`: every full id in an added path, with the commit that adds the path.
+# `grep` 1 is "this path holds no full id", which is an answer; 2 is a failure.
+add_ids=
+while IFS=$'\t' read -r add_commit add_path; do
+    [ -n "$add_path" ] || continue
+    hits=$(printf '%s\n' "$add_path" | grep -o "$id_re")
+    case $? in
+        0) ;;
+        1) continue ;;
+        *) die "cannot read the work-order ids from the paths this push adds." ;;
+    esac
+    while read -r hit; do
+        add_ids="$add_ids$add_commit"$'\t'"${hit%$id_sep}"$'\n'
+    done <<< "$hits"
+done <<< "$added_pairs"
+ids=$(printf '%s\n' "$add_ids" | cut -f2) || die "cannot read the work-order ids this push adds."
 ids=$(printf '%s\n' "$ids" | sort -u) || die "cannot sort the work-order ids this push adds."
 
 # Every full id a live ref's enforced-set path carries, with the commit and ref that added the
@@ -330,31 +345,23 @@ held_pairs=$(printf '%s\n' "$held_adds" | awk -v id_re="$id_re" -v id_sep="$id_s
     }') \
     || die "cannot pair the work-order paths with the live refs that add them."
 
-# A commit this push descends from is lineage, not a rival: a merge landing its branch's ids, or
-# a branch that merged the mainline, holds ids from its own history.
-is_ancestor_of_pushed() {
-    local tip=$1 sha
-    for sha in $pushed_shas; do
-        git merge-base --is-ancestor "$tip" "$sha" && return 0
-    done
-    return 1
-}
-
 refused=0
 while read -r id; do
     [ -z "$id" ] && continue
-    while IFS=$'\t' read -r commit ref held_id; do
-        [ -z "$held_id" ] && continue
-        [ "$held_id" = "$id" ] || continue
-        # A ref this push carries is lineage, not a rival: every commit of it is an ancestor of
-        # the sha being pushed, so `is_ancestor_of_pushed` decides that arm, and a second test
-        # against the ref name is not needed (it compared full stdin names against `%S`'s short
-        # ones, and so never matched).
-        is_ancestor_of_pushed "$commit" && continue
-        echo "NOT LANDED: $id is already held by $ref." >&2
-        refused=1
-        break
-    done <<< "$held_pairs"
+    while IFS=$'\t' read -r add_commit add_id; do
+        [ "$add_id" = "$id" ] || continue
+        while IFS=$'\t' read -r commit ref held_id; do
+            [ -z "$held_id" ] && continue
+            [ "$held_id" = "$id" ] || continue
+            # A holder's commit is lineage of this add only if it is an ancestor of the commit that
+            # adds the id. A commit that holds the id on another line, even one this push carries,
+            # is a rival of that add.
+            git merge-base --is-ancestor "$commit" "$add_commit" && continue
+            echo "NOT LANDED: $id is already held by $ref." >&2
+            refused=1
+            break 2
+        done <<< "$held_pairs"
+    done <<< "$add_ids"
 done <<< "$ids"
 
 [ "$refused" = 0 ] && exit 0

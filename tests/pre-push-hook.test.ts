@@ -780,6 +780,28 @@ describe("rule (B): a work-orders id no live ref holds", () => {
 		expect(r.stderr).toContain("WO-2026-845 is already held by rival845");
 	});
 
+	it("refuses a second ref's id that a live ref holds, when both refs are pushed together (#24 P1)", () => {
+		// Control: pushing x alone is refused. Pushing x with y, the live ref that holds the id, must
+		// be refused too: y's own tip is a pushed sha, so the holder's commit must count as lineage of
+		// x's add only if it is an ancestor of x's add, which it is not.
+		const base = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "y500", base);
+		commitWo("WO-2026-500", "live y holds the id");
+		const yBase = git("rev-parse", "HEAD");
+		commitPath("work-orders/WO-2026-501-y.md", "y adds an unrelated order");
+		const yTip = git("rev-parse", "HEAD");
+		git("checkout", "-q", "-b", "x500", base);
+		const xTip = commitPath("work-orders/WO-2026-500-x.md", "x claims y's id");
+		git("checkout", "-q", "main");
+		const r = runHook([
+			line("refs/heads/x500", xTip, "refs/heads/x500", ZERO),
+			line("refs/heads/y500", yTip, "refs/heads/y500", yBase),
+		]);
+		git("branch", "-q", "-D", "x500", "y500");
+		expect(r.code).toBe(1);
+		expect(r.stderr).toContain("WO-2026-500 is already held by y500");
+	});
+
 	it("fails hard in rule (B) when a side ref's old tip is not in this clone", () => {
 		// A mainline push with an absent old tip is caught by rule (C)'s `cannot diff` first; a side
 		// ref has no such rule, so rule (B)'s tree measure needs a row that reaches it.
