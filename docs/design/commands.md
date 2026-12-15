@@ -19,7 +19,7 @@ On Linux the command gets `PR_SET_PDEATHSIG`, so SIGKILL of `bin/heavy` kills it
 
 **Module.** `bin/heavy_slot.py` is the same `slot()` and slice step as an importable module. `widen()` and `narrow()` serve a runner that adds and returns tokens. `job_kind(argv, cwd)` names a job by its repo, program and subcommand.
 
-**Usage log.** Each job appends a line to `~/.cache/heavy-slots/usage.jsonl`:
+**Usage log.** Each job appends a line to `~/.cache/heavy-slots/usage-YYYY-MM.jsonl`, the UTC month of the write. Readers take the month files newest first. The pre-monthly `usage.jsonl` moves to the month of its last line on first use:
 
 - waits and CPU;
 - `mem_peak_bytes` (page cache included) and `anon_peak_bytes` (process memory only);

@@ -16,7 +16,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from "bun:test";
 import { mkdtempSync, rmSync, existsSync, readFileSync, readdirSync, mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { tmpdir } from "node:os";
 
 const BIN = join(import.meta.dir, "..", "bin");
@@ -98,20 +98,30 @@ async function readFirstLine(stream: ReadableStream<Uint8Array>): Promise<string
 }
 
 const jobsDir = () => join(slotDir, "jobs");
-const usagePath = () => join(slotDir, "usage.jsonl");
+/** The month file a usage line goes to now, as _usage_path names it (UTC). */
+const usagePath = () => join(slotDir, `usage-${new Date().toISOString().slice(0, 7)}.jsonl`);
+/** The usage month files, newest first: the order the stage-4 reader reads them in. */
+const usageFiles = () =>
+	existsSync(slotDir)
+		? readdirSync(slotDir)
+				.filter((f) => /^usage-\d{4}-\d{2}\.jsonl$/.test(f))
+				.sort()
+				.reverse()
+		: [];
 const jobFiles = () => (existsSync(jobsDir()) ? readdirSync(jobsDir()).filter((f) => f.endsWith(".lock")) : []);
 /** The info of the first job file that has one. */
 const jobInfo = (): { pid: number; cgroup: string | null; kind: string; command: string[]; entered: number; start: number } =>
 	JSON.parse(readFileSync(join(jobsDir(), jobFiles()[0]), "utf8"));
 const jobInfoWritten = () => jobFiles().some((f) => readFileSync(join(jobsDir(), f), "utf8") !== "");
 
-/** The usage log's lines, parsed; empty when the log does not exist. */
+/** The usage log's lines, parsed: each month file newest first, each file's lines in order. */
 function usageRecords(): Record<string, unknown>[] {
-	if (!existsSync(usagePath())) return [];
-	return readFileSync(usagePath(), "utf8")
-		.split("\n")
-		.filter((l) => l !== "")
-		.map((l) => JSON.parse(l));
+	return usageFiles().flatMap((f) =>
+		readFileSync(join(slotDir, f), "utf8")
+			.split("\n")
+			.filter((l) => l !== "")
+			.map((l) => JSON.parse(l)),
+	);
 }
 
 const alive = (pid: number) => {
@@ -446,7 +456,7 @@ describe("bin/heavy", () => {
 	it(
 		"usage row 6: an unwritable log fails the run and names the path",
 		async () => {
-			// A directory where usage.jsonl belongs makes the append fail.
+			// A directory where this month's file belongs makes the append fail.
 			mkdirSync(usagePath(), { recursive: true });
 			const run = heavy(["true"], { HEAVY_CORES: "1" });
 			expect(await run.exited).not.toBe(0);
@@ -500,6 +510,149 @@ describe("bin/heavy", () => {
 			const r = await py('with h.slot(["x"]):\n    raise SystemExit(7)', { HEAVY_CORES: "1" });
 			expect(r.status).toBe(7);
 			expect(r.err).toContain("heavy: usage log not written: ");
+		},
+		TIMEOUT,
+	);
+
+	// Owner ruling 2026-12-15 (#77): the usage log is one file per UTC month, and the
+	// pre-monthly usage.jsonl moves to the month of its last line.
+	it(
+		"usage month: a run writes its line to usage-<UTC month>.jsonl, not usage.jsonl",
+		async () => {
+			const run = heavy(["true"], { HEAVY_CORES: "1" });
+			expect(await run.exited).toBe(0);
+			const r = await py("print(h._usage_path(), end='')", { HEAVY_CORES: "1" });
+			expect(r.out).toBe(usagePath());
+			expect(existsSync(join(slotDir, "usage.jsonl"))).toBe(false);
+			expect(usageRecords()).toHaveLength(1);
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"usage month: usage.jsonl moves to the month of its last line, and its lines stay in order",
+		async () => {
+			mkdirSync(slotDir, { recursive: true });
+			const legacy = join(slotDir, "usage.jsonl");
+			const body =
+				[
+					JSON.stringify({ start: Date.UTC(2000, 0, 5) / 1000, outcome: "ok" }),
+					JSON.stringify({ start: Date.UTC(2001, 0, 15, 12) / 1000, outcome: "ok" }),
+				].join("\n") + "\n";
+			writeFileSync(legacy, body);
+			const run = heavy(["true"], { HEAVY_CORES: "1" });
+			expect(await run.exited).toBe(0);
+			expect(existsSync(legacy)).toBe(false);
+			expect(readFileSync(join(slotDir, "usage-2001-01.jsonl"), "utf8")).toBe(body);
+			expect(usageRecords()).toHaveLength(3);
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"usage month: an empty usage.jsonl takes the current month",
+		async () => {
+			mkdirSync(slotDir, { recursive: true });
+			const legacy = join(slotDir, "usage.jsonl");
+			writeFileSync(legacy, "");
+			const run = heavy(["true"], { HEAVY_CORES: "1" });
+			expect(await run.exited).toBe(0);
+			expect(existsSync(legacy)).toBe(false);
+			expect(usageFiles()).toEqual([basename(usagePath())]);
+			expect(usageRecords()).toHaveLength(1);
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"usage month: both existing: the legacy lines are appended after the month file's lines, and usage.jsonl is gone",
+		async () => {
+			mkdirSync(slotDir, { recursive: true });
+			const legacy = join(slotDir, "usage.jsonl");
+			const target = join(slotDir, "usage-2001-01.jsonl");
+			const body = JSON.stringify({ start: Date.UTC(2001, 0, 15) / 1000, outcome: "ok" }) + "\n";
+			writeFileSync(legacy, body);
+			writeFileSync(target, "kept\n");
+			const run = heavy(["true"], { HEAVY_CORES: "1" });
+			expect(await run.exited).toBe(0);
+			expect(existsSync(legacy)).toBe(false);
+			expect(readFileSync(target, "utf8")).toBe("kept\n" + body);
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"usage month: a leftover usage.jsonl.retiring-* from a crashed retire is folded first",
+		async () => {
+			mkdirSync(slotDir, { recursive: true });
+			const leftover = join(slotDir, "usage.jsonl.retiring-99999");
+			const body = JSON.stringify({ start: Date.UTC(2001, 0, 15) / 1000, outcome: "ok" }) + "\n";
+			writeFileSync(leftover, body);
+			const run = heavy(["true"], { HEAVY_CORES: "1" });
+			expect(await run.exited).toBe(0);
+			expect(existsSync(leftover)).toBe(false);
+			expect(readFileSync(join(slotDir, "usage-2001-01.jsonl"), "utf8")).toBe(body);
+			expect(usageRecords()).toHaveLength(2);
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"usage month: a leftover whose lines the month file already holds (a crash after fsync) adds none",
+		async () => {
+			mkdirSync(slotDir, { recursive: true });
+			const lineA = JSON.stringify({ start: Date.UTC(2001, 0, 15) / 1000, outcome: "ok", pid: 1 });
+			const lineB = JSON.stringify({ start: Date.UTC(2001, 0, 16) / 1000, outcome: "ok", pid: 2 });
+			const month = join(slotDir, "usage-2001-01.jsonl");
+			writeFileSync(month, `${lineA}\n${lineB}\n`);
+			writeFileSync(join(slotDir, "usage.jsonl.retiring-99999"), `${lineA}\n${lineB}\n`);
+			const run = heavy(["true"], { HEAVY_CORES: "1" });
+			expect(await run.exited).toBe(0);
+			expect(existsSync(join(slotDir, "usage.jsonl.retiring-99999"))).toBe(false);
+			expect(readFileSync(month, "utf8")).toBe(`${lineA}\n${lineB}\n`);
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"usage month: a month file that ends mid-line gets a newline before a folded leftover's lines",
+		async () => {
+			mkdirSync(slotDir, { recursive: true });
+			const lineA = JSON.stringify({ start: Date.UTC(2001, 0, 15) / 1000, outcome: "ok", pid: 1 });
+			const month = join(slotDir, "usage-2001-01.jsonl");
+			writeFileSync(month, '{"start": 9');
+			writeFileSync(join(slotDir, "usage.jsonl.retiring-99999"), `${lineA}\n`);
+			const run = heavy(["true"], { HEAVY_CORES: "1" });
+			expect(await run.exited).toBe(0);
+			expect(readFileSync(month, "utf8")).toBe(`{"start": 9\n${lineA}\n`);
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"usage month: a usage.jsonl whose last line is not JSON fails the run, naming the file",
+		async () => {
+			mkdirSync(slotDir, { recursive: true });
+			const legacy = join(slotDir, "usage.jsonl");
+			writeFileSync(legacy, "not json\n");
+			const run = heavy(["true"], { HEAVY_CORES: "1" });
+			expect(await run.exited).toBe(1);
+			expect(await new Response(run.stderr).text()).toContain(legacy);
+			expect(readFileSync(legacy, "utf8")).toBe("not json\n");
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"usage month: a usage.jsonl whose last line has no start fails the run, naming the file",
+		async () => {
+			mkdirSync(slotDir, { recursive: true });
+			const legacy = join(slotDir, "usage.jsonl");
+			writeFileSync(legacy, "{}\n");
+			const run = heavy(["true"], { HEAVY_CORES: "1" });
+			expect(await run.exited).toBe(1);
+			expect(await new Response(run.stderr).text()).toContain(legacy);
+			expect(existsSync(legacy)).toBe(true);
 		},
 		TIMEOUT,
 	);

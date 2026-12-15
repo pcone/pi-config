@@ -15,7 +15,7 @@ A full tfd suite runs 312 s on 2 of 8 cores, and nothing records heavy-job use (
 - **One writer: `slot()`** in `bin/heavy_slot.py`. Every heavy job takes its slot there: `bin/heavy`, `bin/test` and `bin/cargo` through `bin/heavy`, and tfd's `run_tests.py` by importing the module. No other site writes the log.
 - **When:** on leaving the with-block, on a normal exit and when the body raises. A body exception is re-raised after the line is written. A failure to write the line raises; it is never swallowed.
 - **Not logged:** a nested `slot()` that takes no slot (`HEAVY_SLOT_HELD` set). Its use is inside the outer job's line.
-- **Where:** `~/.cache/heavy-slots/usage.jsonl`, beside the lock files, so tests that set `HOME` isolate it with the locks. One JSON object per line, written with one `os.write` on an `O_APPEND` descriptor, so concurrent jobs do not interleave.
+- **Where:** `~/.cache/heavy-slots/usage-YYYY-MM.jsonl` (UTC month of the write; readers read the month files newest first), beside the lock files, so tests that set `HOME` isolate it with the locks. One JSON object per line, written with one `os.write` on an `O_APPEND` descriptor, so concurrent jobs do not interleave.
 - **Fields:**
 
 | field | value |
@@ -49,7 +49,7 @@ A reaped row's `anon_peak_bytes` is `null`: the sampler died with the job's wrap
 3. A second run that waited on a held slot logs `waited_s` at least the time it waited (hold for ~1.5 s, expect ≥ 1).
 4. A nested run (`HEAVY_SLOT_HELD` set) appends no line.
 5. A `slot()` whose body raises logs `outcome` `raised`, and the original exception reaches the caller (drive `slot()` from `python3 -c`).
-6. An unwritable log (a directory at `usage.jsonl`) makes the run fail with an error naming the path. The error is printed to stderr. A run whose command exits non-zero keeps that status; a run that would exit 0 exits 1 (owner ruling 2026-12-15, Matrix `$sfhKTBV6Avr_7Amz0iNRBXnUrE-xLRoreIK0lfl0E7o`, #80).
+6. An unwritable log (a directory at the current month's file) makes the run fail with an error naming the path. The error is printed to stderr. A run whose command exits non-zero keeps that status; a run that would exit 0 exits 1 (owner ruling 2026-12-15, Matrix `$sfhKTBV6Avr_7Amz0iNRBXnUrE-xLRoreIK0lfl0E7o`, #80).
 
 Each row shows the revert or mutation that turns it red.
 

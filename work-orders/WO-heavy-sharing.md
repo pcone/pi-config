@@ -35,7 +35,7 @@ All of it lives in `bin/heavy_slot.py`. `slot()` stays the one entry point every
 
 ## Stage 4: the per-kind gate (written when stage 1 has a few days of `anon_peak_bytes`)
 
-A new job starts only when `heavy.slice`'s current `anon` plus its kind's remembered peak fits under `HEAVY_MEM_BUDGET`. The remembered peak is the largest `anon_peak_bytes` among the kind's last 20 runs, read from the log. A kind with no run yet counts as the largest peak of any kind, until its first run.
+A new job starts only when `heavy.slice`'s current `anon` plus its kind's remembered peak fits under `HEAVY_MEM_BUDGET`. The remembered peak is the largest `anon_peak_bytes` among the kind's last 20 runs, read from the log. The log is the month files `~/.cache/heavy-slots/usage-YYYY-MM.jsonl`, read newest first (file names in descending order, each file's lines in order), and the reader stops at 20 runs of the kind (recorder's reading in #77, 2026-12-15). A kind with no run yet counts as the largest peak of any kind, until its first run.
 
 The budget is the box's RAM less what the seats and services use, with headroom. Both are set from stage 1's data and recorded in decision 010 when stage 4 is written. The wait line names the kind, its remembered peak and the current reading. Keep the stage 1 fields and the `waited <n>s` suffix, which carries the waiter's elapsed seconds (#75, owner ruling 2026-12-15). The first wait line prints at the first refusal, then one every 60 s.
 

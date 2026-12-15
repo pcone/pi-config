@@ -89,8 +89,95 @@ def _job_path(pid):
     return os.path.join(_jobs_dir(), f"job-{pid}.lock")
 
 
+LEGACY_USAGE = "usage.jsonl"
+RETIRING_PREFIX = "usage.jsonl.retiring-"
+
+
 def _usage_path():
-    return os.path.join(_slot_dir(), "usage.jsonl")
+    """The month file a usage line goes to now, usage-YYYY-MM.jsonl in UTC.
+
+    A closed month is never written again, so the backup can prune it. The pre-monthly
+    usage.jsonl is folded into the month of its last line on first use. A writer that still
+    has usage.jsonl open across the rename can lose its line: the window is microseconds.
+    """
+    slot = _slot_dir()
+    if os.path.lexists(os.path.join(slot, LEGACY_USAGE)) or _retiring_names(slot):
+        with _usage_lock(slot):
+            _retire_legacy_usage(slot)
+    return os.path.join(slot, f"usage-{time.strftime('%Y-%m', time.gmtime())}.jsonl")
+
+
+def _retiring_names(slot):
+    return sorted(n for n in os.listdir(slot) if n.startswith(RETIRING_PREFIX))
+
+
+@contextlib.contextmanager
+def _usage_lock(slot):
+    fd = os.open(os.path.join(slot, "usage.lock"), os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def _retire_legacy_usage(slot):
+    # Under the usage lock. A retiring file a crashed retire left is older than usage.jsonl, so it goes first.
+    for name in _retiring_names(slot):
+        path = os.path.join(slot, name)
+        _fold_usage(slot, path, _last_line_month(path))
+    legacy = os.path.join(slot, LEGACY_USAGE)
+    if os.path.lexists(legacy):
+        month = _last_line_month(legacy)
+        retiring = os.path.join(slot, f"{RETIRING_PREFIX}{os.getpid()}")
+        os.rename(legacy, retiring)  # writers that start now create a fresh usage.jsonl
+        _fold_usage(slot, retiring, month)
+
+
+def _fold_usage(slot, path, month):
+    """Append the retired log's lines the month file lacks, fsync, then unlink the retired file.
+
+    A line the month file already holds, byte for byte, is not appended again: a crash after an
+    earlier fsync leaves the retired file beside the lines it already wrote. A month file that ends
+    mid-line (a crash mid-write) gets a newline first, so the next line stays whole.
+    """
+    with open(path, "rb") as f:
+        data = f.read()
+    target = os.path.join(slot, f"usage-{month}.jsonl")
+    held, torn = _month_lines(target)
+    fresh = [line for line in data.split(b"\n") if line.strip() and line not in held]
+    out = (b"\n" if torn and fresh else b"") + b"".join(line + b"\n" for line in fresh)
+    fd = os.open(target, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+    try:
+        view = memoryview(out)
+        while view:
+            view = view[os.write(fd, view):]
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    os.unlink(path)
+
+
+def _month_lines(path):
+    """The lines a month file holds, and whether it ends mid-line. A missing file holds none."""
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+    except FileNotFoundError:
+        return set(), False
+    return set(data.split(b"\n")), bool(data) and not data.endswith(b"\n")
+
+
+def _last_line_month(path):
+    """The UTC YYYY-MM of a retired log's last line's start. A log with no line takes the current month."""
+    with open(path, "rb") as f:
+        lines = [line for line in f if line.strip()]
+    if not lines:
+        return time.strftime("%Y-%m", time.gmtime())
+    try:
+        return time.strftime("%Y-%m", time.gmtime(json.loads(lines[-1])["start"]))
+    except (ValueError, KeyError, TypeError, OverflowError, OSError) as e:
+        raise OSError(f"cannot fold {path}: its last line has no start time: {e}") from None
 
 
 def _append_usage(line):
