@@ -62,7 +62,12 @@ import extension, {
 	type SpawnMetaFields,
 } from "../extensions/subagent-async/index.ts";
 import { _testSetReaperHome } from "../extensions/lib/checkout-reaper.ts";
-import { PI_SUBAGENT_META_DIR_ENV, SUBAGENT_TMP_DIR, subagentMetaDir } from "../extensions/lib/subagent-state.ts";
+import {
+	PI_SUBAGENT_META_DIR_ENV,
+	SUBAGENT_TMP_DIR,
+	readLastTurnText,
+	subagentMetaDir,
+} from "../extensions/lib/subagent-state.ts";
 import * as discovery from "../extensions/lib/subagent-discovery.ts";
 // The record spy: a namespace `spyOn` replaces `debugLog` for the whole module
 // graph, which is how the pass's per-session line becomes observable.
@@ -438,6 +443,92 @@ describe("recoverOrphanedSubagents (decision 027)", () => {
 		expect(sent[0].endsWith("---\nthe final report")).toBe(true);
 		expect(sent[0]).not.toContain("no final message");
 		expect(sent[0]).not.toContain("earlier progress");
+	});
+
+	// The line shapes below are copied from a real log (spawn.ts writes them): the turn header,
+	// footer, `[thinking]`, `▸` tool call and `─` tool output lines, each with the same ANSI codes.
+	const ESC = "\x1b";
+	const turnHeader = (n: number) => `${ESC}[2m${ESC}[36m── Turn ${n} ──${ESC}[0m`;
+	const footer = (n: number) => `${ESC}[32m${ESC}[1m── Completed (${n} turns, exit 0) ──${ESC}[0m`;
+	const thinking = (t: string) => `  ${ESC}[2m[thinking] ${t}${ESC}[0m`;
+	const toolCall = (s: string) => `  ${ESC}[34m${ESC}[1m▸ ${s}${ESC}[0m`;
+	const toolOut = (s: string) => `  ${ESC}[32m─ ${s}${ESC}[0m`;
+
+	it("#21 readLastTurnText: a last turn of text with colour codes and thinking lines gives the text only", () => {
+		const log = [
+			turnHeader(1),
+			toolCall("bash ls"),
+			toolOut("a.txt"),
+			turnHeader(2),
+			thinking("weighing the options"),
+			thinking(""),
+			"  the final report",
+			"  second line",
+			footer(2),
+		].join("\n") + "\n";
+		expect(readLastTurnText(log)).toBe("the final report\nsecond line");
+	});
+
+	it("#21 readLastTurnText: a last turn that called a tool is not a final message", () => {
+		const log = [
+			turnHeader(1),
+			"  an earlier text turn",
+			turnHeader(2),
+			thinking("checking the tree"),
+			toolCall("bash git status"),
+			toolOut("clean"),
+			"  I checked it.",
+			footer(2),
+		].join("\n") + "\n";
+		expect(readLastTurnText(log)).toBeNull();
+	});
+
+	it("#21 a recovered run whose last turn called a tool delivers 'no final message', not the tool output", () => {
+		const dir = mkdtempSync(path.join(tmpdir(), "pi-recovery-"));
+		tempDirs.push(dir);
+		const sid = "subagent-recovered-tool-turn";
+		writeTriplet(
+			dir,
+			sid,
+			{
+				agentName: "scout-code",
+				task: "t",
+				cwd: dir,
+				ownerPid: 4242,
+				ownerStartToken: "gone",
+				parentSessionId: SELF_SESSION,
+			},
+			[
+				turnHeader(1),
+				"  the report from an earlier turn",
+				turnHeader(2),
+				toolCall("bash git status"),
+				toolOut("clean"),
+				footer(2),
+			].join("\n") + "\n",
+		);
+
+		const { pi, sent } = makePi();
+		_testSetLiveSessionCtx(makeCtx(), pi);
+		const sockets: FakeSocket[] = [];
+		recoverOrphanedSubagents(makeCtx(), {
+			dir,
+			selfPid: SELF_PID,
+			selfSessionId: SELF_SESSION,
+			probe: probeFrom(new Map()), // owner gone → adopt
+			connect: () => {
+				const s = makeFakeSocket();
+				sockets.push(s);
+				return s as any;
+			},
+		});
+		sockets[0].fire("connect");
+		sockets[0].fire("close");
+
+		expect(sent.length).toBe(1);
+		expect(sent[0].endsWith("---\nno final message; no progress text")).toBe(true);
+		expect(sent[0]).not.toContain("bash git status");
+		expect(sent[0]).not.toContain("earlier turn");
 	});
 
 	// R4 (decision 043): the recovered-session close path's reporter is already

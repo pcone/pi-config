@@ -21,6 +21,7 @@ export function stubRunningSubagent(agentName = "test-agent"): any {
 		isDone: false,
 		killedExplicitly: false,
 		stoppedExplicitly: false,
+		recoveredFinal: null,
 		turnNudged: false,
 		logPath: `/tmp/pi-subagent-test-${randomUUID()}.log`,
 		logLines: [],

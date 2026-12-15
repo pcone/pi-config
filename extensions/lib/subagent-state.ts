@@ -489,6 +489,24 @@ const TERMINAL_FOOTER_LINE_RE = new RegExp(
 	`──\\s*(${FOOTER_WORDS.join("|")})\\s*\\((\\d+) turns, exit (\\d+|\\?)\\)`,
 );
 
+/** The log's line shapes, written by spawn.ts and read by every log reader. */
+export const TURN_HEADER_RE = /── Turn \d+ ──/;
+export function turnHeaderText(turn: number): string {
+	return `── Turn ${turn} ──`;
+}
+/** A tool call's line: `  ▸ <summary>`, logged at tool start. */
+export const TOOL_CALL_MARK = "▸";
+/** A reasoning line: `  [thinking] …`. Not report text. */
+export const THINKING_LABEL = "[thinking]";
+/** A provider retry line: `  ↻ retry …`. Not report text. */
+export const RETRY_MARK = "↻";
+const ANSI_SGR_RE = /\x1b\[[0-9;]*m/g;
+
+/** The log with its ANSI colour codes removed. */
+export function stripAnsi(text: string): string {
+	return text.replace(ANSI_SGR_RE, "");
+}
+
 /** Parse a line as a terminal footer, or null when it is not one. */
 export function parseTerminalFooter(line: string): TerminalFooter | null {
 	const m = TERMINAL_FOOTER_LINE_RE.exec(line);
@@ -511,17 +529,28 @@ export function readTerminalFooter(log: string): TerminalFooter | null {
 }
 
 /**
- * The text the log's last turn wrote before its footer: the lines between the last
- * `── Turn n ──` header and the footer. Null when the log has no footer, no turn header,
- * or no text in that turn.
+ * The report the log's last turn wrote: its text lines between the last turn header and the
+ * footer, de-indented, without reasoning or retry lines. Null when the log has no footer or
+ * turn header, when the turn has no text, or when it logged a tool call: a turn that called a
+ * tool is progress, not a final message (getFinalOutput's rule, WO-2026-102).
  */
 export function readLastTurnText(log: string): string | null {
-	const lines = log.split("\n");
+	const lines = stripAnsi(log).split("\n");
 	const footerAt = lines.findLastIndex((line) => parseTerminalFooter(line) !== null);
 	if (footerAt < 0) return null;
-	const headerAt = lines.slice(0, footerAt).findLastIndex((line) => /── Turn \d+ ──/.test(line));
+	const headerAt = lines.slice(0, footerAt).findLastIndex((line) => TURN_HEADER_RE.test(line));
 	if (headerAt < 0) return null;
-	return lines.slice(headerAt + 1, footerAt).join("\n").trim() || null;
+	const body = lines.slice(headerAt + 1, footerAt);
+	if (body.some((line) => line.trimStart().startsWith(TOOL_CALL_MARK))) return null;
+	const text = body
+		.filter((line) => {
+			const t = line.trimStart();
+			return !t.startsWith(THINKING_LABEL) && !t.startsWith(RETRY_MARK);
+		})
+		.map((line) => line.replace(/^ {2}/, ""))
+		.join("\n")
+		.trim();
+	return text || null;
 }
 
 /**

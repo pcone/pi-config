@@ -146,6 +146,7 @@ function stubRunningSubagent(proc: any): any {
 		isDone: false,
 		killedExplicitly: false,
 		stoppedExplicitly: false,
+		recoveredFinal: null,
 		turnNudged: false,
 		logPath,
 		logLines: [],

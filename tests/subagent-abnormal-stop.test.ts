@@ -106,6 +106,7 @@ function rsStub(overrides: Record<string, any> = {}): any {
 		recoveredFooterWord: null,
 		killedExplicitly: false,
 		stoppedExplicitly: false,
+		recoveredFinal: null,
 		turnNudged: false,
 		toolInFlight: 0,
 		logPath: `/tmp/pi-subagent-${sid}.log`,

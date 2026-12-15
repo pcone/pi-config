@@ -16,7 +16,13 @@ import * as net from "node:net";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { orchestrateAppendPath } from "../lib/append-orchestrate.ts";
 import { type Attribution, childAttribution, type WorkOrderSource } from "../lib/spend-attribution.ts";
-import { MAX_TURNS_HARD } from "../lib/subagent-state.ts";
+import {
+	MAX_TURNS_HARD,
+	RETRY_MARK,
+	THINKING_LABEL,
+	TOOL_CALL_MARK,
+	turnHeaderText,
+} from "../lib/subagent-state.ts";
 import { validateOwnerAsks } from "../lib/owner-row.ts";
 import type { AgentConfig } from "./agents.ts";
 import { closeWorkRecord } from "./records.ts";
@@ -438,7 +444,7 @@ export async function spawnSubagent(
 		// ── Live log: turn boundaries ──────────────────────────────────
 		if (event.type === "turn_start") {
 			currentTurn++;
-			logEntry(`${S.turnHdr}── Turn ${currentTurn} ──${S.reset}`);
+			logEntry(`${S.turnHdr}${turnHeaderText(currentTurn)}${S.reset}`);
 		}
 
 		// ── Live log: tool start ───────────────────────────────────────
@@ -450,7 +456,7 @@ export async function spawnSubagent(
 			const ta: Record<string, any> = event.args || {};
 			const summary = formatToolAction(tn, ta);
 			pendingToolCalls.set(event.toolCallId, summary);
-			logEntry(`  ${S.toolPending}▸ ${summary}${S.reset}`);
+			logEntry(`  ${S.toolPending}${TOOL_CALL_MARK} ${summary}${S.reset}`);
 		}
 
 		// ── Live log: tool end ─────────────────────────────────────────
@@ -504,9 +510,9 @@ export async function spawnSubagent(
 		// tool result and the kill — a retry line makes degraded-provider
 		// kills legible after the fact.
 		if (event.type === "auto_retry_start") {
-			logEntry(`  ${S.fgYellow}↻ retry ${event.attempt ?? "?"}/${event.maxAttempts ?? "?"} in ${event.delayMs ?? "?"}ms${event.errorMessage ? `: ${String(event.errorMessage).slice(0, 120)}` : ""}${S.reset}`);
+			logEntry(`  ${S.fgYellow}${RETRY_MARK} retry ${event.attempt ?? "?"}/${event.maxAttempts ?? "?"} in ${event.delayMs ?? "?"}ms${event.errorMessage ? `: ${String(event.errorMessage).slice(0, 120)}` : ""}${S.reset}`);
 		} else if (event.type === "auto_retry_end") {
-			logEntry(`  ${S.dim}↻ retry ${event.attempt ?? "?"} ${event.success ? "recovered" : `failed${event.finalError ? `: ${String(event.finalError).slice(0, 120)}` : ""}`}${S.reset}`);
+			logEntry(`  ${S.dim}${RETRY_MARK} retry ${event.attempt ?? "?"} ${event.success ? "recovered" : `failed${event.finalError ? `: ${String(event.finalError).slice(0, 120)}` : ""}`}${S.reset}`);
 		}
 
 		// ── Live log: assistant message content ────────────────────────
@@ -517,7 +523,7 @@ export async function spawnSubagent(
 					// Thinking / reasoning tokens
 					if (part.type === "thinking" && part.thinking?.trim()) {
 						const tt = part.thinking.trim().slice(0, 500);
-						logEntry(`  ${S.think}[thinking] ${tt.replace(/\n/g, `\n  ${S.think}[thinking] `)}${S.reset}`);
+						logEntry(`  ${S.think}${THINKING_LABEL} ${tt.replace(/\n/g, `\n  ${S.think}${THINKING_LABEL} `)}${S.reset}`);
 					}
 					// Regular text
 					if (part.type === "text" && part.text.trim()) {

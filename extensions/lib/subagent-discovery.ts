@@ -23,6 +23,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import {
 	SUBAGENT_TMP_DIR,
+	TURN_HEADER_RE,
 	listSubagentMetas,
 	readTerminalFooter,
 	type TerminalFooter,
@@ -32,7 +33,7 @@ import {
 export const RECENT_WINDOW_MS = 30 * 60 * 1000;
 
 const FILE_PREFIX = "pi-subagent-";
-const TURN_LINE_RE = /── Turn \d+ ──/g;
+const TURN_LINE_RE = new RegExp(TURN_HEADER_RE.source, "g");
 
 /**
  * The `pi-subagent-<id>` paths for a *user-supplied* `id` — the viewers' argv
