@@ -277,10 +277,15 @@ Git checkout:
   old mtimes, so a copy made today has a fresh ctime and stays.
 - Not pinned by a row: no seam varies `.git`'s ctime separately, so the `.git`
   inclusion has no failing test.
-- Removal: a clone is `rmSync` recursive. A worktree is removed with
+- Removal: a clone is `rmSync` recursive.
+- A worktree whose gitdir does not exist is an orphan (`worktreeGitDir`). It takes
+  the same idle gate and cwd check, then the plain recursive delete of
+  `removeOrphanTree`, the R13 removal of the wt reaper (`§ Kinds`; owner 2026-11-09).
+  No repository is left to run git in.
+- Any other worktree is removed with
   `git --git-dir=<common dir> worktree remove --force <dir>`, so the main repo's
   worktree list stays clean. A failed `git` call is a `problems` entry, and the dir
-  stays; the pass never `rm`s a worktree.
+  stays.
 
 The walk skips `.git` and never follows a symlink. A failed removal is a `problems`
 entry, and the dir stays. Each report row (`notesDropped`) carries the `kind`

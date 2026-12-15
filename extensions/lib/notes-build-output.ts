@@ -16,9 +16,11 @@ import {
 	MTIME_SKIP_GIT,
 	type NotesBuildOutputDrop,
 	reaperHome,
+	removeOrphanTree,
 	TARGET_IDLE_HOURS,
 	treeNewestWithin,
 	type TreeClock,
+	worktreeGitDir,
 } from "./checkout-reaper.ts";
 import { type CwdProbe, processCwdProbe, processInside } from "./cwd-probe.ts";
 
@@ -168,6 +170,11 @@ async function removeTarget(dir: string, kind: NotesTargetKind, run: CommandRunn
 	try {
 		if (kind === "cargo" || fs.lstatSync(path.join(dir, GIT_ENTRY)).isDirectory()) {
 			fs.rmSync(dir, { recursive: true, force: true });
+			return null;
+		}
+		// R13: a gitdir that is gone leaves no repository to remove the worktree from.
+		if (worktreeGitDir(dir)?.orphaned) {
+			removeOrphanTree(dir);
 			return null;
 		}
 		// A worktree: its main repo removes it, so the main repo's worktree list stays clean.

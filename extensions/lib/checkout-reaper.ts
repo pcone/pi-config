@@ -245,12 +245,9 @@ function classify(full: string, scope: CheckoutScope, now: number): CheckoutEntr
 		return { ...base, kind: "scratch", ageDays: ageOf([full], now) };
 	}
 	if (dotGit.isFile()) {
-		const gitDir = readGitDirFile(path.join(full, ".git"));
-		if (!gitDir) return { ...base, kind: "other", ageDays: null };
-		// The owner's R13: a `.git` naming a gitdir that does not exist is an
-		// orphan, whatever the tree around it looks like. A gitdir that *does*
-		// exist is never judged this way, even when git then fails in the tree.
-		const orphaned = !fs.existsSync(gitDir);
+		const link = worktreeGitDir(full);
+		if (!link) return { ...base, kind: "other", ageDays: null };
+		const { gitDir, orphaned } = link;
 		return {
 			...base,
 			kind: "worktree",
@@ -283,6 +280,17 @@ function readGitDirFile(dotGit: string): string | null {
 	const target = match[1].trim();
 	if (target.length === 0) return null;
 	return path.resolve(path.dirname(dotGit), target);
+}
+
+/**
+ * The gitdir a worktree's `.git` file names, and whether it is gone. Null when `.git` names
+ * no gitdir. The owner's R13 (2026-11-09): a gitdir that does not exist makes the worktree
+ * an orphan, whatever the tree around it looks like. A gitdir that exists is never orphaned,
+ * even when git then fails in the tree.
+ */
+export function worktreeGitDir(dir: string): { gitDir: string; orphaned: boolean } | null {
+	const gitDir = readGitDirFile(path.join(dir, ".git"));
+	return gitDir ? { gitDir, orphaned: !fs.existsSync(gitDir) } : null;
 }
 
 /** `<repo>/.git/worktrees/<name>` → `<repo>`. Null for any other admin dir: a
@@ -1050,6 +1058,14 @@ function withUnpushed(unsaved: UnsavedFacts, left: readonly Candidate[], status:
 }
 
 /**
+ * R13's removal, shared by the wt reaper and the notes pass: a plain recursive delete. With
+ * no repository left there is nothing to run `git worktree remove` in.
+ */
+export function removeOrphanTree(dir: string): void {
+	fs.rmSync(dir, { recursive: true, force: true });
+}
+
+/**
  * R13 — an orphaned worktree: `.git` is a file, and the gitdir it names does
  * not exist because the repository that owned the checkout was deleted.
  *
@@ -1076,7 +1092,7 @@ async function removeOrphaned(
 	const detail = `orphaned worktree: gitdir ${entry.gitDir} does not exist, so no repository could remove it and nothing in it can be preserved`;
 	if (ctx.dryRun) return { ...built, gate: "dry-run", detail: `${detail} — dry run, nothing removed` };
 	try {
-		fs.rmSync(entry.path, { recursive: true, force: true });
+		removeOrphanTree(entry.path);
 	} catch (e) {
 		return { ...built, gate: "git-error", detail: `${detail}; rm -rf failed: ${e instanceof Error ? e.message : String(e)}` };
 	}

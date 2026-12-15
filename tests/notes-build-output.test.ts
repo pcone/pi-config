@@ -347,17 +347,47 @@ describe("notes build output: git checkouts", () => {
 		expect(listed).toHaveLength(1);
 	});
 
-	it("keeps a worktree git cannot remove, and names it in problems", async () => {
+	it("removes an idle orphaned worktree, whose gitdir is gone, with a plain delete", async () => {
+		const wt = join(notes, "gh573", "orphan");
+		mkdirSync(wt, { recursive: true });
+		writeFileSync(join(wt, ".git"), "gitdir: /nonexistent/main/.git/worktrees/orphan\n");
+		writeFileSync(join(wt, "README.md"), "work");
+		ageTree(wt, NOW - 120 * HOUR);
+
+		const result = await dropIdleNotesBuildOutput({ home, now: idleNow(), listCwds: noProcesses });
+
+		expect(result.problems).toEqual([]);
+		expect(result.dropped.map((d) => [d.path, d.kind])).toEqual([[wt, "checkout"]]);
+		expect(existsSync(wt)).toBe(false);
+	});
+
+	it("keeps an orphaned worktree inside the 72 h idle window", async () => {
+		const wt = join(notes, "gh573", "orphan");
+		mkdirSync(wt, { recursive: true });
+		writeFileSync(join(wt, ".git"), "gitdir: /nonexistent/main/.git/worktrees/orphan\n");
+		writeFileSync(join(wt, "README.md"), "work");
+
+		const result = await dropIdleNotesBuildOutput({ home, now: Date.now(), listCwds: noProcesses });
+
+		expect(result.dropped).toEqual([]);
+		expect(result.problems).toEqual([]);
+		expect(existsSync(join(wt, "README.md"))).toBe(true);
+	});
+
+	it("keeps a worktree whose gitdir exists but git cannot use, and names it in problems", async () => {
+		const gitdir = join(home, "Developer", "src", "app", ".git", "worktrees", "broken");
+		mkdirSync(gitdir, { recursive: true });
 		const wt = join(notes, "gh573", "broken");
 		mkdirSync(wt, { recursive: true });
-		writeFileSync(join(wt, ".git"), "gitdir: /nonexistent/main/.git/worktrees/broken\n");
+		writeFileSync(join(wt, ".git"), `gitdir: ${gitdir}\n`);
 		writeFileSync(join(wt, "README.md"), "work");
+		ageTree(wt, NOW - 120 * HOUR);
 
 		const result = await dropIdleNotesBuildOutput({ home, now: idleNow(), listCwds: noProcesses });
 
 		expect(result.dropped).toEqual([]);
 		expect(result.problems).toHaveLength(1);
-		expect(result.problems[0]).toContain(`${wt} not removed`);
+		expect(result.problems[0]).toContain(`${wt} not removed: git rev-parse failed`);
 		expect(existsSync(join(wt, "README.md"))).toBe(true);
 	});
 });
