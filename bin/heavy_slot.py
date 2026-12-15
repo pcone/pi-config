@@ -280,11 +280,33 @@ def _is_path(fd, path):
         return False
 
 
+_RECORD_FIELDS = ("entered", "start", "cwd", "command", "kind", "cgroup")  # what _reap and _holder_line read
+
+
+def _bad_record(path, problem):
+    raise RuntimeError(f"heavy: job record {path} {problem}. Remove the file to let admissions continue.")
+
+
 def _read_info(path):
-    """The job's info dict; empty while its holder has locked the file but not yet written it."""
+    """The job's info dict, or None while its live holder has locked the file but not yet written it.
+
+    Owner ruling 2026-12-15 (Matrix `$9SXQonppBWsy7rq3d6muF5L4nAQKx3I-JZSnqF1VWok`): a record that
+    does not parse or lacks a field fails hard, naming the file. A dead holder's empty record does too (_live_jobs).
+    """
     with open(path) as f:
         text = f.read()
-    return json.loads(text) if text else {}
+    if text == "":
+        return None
+    try:
+        info = json.loads(text)
+    except ValueError as err:
+        _bad_record(path, f"does not parse as JSON ({err})")
+    if not isinstance(info, dict):
+        _bad_record(path, "is not a JSON object")
+    for field in _RECORD_FIELDS:
+        if field not in info:
+            _bad_record(path, f"has no '{field}' field")
+    return info
 
 
 def _reap(pid, info, own, live_scopes):
@@ -293,12 +315,7 @@ def _reap(pid, info, own, live_scopes):
     The scope is left alone when it is this process's own or a live job's: a live holder
     shares it (WO-heavy-sharing § Prohibitions).
     """
-    if "entered" not in info:
-        raise RuntimeError(
-            f"heavy: job record {_job_path(pid)} has no 'entered' time: an older heavy_slot.py wrote it, "
-            f"and its job {pid} is dead. Remove the file to let admissions continue."
-        )
-    scope = info.get("cgroup")
+    scope = info["cgroup"]
     if scope is None or scope == own or scope in live_scopes:
         return
     try:
@@ -339,15 +356,17 @@ def _live_jobs(own):
             dead.append((int(match[1]), path, fd))
             continue
         try:
-            live.append({**_read_info(path), "pid": int(match[1])})
+            info = _read_info(path)
         except FileNotFoundError:  # it ended between the probe and the read
             continue
+        live.append({**(info or {}), "pid": int(match[1])})
     live_scopes = {j["cgroup"] for j in live if j.get("cgroup")}
     for pid, path, fd in dead:
         try:
             info = _read_info(path)
-            if info:
-                _reap(pid, info, own, live_scopes)
+            if info is None:
+                _bad_record(path, "is empty: its job died before it wrote the record")
+            _reap(pid, info, own, live_scopes)
             os.unlink(path)
         finally:
             os.close(fd)
@@ -363,8 +382,13 @@ def _register(info):
         if _is_path(fd, path):
             break
         os.close(fd)
-    os.ftruncate(fd, 0)
-    os.write(fd, json.dumps(info).encode())
+    # One write of the whole record, then trim what a dead job of this pid left past it. Truncating
+    # first would leave an empty record for a prober to find if this job died between the two.
+    data = json.dumps(info).encode()
+    if os.write(fd, data) != len(data):
+        os.close(fd)
+        raise RuntimeError(f"heavy: job record {path} was not written whole; remove the file to let admissions continue")
+    os.ftruncate(fd, len(data))
     return fd
 
 

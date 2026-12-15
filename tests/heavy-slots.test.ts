@@ -838,6 +838,134 @@ describe("process memory and reaping (WO-heavy-sharing § Mechanism 6, 7)", () =
 		TIMEOUT,
 	);
 
+	// Owner ruling 2026-12-15 (#67): a damaged job record fails hard, naming the file.
+	it(
+		"a dead job record that is empty fails hard, naming the file and how to clear it (#67)",
+		async () => {
+			mkdirSync(jobsDir(), { recursive: true });
+			const path = join(jobsDir(), "job-999999.lock");
+			writeFileSync(path, "");
+			const r = await py("h._live_jobs(None)", { HEAVY_CORES: "1" });
+			expect(r.status).not.toBe(0);
+			expect(r.err).toContain(path);
+			expect(r.err).toContain("Remove the file");
+			expect(existsSync(path)).toBe(true);
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"a dead job record that does not parse fails hard, naming the file (#67)",
+		async () => {
+			mkdirSync(jobsDir(), { recursive: true });
+			const path = join(jobsDir(), "job-999999.lock");
+			writeFileSync(path, '{"pid": 999999, "kind"');
+			const r = await py("h._live_jobs(None)", { HEAVY_CORES: "1" });
+			expect(r.status).not.toBe(0);
+			expect(r.err).toContain(path);
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"a dead job record missing a field _reap reads fails hard, naming the field and the file (#67)",
+		async () => {
+			mkdirSync(jobsDir(), { recursive: true });
+			const path = join(jobsDir(), "job-999999.lock");
+			writeFileSync(path, JSON.stringify({ pid: 999999, command: ["dead"], cwd: home, entered: 0, start: 0, cgroup: null }));
+			const r = await py("h._live_jobs(None)", { HEAVY_CORES: "1" });
+			expect(r.status).not.toBe(0);
+			expect(r.err).toContain(path);
+			expect(r.err).toContain("'kind'");
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"a live job record that is still empty is not an error: its holder is between lock and write (#67 guard)",
+		async () => {
+			const code = [
+				"import fcntl, os",
+				"os.makedirs(h._jobs_dir(), exist_ok=True)",
+				"fd = os.open(h._job_path(os.getpid()), os.O_RDWR | os.O_CREAT, 0o644)",
+				"fcntl.flock(fd, fcntl.LOCK_EX)",
+				'print("live", [j["pid"] for j in h._live_jobs(None)], flush=True)',
+			].join("\n");
+			const r = await py(code, { HEAVY_CORES: "1" });
+			expect(r.status).toBe(0);
+			expect(r.out.trim()).toMatch(/^live \[\d+\]$/);
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"a job record written over a longer leftover holds exactly the new record (#67)",
+		async () => {
+			const code = [
+				"import json, os",
+				"os.makedirs(h._jobs_dir(), exist_ok=True)",
+				"path = h._job_path(os.getpid())",
+				'open(path, "w").write("x" * 4000)',
+				'info = {"pid": os.getpid(), "kind": "k", "command": ["c"], "cwd": "/", "entered": 1.0, "start": 1.0, "cgroup": None}',
+				"h._register(info)",
+				'print(open(path).read() == json.dumps(info), flush=True)',
+			].join("\n");
+			const r = await py(code, { HEAVY_CORES: "1" });
+			expect(r.status).toBe(0);
+			expect(r.out.trim()).toBe("True");
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"a failed write leaves the record it would replace in place, so no empty record is left (#67)",
+		async () => {
+			const code = [
+				"import json, os",
+				"os.makedirs(h._jobs_dir(), exist_ok=True)",
+				"path = h._job_path(os.getpid())",
+				"old = json.dumps({'pid': 1})",
+				'open(path, "w").write(old)',
+				'info = {"pid": os.getpid(), "kind": "k", "command": ["c"], "cwd": "/", "entered": 1.0, "start": 1.0, "cgroup": None}',
+				"real_write = os.write",
+				'def failing_write(fd, data): raise OSError("disk full")',
+				"os.write = failing_write",
+				"try:",
+				"    h._register(info)",
+				"except OSError as e:",
+				'    print("raised", e, flush=True)',
+				"os.write = real_write",
+				"print(open(path).read() == old, flush=True)",
+			].join("\n");
+			const r = await py(code, { HEAVY_CORES: "1" });
+			expect(r.status).toBe(0);
+			expect(r.out.trim().split("\n")).toEqual(["raised disk full", "True"]);
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"a short write fails the registration, naming the file (#67)",
+		async () => {
+			const code = [
+				"import json, os",
+				"os.makedirs(h._jobs_dir(), exist_ok=True)",
+				"path = h._job_path(os.getpid())",
+				'info = {"pid": os.getpid(), "kind": "k", "command": ["c"], "cwd": "/", "entered": 1.0, "start": 1.0, "cgroup": None}',
+				"real_write = os.write",
+				"os.write = lambda fd, data: real_write(fd, data[:5])",
+				"try:",
+				"    h._register(info)",
+				"except RuntimeError as e:",
+				'    print("raised", str(e).split(":")[0], path in str(e), flush=True)',
+			].join("\n");
+			const r = await py(code, { HEAVY_CORES: "1" });
+			expect(r.status).toBe(0);
+			expect(r.out.trim()).toBe("raised heavy True");
+		},
+		TIMEOUT,
+	);
+
 	it(
 		"with no cgroup file (macOS) tokens work and the memory fields are null",
 		async () => {
