@@ -1,5 +1,5 @@
 #!/usr/bin/env -S python3 -I
-"""Back up the agent transcripts to the encrypted restic repo on OVH S3, under a storage cap.
+"""Back up the agent transcripts and the heavy usage log to the encrypted restic repo on OVH S3, under a storage cap.
 
 Run daily by systemd/transcript-backup.timer. Cap, sources and restore: README.md § Transcript backup.
 """
@@ -16,27 +16,59 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
-from typing import Callable, Dict, Optional, Tuple
+from typing import Callable, Dict, NamedTuple, Optional, Tuple
 
 ENV_DEFAULT = "~/.config/restic/ovh-s3.env"
 PASSWORD_DEFAULT = "~/.config/restic/password"
-TAG = "transcripts"
 HOST = "s3.sgp.io.cloud.ovh.net"
 ENDPOINT = f"https://{HOST}"
 REGION = "sgp"
 REQUIRED = ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_DEFAULT_REGION", "RESTIC_REPOSITORY"]
 # $10 a month at $0.008 per GB-month is 1,250 GB. The cap sits 50 GB under that.
 CAP_BYTES = 1200 * 10**9
-# Below Claude Code's cleanupPeriodDays default (30), so this prune runs before Claude's own cleanup.
-PRUNE_DAYS = 28
 _UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
-# What prune may delete, by path below each source. Anything else under a source, such as a
-# project's memory/ directory, is never pruned however old.
-SESSION_PATHS = {
-    "~/.claude/projects": re.compile(rf"[^/]+/({_UUID}\.jsonl|{_UUID}/.+)"),  # a transcript, or its session directory
-    "~/.pi/agent/sessions": re.compile(r"[^/]+/[^/]+\.jsonl"),
-}
-SOURCES = list(SESSION_PATHS)
+
+
+class Source(NamedTuple):
+    """One local directory in a dataset. Prune deletes only the files its `pattern` matches below it,
+    so anything else under it, such as a project's memory/ directory, stays however old."""
+
+    pattern: "re.Pattern[str]"  # matched against the path below the source
+    # Below Claude Code's cleanupPeriodDays default (30), so the transcript prune runs before Claude's own cleanup.
+    prune_days: int
+    # The file the writer still appends to at `now`. Never pruned, whatever its mtime.
+    open_name: Optional[Callable[[datetime.datetime], str]] = None
+
+
+class Dataset(NamedTuple):
+    """One restic snapshot per run, under its own tag, in the one repository."""
+
+    tag: str
+    sources: Dict[str, Source]  # keyed by a path that may start with ~
+    files_only: bool  # back up each source's files that its pattern matches, not its directory
+
+
+# The usage log is its own snapshot, so the transcripts' snapshot keeps its parent. Its 90-day TTL covers
+# stage 4's reader, which takes each kind's last 20 runs, and a rarely run kind needs months of them (#77).
+DATASETS = [
+    Dataset(
+        tag="transcripts",
+        sources={
+            "~/.claude/projects": Source(re.compile(rf"[^/]+/({_UUID}\.jsonl|{_UUID}/.+)"), 28),  # a transcript, or its session directory
+            "~/.pi/agent/sessions": Source(re.compile(r"[^/]+/[^/]+\.jsonl"), 28),
+        },
+        files_only=False,
+    ),
+    Dataset(
+        tag="heavy-usage",
+        sources={
+            "~/.cache/heavy-slots": Source(
+                re.compile(r"usage-\d{4}-\d{2}\.jsonl"), 90, lambda now: f"usage-{now:%Y-%m}.jsonl"
+            ),
+        },
+        files_only=True,
+    ),
+]
 EMPTY_SHA256 = hashlib.sha256(b"").hexdigest()
 
 
@@ -260,11 +292,27 @@ def run(args: list, env: Dict[str, str], capture: bool = False, capture_err: boo
         raise BackupError(f"cannot run {args[0]}: {e.strerror}") from None
 
 
-def backup(env: Dict[str, str], sources: list) -> Tuple[int, str]:
-    """Back up the sources; the bytes restic added to the repo, and the new snapshot's id."""
+def backup_paths(dataset: Dataset) -> list:
+    """The paths a dataset's snapshot takes: each source directory, or with files_only, the files its pattern matches."""
+    paths = []
+    for source, spec in dataset.sources.items():
+        path = os.path.expanduser(source)
+        if not dataset.files_only:
+            paths.append(path)
+        elif os.path.isdir(path):
+            paths += [
+                os.path.join(path, name)
+                for name in sorted(os.listdir(path))
+                if spec.pattern.fullmatch(name) and os.path.isfile(os.path.join(path, name))
+            ]
+    return paths
+
+
+def backup(env: Dict[str, str], tag: str, paths: list) -> Tuple[int, str]:
+    """Back up the paths under `tag`; the bytes restic added to the repo, and the new snapshot's id."""
     args = [
         "nice", "-n", "19", "ionice", "-c3",
-        "restic", "backup", "--compression", "max", "--tag", TAG, "--json", *sources,
+        "restic", "backup", "--compression", "max", "--tag", tag, "--json", *paths,
     ]
     p = run(args, env, capture=True, capture_err=True)
     unread = []
@@ -340,20 +388,23 @@ def _lstat_or_none(path: str) -> Optional[os.stat_result]:
         return None
 
 
-def prune(env: Dict[str, str], snapshot_id: str, sources: Dict[str, "re.Pattern[str]"], now: datetime.datetime) -> Tuple[int, int, int]:
-    """Delete each source file untouched for PRUNE_DAYS whose snapshot node matches its size and mtime.
+def prune(env: Dict[str, str], snapshot_id: str, sources: Dict[str, Source], now: datetime.datetime) -> Tuple[int, int, int]:
+    """Delete each source file its pattern matches, untouched for its prune_days, whose snapshot node matches its size and mtime.
 
     Returns (deleted files, deleted bytes, kept old files). A file the snapshot lacks, or holds with
-    other content, is kept and counted. Symlinks, directories and files outside a source's SESSION_PATHS are never deleted.
+    other content, is kept and counted. Symlinks and directories are never deleted, and neither is the open file.
     """
     in_snapshot = snapshot_files(env, snapshot_id)
-    cutoff_ns = (int(now.timestamp()) - PRUNE_DAYS * 86400) * 10**9
     deleted = deleted_bytes = kept = 0
-    for source, session_path in sources.items():
+    for source, spec in sources.items():
+        source = os.path.expanduser(source)
+        cutoff_ns = (int(now.timestamp()) - spec.prune_days * 86400) * 10**9
+        open_name = spec.open_name(now) if spec.open_name else None
         for root, _dirs, names in os.walk(source):
             for name in names:
                 path = os.path.join(root, name)
-                if not session_path.fullmatch(os.path.relpath(path, source)):
+                rel = os.path.relpath(path, source)
+                if not spec.pattern.fullmatch(rel) or rel == open_name:
                     continue
                 st = _lstat_or_none(path)
                 if st is None or not stat.S_ISREG(st.st_mode) or st.st_mtime_ns >= cutoff_ns:
@@ -397,12 +448,17 @@ def main(
         env["RESTIC_PASSWORD_FILE"] = password_file(environ)
         if total_bytes is None:
             total_bytes = lambda: s3_total_bytes(creds)  # noqa: E731
-        check_cap(total_bytes)
-        sources = {os.path.expanduser(source): session_path for source, session_path in SESSION_PATHS.items()}
-        added, snapshot_id = backup(env, list(sources))
-        deleted, deleted_bytes, kept = prune(
-            env, snapshot_id, sources, now or datetime.datetime.now(datetime.timezone.utc)
-        )
+        check_cap(total_bytes)  # one repository: the cap covers every dataset
+        when = now or datetime.datetime.now(datetime.timezone.utc)
+        # Each dataset's snapshot is taken, then pruned, before the next dataset starts.
+        reports = {}
+        for dataset in DATASETS:
+            paths = backup_paths(dataset)
+            if not paths:
+                reports[dataset.tag] = None
+                continue
+            added, snapshot_id = backup(env, dataset.tag, paths)
+            reports[dataset.tag] = (added, *prune(env, snapshot_id, dataset.sources, when))
         repo_total = repo_bytes(env)
     except BackupError as e:
         report_failure(str(e), alert)
@@ -410,11 +466,19 @@ def main(
     except Exception as e:  # a bug, not a refusal: the owner hears of it, and the traceback stays
         report_failure(f"{type(e).__name__}: {e}", alert)
         raise
-    print(
-        f"transcript-backup: added {added} bytes; repo total {repo_total} bytes; "
-        f"pruned {deleted} files ({deleted_bytes} bytes) untouched {PRUNE_DAYS}+ days, "
-        f"kept {kept} not matching the snapshot"
-    )
+    for dataset in DATASETS:
+        report = reports[dataset.tag]
+        if report is None:
+            print(f"transcript-backup: {dataset.tag}: no files to back up; nothing saved")
+            continue
+        added, deleted, deleted_bytes, kept = report
+        days = max(spec.prune_days for spec in dataset.sources.values())
+        print(
+            f"transcript-backup: {dataset.tag}: added {added} bytes; "
+            f"pruned {deleted} files ({deleted_bytes} bytes) untouched {days}+ days, "
+            f"kept {kept} not matching the snapshot"
+        )
+    print(f"transcript-backup: repo total {repo_total} bytes")
     return 0
 
 

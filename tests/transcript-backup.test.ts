@@ -186,7 +186,8 @@ describe("transcript-backup", () => {
 		const r = run(fx, "under");
 		expect(r.stderr).toBe("");
 		expect(r.status).toBe(0);
-		expect(r.stdout).toMatch(/transcript-backup: added \d+ bytes; repo total \d+ bytes/);
+		expect(r.stdout).toMatch(/transcript-backup: transcripts: added \d+ bytes; /);
+			expect(r.stdout).toMatch(/transcript-backup: repo total \d+ bytes/);
 		expect(snapshots(fx)).toBe(1);
 		expect(existsSync(fx.alertFile)).toBe(false);
 	}, 60_000);
@@ -358,6 +359,108 @@ describe("transcript-backup", () => {
 		expect(readFileSync(racing, "utf8")).toBe('{"turn":9,"edited":true}\n');
 		expect(r.stdout).toContain("pruned 0 files (0 bytes) untouched 28+ days, kept 1 not matching the snapshot");
 	}, 60_000);
+
+	// Owner ruling 2026-12-15 (#77): the heavy usage log is a second dataset in the same repo, under its own tag.
+	describe("heavy usage log", () => {
+		const heavyDir = (fx: Fixture) => join(fx.env.HOME!, ".cache", "heavy-slots");
+		const monthName = (now: number) => `usage-${new Date(now * 1000).toISOString().slice(0, 7)}.jsonl`;
+		const LOG_BODY = '{"start":1,"outcome":"ok"}\n';
+		/** A file in the heavy dir, its mtime `days` before `now`. */
+		function heavyFile(fx: Fixture, rel: string, now: number, days: number, body = LOG_BODY): string {
+			const path = join(heavyDir(fx), rel);
+			mkdirSync(join(path, ".."), { recursive: true });
+			writeFileSync(path, body);
+			ageFile(path, now, days);
+			return path;
+		}
+		/** The newest snapshot under `tag`, as restic lists it, or undefined. */
+		function latest(fx: Fixture, tag: string): { id: string } | undefined {
+			const out = spawnSync("restic", ["snapshots", "-r", fx.repo, "--password-file", fx.env.RESTIC_PASSWORD_FILE!, "--tag", tag, "--json"], {
+				env: fx.env,
+				encoding: "utf8",
+			});
+			if (out.status !== 0) throw new Error(`restic snapshots failed: ${out.stderr}`);
+			const list = JSON.parse(out.stdout || "null") ?? [];
+			return list.at(-1);
+		}
+		/** The paths of the file nodes in a snapshot. */
+		function filesIn(fx: Fixture, id: string): string[] {
+			const out = spawnSync("restic", ["ls", "-r", fx.repo, "--password-file", fx.env.RESTIC_PASSWORD_FILE!, "--json", id], { env: fx.env, encoding: "utf8" });
+			if (out.status !== 0) throw new Error(`restic ls failed: ${out.stderr}`);
+			return out.stdout
+				.split("\n")
+				.filter(Boolean)
+				.map((l) => JSON.parse(l))
+				.filter((n) => n.struct_type === "node" && n.type === "file")
+				.map((n) => n.path as string);
+		}
+
+		it("is backed up under its own tag, with only its usage files, and the transcripts snapshot is unchanged", () => {
+			const fx = fixture();
+			const now = nowSeconds();
+			const old = heavyFile(fx, "usage-2001-01.jsonl", now, 10);
+			const month = heavyFile(fx, monthName(now), now, 1);
+			const lock = heavyFile(fx, "core-0.lock", now, 1, "");
+			const r = run(fx, "under", [], now);
+			expect(r.status).toBe(0);
+			expect(r.stdout).toContain("transcript-backup: heavy-usage: added");
+			const heavy = latest(fx, "heavy-usage");
+			expect(heavy).toBeDefined();
+			expect(filesIn(fx, heavy!.id).sort()).toEqual([old, month].sort());
+			expect(filesIn(fx, latest(fx, "transcripts")!.id).some((p) => p.startsWith(heavyDir(fx)))).toBe(false);
+			expect(existsSync(lock)).toBe(true);
+		}, 60_000);
+
+		it("a month file older than 90 days and held unchanged is pruned", () => {
+			const fx = fixture();
+			const now = nowSeconds();
+			const old = heavyFile(fx, "usage-2001-01.jsonl", now, 100);
+			const r = run(fx, "under", [], now);
+			expect(r.status).toBe(0);
+			expect(existsSync(old)).toBe(false);
+			expect(r.stdout).toContain("transcript-backup: heavy-usage: added");
+			expect(r.stdout).toContain(`pruned 1 files (${Buffer.byteLength(LOG_BODY)} bytes) untouched 90+ days`);
+		}, 60_000);
+
+		it("a month file 89 days old stays", () => {
+			const fx = fixture();
+			const now = nowSeconds();
+			const young = heavyFile(fx, "usage-2001-01.jsonl", now, 89);
+			const r = run(fx, "under", [], now);
+			expect(r.status).toBe(0);
+			expect(existsSync(young)).toBe(true);
+			expect(r.stdout).toContain("pruned 0 files (0 bytes) untouched 90+ days, kept 0 not matching the snapshot");
+		}, 60_000);
+
+		it("the current month file is never pruned, whatever its mtime", () => {
+			const fx = fixture();
+			const now = nowSeconds();
+			const current = heavyFile(fx, monthName(now), now, 200);
+			const r = run(fx, "under", [], now);
+			expect(r.status).toBe(0);
+			expect(existsSync(current)).toBe(true);
+		}, 60_000);
+
+		it("a lock file is never pruned or backed up", () => {
+			const fx = fixture();
+			const now = nowSeconds();
+			heavyFile(fx, "usage-2001-01.jsonl", now, 1);
+			const locks = [heavyFile(fx, "core-0.lock", now, 200, ""), heavyFile(fx, "usage.lock", now, 200, ""), heavyFile(fx, "jobs/job-1.lock", now, 200, "")];
+			const r = run(fx, "under", [], now);
+			expect(r.status).toBe(0);
+			for (const lock of locks) expect(existsSync(lock)).toBe(true);
+			const paths = filesIn(fx, latest(fx, "heavy-usage")!.id);
+			for (const lock of locks) expect(paths).not.toContain(lock);
+		}, 60_000);
+
+		it("with no usage file, nothing is backed up under its tag", () => {
+			const fx = fixture();
+			const r = run(fx, "under");
+			expect(r.status).toBe(0);
+			expect(r.stdout).toContain("transcript-backup: heavy-usage: no files to back up; nothing saved");
+			expect(latest(fx, "heavy-usage")).toBeUndefined();
+		}, 60_000);
+	});
 });
 
 it("the cap alert goes through bin/lib/chat-alert.ts to chatd's alert verb, with no recipient", async () => {

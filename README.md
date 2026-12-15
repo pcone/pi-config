@@ -139,6 +139,8 @@ On Linux, `bin/heavy` runs its command in `heavy.slice` (`systemd-run --user --s
 
 A job that starts finds the scopes of dead jobs and kills what they left (`cgroup.kill`). Token locks, fair share and the usage log: `docs/design/commands.md`.
 
+The usage log is `~/.cache/heavy-slots/usage-YYYY-MM.jsonl`, one file per UTC month. A closed month is never written again. `bin/transcript-backup` backs up the month files and prunes each one 90 days after its last write. `bin/scratch-sweep` does not touch them.
+
 Hand-run heavy cargo subcommands take a slot through the `bin/cargo` stand-in (`~/bin/cargo`, ahead of `~/.cargo/bin` on PATH).
 
 ### Scratch sweep
@@ -165,20 +167,21 @@ A target override (`$SWEEP_CARGO_TARGET`, `$PI_REQUEST_LOG_DIR`, `$SPEND_PACE_DI
 
 ## Transcript backup
 
-`bin/transcript-backup`, run daily at 03:30 local time by `transcript-backup.timer`, backs up `~/.claude/projects` and `~/.pi/agent/sessions` to an encrypted restic repo on OVH S3 (`tfd-box-transcripts`, region `sgp`). Each run tags its snapshot `transcripts`. No snapshot is ever forgotten: the repo is the archive of transcripts the box has since cleaned up, and restic stores each chunk once, so an unchanged file costs nothing more per snapshot.
+`bin/transcript-backup`, run daily at 03:30 local time by `transcript-backup.timer`, backs up `~/.claude/projects` and `~/.pi/agent/sessions` to an encrypted restic repo on OVH S3 (`tfd-box-transcripts`, region `sgp`), tagged `transcripts`. Each run also backs up the usage log's month files, `~/.cache/heavy-slots/usage-YYYY-MM.jsonl`, in a second snapshot tagged `heavy-usage`. The two snapshots have different paths, so restic takes each one's parent from its own dataset. No snapshot is ever forgotten: the repo is the archive of transcripts the box has since cleaned up, and restic stores each chunk once, so an unchanged file costs nothing more per snapshot.
 
 **A transcript written during a run is safe.** Restic copies the bytes present when it reads the file, a whole-line prefix of an append-only session, and the next run takes the rest. Restic exits 3 when a file vanished or could not be read mid-run. The snapshot of everything else is still saved, so the run succeeds and names the file. No lock is needed: sessions only append, and restic's own repo lock keeps two runs from overlapping.
 
-**Cap.** The run sums every object in every bucket the S3 credentials can list. At or above 1200 GB (`CAP_BYTES`), it uploads nothing, DMs the owner through chatd's `alert` verb, and exits non-zero. The cap is $10 a month at $0.008 per GB-month, which is 1250 GB; the 50 GB margin sits under that. The cap is future proofing for other data saved to the same storage.
+**Cap.** The run sums every object in every bucket the S3 credentials can list. The sum counts every dataset in the repo, and it is checked once, before any dataset is backed up. At or above 1200 GB (`CAP_BYTES`), it uploads nothing, DMs the owner through chatd's `alert` verb, and exits non-zero. The cap is $10 a month at $0.008 per GB-month, which is 1250 GB; the 50 GB margin sits under that. The cap is future proofing for other data saved to the same storage.
 
 A listing error exits non-zero with no backup, so a run never backs up blind. Every failed run (a refused cap, a listing error, a restic error or a crash) DMs the owner once through `bin/lib/chat-alert.ts` (owner 2026-12-15: "failures should dm me too").
 
-**Prune.** After a backup that exits 0 or 3, the run deletes each local session file untouched for 28 days (`PRUNE_DAYS`) when the new snapshot holds it with the same size and mtime, to the nanosecond.
+**Prune.** After a dataset's backup exits 0 or 3, the run deletes each of its local files that is untouched for the TTL and that the new snapshot holds with the same size and mtime, to the nanosecond. The TTLs are in `DATASETS`: 28 days for transcripts, 90 days for usage month files.
 
 - A file the snapshot lacks (one restic could not read, say) or holds with other content is kept and counted in the run's summary.
 - The run re-checks each file just before its delete, and never deletes a symlink or a directory.
-- This is the only code that deletes local session files.
-- Only session files are pruned (`SESSION_PATHS`): a Claude transcript `<project>/<session uuid>.jsonl` and everything under `<project>/<session uuid>/`, and a pi session `<dir>/<file>.jsonl`. A project's `memory/` and any other file under a source stay however old: memory files go untouched for weeks while in use.
+- This is the only code that deletes local session files and usage month files.
+- Only files matching a source's pattern are pruned (`Source.pattern`): a Claude transcript `<project>/<session uuid>.jsonl` and everything under `<project>/<session uuid>/`, a pi session `<dir>/<file>.jsonl`, and a usage month file `usage-YYYY-MM.jsonl` from a closed month. A project's `memory/` and any other file under a source stay however old: memory files go untouched for weeks while in use.
+- The usage log's backup takes only its month files, so the lock files beside them are never backed up or pruned. The month file of the current UTC month is never pruned.
 - Claude Code's `cleanupPeriodDays` (default 30) is left alone: the prune runs at 28 days, so it runs first.
 
 **Config.** `~/.config/restic/ovh-s3.env` holds the S3 keys and `RESTIC_REPOSITORY`; `~/.config/restic/password` holds the password. `TRANSCRIPT_BACKUP_ENV` and `RESTIC_PASSWORD_FILE` override the paths. Keep a copy of the restic password off the box too: without it, the repo cannot be restored after the box is lost.
