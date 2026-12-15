@@ -838,6 +838,20 @@ describe("registered subagent_kill / subagent_stop tools (harness)", () => {
 		expect(piStub.sentMessages.length).toBe(0);
 	});
 
+	it("17: a stop waiter given empty output throws, naming the state (#21 site 1)", async () => {
+		installSetTimeoutSpy(); // captures the fallback timer; driven below, never waited on
+		const rs = stubRunningSubagent(null);
+		_testRunning.set(rs.sessionId, rs);
+
+		const p = stopTool.execute("call-1", { session_id: rs.sessionId }, undefined);
+		expect(setTimeoutSpy!.mock.calls.length).toBe(1);
+		expect(() => rs.resolveOnStop("")).toThrow("finish called with empty output: deliveryText never returns empty");
+		// The throw leaves the waiter pending; its fallback resolves it without a real wait.
+		const fallbackCb = setTimeoutSpy!.mock.calls[0]![0] as () => void;
+		fallbackCb();
+		await p;
+	});
+
 	it("16: subagent_stop on a null-proc session — aborted signal resolves the waiter", async () => {
 		const rs = stubRunningSubagent(null);
 		_testRunning.set(rs.sessionId, rs);

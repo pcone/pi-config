@@ -566,7 +566,7 @@ export interface RunningSubagent {
 	progress: SubagentProgress;
 	messages: any[]; // accumulated messages for final output
 	stdin: NodeJS.WritableStream | null;
-	resolveOnStop: ((finalMessage?: string) => void) | null; // set by stop tool
+	resolveOnStop: ((finalMessage: string) => void) | null; // set by stop tool
 	isDone: boolean;
 	// Set in proc.on("exit") — the earliest reliable signal that the child
 	// process has died. The running-map entry only disappears in the later
@@ -2317,8 +2317,11 @@ export default function (pi: ExtensionAPI) {
 					}
 				}, STOP_TIMEOUT_MS);
 
-				rs.resolveOnStop = (finalOutput?: string) => {
-					finish(finalOutput || "(no output)");
+				rs.resolveOnStop = (finalOutput: string) => {
+					// Sole caller: deliverCloseResult (sleep-guard.ts), whose text is
+					// deliveryText() plus a note, never empty.
+					if (!finalOutput) throw new Error("finish called with empty output: deliveryText never returns empty");
+					finish(finalOutput);
 				};
 
 				// If already done (subagent finished before we set resolveOnStop),
