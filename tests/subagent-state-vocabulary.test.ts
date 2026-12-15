@@ -14,7 +14,7 @@
  */
 
 import { afterEach, describe, expect, it } from "bun:test";
-import { existsSync, mkdtempSync, rmSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -36,6 +36,7 @@ import {
 import subagentFactory from "../extensions/subagent-async/index.ts";
 import { childEnv, setEnvForRow } from "./helpers/subagent-env.ts";
 import { testPi } from "./helpers/fake-pi.ts";
+import { withFacts } from "./helpers/with-facts.ts";
 
 const created: string[] = [];
 const dirs: string[] = [];
@@ -181,6 +182,25 @@ function createPiStub() {
 	return { pi, tools };
 }
 
+/** The evidence a `State: complete` row reads: the log at failure time, and where the
+ *  meta resolves. An `unmatched` answer with the log present points at the reader's dir. */
+function completeRowFacts(sid: string): string {
+	const logPath = `/tmp/pi-subagent-${sid}.log`;
+	let log: string;
+	try {
+		const st = statSync(logPath);
+		const tail = readFileSync(logPath).subarray(-400).toString("utf8");
+		log = `exists, size=${st.size}, mtime=${st.mtime.toISOString()}\nlast 400 bytes: ${JSON.stringify(tail)}`;
+	} catch (e) {
+		log = `statSync failed: ${(e as Error).message}`;
+	}
+	return [
+		`log ${logPath}: ${log}`,
+		`meta ${metaPath(sid)}: exists=${existsSync(metaPath(sid))}`,
+		`PI_SUBAGENT_META_DIR=${process.env[PI_SUBAGENT_META_DIR_ENV] ?? "<unset>"}`,
+	].join("\n");
+}
+
 async function statusText(sessionId: string): Promise<string> {
 	const { pi, tools } = createPiStub();
 	subagentFactory(pi);
@@ -211,9 +231,11 @@ describe("subagent_status names the state and its evidence", () => {
 		writeFileSync(`/tmp/pi-subagent-${sid}.log`, "── Turn 1 ──\nwork\n── Completed (1 turns, exit 0) ──\n");
 
 		const text = await statusText(sid.slice(-12));
-		expect(text).toContain("State: complete");
-		expect(text).toContain("Completed");
-		expect(text).not.toMatch(/may have already finished or been stopped/);
+		withFacts(() => completeRowFacts(sid), () => {
+			expect(text).toContain("State: complete");
+			expect(text).toContain("Completed");
+			expect(text).not.toMatch(/may have already finished or been stopped/);
+		});
 	});
 
 	it("an orphaned child reports State: orphaned and prints the resume call", async () => {

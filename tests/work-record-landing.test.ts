@@ -33,6 +33,8 @@ import { STANDIN_EPILOGUE } from "./helpers/standin-epilogue.ts";
 import { isolateSubagentWorktrees } from "./helpers/subagent-wt-root.ts";
 import { WO_RECORD_STUB } from "./helpers/wo-record-stub.ts";
 import { testPi } from "./helpers/fake-pi.ts";
+import { withFacts } from "./helpers/with-facts.ts";
+import { withFacts } from "./helpers/with-facts.ts";
 
 // R1 spawns isolated out of a temp `wo-landing-repo-*`; its worktree belongs
 // beside the temp repo, not in the real ~/Developer/wt/subagents, where it
@@ -285,21 +287,45 @@ function subagentTool(root: string) {
  *  The cleanup warning is not waited for: `postDeliveryCleanup` emits it after the tree is gone
  *  (worktree.ts), so a late one lands past this wait — afterEach clears the live session, which
  *  drops it instead of letting it reach the next row. */
-async function settleChild(sid: string, sent: string[]): Promise<boolean> {
+async function settleChild(sid: string, sent: string[]): Promise<Settled> {
 	// This child's own delivery, not merely the first message: a delivery still in flight from
 	// another row's child would otherwise end the wait early.
 	const delivered = () => sent.some((m) => m.includes(sid));
 	const deadline = Date.now() + 30_000;
 	while (!delivered() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 25));
 	const gotDelivery = delivered();
+	const metaAtDelivery = metaSnapshot(sid);
 	const metaFile = metaPath(sid);
 	const tree = fs.existsSync(metaFile)
 		? JSON.parse(fs.readFileSync(metaFile, "utf-8")).worktreePath
 		: undefined;
-	if (typeof tree !== "string" || !tree) return gotDelivery;
+	if (typeof tree !== "string" || !tree) {
+		return { settled: gotDelivery, metaAtDelivery, metaAfterClose: metaSnapshot(sid) };
+	}
 	const cleanDeadline = Date.now() + 20_000;
 	while (fs.existsSync(tree) && Date.now() < cleanDeadline) await new Promise((r) => setTimeout(r, 25));
-	return gotDelivery && !fs.existsSync(tree);
+	return {
+		settled: gotDelivery && !fs.existsSync(tree),
+		metaAtDelivery,
+		metaAfterClose: metaSnapshot(sid),
+	};
+}
+
+interface Settled {
+	settled: boolean;
+	/** The child's meta file as it was at its first delivery. */
+	metaAtDelivery: string;
+	/** The child's meta file after its close and tree removal. */
+	metaAfterClose: string;
+}
+
+/** The meta file as it is on disk now, for a failure message. */
+function metaSnapshot(sid: string): string {
+	try {
+		return fs.readFileSync(metaPath(sid), "utf-8");
+	} catch (e) {
+		return `<unreadable: ${(e as Error).message}>`;
+	}
 }
 
 /** Spawn through the real tool and wait for the close handler's delivery. */
@@ -311,9 +337,16 @@ async function spawnAndClose(root: string, isolate: boolean, extra: Record<strin
 	const sid = match[1];
 	spawned.push(sid);
 
-	expect(await settleChild(sid, sent)).toBe(true);
+	const settle = await settleChild(sid, sent);
+	const facts = settleFacts(settle);
+	withFacts(() => facts, () => expect(settle.settled).toBe(true));
 	const meta = JSON.parse(fs.readFileSync(metaPath(sid), "utf-8"));
-	return { sid, sent: sent.join("\n"), spawnText: String(res.content[0].text), meta, tools, ctx };
+	return { sid, sent: sent.join("\n"), spawnText: String(res.content[0].text), meta, tools, ctx, facts };
+}
+
+/** The two meta snapshots a settled child leaves, for a failure message. */
+function settleFacts(s: Settled): string {
+	return `meta at first delivery: ${s.metaAtDelivery}\nmeta after close: ${s.metaAfterClose}`;
 }
 
 /** Spawn through the real tool and return its own text. A refused spawn starts no child, so
@@ -637,18 +670,20 @@ describe("the refusal text (decisions/subagents/058)", () => {
 describe("R1 — an isolated spawn's record is in the branch's committed tree", () => {
 	it("writes the dispatch and the completion into the worktree, which the harness commits", async () => {
 		const root = makeRepo();
-		const { sid, sent, meta } = await spawnAndClose(root, true);
+		const { sid, sent, meta, facts } = await spawnAndClose(root, true);
 
-		expect(meta.worktreePath).toBeTruthy();
-		expect(meta.workRecord).toEqual({ cwd: meta.worktreePath, woId: WO_ID });
+		withFacts(() => facts, () => {
+			expect(meta.worktreePath).toBeTruthy();
+			expect(meta.workRecord).toEqual({ cwd: meta.worktreePath, woId: WO_ID });
 
-		const onBranch = committedRecord(root, meta.isolationBranch);
-		expect(onBranch).toContain("## dispatch");
-		expect(onBranch).toContain(`implementer: ${sid}`);
-		expect(onBranch).toContain("## completion");
-		// The parent checkout never saw it: the append went to the tree that commits.
-		expect(fs.existsSync(path.join(root, RECORD_FILE))).toBe(false);
-		expect(sent).not.toContain("RECORD FAILURE");
+			const onBranch = committedRecord(root, meta.isolationBranch);
+			expect(onBranch).toContain("## dispatch");
+			expect(onBranch).toContain(`implementer: ${sid}`);
+			expect(onBranch).toContain("## completion");
+			// The parent checkout never saw it: the append went to the tree that commits.
+			expect(fs.existsSync(path.join(root, RECORD_FILE))).toBe(false);
+			expect(sent).not.toContain("RECORD FAILURE");
+		});
 	}, 120_000);
 });
 

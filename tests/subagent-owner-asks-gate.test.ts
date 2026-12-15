@@ -212,32 +212,61 @@ async function waitUntilUntracked(sid: string, ms = 10_000): Promise<boolean> {
 	return waitFor(() => !resolveRunningSession(sid), ms);
 }
 
+/** Bun's default hook timeout. */
+const HOOK_BUDGET_MS = 5_000;
+/** An afterEach at or past this fails with its step timings, before bun's budget fires. */
+const HOOK_ALARM_MS = 4_000;
+
 afterEach(async () => {
-	_testSetLiveSessionCtx(undefined);
-	for (const child of children.splice(0)) {
-		const rs = resolveRunningSession(child.sid);
+	const hookStart = Date.now();
+	const steps: string[] = [];
+	const timed = async <T>(name: string, fn: () => Promise<T>): Promise<T> => {
+		const t0 = Date.now();
 		try {
-			await child.tools
-				.get("subagent_kill")
-				.execute("tk", { session_id: child.sid }, undefined, undefined, child.ctx);
-		} catch { /* best-effort */ }
-		if (rs) {
-			if (rs.staleTimer) clearTimeout(rs.staleTimer);
-			if (rs.silenceTimer) clearTimeout(rs.silenceTimer);
-			try { rs.proc?.kill("SIGKILL"); } catch { /* already gone */ }
+			return await fn();
+		} finally {
+			steps.push(`${name} ${Date.now() - t0}`);
 		}
-		await waitUntilUntracked(child.sid, 5_000);
-		for (const f of [
-			metaPath(child.sid),
-			`/tmp/pi-subagent-${child.sid}.log`,
-			`/tmp/pi-subagent-${child.sid}.sock`,
-			"/tmp/pi-subagent-standin-owner-asks.reviewers.json",
-		]) {
-			try { if (existsSync(f)) unlinkSync(f); } catch { /* best-effort */ }
+	};
+	try {
+		await timed("setLiveSessionCtx", async () => _testSetLiveSessionCtx(undefined));
+		for (const [i, child] of children.splice(0).entries()) {
+			const rs = await timed(`resolve[${i}]`, async () => resolveRunningSession(child.sid));
+			await timed(`subagent_kill[${i}]`, async () => {
+				try {
+					await child.tools
+						.get("subagent_kill")
+						.execute("tk", { session_id: child.sid }, undefined, undefined, child.ctx);
+				} catch { /* best-effort */ }
+			});
+			await timed(`kill_proc[${i}]`, async () => {
+				if (rs) {
+					if (rs.staleTimer) clearTimeout(rs.staleTimer);
+					if (rs.silenceTimer) clearTimeout(rs.silenceTimer);
+					try { rs.proc?.kill("SIGKILL"); } catch { /* already gone */ }
+				}
+			});
+			await timed(`waitUntilUntracked[${i}]`, () => waitUntilUntracked(child.sid, 5_000));
+			await timed(`unlink[${i}]`, async () => {
+				for (const f of [
+					metaPath(child.sid),
+					`/tmp/pi-subagent-${child.sid}.log`,
+					`/tmp/pi-subagent-${child.sid}.sock`,
+					"/tmp/pi-subagent-standin-owner-asks.reviewers.json",
+				]) {
+					try { if (existsSync(f)) unlinkSync(f); } catch { /* best-effort */ }
+				}
+			});
+			await timed(`rm_cwd[${i}]`, async () => rmSync(child.cwd, { recursive: true, force: true }));
 		}
-		rmSync(child.cwd, { recursive: true, force: true });
+		await timed("runningClear", async () => _testRunning.clear());
+	} catch (e) {
+		throw new Error(`afterEach threw: ${(e as Error).message}\nstep ms: ${steps.join(", ")}`, { cause: e });
 	}
-	_testRunning.clear();
+	const total = Date.now() - hookStart;
+	if (total >= HOOK_ALARM_MS) {
+		throw new Error(`afterEach took ${total} ms of a ${HOOK_BUDGET_MS} ms budget\nstep ms: ${steps.join(", ")}`);
+	}
 });
 
 const CONFORMING_TAIL = "\n\n**files_modified:** none\n\n**tests:** none\n";
