@@ -415,6 +415,7 @@ class _Job:
         self.cores = cores
         self.own = own
         self.tokens = []
+        self.lock_fd = None  # the job record's lock, set once slot() registers it
         self.cores_max = 0
         self.lock = threading.Lock()
 
@@ -429,6 +430,23 @@ class _Job:
 
 
 _JOB = None
+
+
+def _drop_job_fds_in_child():
+    # A flock lives while any copy of its open file stays open, so a forked child that keeps
+    # the job's fds would keep the tokens locked after the job ends.
+    job = _JOB
+    if job is None:
+        return
+    for _, fd in job.tokens:
+        os.close(fd)
+    job.tokens = []
+    if job.lock_fd is not None:
+        os.close(job.lock_fd)
+        job.lock_fd = None
+
+
+os.register_at_fork(after_in_child=_drop_job_fds_in_child)
 
 
 def _current_job(what):
@@ -519,6 +537,7 @@ def slot(command, *, report_every=60):
     exc = None
     try:
         job_lock = _register({"pid": pid, "kind": kind, "command": list(command), "cwd": cwd, "start": acquired, "cgroup": cgroup})
+        job.lock_fd = job_lock
         running = len(_live_jobs(cgroup))  # counts this job: its lock is held
         for _ in range(_share(cores, running) - 1):
             token = _take_token(cores)

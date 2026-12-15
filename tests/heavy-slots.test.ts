@@ -534,6 +534,32 @@ describe("core tokens and the fair share (WO-heavy-sharing)", () => {
 		},
 		TIMEOUT,
 	);
+
+	it(
+		"a child forked inside slot() does not keep the tokens after the job ends",
+		async () => {
+			// The child blocks until the parent closes its write end, so it outlives the job.
+			const code = [
+				"import os",
+				"r, w = os.pipe()",
+				'with h.slot(["x"]):',
+				"    pid = os.fork()",
+				"    if pid == 0:",
+				"        os.close(w)",
+				"        os.read(r, 1)",
+				"        os._exit(0)",
+				"    os.close(r)",
+				"token = h._take_token(1)",
+				'print("free", token is not None, flush=True)',
+				"os.close(w)",
+				"os.waitpid(pid, 0)",
+			].join("\n");
+			const r = await py(code, { HEAVY_CORES: "1" });
+			expect(r.status).toBe(0);
+			expect(r.out.trim()).toBe("free True");
+		},
+		TIMEOUT,
+	);
 });
 
 describe("job_kind (WO-heavy-sharing § Mechanism 5)", () => {
