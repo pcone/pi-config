@@ -511,6 +511,20 @@ export function readTerminalFooter(log: string): TerminalFooter | null {
 }
 
 /**
+ * The text the log's last turn wrote before its footer: the lines between the last
+ * `── Turn n ──` header and the footer. Null when the log has no footer, no turn header,
+ * or no text in that turn.
+ */
+export function readLastTurnText(log: string): string | null {
+	const lines = log.split("\n");
+	const footerAt = lines.findLastIndex((line) => parseTerminalFooter(line) !== null);
+	if (footerAt < 0) return null;
+	const headerAt = lines.slice(0, footerAt).findLastIndex((line) => /── Turn \d+ ──/.test(line));
+	if (headerAt < 0) return null;
+	return lines.slice(headerAt + 1, footerAt).join("\n").trim() || null;
+}
+
+/**
  * The outcome a parsed footer names: its word, or — for `Exited`/`Stopped`,
  * which record only that the process exited — the exit code and turn count.
  */

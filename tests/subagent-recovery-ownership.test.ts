@@ -396,6 +396,50 @@ describe("recoverOrphanedSubagents (decision 027)", () => {
 		expect(_testRunning.has(sid)).toBe(false);
 	});
 
+	// Owner ruling 2026-12-15 (#21): a recovered run's log final text reaches the parent through
+	// deliveryText. The child's messages never reached this process, so the log is the only copy.
+	it("delivers a recovered run's log final text as its report, not the 'no final message' label", () => {
+		const dir = mkdtempSync(path.join(tmpdir(), "pi-recovery-"));
+		tempDirs.push(dir);
+		const sid = "subagent-recovered-final-text";
+		writeTriplet(
+			dir,
+			sid,
+			{
+				agentName: "scout-code",
+				task: "t",
+				cwd: dir,
+				ownerPid: 4242,
+				ownerStartToken: "gone",
+				parentSessionId: SELF_SESSION,
+			},
+			"── Turn 1 ──\nearlier progress\n── Turn 2 ──\nthe final report\n── Completed (2 turns, exit 0) ──\n",
+		);
+
+		const { pi, sent } = makePi();
+		_testSetLiveSessionCtx(makeCtx(), pi);
+		const sockets: FakeSocket[] = [];
+		recoverOrphanedSubagents(makeCtx(), {
+			dir,
+			selfPid: SELF_PID,
+			selfSessionId: SELF_SESSION,
+			probe: probeFrom(new Map()), // owner gone → adopt
+			connect: () => {
+				const s = makeFakeSocket();
+				sockets.push(s);
+				return s as any;
+			},
+		});
+		sockets[0].fire("connect");
+		sockets[0].fire("close");
+
+		// The last turn's text is the report, after the `---` separator the result ends with.
+		expect(sent.length).toBe(1);
+		expect(sent[0].endsWith("---\nthe final report")).toBe(true);
+		expect(sent[0]).not.toContain("no final message");
+		expect(sent[0]).not.toContain("earlier progress");
+	});
+
 	// R4 (decision 043): the recovered-session close path's reporter is already
 	// gone, so it cannot refuse — the one disclosed gate exemption ("the report
 	// it carries never passed a live gate"). Pin the exemption: the meta's own

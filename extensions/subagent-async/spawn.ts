@@ -238,6 +238,7 @@ export async function spawnSubagent(
 		isDone: false,
 		procExited: false,
 		recoveredFooterWord: null,
+		recoveredFinal: null,
 		killedExplicitly: false,
 		stoppedExplicitly: false,
 		turnNudged: false,

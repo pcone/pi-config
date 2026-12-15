@@ -383,7 +383,7 @@ function killedMarker(rs: RunningSubagent): string | null {
  *  without spawning a real child process. */
 export function deliverCloseResult(rs: RunningSubagent, code: number | null, commitNote: string): "stop" | "deliver" {
 	if (rs.resolveOnStop) {
-		let stoppedText = deliveryText(rs.messages) + commitNote;
+		let stoppedText = deliveryText(rs) + commitNote;
 		// Kill marker keyed on the kill source (subagent_kill tool vs
 		// decision 015 stage-2 progress-timeout auto-kill).
 		const marker = killedMarker(rs);
@@ -404,12 +404,13 @@ export function deliverCloseResult(rs: RunningSubagent, code: number | null, com
  *
  * The final message when it has text; otherwise the last thing the child said, labelled as
  * progress so nobody reads it as a report. A child that never produced text says so — the
- * label stands, and the message's turns/errors/stderr lines carry the rest.
+ * label stands, and the message's turns/errors/stderr lines carry the rest. A recovered run's
+ * messages never reached this process, so its final text is the log's (owner ruling 2026-12-15, #21).
  */
-function deliveryText(messages: any[]): string {
-	const final = getFinalOutput(messages);
+function deliveryText(rs: RunningSubagent): string {
+	const final = getFinalOutput(rs.messages) || rs.recoveredFinal;
 	if (final) return final;
-	const progress = getLastProgressText(messages);
+	const progress = getLastProgressText(rs.messages);
 	return progress ? `no final message; last progress: ${progress}` : "no final message; no progress text";
 }
 
@@ -444,7 +445,7 @@ export function deliverToParent(text: string, what: string): "delivered" | "no-l
  *  @internal test hook so the delivered-marker contract (WO-2026-043
  *  integration contract) can be exercised without a real child process. */
 export function deliverResult(rs: RunningSubagent, exitCode: number | null, isolationNote?: string): "delivered" | "no-live-session" {
-	const output = deliveryText(rs.messages);
+	const output = deliveryText(rs);
 
 	// A kill (subagent_kill tool or decision 015 stage-2 progress-timeout)
 	// supersedes the standard prefix — make the marker the first line of

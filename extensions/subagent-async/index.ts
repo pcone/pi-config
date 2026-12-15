@@ -579,6 +579,10 @@ export interface RunningSubagent {
 	// process, so the word its dead session already wrote is the only terminal
 	// evidence there is. Null for a run this process spawned.
 	recoveredFooterWord: string | null;
+	// The final text of a recovered run's log (its last turn, before the footer), which
+	// `deliveryText` reports as the child's final message (owner ruling 2026-12-15, #21).
+	// Null for a run this process spawned, and for a recovered log with no such text.
+	recoveredFinal: string | null;
 	// Set by the `subagent_kill` tool before it dispatches SIGTERM/SIGKILL
 	// so the close handler can label the footer "Killed" and prepend a
 	// `[Killed via subagent_kill ...]` marker to the delivered result.

@@ -28,6 +28,7 @@ import {
 	isOwnerAlive,
 	listSubagentMetas,
 	readSubagentState,
+	readLastTurnText,
 	readTerminalFooter,
 	resolveSubagentMeta,
 	resumeCallFor,
@@ -525,6 +526,7 @@ function recoverOneOrphan(args: {
 		// Classified from the log footer the dead session wrote — see
 		// `readTerminalFooter` in the close handler below.
 		recoveredFooterWord: null,
+		recoveredFinal: null,
 		// Recovered subagents are re-attached to a fresh pi
 		// session; the kill flag never applies (the previous
 		// session died, not killed). Initialize to false to
@@ -614,8 +616,6 @@ function recoverOneOrphan(args: {
 		rs.sockClients.delete(sock);
 		if (!connected) return; // orphan already handled in error handler
 		rs.isDone = true;
-		// Read final output from log
-		let finalOutput = "(no output)";
 		// The footer is this path's only terminal evidence: the child's
 		// messages never reached this process. Its word and exit code
 		// classify the run exactly as the live close handler would have
@@ -631,7 +631,8 @@ function recoverOneOrphan(args: {
 				rs.progress.turns = footer.turns;
 				rs.recoveredFooterWord = footer.word;
 				recoveredExitCode = footer.exitCode;
-				finalOutput = log.split("── ").pop()?.trim() || finalOutput;
+				// The final text the parent is told, through deliveryText (owner ruling 2026-12-15, #21).
+				rs.recoveredFinal = readLastTurnText(log);
 			}
 		} catch {}
 		// The recovered child's messages never reached this process; its session file has them.
