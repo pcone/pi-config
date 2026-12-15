@@ -38,7 +38,10 @@ def _slot_dir():
 
 
 def _core_count():
-    raw = os.environ.get(ENV_CORES, "1")
+    # Owner ruling 2026-12-15 (Matrix `$9SXQonppBWsy7rq3d6muF5L4nAQKx3I-JZSnqF1VWok`): unset is an error, not one core.
+    raw = os.environ.get(ENV_CORES)
+    if raw is None:
+        sys.exit(f"heavy: {ENV_CORES} is unset; set it to the number of cores jobs may share, a positive integer")
     try:
         n = int(raw)
     except ValueError:

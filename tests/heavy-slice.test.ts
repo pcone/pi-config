@@ -187,7 +187,7 @@ describe("bin/heavy — slice placement", () => {
 		// The command shares a cgroup with its parent bin/heavy only when that parent did not re-wrap it.
 		const root = tempRoot();
 		const script = "cat /proc/self/cgroup; echo; cat /proc/$PPID/cgroup";
-		const r = heavy(["python3", "-I", HEAVY, "--", "sh", "-c", script], { HOME: root, HEAVY_SCRATCH: join(root, "scratch") });
+		const r = heavy(["python3", "-I", HEAVY, "--", "sh", "-c", script], { HOME: root, HEAVY_SCRATCH: join(root, "scratch"), HEAVY_CORES: "1" });
 		expect(r.status).toBe(0);
 		const [own, parent] = r.stdout.trim().split("\n\n");
 		expect(own).toContain("/heavy.slice/");

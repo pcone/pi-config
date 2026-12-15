@@ -58,6 +58,8 @@ the ruling `bin/heavy` cannot enforce.
 environment, and a repo default of 3 would over-subscribe a 2-core CI runner. A running pi seat picks
 the new value up on restart, since the env is read at process start.
 
+**Superseded in part (owner ruling 2026-12-15, Matrix `$9SXQonppBWsy7rq3d6muF5L4nAQKx3I-JZSnqF1VWok`, #58):** the width-1 default is gone for `HEAVY_CORES`. Unset, it refuses the run and names the variable, so a process tree that does not read `~/.zshenv` fails instead of taking one core.
+
 ## Tokens per core (owner, 2026-12-10, DM to vps-setup)
 
 **Superseded in part:** the fixed slot width above, and its 3x4 split on the box. charlie handed the owner's request to vps-setup (`$Gbcg1qm5ZMTesYVq6KmBu-HwbX4_90wxDkHq7ABcdHU`: "Yeah let's design something better for heavy work sharing"). A full tfd suite ran 312 s on 2 of 8 cores on an idle box, CPU-bound (`~/Developer/notes/suite-time/heavy-sharing-handoff.md`). vps-setup offered three options, recommending the first:

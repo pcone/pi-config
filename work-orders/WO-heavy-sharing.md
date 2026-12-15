@@ -18,7 +18,7 @@ A memory gate replaces the job count (§ A memory gate replaces the job count; o
 
 All of it lives in `bin/heavy_slot.py`. `slot()` stays the one entry point every heavy job uses (`bin/heavy`, `bin/test`, `bin/cargo`, and tfd's `run_tests.py` through its import), and keeps its name and signature.
 
-1. **Core tokens.** `HEAVY_CORES` (the box sets 8 in `~/.zshenv`; default 1, as `HEAVY_SLOTS` was) names how many `core-<i>.lock` files exist under `~/.cache/heavy-slots/`. A token is held by an exclusive `flock`, so the kernel frees it when its holder dies. The `slot-<i>` locks are removed, and `slot()` stops reading `HEAVY_SLOTS` (tfd's runner still reads it until stage 3).
+1. **Core tokens.** `HEAVY_CORES` (the box sets 8 in `~/.zshenv`; no default: unset refuses the run, owner ruling 2026-12-15, #58) names how many `core-<i>.lock` files exist under `~/.cache/heavy-slots/`. A token is held by an exclusive `flock`, so the kernel frees it when its holder dies. The `slot-<i>` locks are removed, and `slot()` stops reading `HEAVY_SLOTS` (tfd's runner still reads it until stage 3).
 2. **Running jobs.** Each job holds `job-<pid>.lock` under `jobs/` for its life, with its info (pid, kind, command, cwd, start, scope cgroup path). The running count is the number of those locks held (`LOCK_NB` probe). A file whose lock is free is a dead job's: the probe removes it.
 3. **Admission.** `slot()` waits for a free core token, printing the longest holder every 60 s as it does today. Stage 4 adds the memory condition.
 4. **Fair share.** A job's share is `max(1, HEAVY_CORES // running jobs)`, recomputed on each request.

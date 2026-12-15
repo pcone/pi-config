@@ -255,12 +255,24 @@ describe("bin/heavy", () => {
 	it(
 		"row 4: exit status and stdout pass through",
 		async () => {
-			const run = heavy(["sh", "-c", "echo out; exit 7"]);
+			const run = heavy(["sh", "-c", "echo out; exit 7"], { HEAVY_CORES: "1" });
 			const out = await new Response(run.stdout).text();
 			const err = await new Response(run.stderr).text();
 			expect(await run.exited).toBe(7);
 			expect(out).toBe("out\n");
 			expect(err).toBe("");
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"HEAVY_CORES unset refuses the run, naming the variable, and runs nothing (owner ruling 2026-12-15, #58)",
+		async () => {
+			const marker = join(home, "ran");
+			const run = heavy(["touch", marker]);
+			expect(await run.exited).not.toBe(0);
+			expect(await new Response(run.stderr).text()).toContain("HEAVY_CORES is unset");
+			expect(existsSync(marker)).toBe(false);
 		},
 		TIMEOUT,
 	);
@@ -369,6 +381,7 @@ describe("bin/heavy", () => {
 		async () => {
 			const r = await py(
 				['try:', '    with h.slot(["boom"]):', '        raise ValueError("boom")', 'except ValueError as e:', '    print("reached", e)'].join("\n"),
+				{ HEAVY_CORES: "1" },
 			);
 			expect(r.status).toBe(0);
 			expect(r.out).toBe("reached boom\n");
