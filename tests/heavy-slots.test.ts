@@ -1095,3 +1095,50 @@ describe("core token files (#65, owner ruling 2026-12-15)", () => {
 		TIMEOUT,
 	);
 });
+
+describe("the wait line (#75, owner ruling 2026-12-15)", () => {
+	/** A waiter under a simulated clock: a token held from outside slot() is released once the clock reaches `releaseAt`. */
+	const waitUnder = (releaseAt: number) =>
+		py(
+			[
+				"import os",
+				"clock = [1000.0]",
+				"held = [h._take_token(1)[1]]",
+				"h.time.time = lambda: clock[0]",
+				"def fake_sleep(s):",
+				"    clock[0] += s",
+				`    if clock[0] >= ${releaseAt} and held:`,
+				"        os.close(held.pop())",
+				"h.time.sleep = fake_sleep",
+				"with h.slot(['x'], report_every=60):",
+				"    pass",
+			].join("\n"),
+			{ HEAVY_CORES: "1" },
+		);
+
+	it(
+		"the first wait line prints at the first refusal, not after report_every",
+		async () => {
+			const r = await waitUnder(1005); // released 5 simulated seconds in, before the first 60 s report
+			expect(r.status).toBe(0);
+			const lines = r.err.trim().split("\n");
+			expect(lines).toHaveLength(1);
+			expect(lines[0]).toContain("waited 0s");
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"every wait line carries the waiter's elapsed seconds",
+		async () => {
+			const r = await waitUnder(1125); // refusals at 0 s, then each 60 s
+			expect(r.status).toBe(0);
+			const waited = r.err
+				.trim()
+				.split("\n")
+				.map((l) => /, waited (\d+)s$/.exec(l)?.[1]);
+			expect(waited).toEqual(["0", "60", "120"]);
+		},
+		TIMEOUT,
+	);
+});

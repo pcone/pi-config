@@ -41,6 +41,8 @@ Waiting polls the slots with `LOCK_EX | LOCK_NB` every 0.5 s, not one blocking `
 over N slots must wake when any slot frees, and must print the holder every 60 s. The kernel still
 releases each lock when its holder dies.
 
+**Superseded in part (owner ruling 2026-12-15, Matrix `$9SXQonppBWsy7rq3d6muF5L4nAQKx3I-JZSnqF1VWok`, #75):** the first wait line prints at the first refusal, not after 60 s. Every wait line ends with the waiter's seconds waited.
+
 Open: when the holder is SIGKILLed, the child keeps running without a slot. Nothing stops it.
 
 ## Slots per machine — three on the box (owner, 2026-11-27, Claude session 6af3ba2a)

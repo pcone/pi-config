@@ -431,11 +431,14 @@ def _register(info):
     return fd
 
 
-def _holder_line(cores, now, own):
-    """One line naming the longest-running job, or a fallback when none has written its info."""
+def _holder_line(cores, now, own, waited):
+    """One wait line: the longest-running job, or a fallback when none has written its info; the waiter's seconds waited.
+
+    Owner ruling 2026-12-15 (Matrix `$9SXQonppBWsy7rq3d6muF5L4nAQKx3I-JZSnqF1VWok`, #75): every line carries the waiter's elapsed seconds.
+    """
     holders = [j for j in _live_jobs(own) if "start" in j]
     if not holders:
-        return f"heavy: waiting for a core out of {cores}, holders unknown"
+        return f"heavy: waiting for a core out of {cores}, holders unknown, waited {waited}s"
     info = min(holders, key=lambda j: j["start"])
     cmd = shlex.join(info["command"])
     if len(cmd) > CMD_WIDTH:
@@ -444,7 +447,7 @@ def _holder_line(cores, now, own):
     cwd = info["cwd"].replace(os.path.expanduser("~"), "~", 1)
     return (
         f"heavy: waiting for a core out of {cores}, longest holder pid {info['pid']} "
-        f"({cmd}, {elapsed // 60}m{elapsed % 60:02d}s, {cwd})"
+        f"({cmd}, {elapsed // 60}m{elapsed % 60:02d}s, {cwd}), waited {waited}s"
     )
 
 
@@ -465,8 +468,12 @@ def _take_token(cores):
 
 
 def _acquire(cores, own, report_every):
-    """The first token, waiting and reporting until one is free."""
+    """The first token, waiting and reporting until one is free.
+
+    The first wait line prints at the first refusal (owner ruling 2026-12-15, #75), then one every report_every seconds.
+    """
     _live_jobs(own)  # reaps what dead jobs left before this one waits on their cores
+    waited_from = time.time()
     last_report = None
     while True:
         token = _take_token(cores)
@@ -474,7 +481,7 @@ def _acquire(cores, own, report_every):
             return token
         now = time.time()
         if last_report is None or now - last_report >= report_every:
-            print(_holder_line(cores, now, own), file=sys.stderr, flush=True)
+            print(_holder_line(cores, now, own, int(now - waited_from)), file=sys.stderr, flush=True)
             last_report = now
         time.sleep(POLL_SECONDS)
 

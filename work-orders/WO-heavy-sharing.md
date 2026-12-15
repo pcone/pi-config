@@ -20,7 +20,7 @@ All of it lives in `bin/heavy_slot.py`. `slot()` stays the one entry point every
 
 1. **Core tokens.** `HEAVY_CORES` (the box sets 8 in `~/.zshenv`; no default: unset refuses the run, owner ruling 2026-12-15, #58) names how many `core-<i>.lock` files exist under `~/.cache/heavy-slots/`. A token is held by an exclusive `flock`, so the kernel frees it when its holder dies. The `slot-<i>` locks are removed, and `slot()` stops reading `HEAVY_SLOTS` (tfd's runner still reads it until stage 3).
 2. **Running jobs.** Each job holds `job-<pid>.lock` under `jobs/` for its life, with its info (pid, kind, command, cwd, start, scope cgroup path). The running count is the number of those locks held (`LOCK_NB` probe). A file whose lock is free is a dead job's: the probe removes it. Its info is one write of the whole record. A record that is empty after its holder died, does not parse, or lacks a field fails hard, naming the file (owner ruling 2026-12-15, #67).
-3. **Admission.** `slot()` waits for a free core token, printing the longest holder every 60 s as it does today. Stage 4 adds the memory condition.
+3. **Admission.** `slot()` waits for a free core token, printing the longest holder at its first refusal and every 60 s after, each line with the waiter's seconds waited (#75, owner ruling 2026-12-15). Stage 4 adds the memory condition.
 4. **Fair share.** A job's share is `max(1, HEAVY_CORES // running jobs)`, recomputed on each request.
    - **At start**, `slot()` takes up to its share from the free tokens (at least the one it was admitted with). It exports `HEAVY_CORES_HELD=<n>` and sets `CARGO_BUILD_JOBS` and `RUST_TEST_THREADS` to `n` for the job, replacing the fixed 4s in `~/.zshenv`.
    - **Widening** (for runners that can): `widen()` takes one more free token when the job holds fewer than its share, returning whether it did. `narrow()` returns one. tfd's runner calls them per worker (stage 3). Each also sets `HEAVY_CORES_HELD`, `CARGO_BUILD_JOBS` and `RUST_TEST_THREADS` to the count it holds, so a child spawned after either sees the new share (owner ruling 2026-12-15, Matrix `$sfhKTBV6Avr_7Amz0iNRBXnUrE-xLRoreIK0lfl0E7o`, #76). No production caller exists before stage 3; the test drives `widen()` and `narrow()` directly.
@@ -37,7 +37,7 @@ All of it lives in `bin/heavy_slot.py`. `slot()` stays the one entry point every
 
 A new job starts only when `heavy.slice`'s current `anon` plus its kind's remembered peak fits under `HEAVY_MEM_BUDGET`. The remembered peak is the largest `anon_peak_bytes` among the kind's last 20 runs, read from the log. A kind with no run yet counts as the largest peak of any kind, until its first run.
 
-The budget is the box's RAM less what the seats and services use, with headroom. Both are set from stage 1's data and recorded in decision 010 when stage 4 is written. The wait line names the kind, its remembered peak and the current reading.
+The budget is the box's RAM less what the seats and services use, with headroom. Both are set from stage 1's data and recorded in decision 010 when stage 4 is written. The wait line names the kind, its remembered peak and the current reading. Keep the stage 1 fields and the `waited <n>s` suffix, which carries the waiter's elapsed seconds (#75, owner ruling 2026-12-15). The first wait line prints at the first refusal, then one every 60 s.
 
 ### Stage 4 also: each kind's width class, derived from data
 
