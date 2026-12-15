@@ -795,11 +795,15 @@ export default function (pi: ExtensionAPI, options: CheckpointOptions = {}) {
 				// Decision 005 makes the stored summary the authored text followed by
 				// the machine block, and only the pending checkpoint carries that
 				// block's facts. Storing the text alone would be half a summary, so
-				// this state gets no fallback (owner 2026-11-06: panic naming it).
-				throw new Error(
+				// this state gets no fallback: it cancels with a notice naming it
+				// (owner 2026-12-15, #33). A throw here would let pi's default summary run.
+				safeNotify(
+					ctx,
 					"checkpoint: the checkpoint marker reached compaction with no pending checkpoint — " +
 						"the authored text cannot be stored without its machine block (decision 005)",
+					"error",
 				);
+				return { cancel: true };
 			}
 
 			// Scope the scan to the entries being compacted: `getEntries()` also

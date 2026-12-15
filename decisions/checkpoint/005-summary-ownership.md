@@ -100,3 +100,5 @@ and pinned the half-summary; it now pins the panic, and row I2 arms a checkpoint
 a marker shape (WO-2026-085).
 
 **Amended (2026-12-03, owner): a subagent's checkpoint ends with the brief section.** Owner, 2026-12-03, on the subagent checkpoint losing its brief: "Agree on both", meaning checkpoints carry the brief. For a subagent session the stored summary is the authored text, the machine block, then the first user message verbatim under `## Brief (first user message, verbatim)`. Nothing is summarised or rewritten, and a seat's summary is unchanged. See `decisions/subagents/056`.
+
+**Superseded (2026-12-15, owner, pi-config#33): the panic is a cancel.** Owner ruling, 2026-12-15 (Matrix `$9SXQonppBWsy7rq3d6muF5L4nAQKx3I-JZSnqF1VWok`): cancel the compaction with an error notice naming the state, reusing the `failSubagentCompaction` pattern; no process exit. A throw is an extension error that pi's runner records and steps past, so the default summary stored the text with no machine block. The marker with no pending checkpoint now notifies at error level and returns `{ cancel: true }` (`extensions/checkpoint.ts`, row I4 of `tests/summary-ownership.test.ts`).

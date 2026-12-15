@@ -859,14 +859,14 @@ describe("WO-2026-073: ownership is decided before the call, not after it", () =
 		}
 	});
 
-	it("I4: a marker with no pending checkpoint panics, naming the state", async () => {
+	it("I4: a marker with no pending checkpoint cancels the compaction, naming the state", async () => {
 		await withoutTransport(async (requests) => {
 			await withCwd(async (cwd) => {
 				// Decision 005 makes the stored summary the authored text FOLLOWED BY
 				// the machine block, and only the pending checkpoint carries that
-				// block's facts. This row pinned the half-summary until the owner ruled
-				// 2026-11-06: "Panic naming the state" (WO-2026-085) — a run must not
-				// store half of 005's definition, and no doc gives this state a meaning.
+				// block's facts. Owner ruling 2026-12-15 (#33) replaced the throw with a
+				// cancel: a throw is an extension error the runner swallows, and the
+				// default summary then stores the text with no machine block.
 				await resetCheckpointState();
 				const h = makeCtx({ cwd });
 				const dispatched = await dispatchBeforeCompact(
@@ -874,16 +874,16 @@ describe("WO-2026-073: ownership is decided before the call, not after it", () =
 					beforeCompactEvent(`${CHECKPOINT_MARKER}\nGoal: no pending state`),
 				);
 
-				// pi's runner records a handler throw and leaves the prior result
-				// standing, so the panic surfaces here rather than as a stored summary.
-				expect(dispatched.errors).toHaveLength(1);
-				const panic = dispatched.errors[0];
-				expect(panic.extension).toBe("checkpoint.ts");
-				expect(panic.message).toContain("no pending checkpoint");
-				expect(panic.message).toContain("machine block");
+				// Only `cancel` short-circuits the compaction; a throw would leave pi's
+				// default summary to run (runner.js:840-849, agent-session.js:2389-2391).
+				expect(dispatched.errors).toEqual([]);
+				expect(dispatched.result).toEqual({ cancel: true });
+				const errors = h.notifications.filter((n) => n.level === "error");
+				expect(errors).toHaveLength(1);
+				expect(errors[0].message).toContain("no pending checkpoint");
+				expect(errors[0].message).toContain("machine block");
 				expect(fleetCalls).toHaveLength(0);
 				expect(requests).toEqual([]);
-				expect(dispatched.result?.compaction.summary ?? "").not.toContain("Goal: no pending state");
 			});
 		});
 	});
