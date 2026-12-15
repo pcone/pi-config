@@ -14,7 +14,7 @@
  * touch the real machine-wide ones. A row that needs a job's own cgroup scope starts the
  * job from outside heavy.slice (heavytest.slice), so bin/heavy makes the job a scope.
  */
-import { describe, it, expect, beforeEach, afterEach } from "bun:test";
+import { describe, it, expect, beforeEach, afterEach, spyOn } from "bun:test";
 import { mkdtempSync, rmSync, existsSync, readFileSync, readdirSync, mkdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { tmpdir } from "node:os";
@@ -133,6 +133,16 @@ const alive = (pid: number) => {
 	}
 };
 
+/** SIGKILL a test-owned pid. A holder that printed no pid leaves 0, and kill(0) signals the whole process group. */
+function killIfLive(pid: number): void {
+	if (!(pid > 0)) return;
+	try {
+		process.kill(pid, "SIGKILL");
+	} catch {
+		// already gone
+	}
+}
+
 /** Run Python (stdlib heavy_slot importable) in this suite's cgroup, hermetic env; resolves with its result. */
 async function py(code: string, extra: Record<string, string> = {}) {
 	const run = Bun.spawn(["python3", "-I", "-c", `import sys\nsys.path.insert(0, ${JSON.stringify(BIN)})\nimport heavy_slot as h\n${code}`], {
@@ -240,15 +250,29 @@ describe("bin/heavy", () => {
 				expect(await next.exited).toBe(0);
 				expect(Date.now() - t0).toBeLessThan(5000);
 			} finally {
-				try {
-					process.kill(childPid, "SIGKILL");
-				} catch {
-					// already gone
-				}
+				killIfLive(childPid);
 			}
 		},
 		TIMEOUT,
 	);
+
+	it("the holder cleanup never signals the process group for a missing pid", () => {
+		const sent: [number, string | number][] = [];
+		const spy = spyOn(process, "kill").mockImplementation(((pid: number, signal?: string | number) => {
+			sent.push([pid, signal ?? 0]);
+			return true;
+		}) as typeof process.kill);
+		try {
+			killIfLive(0); // the holder printed no pid: Number("") is 0
+			killIfLive(-1);
+			killIfLive(Number.NaN);
+			expect(sent).toEqual([]);
+			killIfLive(4242);
+			expect(sent).toEqual([[4242, "SIGKILL"]]);
+		} finally {
+			spy.mockRestore();
+		}
+	});
 
 	it(
 		"row 3: a nested call under HEAVY_SLOT_HELD does not wait",
@@ -991,7 +1015,7 @@ describe("process memory and reaping (WO-heavy-sharing § Mechanism 6, 7)", () =
 				expect(reaped[0].waited_s).toBe(info.start - info.entered);
 				expect(Number.isInteger(reaped[0].mem_peak_bytes)).toBe(true);
 			} finally {
-				if (alive(sleeper)) process.kill(sleeper, "SIGKILL");
+				killIfLive(sleeper);
 			}
 		},
 		TIMEOUT,
@@ -1020,7 +1044,7 @@ describe("process memory and reaping (WO-heavy-sharing § Mechanism 6, 7)", () =
 				expect(alive(live.pid)).toBe(true);
 				expect(usageRecords().filter((r) => r.outcome === "reaped")).toHaveLength(0);
 			} finally {
-				if (alive(sleeper)) process.kill(sleeper, "SIGKILL");
+				killIfLive(sleeper);
 				await job.exited;
 			}
 		},
@@ -1313,7 +1337,7 @@ describe("the child dies with its wrapper (#79, owner ruling 2026-12-15)", () =>
 					// drain to end of stream
 				}
 			} finally {
-				if (childPid > 0 && alive(childPid)) process.kill(childPid, "SIGKILL"); // the pid this test started
+				killIfLive(childPid); // the pid this test started
 			}
 		},
 		TIMEOUT,
