@@ -72,7 +72,7 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { ReadTracker, formatRanges } from "./lib/read-tracking.ts";
 import { safeNotify } from "./lib/safe-notify.ts";
@@ -414,6 +414,35 @@ export function idleCompactDelayMs(ttlMs: number): number {
 	return ttlMs > 0 ? Math.round(ttlMs * IDLE_FRACTION) : 0;
 }
 
+/** pi core's refusal when the projected transcript has no cut point. */
+const CORE_SIZE_REFUSAL = "Nothing to compact (session too small)";
+
+/**
+ * True when an assistant turn after the last compaction ended in a provider error.
+ * Failed attempts stay in the branch with `stopReason: "error"`.
+ */
+function failedTurnSinceCompaction(branch: readonly SessionEntry[]): boolean {
+	const last = branch.findLastIndex((e) => e.type === "compaction");
+	return branch
+		.slice(last + 1)
+		.some((e) => e.type === "message" && e.message.role === "assistant" && e.message.stopReason === "error");
+}
+
+/**
+ * The notice for a failed idle compaction, with the usage and threshold read at fire time.
+ * The size wording stays only when no failed turn explains the refusal.
+ */
+function idleCompactionFailureNotice(
+	message: string,
+	fire: { tokens: number; threshold: number; failedTurn: boolean },
+): string {
+	const numbers = `usage ${fire.tokens.toLocaleString("en-US")} at fire, threshold ${fire.threshold.toLocaleString("en-US")}`;
+	if (fire.failedTurn && message === CORE_SIZE_REFUSAL) {
+		return `Idle compaction failed: recent turns ended in a provider error after the last compaction; ${numbers}.`;
+	}
+	return `Idle compaction failed: ${message}; ${numbers}.`;
+}
+
 /**
  * Re-derive model + threshold from ctx when the arming events missed them.
  * session_start sees no model on resume, model_select never fires for a
@@ -447,6 +476,9 @@ function fireIdleCompaction(pi: ExtensionAPI, ctx: ExtensionContext): void {
 	const tokens = usage.tokens;
 	const idleMinutes = Math.round(idleCompactDelayMs(mcfg.cacheTtlMs) / 60_000);
 	const percent = usage.percent ?? Math.round((tokens / usage.contextWindow) * 100);
+	const threshold = state.threshold;
+	// Read now: onError runs after a long summarization, when this ctx may be stale.
+	const failedTurn = failedTurnSinceCompaction(ctx.sessionManager.getBranch());
 
 	// The summarization read is the only request that must see the whole
 	// context; compacting before the cache expires keeps it at cache-read price.
@@ -460,7 +492,7 @@ function fireIdleCompaction(pi: ExtensionAPI, ctx: ExtensionContext): void {
 			// No `hasUI` guard: pi derives it from the ui context, and the helper
 			// already no-ops when there is nothing to notify. A throw here would
 			// replace the real compaction error (pi-config#13).
-			safeNotify(ctx, `Idle compaction failed: ${error.message}`, "error");
+			safeNotify(ctx, idleCompactionFailureNotice(error.message, { tokens, threshold, failedTurn }), "error");
 		},
 	});
 }

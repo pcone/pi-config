@@ -15,7 +15,7 @@
  *     throw replaced the real compaction error, and `ctx.hasUI` is itself an
  *     `assertActive()` getter, so reading it as a guard threw for a stale ctx too.
  */
-import { describe, it, expect, beforeAll, afterAll } from "bun:test";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, jest } from "bun:test";
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -413,6 +413,7 @@ describe("idle compaction", () => {
 			isIdle: () => true,
 			hasPendingMessages: () => false,
 			getContextUsage: () => ({ tokens: 300_000, contextWindow: 1_048_576, percent: 28.6 }),
+			sessionManager: { getBranch: () => [] },
 			compact: (options: any) => calls.push(options),
 			...overrides,
 		};
@@ -571,5 +572,60 @@ describe("idle compaction", () => {
 		await handlers.get("agent_settled")!({ type: "agent_settled" }, ctx);
 		await sleep(TTL_MS * 4);
 		expect(calls.length).toBe(1);
+	});
+
+	// The refusal notice rows drive the fire through a fake clock: no wall-clock wait.
+	describe("refusal notice (fake clock)", () => {
+		const threshold = 20_000;
+		const assistant = (stopReason: string) => ({ type: "message", message: { role: "assistant", stopReason } });
+		const user = { type: "message", message: { role: "user" } };
+
+		beforeEach(() => jest.useFakeTimers());
+		afterEach(() => jest.useRealTimers());
+
+		/** Fire one idle compaction at 23,514 tokens over `branch`; return the notices shown. */
+		async function fireWith(branch: unknown[], error: string) {
+			await start({ ...base, defaultThreshold: threshold });
+			const seen: string[] = [];
+			const { ctx, calls } = idleCtx({
+				getContextUsage: () => ({ tokens: 23_514, contextWindow: 1_048_576, percent: 2.2 }),
+				ui: { notify: (message: string) => seen.push(message) },
+				sessionManager: { getBranch: () => branch },
+			});
+			await handlers.get("agent_settled")!({ type: "agent_settled" }, ctx);
+			jest.advanceTimersByTime(TTL_MS * 4);
+			expect(calls.length).toBe(1);
+			calls[0].onError(new Error(error));
+			return seen;
+		}
+
+		it("a failed turn after the last compaction replaces the size cause, with both counts", async () => {
+			const seen = await fireWith([user, assistant("error")], "Nothing to compact (session too small)");
+			expect(seen.length).toBe(1);
+			expect(seen[0]).toContain("23,514");
+			expect(seen[0]).toContain("20,000");
+			expect(seen[0]).toContain("provider error");
+			expect(seen[0]).not.toContain("too small");
+		});
+
+		it("no failed turn keeps the size wording, with both counts", async () => {
+			const seen = await fireWith([user, assistant("stop")], "Nothing to compact (session too small)");
+			expect(seen.length).toBe(1);
+			expect(seen[0]).toContain("Nothing to compact (session too small)");
+			expect(seen[0]).toContain("23,514");
+			expect(seen[0]).toContain("20,000");
+		});
+
+		it("a failed turn before the last compaction does not count", async () => {
+			const compaction = { type: "compaction" };
+			const seen = await fireWith([assistant("error"), compaction, user, assistant("stop")], "Nothing to compact (session too small)");
+			expect(seen[0]).toContain("Nothing to compact (session too small)");
+		});
+
+		it("any other core error is relayed with the counts", async () => {
+			const seen = await fireWith([user, assistant("error")], "summarization failed");
+			expect(seen[0]).toContain("Idle compaction failed: summarization failed");
+			expect(seen[0]).toContain("23,514");
+		});
 	});
 });
