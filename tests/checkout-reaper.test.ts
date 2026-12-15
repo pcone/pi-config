@@ -1303,7 +1303,9 @@ describe("D3 — a clean, pushed, unused tree merged into the remote mainline, i
 
 		expect(rowFor(report, merged)?.state).toBe("removed");
 		expect(rowFor(report, old)?.state).toBe("removed");
-		expect(probes.sort()).toEqual([merged, unmerged].sort());
+		// The unmerged tree is probed twice: `rev-list` lists its commits, and `git cherry`
+		// checks each one for a patch-equivalent on main. Only those two trees are probed.
+		expect([...new Set(probes)].sort()).toEqual([merged, unmerged].sort());
 	});
 });
 
@@ -1425,5 +1427,91 @@ describe("claude scope — <checkout>/.claude/worktrees", () => {
 
 		expect(entries.find((e) => e.path === nested)?.scope).toBe("claude");
 		expect(entries.find((e) => e.path === tree)?.scope).toBe("subagents");
+	});
+});
+
+// ── Patch-equivalent to the mainline: a cherry-picked commit is pushed ────
+
+describe("patch-equivalent — a commit main holds under another id counts as pushed", () => {
+	/** A repo whose `origin/HEAD` names `main`, and a worktree on `wt-<name>` with
+	 *  one unpushed commit adding `<name>.txt`. */
+	function workTree(f: ReapFixture, name: string): { repo: string; path: string; sha: string } {
+		const { repo } = makeRepo(f.home);
+		mustGit(repo, ["remote", "set-head", "origin", "main"]);
+		const path = join(f.subagentBase, `myrepo-${name}`);
+		addWorktree(repo, path, `wt-${name}`, { push: false });
+		writeFileSync(join(path, `${name}.txt`), "change\n");
+		mustGit(path, ["add", "-A"]);
+		mustGit(path, ["commit", "-q", "-m", `${name} change`]);
+		return { repo, path, sha: mustGit(path, ["rev-parse", "HEAD"]).trim() };
+	}
+
+	/** Pick the tree's commit onto main, which has moved on first. A pick onto the same
+	 *  parent in the same second reuses the sha, and the old id is then on main already. */
+	function pickOnto(repo: string, sha: string): void {
+		writeFileSync(join(repo, "main-moved.txt"), "other work\n");
+		mustGit(repo, ["add", "-A"]);
+		mustGit(repo, ["commit", "-q", "-m", "main moves on"]);
+		mustGit(repo, ["cherry-pick", sha]);
+		expect(mustGit(repo, ["rev-parse", "HEAD"]).trim()).not.toBe(sha);
+	}
+
+	it("removes a single-commit tree whose change main holds under a new sha, once idle", async () => {
+		const f = fixture();
+		const { repo, path, sha } = workTree(f, "p1");
+		pickOnto(repo, sha);
+		mustGit(repo, ["push", "-q", "origin", "main"]);
+		// Two days idle: past the 4 h merged window, short of the 7-day unmerged one,
+		// so the removal needs the tree to count as merged.
+		backdate(gitDirOf(path), 2);
+		backdate(path, 2);
+
+		const { report } = await reap(f);
+		const row = rowFor(report, path);
+
+		expect(row?.state).toBe("removed");
+		expect(row?.removed?.mergedInto).toBe("origin/HEAD");
+		expect(existsSync(path)).toBe(false);
+	});
+
+	it("keeps a tree with one more commit main lacks, and counts only that commit", async () => {
+		const f = fixture();
+		const { repo, path, sha } = workTree(f, "p2");
+		pickOnto(repo, sha);
+		mustGit(repo, ["push", "-q", "origin", "main"]);
+		writeFileSync(join(path, "extra.txt"), "only here\n");
+		mustGit(path, ["add", "-A"]);
+		mustGit(path, ["commit", "-q", "-m", "extra"]);
+		backdate(gitDirOf(path));
+		backdate(path);
+
+		const { report } = await reap(f);
+		const row = rowFor(report, path);
+
+		expect(verdictOf(row)).toBe("kept:unpushed");
+		expect(row?.unsaved?.unpushedCommits).toBe(1);
+		expect(row?.unsaved?.unpushedBranches).toEqual(["wt-p2"]);
+		expect(existsSync(path)).toBe(true);
+	});
+
+	it("keeps a tree whose commit main took with an edit, since the patch differs", async () => {
+		const f = fixture();
+		const { repo, path, sha } = workTree(f, "p3");
+		// Picked, then edited before the commit: main's patch is not the tree's.
+		mustGit(repo, ["cherry-pick", "-n", sha]);
+		writeFileSync(join(repo, "p3.txt"), "change, edited when picked\n");
+		mustGit(repo, ["add", "-A"]);
+		mustGit(repo, ["commit", "-q", "-m", "p3 change, edited"]);
+		mustGit(repo, ["push", "-q", "origin", "main"]);
+		backdate(gitDirOf(path));
+		backdate(path);
+
+		const { report } = await reap(f);
+		const row = rowFor(report, path);
+
+		expect(verdictOf(row)).toBe("kept:unpushed");
+		expect(row?.unsaved?.unpushedCommits).toBe(1);
+		expect(row?.unsaved?.unpushedBranches).toEqual(["wt-p3"]);
+		expect(existsSync(path)).toBe(true);
 	});
 });

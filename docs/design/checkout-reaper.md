@@ -106,7 +106,7 @@ processes it could not read, so the pass states its own reach
 | idle | newest mtime among the checkout's **own** git metadata (`index`, `HEAD`, `ORIG_HEAD`, `MERGE_HEAD`, `REBASE_HEAD`, `locked`, `logs/HEAD`; a clone adds `packed-refs`, `FETCH_HEAD`) is ≥ 7 days old | 7 `stat`s |
 | clean | `git --no-optional-locks status --porcelain --branch --ignored=matching -uall` reports no changed path | 1 spawn |
 | no stash | `logs/refs/stash` holds no entry made on this worktree's branch (a clone: no entry at all) | file read |
-| nothing only local | `git log --source <HEAD\|--branches HEAD --tags> --not --remotes` is empty; a worktree in sync with its upstream (`ahead 0` in the status header) skips the spawn | 0–1 spawn |
+| nothing only local | `git log --source <HEAD\|--branches HEAD --tags> --not --remotes` is empty, after dropping a worktree's commits that `git cherry origin/HEAD HEAD` marks `-` (see [Patch-equivalent commits](#patch-equivalent-commits)); a worktree in sync with its upstream (`ahead 0` in the status header) skips the spawn | 0–1 spawn, +1 when the log lists a worktree's commit |
 | ignored bytes | `du -csk` over the paths git ignores — reported, never a blocker | 1 spawn, only when something is ignored |
 | idle again | the newest file mtime in the tree (`.git` and git-ignored paths excluded) is ≥ 7 days old | stat walk, removal candidates only |
 | unused | one cwd sweep for the whole box, resolved on first need: `lsof -d cwd -Fpn` on macOS, one `readlink` per pid over `/proc/<pid>/cwd` on Linux (`cwd-probe.ts`) | 1 spawn per pass on macOS, none on Linux |
@@ -181,11 +181,14 @@ been idle `TARGET_IDLE_HOURS`, 4 hours (owner 2026-12-07, `work-orders/WO-disk-c
 § D4, superseding § D3's 1 day). This supersedes the 7-day idle rule for merged
 trees; an unmerged tree keeps it.
 
-- **Merged** means the worktree's HEAD is an ancestor of `origin/HEAD`, the remote's
-  default branch as last fetched (`MAINLINE_REF`). One spawn per candidate:
-  `git rev-list -n 1 HEAD --not origin/HEAD`, empty output meaning merged. It tells a
-  failed run (no `origin/HEAD`; reported in `problems`, the 7-day rule applies) from
-  "not merged", which `merge-base --is-ancestor` would answer with one exit status.
+- **Merged** means every commit of the worktree's HEAD is on `origin/HEAD`, the
+  remote's default branch as last fetched (`MAINLINE_REF`), under its own id or as a
+  [patch-equivalent commit](#patch-equivalent-commits). One spawn per candidate:
+  `git rev-list HEAD --not origin/HEAD`, empty output meaning merged. A listed commit
+  needs one more spawn, `git cherry`, and passes only when it is marked `-`; a merge
+  commit is never marked, so it is never merged this way. A failed run (no
+  `origin/HEAD`; reported in `problems`, the 7-day rule applies) is told apart from
+  "not merged".
 - It runs only after the tree has passed clean, no stash, nothing unpushed and the
   4-hour file idle test, and before the cwd sweep. A tree fully idle for `IDLE_DAYS`
   is removed by the old rule and never asked.
@@ -195,6 +198,22 @@ trees; an unmerged tree keeps it.
 - Only a `worktree` is judged. A standalone clone takes every local ref with it,
   which no HEAD test covers, so it keeps the 7-day rule.
 - A tree with its HEAD at the mainline's tip and no work of its own counts as merged.
+
+## Patch-equivalent commits
+
+A worktree commit whose change the remote mainline already holds under another id
+counts as pushed (owner 2026-12-15, Matrix `$aARsDEB_6TZ_nsYQysZI9XB1sT3hsQIrjXl5Khog5z4`:
+"A sounds good" to "count a commit as pushed when main holds the same change"). The
+reaper runs `git cherry origin/HEAD HEAD`. A commit it marks `-` (its patch id matches a
+mainline commit) is pushed. A commit it marks `+` blocks removal, so a tree with any
+change main lacks is kept.
+
+- The match is by patch id. A change edited on the way to main (picked with a fix) has
+  a different patch id, so its tree is kept.
+- `git cherry` marks no merge commit. A merge the mainline lacks blocks removal.
+- A clone has several heads and `git cherry` takes one, so a clone keeps the
+  reachability test alone.
+- A failed `git cherry` is a `git-error` row, never "pushed".
 
 ## Idle build output
 

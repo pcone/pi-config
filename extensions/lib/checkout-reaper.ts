@@ -987,20 +987,28 @@ async function dropIdleTarget(
  *  resolve the branch. */
 export const MAINLINE_REF = "origin/HEAD";
 
-/** D3: is the worktree's HEAD an ancestor of the remote mainline? One spawn:
- *  `rev-list HEAD --not <mainline>` prints the commits the mainline lacks, so empty
- *  output is "merged", and a failed run (no `origin/HEAD`, a bad ref) is told apart
- *  from "not merged" where `merge-base --is-ancestor` would answer both with its
- *  exit status. "unknown" is reported and keeps the 7-day rule. A standalone clone
- *  is never judged here: it takes every local ref with it, which no HEAD test covers. */
+/** D3: is every commit of the worktree's HEAD on the remote mainline, under its own
+ *  id or another? `rev-list HEAD --not <mainline>` prints the commits the mainline
+ *  does not hold by id; empty output is "merged", and each listed commit must be
+ *  patch-equivalent to the mainline (`mainlineEquivalents`), so the rule agrees
+ *  with the unpushed gate. A failed run (no `origin/HEAD`, a bad ref) is reported
+ *  and "unknown" keeps the 7-day rule. A standalone clone is never judged here: it
+ *  takes every local ref with it, which no HEAD test covers. */
 async function mergedIntoMainline(entry: CheckoutEntry, ctx: ReapContext): Promise<"merged" | "unmerged" | "unknown"> {
 	if (entry.kind !== "worktree") return "unmerged";
-	const result = await ctx.git(entry.path, ["rev-list", "-n", "1", "HEAD", "--not", MAINLINE_REF]);
+	const result = await ctx.git(entry.path, ["rev-list", "HEAD", "--not", MAINLINE_REF]);
 	if (!result.ok) {
 		ctx.report.problems.push(`${entry.path}: not checked against ${MAINLINE_REF}: ${result.err}`);
 		return "unknown";
 	}
-	return result.out === "" ? "merged" : "unmerged";
+	const lacking = result.out.split("\n").filter((line) => line.length > 0);
+	if (lacking.length === 0) return "merged";
+	const equivalent = await mainlineEquivalents(entry, ctx);
+	if (!equivalent.ok) {
+		ctx.report.problems.push(`${entry.path}: not checked against ${MAINLINE_REF}: ${equivalent.err}`);
+		return "unknown";
+	}
+	return lacking.every((sha) => equivalent.equivalent.has(sha)) ? "merged" : "unmerged";
 }
 
 /**
@@ -1173,17 +1181,51 @@ async function unpushed(
 		"--pretty=format:%H%x09%S",
 	]);
 	if (!result.ok) return { ok: false, detail: `git log --not --remotes failed: ${result.err}` };
+	let local = result.out
+		.split("\n")
+		.filter((line) => line.length > 0)
+		.map((line) => {
+			const [sha, source] = line.split("\t");
+			return { sha: sha ?? "", name: source?.trim() ?? "" };
+		});
+	// A worktree commit whose change the mainline already holds under another id
+	// (a cherry-pick) is pushed. A clone has several heads, which `git cherry`
+	// takes one at a time, so a clone keeps the reachability test alone.
+	if (entry.kind === "worktree" && local.length > 0) {
+		const equivalent = await mainlineEquivalents(entry, ctx);
+		if (equivalent.ok) {
+			local = local.filter((commit) => !equivalent.equivalent.has(commit.sha));
+		} else {
+			// Unproven is not pushed: a failed check keeps every commit unpushed, and the problem names it.
+			ctx.report.problems.push(`${entry.path}: not checked against ${MAINLINE_REF} by patch id: ${equivalent.err}`);
+		}
+	}
 	const branches = new Set<string>();
-	let commits = 0;
-	for (const line of result.out.split("\n")) {
-		if (line.length === 0) continue;
-		commits++;
-		const name = line.split("\t")[1]?.trim();
+	for (const { name } of local) {
 		if (!name) continue;
 		// `%S` prints "HEAD" for the spec itself, which is the branch git has out.
 		branches.add(name === "HEAD" ? (status.branch ?? "HEAD") : name.replace(/^refs\/heads\//, ""));
 	}
-	return { ok: true, commits, branches: [...branches].sort() };
+	return { ok: true, commits: local.length, branches: [...branches].sort() };
+}
+
+/** The commits of a worktree's HEAD that the mainline holds under another id:
+ *  `git cherry` marks them `-` (same patch id). It marks `+` the commits whose
+ *  change main lacks, and it marks no merge commit, so a merge is never in the set. */
+async function mainlineEquivalents(
+	entry: CheckoutEntry,
+	ctx: ReapContext,
+): Promise<{ ok: true; equivalent: Set<string> } | { ok: false; err: string }> {
+	const result = await ctx.git(entry.path, ["cherry", MAINLINE_REF, "HEAD"]);
+	if (!result.ok) return { ok: false, err: result.err };
+	const equivalent = new Set<string>();
+	for (const line of result.out.split("\n")) {
+		if (line.length === 0) continue;
+		const mark = /^([-+]) ([0-9a-f]+)$/.exec(line);
+		if (mark === null) return { ok: false, err: `unexpected git cherry line: ${line}` };
+		if (mark[1] === "-") equivalent.add(mark[2]!);
+	}
+	return { ok: true, equivalent };
 }
 
 // ── Gate 3: the bytes git ignores ──────────────────────────────────────────
