@@ -1,6 +1,7 @@
 /**
- * Every checkout under `~/Developer/wt`, reaped when nothing it holds exists
- * anywhere else (WO-2026-092, owner 2026-11-08).
+ * Every checkout under `~/Developer/wt` and under each checkout's
+ * `.claude/worktrees`, reaped when nothing it holds exists anywhere else
+ * (WO-2026-092, owner 2026-11-08; `claude` scope, owner 2026-12-15).
  *
  * One walk classifies each top-level entry — linked `worktree`, standalone
  * `clone`, `scratch` (no `.git`) and `other` — and then the subagent namespace
@@ -86,8 +87,9 @@ export type CheckoutKind = "worktree" | "clone" | "scratch" | "other";
 
 /** Which reaper owns the removal decision. The subagent namespace is 027's
  *  (`reapFinishedWorktrees`): the general walk reports those rows and leaves
- *  their gates alone. */
-export type CheckoutScope = "wt" | "subagents";
+ *  their gates alone. `claude` is a child of a `<checkout>/.claude/worktrees`
+ *  (see {@link scopeParents}); it has the `wt` gates and removal. */
+export type CheckoutScope = "wt" | "subagents" | "claude";
 
 export interface CheckoutEntry {
 	path: string;
@@ -137,9 +139,10 @@ export function wtRoots(home: string = reaperHome()): { root: string; subagentBa
 }
 
 /**
- * Every candidate under `root` and `subagentBase`, classified and aged. No
- * spawns: one `readdir` per scope, one `lstat` per entry, and a handful of
- * `stat`s on the paths that move when a checkout is written to.
+ * Every candidate under the {@link scopeParents}, classified and aged. No
+ * spawns: one `readdir` per scope, one `lstat` per entry and per checkout's
+ * `.claude`, and a handful of `stat`s on the paths that move when a checkout is
+ * written to.
  *
  * The age is the newest write to the checkout's **own** git metadata — index,
  * HEAD, the worktree's own reflog. A shared path is deliberately not read:
@@ -153,7 +156,7 @@ export function walkCheckouts(opts: WalkOptions): CheckoutEntry[] {
 	const now = opts.now ?? Date.now();
 	const entries: CheckoutEntry[] = [];
 	const seen = new Set<string>();
-	for (const [scope, parent] of [["wt", opts.root], ["subagents", opts.subagentBase]] as const) {
+	for (const [scope, parent] of scopeParents(opts)) {
 		for (const name of readNames(parent)) {
 			const full = path.join(parent, name);
 			// The namespace directory is a scope, not a scratch entry inside it.
@@ -164,6 +167,46 @@ export function walkCheckouts(opts: WalkOptions): CheckoutEntry[] {
 		}
 	}
 	return entries;
+}
+
+/**
+ * The directories the walk reads, each with its scope. `root` (`~/Developer/wt`)
+ * and the subagent base are the first two. Then every `<checkout>/.claude/worktrees`
+ * whose `<checkout>` is a real directory directly under `~/Developer` (the main
+ * clones), under `root`, or under the subagent base. `root` is `<home>/Developer/wt`
+ * (see {@link wtRoots}), so `~/Developer` is its parent. The scope root and the
+ * subagent base are not checkouts. No symlink is followed at any level.
+ */
+export function scopeParents(opts: WalkOptions): Array<[CheckoutScope, string]> {
+	const developer = path.dirname(opts.root);
+	const notScopeRoot = (p: string): boolean => p !== opts.root && p !== opts.subagentBase;
+	const checkouts = [
+		...realDirs(developer).filter(notScopeRoot),
+		...realDirs(opts.root).filter(notScopeRoot),
+		...realDirs(opts.subagentBase),
+	];
+	const scopes: Array<[CheckoutScope, string]> = [["wt", opts.root], ["subagents", opts.subagentBase]];
+	for (const checkout of checkouts) {
+		const claude = path.join(checkout, ".claude");
+		const parent = path.join(claude, "worktrees");
+		if (isRealDir(claude) && isRealDir(parent)) scopes.push(["claude", parent]);
+	}
+	return scopes;
+}
+
+/** The real directories directly under `dir` (no symlinks), by name. */
+function realDirs(dir: string): string[] {
+	return readNames(dir)
+		.map((name) => path.join(dir, name))
+		.filter(isRealDir);
+}
+
+function isRealDir(p: string): boolean {
+	try {
+		return fs.lstatSync(p).isDirectory();
+	} catch {
+		return false;
+	}
 }
 
 function readNames(dir: string): string[] {

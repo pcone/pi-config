@@ -1,8 +1,9 @@
 # The `wt/` checkout reaper
 
-`extensions/lib/checkout-reaper.ts`. One pass over `~/Developer/wt`: classify
-every checkout, decide which are no longer needed, remove those, and write what it
-kept to `~/Developer/wt/.reaper-report.json`. `/reaper` prints that report on
+`extensions/lib/checkout-reaper.ts`. One pass over `~/Developer/wt` and over each
+checkout's `.claude/worktrees` (§ Claude worktrees): classify every checkout, decide
+which are no longer needed, remove those, and write what it kept to
+`~/Developer/wt/.reaper-report.json`. `/reaper` prints that report on
 demand. Decision: `decisions/subagents/051-wt-checkout-reaper.md`. A pass runs at
 every session start and every hour (owner 2026-12-07, `work-orders/WO-disk-cruft.md`
 § D4).
@@ -61,6 +62,28 @@ deleted. `git status` fails in such a tree and `git worktree remove` has no
 repository to run in, so the ordinary gates cannot decide it. It is removed
 with a plain recursive delete, and the row says so. This is the only removal
 that is not 091's, and the only one that can be (owner 2026-11-09).
+
+## Claude worktrees
+
+Claude Code creates worktrees at `<checkout>/.claude/worktrees/<name>`: subagents
+with `isolation: worktree`, `-w`, and background sessions. They are scope `claude`.
+They take the `wt` gates, removal and report rows, with `scope: "claude"` on each.
+
+`scopeParents` (`extensions/lib/checkout-reaper.ts`) lists the directories the walk
+reads. Each is a `.claude/worktrees` whose `<checkout>` is a real directory:
+directly under `~/Developer` (main clones), under `~/Developer/wt`, or under
+`~/Developer/wt/subagents`. `~/Developer/wt` and the subagent base are not
+checkouts. A symlink is never followed: not a `<checkout>`, not `.claude`, not
+`worktrees`.
+
+A main checkout `~/Developer/<repo>` is never a candidate. Only its
+`.claude/worktrees` children are.
+
+Owner ruling 2026-12-15 (Matrix `$h9IIm_30tRGQyj6wsDrOa89OsntM_3z1o4AhIUVeVXA`,
+"Yeah let's do it", option A): the reaper walks each repo's `.claude/worktrees` with
+the gates it uses for `~/Developer/wt`. A tree is removed once merged and idle 4
+hours, or idle 7 days unmerged, with the same live-process and dirty-work checks.
+That is § Merged trees and § Gates.
 
 ## Gates
 
@@ -289,7 +312,7 @@ want to lose the shared cargo cache").
   "problems": [] }
 ```
 
-`gate` is the one that kept the row: `active`, `in-use`, `locked`, `dirty`,
+`scope` is `wt`, `subagents` or `claude` (§ Claude worktrees). `gate` is the one that kept the row: `active`, `in-use`, `locked`, `dirty`,
 `stash`, `unpushed`, `git-error`, `age-unknown`, `no-cwd-evidence`, `subagent`,
 `scratch`, `other`, `budget`. `unsaved` is the thing that would be lost:
 `dirtyFiles`, `unpushedCommits` with `unpushedBranches`, `stashes`,
@@ -335,6 +358,10 @@ is not yet idle for `IDLE_DAYS`, one `rev-list` for the mainline test. The oldes
 order and the budget below bound the total; trees the budget does not reach are
 `deferred`.
 
+The `claude` scope adds one `lstat` of `.claude` per checkout under `~/Developer`,
+`~/Developer/wt` and the subagent base (78 on 2026-12-15). Its median is 0.5 ms
+over 40 runs, and it spawns nothing.
+
 So the steady-state floor is ~250 ms and the scratch sizes are the pass's only
 heavy report step: they run last, under whatever budget is left, and a `du` the
 budget kills leaves the directories it finished measured and the rest saying
@@ -358,5 +385,5 @@ probe handed the remaining budget, and it is killed at it.
   process the reaper can see inside it is never removed, whatever else holds. The
   unused gate sees this user's processes and reports the ones it could not read.
 - `scratch` is never deleted.
-- `~/Developer/<repo>` main checkouts are outside the walk: `root` is
-  `~/Developer/wt`.
+- `~/Developer/<repo>` main checkouts are never candidates. Only their
+  `.claude/worktrees` children are walked (§ Claude worktrees).

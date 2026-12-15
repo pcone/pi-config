@@ -1,6 +1,7 @@
 /**
  * The one reap pass: 027's finished-subagent reap, then the general checkout reaper
- * over `~/Developer/wt`, under a cross-process lock. The session start and `bin/reap`
+ * over `~/Developer/wt` and the `.claude/worktrees` of each checkout, under a
+ * cross-process lock. The session start and `bin/reap`
  * (the hourly `reaper.timer`) both call {@link runReapPass}; nothing else chains the
  * two reaps. Rules: `docs/design/checkout-reaper.md` § Entry points.
  */

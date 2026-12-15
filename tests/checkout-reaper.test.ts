@@ -16,7 +16,7 @@
  */
 
 import { afterAll, afterEach, describe, expect, it, setDefaultTimeout } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -1304,5 +1304,126 @@ describe("D3 — a clean, pushed, unused tree merged into the remote mainline, i
 		expect(rowFor(report, merged)?.state).toBe("removed");
 		expect(rowFor(report, old)?.state).toBe("removed");
 		expect(probes.sort()).toEqual([merged, unmerged].sort());
+	});
+});
+
+// ── claude scope: <checkout>/.claude/worktrees ─────────────────────────────
+
+/** A main clone at `<home>/Developer/<name>`, where Claude Code's worktrees hang off. */
+function mainCloneUnderDeveloper(home: string, name = "myrepo"): string {
+	const { repo } = makeRepo(home, name);
+	const dest = join(home, "Developer", name);
+	mkdirSync(join(home, "Developer"), { recursive: true });
+	renameSync(repo, dest);
+	return dest;
+}
+
+/** A Claude worktree at `<checkout>/.claude/worktrees/<name>`, on `branch`. */
+function claudeTree(repo: string, name: string, branch: string): string {
+	const tree = join(repo, ".claude", "worktrees", name);
+	addWorktree(repo, tree, branch);
+	return tree;
+}
+
+describe("claude scope — <checkout>/.claude/worktrees", () => {
+	it("removes a merged, idle worktree under a main clone's .claude/worktrees", async () => {
+		const f = fixture();
+		const repo = mainCloneUnderDeveloper(f.home);
+		const tree = claudeTree(repo, "x", "wt-claude-a");
+		backdate(gitDirOf(tree));
+		backdate(tree);
+
+		const { report } = await reap(f);
+		const row = rowFor(report, tree);
+
+		expect(row?.scope).toBe("claude");
+		expect(row?.state).toBe("removed");
+		expect(existsSync(tree)).toBe(false);
+		expect(mustGit(repo, ["branch", "--list", "wt-claude-a"]).trim()).toBe("");
+	});
+
+	it("keeps a dirty worktree under .claude/worktrees with its file count", async () => {
+		const f = fixture();
+		const repo = mainCloneUnderDeveloper(f.home);
+		const tree = claudeTree(repo, "x", "wt-claude-b");
+		writeFileSync(join(tree, "untracked.txt"), "work\n");
+		backdate(gitDirOf(tree));
+
+		const { report } = await reap(f);
+		const row = rowFor(report, tree);
+
+		expect(row?.scope).toBe("claude");
+		expect(verdictOf(row)).toBe("kept:dirty");
+		expect(row?.unsaved?.dirtyFiles).toBe(1);
+		expect(existsSync(tree)).toBe(true);
+	});
+
+	it("walks the .claude/worktrees of a checkout under ~/Developer/wt", async () => {
+		const f = fixture();
+		const repo = mainCloneUnderDeveloper(f.home);
+		// A non-git directory under wt/ is a scratch checkout; its own worktree is claude's.
+		const scratch = join(f.root, "scratch-tree");
+		const tree = join(scratch, ".claude", "worktrees", "y");
+		addWorktree(repo, tree, "wt-claude-c");
+		backdate(gitDirOf(tree));
+		backdate(tree);
+
+		const { report } = await reap(f);
+		const row = rowFor(report, tree);
+
+		expect(row?.scope).toBe("claude");
+		expect(row?.state).toBe("removed");
+		expect(existsSync(tree)).toBe(false);
+		expect(rowFor(report, scratch)?.gate).toBe("scratch");
+		expect(existsSync(repo)).toBe(true);
+	});
+
+	it("never makes the main checkout ~/Developer/<repo> a candidate", async () => {
+		const f = fixture();
+		const repo = mainCloneUnderDeveloper(f.home);
+		const tree = claudeTree(repo, "x", "wt-claude-d");
+		// Idle everything, so only the scope decides whether the clone is a candidate.
+		backdate(repo);
+
+		const entries = walkCheckouts({ root: f.root, subagentBase: f.subagentBase });
+		expect(entries.some((e) => e.path === repo)).toBe(false);
+
+		const { report } = await reap(f);
+		expect(rowFor(report, repo)).toBeUndefined();
+		expect(existsSync(join(repo, ".git"))).toBe(true);
+		expect(rowFor(report, tree)?.state).toBe("removed");
+	});
+
+	it("does not follow a symlinked .claude/worktrees", async () => {
+		const f = fixture();
+		const repo = mainCloneUnderDeveloper(f.home);
+		const elsewhere = join(f.home, "elsewhere", "worktrees");
+		mkdirSync(elsewhere, { recursive: true });
+		const outside = join(elsewhere, "z");
+		addWorktree(repo, outside, "wt-claude-e");
+		backdate(gitDirOf(outside));
+		backdate(outside);
+		mkdirSync(join(repo, ".claude"), { recursive: true });
+		symlinkSync(elsewhere, join(repo, ".claude", "worktrees"));
+		const viaLink = join(repo, ".claude", "worktrees", "z");
+
+		const entries = walkCheckouts({ root: f.root, subagentBase: f.subagentBase });
+		expect(entries.some((e) => e.path.startsWith(join(repo, ".claude", "worktrees")))).toBe(false);
+
+		const { report } = await reap(f);
+		expect(rowFor(report, viaLink)).toBeUndefined();
+		expect(existsSync(outside)).toBe(true);
+	});
+
+	it("walks the .claude/worktrees of a subagent-namespace checkout", () => {
+		const f = fixture();
+		const tree = join(f.subagentBase, "myrepo-ffffffffffff");
+		const nested = join(tree, ".claude", "worktrees", "q");
+		mkdirSync(nested, { recursive: true });
+
+		const entries = walkCheckouts({ root: f.root, subagentBase: f.subagentBase });
+
+		expect(entries.find((e) => e.path === nested)?.scope).toBe("claude");
+		expect(entries.find((e) => e.path === tree)?.scope).toBe("subagents");
 	});
 });
