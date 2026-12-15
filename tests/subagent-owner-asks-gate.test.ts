@@ -214,7 +214,7 @@ async function waitUntilUntracked(sid: string, ms = 10_000): Promise<boolean> {
 
 /** Bun's default hook timeout. */
 const HOOK_BUDGET_MS = 5_000;
-/** An afterEach at or past this fails with its step timings, before bun's budget fires. */
+/** An afterEach at or past this logs its step timings, so they precede bun's timeout at the budget. Logging, not failing: a slow hook that finishes is not a failure (#38). */
 const HOOK_ALARM_MS = 4_000;
 
 afterEach(async () => {
@@ -265,7 +265,7 @@ afterEach(async () => {
 	}
 	const total = Date.now() - hookStart;
 	if (total >= HOOK_ALARM_MS) {
-		throw new Error(`afterEach took ${total} ms of a ${HOOK_BUDGET_MS} ms budget\nstep ms: ${steps.join(", ")}`);
+		console.error(`afterEach took ${total} ms of a ${HOOK_BUDGET_MS} ms budget\nstep ms: ${steps.join(", ")}`);
 	}
 });
 
