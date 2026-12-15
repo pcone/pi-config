@@ -211,7 +211,7 @@ added_pairs=$(
         tree_adds=$(git diff --no-renames --name-only --diff-filter=A "$base" "$local_sha" \
             -- $wo_pathspec) || die "cannot diff $local_ref ($base) against $local_sha."
         # Cheap first: a push gaining no order path never lists refs or walks commits.
-        case "$tree_adds" in *WO-*) : ;; *) continue ;; esac
+        case "$tree_adds" in *[Ww][Oo]-*) : ;; *) continue ;; esac
         if [ "$others_read" = 0 ]; then
             # The commits live refs hold that this push does not carry: a commit another ref holds is
             # not one this push introduces, so the walk below answers nothing for it. Read once, and
@@ -263,7 +263,7 @@ added_pairs=$(
 ) || exit 1
 
 case "$added_pairs" in
-    *WO-*) : ;;
+    *[Ww][Oo]-*) : ;;
     *) exit 0 ;;
 esac
 
@@ -271,8 +271,9 @@ esac
 # (rules/work-order-numbering.md) holds for both the pushed path and the holding path, so neither
 # side claims a bare `work-orders/WO-2026-103` or a longer digit group such as `WO-2026-1030`.
 # Explicit digit classes let `grep`'s BRE and awk's ERE read the same text, including under
-# `awk -W traditional`; no `-P`.
-id_core='WO-[0-9][0-9][0-9][0-9]-[0-9][0-9][0-9]'
+# `awk -W traditional`; no `-P`. The letter classes match `wo` in any case (owner ruling 2026-12-15,
+# pi-config#24 P2), so each id is upper-cased where it is read and both sides compare equal.
+id_core='[Ww][Oo]-[0-9][0-9][0-9][0-9]-[0-9][0-9][0-9]'
 id_sep='[-.]'
 id_re="${id_core}${id_sep}"
 # A hit is the core plus one separator. Both readers strip that trailing separator with `id_sep`,
@@ -290,7 +291,9 @@ while IFS=$'\t' read -r add_commit add_path; do
         *) die "cannot read the work-order ids from the paths this push adds." ;;
     esac
     while read -r hit; do
-        add_ids="$add_ids$add_commit"$'\t'"${hit%$id_sep}"$'\n'
+        wo_id=$(printf '%s' "${hit%$id_sep}" | tr '[:lower:]' '[:upper:]') \
+            || die "cannot upper-case the work-order id $hit."
+        add_ids="$add_ids$add_commit"$'\t'"$wo_id"$'\n'
     done <<< "$hits"
 done <<< "$added_pairs"
 ids=$(printf '%s\n' "$add_ids" | cut -f2) || die "cannot read the work-order ids this push adds."
@@ -333,7 +336,7 @@ held_pairs=$(printf '%s\n' "$held_adds" | awk -v id_re="$id_re" -v id_sep="$id_s
         while (match(path, id_re)) {
             hit = substr(path, RSTART, RLENGTH)
             sub(id_sep "$", "", hit)
-            print commit "\t" ref "\t" hit
+            print commit "\t" ref "\t" toupper(hit)
             path = substr(path, RSTART + RLENGTH)
         }
     }

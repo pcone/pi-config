@@ -36,7 +36,8 @@ on it:
    `work-orders/WO-2026-103.md` and `work-orders/WO-2026-103-demo.md` claim
    `WO-2026-103` on either side, and `work-orders/WO-2026-103` alone claims
    nothing. A longer digit group such as `WO-2026-1030` does not claim
-   `WO-2026-103`.
+   `WO-2026-103`. The letters match in any case: `work-orders/wo-2026-103-x.md`
+   claims `WO-2026-103` (owner ruling 2026-12-15, pi-config#24, issue comment).
    A landing record under `work-orders/records/` reserves nothing, so a push
    that adds only records adds no claim. The gate reads SHA-1 object names: in
    a SHA-256 repo a push that adds an order path is refused by the pairing

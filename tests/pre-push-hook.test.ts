@@ -802,6 +802,34 @@ describe("rule (B): a work-orders id no live ref holds", () => {
 		expect(r.stderr).toContain("WO-2026-500 is already held by y500");
 	});
 
+	it("refuses a lowercase order path that claims an id a live ref holds (#24 P2)", () => {
+		// Owner ruling 2026-12-15 (issue #24): a lowercase work-order id claims its number too.
+		const base = git("rev-parse", "HEAD");
+		const rivalTip = commitPath("work-orders/WO-2026-870-demo.md", "rival");
+		branchAt("rival870", rivalTip);
+		git("reset", "-q", "--hard", base);
+		const head = commitPath("work-orders/wo-2026-870-x.md", "lowercase claim");
+		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
+		git("branch", "-q", "-D", "rival870");
+		git("reset", "-q", "--hard", base);
+		expect(r.code).toBe(1);
+		expect(r.stderr).toContain("WO-2026-870 is already held by rival870");
+	});
+
+	it("refuses an uppercase order path whose id a live ref holds in lowercase (#24 P2)", () => {
+		// The held side matches case-insensitively too: a rival's lowercase path holds the id.
+		const base = git("rev-parse", "HEAD");
+		const rivalTip = commitPath("work-orders/wo-2026-871-demo.md", "rival");
+		branchAt("rival871", rivalTip);
+		git("reset", "-q", "--hard", base);
+		const head = commitWo("WO-2026-871", "uppercase claim");
+		const r = runHook([line("refs/heads/main", head, "refs/heads/main", base)]);
+		git("branch", "-q", "-D", "rival871");
+		git("reset", "-q", "--hard", base);
+		expect(r.code).toBe(1);
+		expect(r.stderr).toContain("WO-2026-871 is already held by rival871");
+	});
+
 	it("fails hard in rule (B) when a side ref's old tip is not in this clone", () => {
 		// A mainline push with an absent old tip is caught by rule (C)'s `cannot diff` first; a side
 		// ref has no such rule, so rule (B)'s tree measure needs a row that reaches it.
