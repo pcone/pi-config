@@ -6,6 +6,8 @@ Reference for the `bin/` scripts that take more than a line to state. The slice 
 
 Runs a command holding core tokens, inside `heavy.slice`, with `TMPDIR` on disk (`README.md` § heavy.slice; decision `external-tools/010` § Tokens per core).
 
+A run from outside `heavy.slice` exits 2, naming the unit, when systemd does not have `heavy.slice` loaded (owner ruling 2026-12-15, #78).
+
 **Tokens.** `HEAVY_CORES` has no default: unset refuses the run, naming the variable (owner ruling 2026-12-15, #58). It sets how many exclusive `flock` files `core-<i>.lock` live under `~/.cache/heavy-slots/`. `bin/setup` creates them; a take never creates one, so a missing file refuses the run, naming the path and the fix (owner ruling 2026-12-15, #65). Rerun `bin/setup` after `HEAVY_CORES` grows.
 
 - A job waits for one free token, then takes up to its fair share, `HEAVY_CORES` ÷ running jobs (at least 1).

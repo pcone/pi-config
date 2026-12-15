@@ -17,6 +17,7 @@ import re
 import secrets
 import shlex
 import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -31,6 +32,10 @@ CMD_WIDTH = 60
 SLICE = "heavy.slice"
 CGROUP_FILE = "/proc/self/cgroup"
 NO_SYSTEMD_RUN = "heavy: systemd-run not found; refusing to run outside heavy.slice"
+NO_SLICE_UNIT = (
+    f"heavy: {SLICE} is not loaded, so a job would run without its caps; install the unit (README § heavy.slice) and run bin/setup"
+)
+NO_SYSTEMCTL = "heavy: systemctl not found; cannot check that heavy.slice is loaded"
 NO_REPO = "(no repo)"
 
 
@@ -739,17 +744,35 @@ def in_slice(cgroup_text):
     return False
 
 
+def slice_unit_loaded():
+    """True when systemd has heavy.slice loaded.
+
+    Owner ruling 2026-12-15 (Matrix `$sfhKTBV6Avr_7Amz0iNRBXnUrE-xLRoreIK0lfl0E7o`, #78): refuse when it is not loaded.
+    With no unit file, systemd-run --slice=<name> creates an uncapped slice (MemoryMax=infinity; checked on heavytest.slice).
+    """
+    try:
+        out = subprocess.run(["systemctl", "--user", "show", SLICE, "-p", "LoadState", "--value"], capture_output=True, text=True)
+    except FileNotFoundError:
+        raise RuntimeError(NO_SYSTEMCTL)
+    if out.returncode != 0:
+        raise RuntimeError(f"heavy: systemctl --user show {SLICE} failed: {out.stderr.strip()}")
+    return out.stdout.strip() == "loaded"
+
+
 def slice_argv(cmd, read=read_cgroup, which=shutil.which):
     """The argv that runs cmd in heavy.slice.
 
     cmd itself when it is already in the slice or there is no cgroup file. Raises
-    RuntimeError(NO_SYSTEMD_RUN) when it must be wrapped and systemd-run is not on PATH.
+    RuntimeError(NO_SYSTEMD_RUN) when it must be wrapped and systemd-run is not on PATH,
+    and RuntimeError(NO_SLICE_UNIT) when heavy.slice is not loaded.
     """
     cgroup = read()
     if cgroup is None or in_slice(cgroup):
         return list(cmd)
     if which("systemd-run") is None:
         raise RuntimeError(NO_SYSTEMD_RUN)
+    if not slice_unit_loaded():
+        raise RuntimeError(NO_SLICE_UNIT)
     # A named unit: systemd names an unnamed scope after the pid, so a process that is already a
     # scope's main pid (bin/heavy re-execing itself) would collide with its own scope.
     unit = f"heavy-{os.getpid()}-{secrets.token_hex(4)}"

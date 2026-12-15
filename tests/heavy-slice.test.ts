@@ -98,7 +98,8 @@ describe("heavy_slot.slice_argv", () => {
 	});
 
 	it("wraps the command in a heavy.slice scope outside the slice", () => {
-		const r = py(`print(json.dumps(h.slice_argv(["echo", "x"], read=lambda: ${JSON.stringify(OUTSIDE)}, which=lambda n: "/usr/bin/systemd-run")))`);
+		// The unit check asks the user bus, which the suite's preload hides behind a temp XDG_RUNTIME_DIR.
+		const r = py(`print(json.dumps(h.slice_argv(["echo", "x"], read=lambda: ${JSON.stringify(OUTSIDE)}, which=lambda n: "/usr/bin/systemd-run")))`, { XDG_RUNTIME_DIR: USER_RUNTIME });
 		expect(r.status).toBe(0);
 		const argv = JSON.parse(r.stdout) as string[];
 		// A named unit, unique per call: an unnamed scope is named after the pid and collides when bin/heavy re-execs itself.
@@ -195,6 +196,27 @@ describe("bin/heavy — slice placement", () => {
 		const [own, parent] = r.stdout.trim().split("\n\n");
 		expect(own).toContain("/heavy.slice/");
 		expect(own).toBe(parent);
+	}, 20_000);
+
+	it("exits 2, naming heavy.slice, and runs nothing when the heavy.slice unit is not loaded (#78)", () => {
+		// Owner ruling 2026-12-15 (#78): refuse when heavy.slice is not loaded. The stubbed systemctl reports it not-found.
+		const root = tempRoot();
+		const bin = join(root, "bin");
+		const marker = join(root, "ran");
+		mkdirSync(bin);
+		symlinkSync(realpathSync(Bun.which("python3") ?? "/usr/bin/python3"), join(bin, "python3"));
+		// Stubs only: if the check were missing, a real systemd-run would start a scope in the real heavy.slice.
+		writeFileSync(join(bin, "systemd-run"), "#!/bin/sh\necho systemd-run stub ran\n", { mode: 0o755 });
+		writeFileSync(join(bin, "systemctl"), "#!/bin/sh\necho not-found\n", { mode: 0o755 });
+		const r = outsideSlice(["python3", "-I", HEAVY, "--", "/bin/sh", "-c", `touch ${marker}`], {
+			PATH: bin,
+			HOME: root,
+			HEAVY_SCRATCH: join(root, "scratch"),
+			XDG_RUNTIME_DIR: USER_RUNTIME,
+		} as NodeJS.ProcessEnv);
+		expect(r.status).toBe(2);
+		expect(r.stderr).toContain("heavy.slice is not loaded");
+		expect(existsSync(marker)).toBe(false);
 	}, 20_000);
 
 	it("exits 2 with the refusal and runs nothing when systemd-run is not on PATH", () => {
