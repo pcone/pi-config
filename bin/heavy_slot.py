@@ -655,7 +655,7 @@ def enter_slice(argv, read=read_cgroup, which=shutil.which):
     """
     if read() is None:
         return
-    os.environ["TMPDIR"] = scratch_dir()
     wrapped = slice_argv(argv, read, which)
+    os.environ["TMPDIR"] = scratch_dir()
     if wrapped != list(argv):
         os.execvp(wrapped[0], wrapped)

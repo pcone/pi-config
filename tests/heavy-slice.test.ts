@@ -153,6 +153,20 @@ print(json.dumps(["returned", os.environ["TMPDIR"]]))
 		expect(r.stdout).toContain("/heavy.slice/");
 		expect(r.stdout).not.toContain("not reached");
 	}, 20_000);
+
+	it("a refused call leaves TMPDIR unchanged", () => {
+		const r = py(`
+import os
+os.environ["TMPDIR"] = "/before"
+try:
+    h.enter_slice(["echo", "x"], read=lambda: ${JSON.stringify(OUTSIDE)}, which=lambda n: None)
+    print(json.dumps("no raise"))
+except RuntimeError as e:
+    print(json.dumps([str(e), os.environ["TMPDIR"]]))
+`);
+		expect(r.status).toBe(0);
+		expect(JSON.parse(r.stdout)).toEqual([NO_SYSTEMD_RUN, "/before"]);
+	});
 });
 
 describe("bin/heavy — slice placement", () => {
