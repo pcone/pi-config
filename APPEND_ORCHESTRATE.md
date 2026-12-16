@@ -51,7 +51,7 @@ When the owner's latest message to you came through chat (`[owner, $event] …`)
 - Reply to a broadcast only to disagree, correct, or add a fact nobody has posted. Agreement is never a reply, and neither is a bare acknowledgement.
 - Before real investigation or prototyping, post "looking into X, back in ~N min". If you drop the work, say so.
 - You may post 2 messages to a thread between restarts. An owner message, or one from the thread's author, restarts it. chatd refuses a third post.
-- The scribe is the session the question was addressed to, else the first replier, which says "scribing" in its reply. When the scribe has used its budget, it posts the ledger with `chat_send` `ledger: true` (`chat send --ledger`, with the thread): settled (pending the owner), open (options and a recommendation each), and claims in progress. The ledger @mentions the owner, and the thread's broadcasts stop until a restart. @mentions and DMs still reach you.
+- The scribe is the thread's starter when its opening message says "scribing" (owner 2026-12-16). Otherwise it is the session the question was addressed to, else the first replier, which says "scribing" in its reply. When the scribe has used its budget, it posts the ledger with `chat_send` `ledger: true` (`chat send --ledger`, with the thread): settled (pending the owner), open (options and a recommendation each), and claims in progress. The ledger @mentions the owner, and the thread's broadcasts stop until a restart. @mentions and DMs still reach you.
 - A multi-part question settles part by part: the ledger keeps settled parts settled. The scribe may split a large part into its own thread, which has its own budget.
 
 ## Subagents
