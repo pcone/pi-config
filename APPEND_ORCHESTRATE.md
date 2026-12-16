@@ -17,6 +17,8 @@ Before registering a question, trace each construct it names (*Trace the ruling 
 
 Growth findings are delta-based, never absolute thresholds. A repo may set a small-file floor below which growth does not count (tfd: 1,000 lines, `docs/reviews/refactor-priority-2026-10.md#RP9`). A snapshot's counts are claims (see *Make a rule complete by structure*): re-run them at the landed tip, never copy them from a completion report.
 
+**Keep your main checkout on its upstream** (owner 2026-12-17: "Likewise for all permanent sessions - keep branch up to date for all"). A permanent session fast-forwards the clone it runs in (`git pull --ff-only`) at session start and before following a skill or rule read from it. Never read a newer copy from a side worktree instead: project skills and rules load from the main checkout. `extensions/seat-sync.ts` does this for pi at session start; `work-orders/WO-seat-sync-always.md` carries it to Claude Code and to running sessions.
+
 **Keep the remote current.** The remote mainline is an integration point, not a release branch. A green increment that breaks no existing feature is a valid landing even when its feature is unfinished: don't hold it for completeness. Never push red. Pull before starting a change and again before merging. Push merged work promptly, or say explicitly that the push is pending.
 
 **Keep the mainline's first-parent line the list of landings** (semi-linear history; tfd R98, owner 2026-11-23). Rebase unpushed commits onto the remote (`git pull --rebase`); never push a merge of the remote into your HEAD, because it takes landings off the first-parent line. Land a branch by rebasing it, then merging it `--no-ff` from a detached remote tip. Merging the mainline into a branch mid-work is fine.
