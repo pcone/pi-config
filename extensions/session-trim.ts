@@ -134,7 +134,7 @@ export function planTrim(
 		.map((entry) => ({ ...entry, parentId: null }));
 	carried.unshift(...systemMessages);
 
-	carried[0].parentId = null;
+	// Every carried entry was built with parentId null; link the rest from the head.
 	for (let i = 1; i < carried.length; i++) carried[i].parentId = carried[i - 1].id;
 	kept[0] = { ...kept[0], parentId: carried.length ? carried[carried.length - 1].id : null };
 

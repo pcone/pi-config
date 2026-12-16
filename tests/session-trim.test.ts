@@ -46,24 +46,33 @@ const message = (role: "user" | "assistant", text: string) => ({
  *  ├ session_info, label on the first user message             (dropped)
  *  ├ user(kept) → assistant → compaction(firstKept=user-kept) → user
  */
-function writeSession(dir: string, options: { compaction: boolean; name?: string }): string {
+function writeSession(
+	dir: string,
+	options: { compaction: boolean; name?: string; state?: boolean },
+): string {
 	const file = join(dir, "2026-10-30T00-00-00-000Z_test.jsonl");
-	const body: SessionEntry[] = [
-		{ type: "model_change", id: "mc1", parentId: null, timestamp: STAMP, provider: "p", modelId: "m" },
-		{
-			type: "thinking_level_change",
-			id: "tl1",
-			parentId: "mc1",
-			timestamp: STAMP,
-			thinkingLevel: "high",
-		},
-		{ type: "session_info", id: "si1", parentId: "tl1", timestamp: STAMP, name: options.name ?? "work" },
-		{ type: "message", id: "u1", parentId: "si1", timestamp: STAMP, message: message("user", "old prompt") },
+	const state = options.state ?? true;
+	const body: SessionEntry[] = [];
+	if (state) {
+		body.push(
+			{ type: "model_change", id: "mc1", parentId: null, timestamp: STAMP, provider: "p", modelId: "m" },
+			{
+				type: "thinking_level_change",
+				id: "tl1",
+				parentId: "mc1",
+				timestamp: STAMP,
+				thinkingLevel: "high",
+			},
+			{ type: "session_info", id: "si1", parentId: "tl1", timestamp: STAMP, name: options.name ?? "work" },
+		);
+	}
+	body.push(
+		{ type: "message", id: "u1", parentId: state ? "si1" : null, timestamp: STAMP, message: message("user", "old prompt") },
 		{ type: "label", id: "lb1", parentId: "u1", timestamp: STAMP, targetId: "u1", label: "first" },
 		{ type: "message", id: "a1", parentId: "lb1", timestamp: STAMP, message: message("assistant", "old answer") },
 		{ type: "message", id: "u2", parentId: "a1", timestamp: STAMP, message: message("user", "kept prompt") },
 		{ type: "message", id: "a2", parentId: "u2", timestamp: STAMP, message: message("assistant", "kept answer") },
-	];
+	);
 	if (options.compaction) {
 		body.push({
 			type: "compaction",
@@ -137,6 +146,24 @@ describe("planTrim", () => {
 			expect(plan.carried[0].parentId).toBeNull();
 			expect(plan.carried[2].parentId).toBe(plan.carried[1].id);
 			expect(plan.kept[0].parentId).toBe(plan.carried[2].id);
+		});
+	});
+
+	it("trims a prefix with no state to carry: no system, model, thinking level or name", () => {
+		withDir((dir) => {
+			const file = writeSession(dir, { compaction: true, state: false });
+			const before = SessionManager.open(file);
+			const expected = before.buildSessionContext();
+
+			const plan = planTrim(before.getEntries(), before.buildContextEntries())!;
+			expect(plan.carried).toEqual([]);
+			expect(plan.dropped.map((entry) => entry.id)).toEqual(["u1", "lb1", "a1"]);
+			expect(plan.kept[0].parentId).toBeNull();
+
+			writeTrim(file, before.getHeader() as SessionHeader, plan);
+			const after = SessionManager.open(file);
+			expect(after.buildSessionContext()).toEqual(expected);
+			expect(after.getBranch().map((entry) => entry.id)).toEqual(["u2", "a2", "cp1", "u3"]);
 		});
 	});
 
