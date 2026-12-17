@@ -24,7 +24,7 @@ Each row states the result that decides it (`Decide`), before the data is taken;
 
 | Data | Outcome | Closed |
 |---|---|---|
-| OVH billing granularity | Compute bills per second from ACTIVE (1-minute minimum); local disk per started hour per instance. Burst runs go ahead on flex flavors. | 2026-12-14 |
-| Burst flavor size against suite time | c3-32-flex (16 vCPU): 108 s, about A$0.03 a run. | 2026-12-14 |
+| OVH billing granularity | Compute bills per second from ACTIVE (1-minute minimum); local disk per started hour per instance. Burst runs go ahead on flex flavors. ([page](ovh-burst-billing-2026-12.md)) | 2026-12-14 |
+| Burst flavor size against suite time | c3-32-flex (16 vCPU): 108 s, about A$0.03 a run. ([page](ovh-burst-billing-2026-12.md)) | 2026-12-14 |
 | Incremental compile time on a burst box for a new tfd commit | 46 s median (p90 61 s, n=68) on c3-32-flex with a cache up to three days old: about a quarter of a 202 s queue run, A$0.01. Daily image rebuild left open ([page](burst-incremental-compile-2026-12.md)). | 2026-12-17 |
 | Rebuild time with and without cargo's incremental cache | Off saves 1.35 GB a tfd worktree and adds about 23 s a rebuild; kept on (owner, `$pFtlwp32brfzRfox3bvA9FzlYGRn_8sLlXZFRP_juIY`) ([page](cargo-incremental-2026-12.md)). | 2026-12-17 |

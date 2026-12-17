@@ -7,16 +7,16 @@ Each row becomes one page in the named repo's `docs/investigations/`, in the `do
 | # | What | Verdict | Today | Goes to |
 |---|---|---|---|---|
 | 1 | 100-request turn stop back-check (2026-12-15) | rejected | one cell in agent-chat `WO-chat-review-recs-2026-12-14.md`; method in chat | agent-chat, with the query over `~/.cache/chat-review/2026-12-14/turns.json` |
-| 2 | billion-context proxy on pi lanes (2026-12-12) | rejected | `notes/billion-context/` | pi-config |
+| 2 | billion-context proxy on pi lanes (2026-12-12) | rejected | `notes/billion-context/` | pi-config. Done: `docs/investigations/billion-context-pi-lanes-2026-12.md` |
 | 3 | Per-session wake classifier (2026-12-02) | rejected for now | `notes/wake-classifier/` | agent-chat |
-| 4 | Reviewer and implementer model trial (2026-12-12) | adopted; n=6 | `decisions/model-tiers/006` cites `notes/reviewer-trial/`, `notes/implementer-trial/` | pi-config |
+| 4 | Reviewer and implementer model trial (2026-12-12) | adopted; n=6 | `decisions/model-tiers/006` cites `notes/reviewer-trial/`, `notes/implementer-trial/` | pi-config. Done: `docs/investigations/reviewer-implementer-trial-2026-12.md` |
 | 5 | Test runner written in tfd (2026-12-14) | rejected: tfd cannot host it | scratch; cited by `measure-first.md` | tfd; does not close the Rust-or-C row |
 | 6 | Why agents re-ask ruled questions (2026-12-15) | study, 18 instances | `notes/ruling-misses/` | tfd, beside `first-review-misses-2026-12.md` |
 | 7 | Real-timer census (2026-12-14/15) | adopted: `quiet()` removed | `notes/test-speed/timer-census-*.md` | agent-chat |
 | 8 | Thread-broadcast wake baseline (2026-12-13) | baseline | number at `measure-first.md`; method in scratch | agent-chat, with the row's Decide |
 | 9 | Token replay behind the chat context shrink (mira, 2026-12-14) | baseline | numbers in agent-chat `WO-chat-context-shrink.md`; method in mira's reply | agent-chat |
 | 10 | Linker and PTI bench on tfd-box (2026-11-26) | none written | scratch | write the verdict or delete |
-| 11 | OVH billing and flavor rows (closed 2026-12-14) | adopted | closed rows, no link | pi-config, with the `notes/ovh` scripts |
+| 11 | OVH billing and flavor rows (closed 2026-12-14) | adopted | closed rows, no link | pi-config. Done: `docs/investigations/ovh-burst-billing-2026-12.md`, scripts in `docs/data/ovh/` |
 
 Also carried here: the chat-review prompt (agent-chat `apps/chat-review/PROMPT.md`) runs the verdict query of `docs/design/experiments.md` for agent-chat and pi-config before recommending.
 
