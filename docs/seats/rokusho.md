@@ -17,10 +17,11 @@ Gate, merge and push pi-config. Also runs chat ops on tfd-box and the infra repo
 | Reload jerry and mira, then backfill their openai ledger rows from 2026-12-16T09:46:08Z | blocked | owner runs `/reload`; the auto-mode check refuses mine (asked 2026-12-16) | pi-config#83 |
 | GPT overage after the chat-efficiency changes | blocked | Jerry and Mira still run their 2026-12-13 code, so no change is loaded to measure; waits on the reload row | `docs/investigations/measure-first.md` |
 | Jerry's tool-call baseline (stage 1) | done | | `work-orders/WO-astra-tooling.md` |
-| `apply_patch` extension (stage 2) | blocked | owner question sent 2026-12-17: may it write outside Jerry's cwd (the order's premise about pi's `edit` is false) | `work-orders/WO-astra-tooling.md` |
+| `apply_patch` extension (stage 2) | done | | `work-orders/WO-astra-tooling.md` |
 | Rebuild time with and without cargo's incremental cache (R3) | done | | `work-orders/WO-disk-cruft.md` D4.5 |
 | Incremental compile time on a burst box | done | | `work-orders/WO-burst-ci.md` § Open |
-| Test-speed profile, runtime census and test-stack review | running | Haiku worker drafting the tfd experiment page from notes/test-speed (2026-12-17) | `docs/investigations/measure-first.md` |
+| Test-speed profile, runtime census and test-stack review | running | charlie landing tfd `docs/investigations/test-speed-2026-12.md`; then close the measure-first rows | `docs/investigations/measure-first.md` |
+| Jerry trial launch (stage 3): restart Jerry with `apply_patch` and the trimmed tool set | blocked | owner OK to restart Jerry's seat; and Jerry's reload first, so the trial measures one change |  `work-orders/WO-astra-tooling.md` |
 | Record eleven past results as experiment pages | ready | | `work-orders/WO-experiment-retro.md` |
 | DeepSeek V4.1 Flash 1214 trial | ready | | `docs/investigations/deepseek-1214-trial-2026-12.md` |
 | Broadcast wakes per day after the 5-minute thread window | blocked | two days after the window deploys | agent-chat `work-orders/WO-chat-context-shrink.md` |
