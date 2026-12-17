@@ -72,6 +72,20 @@ describe("apply_patch", () => {
 		expect(read(dst)).toBe("keep\nchanged\n");
 	});
 
+	it("Update File keeps a CRLF file CRLF on every line, added lines included", async () => {
+		const abs = put("w.txt", "one\r\ntwo\r\nthree\r\n");
+		await apply("*** Begin Patch\n*** Update File: w.txt\n@@\n one\n-two\n+TWO\n+2b\n three\n*** End Patch");
+		expect(read(abs)).toBe("one\r\nTWO\r\n2b\r\nthree\r\n");
+	});
+
+	it("Update File refuses a file mixing CRLF and LF, and leaves it unchanged", async () => {
+		const abs = put("m.txt", "one\r\ntwo\nthree\r\n");
+		await expect(apply("*** Begin Patch\n*** Update File: m.txt\n@@\n one\n-two\n+TWO\n*** End Patch")).rejects.toThrow(
+			/mixes CRLF and LF/,
+		);
+		expect(read(abs)).toBe("one\r\ntwo\nthree\r\n");
+	});
+
 	it("fuzzy context prefers a trailing-whitespace match over an indentation-only match, keeping the file's line", async () => {
 		const abs = put("f.txt", "  foo\nX\nfoo  \nX\n");
 		await apply("*** Begin Patch\n*** Update File: f.txt\n@@\n foo\n-X\n+Y\n*** End Patch");

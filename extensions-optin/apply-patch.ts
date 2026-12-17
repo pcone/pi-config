@@ -7,7 +7,7 @@
  * src/parser.rs and src/streaming_parser.rs (format, lenient heredoc
  * boundaries), src/file_update.rs (compute_replacements, which keeps the
  * file's own context lines), src/seek_sequence.rs (four match passes).
- * Not ported: the Environment ID preamble and line-ending preservation.
+ * Not ported: the Environment ID preamble. A CRLF file stays CRLF; a file mixing CRLF and LF is refused.
  *
  * Path resolution follows pi's edit tool. resolveToCwd (pi
  * dist/core/tools/path-utils.js:42) is not exported from the package index,
@@ -235,6 +235,15 @@ export function seekSequence(lines: string[], pattern: string[], start: number, 
  * patch. A chunk with no old lines appends at end of file, as codex does.
  */
 export function deriveNewContents(original: string, path: string, chunks: Chunk[]): string {
+	const crlf = original.includes("\r\n");
+	if (crlf && /(^|[^\r])\n/.test(original)) {
+		throw new PatchError(`${path} mixes CRLF and LF line endings; normalise it before patching`);
+	}
+	const text = crlf ? applyChunks(original.replace(/\r\n/g, "\n"), path, chunks) : applyChunks(original, path, chunks);
+	return crlf ? text.replace(/\n/g, "\r\n") : text;
+}
+
+function applyChunks(original: string, path: string, chunks: Chunk[]): string {
 	const trailingNewline = original === "" || original.endsWith("\n");
 	const lines = original === "" ? [] : original.replace(/\n$/, "").split("\n");
 	const replacements: Array<{ start: number; oldLen: number; newLines: string[] }> = [];
