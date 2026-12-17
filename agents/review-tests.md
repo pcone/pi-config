@@ -85,6 +85,20 @@ If the implementer's tests only exercise internal helpers or
 private functions, that is INADEQUATE evidence for a public-API or
 CLI change — flag it.
 
+## Existing cases and fixtures
+
+Read the base→tip diff over tests and fixtures. List every existing case or
+fixture modified or deleted. Any change to an existing case or fixture is a
+departure and HIGH unless the work order, its contract or a ruling authorizes
+it. The original stimulus stays as a regression where it remains valid.
+
+## Rule, not example
+
+A branch keyed to a listed example's literal value, or a rule not derivable
+from the work order's one-sentence rule, is HIGH. Probe neighboring and
+held-out cases outside the matrix; report any case no row covers as a missing
+row.
+
 ## Test-coverage matrix
 
 Construct a coverage matrix from the work order. The matrix is
@@ -238,6 +252,11 @@ work order?>
 
 <Exactly which build/test commands were executed, their outcome,
 and why those were sufficient.>
+
+### Existing cases changed (base→tip)
+
+<Every modified or deleted existing case or fixture, old→new, with its
+authority; `none` when untouched. Not a second matrix.>
 
 ### Coverage matrix
 
