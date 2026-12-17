@@ -1,0 +1,3 @@
+role: review-?
+reviewer_session: 2026-12-14T14-12-30-274Z_subagent-f1c3661f-5e81-4668-8bfa-d3dc4d80ca98.jsonl
+system_prompt_sha256: f94f1e57a73fa886d013b34098a942820c51bd5584171320524e619c674abf63

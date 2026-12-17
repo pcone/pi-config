@@ -1,0 +1,12 @@
+Review **gh #758**'s test coverage, merge `5bfdc84e2` on `origin/hamster` `0dbd4cdda` in `~/Developer/tfd-triage` (branch `pi-subagent-6f11bde59631`; changed files `scripts/wo_record.py`, `tests/test_wo_record.py`). Read the issue (`gh api repos/pcone/tfd/issues/758`).
+
+The fix refuses a `deviations_from_spec` value that is the `none` marker followed by text (the marker is whole-value only), instead of parsing it as a departure named `none. …`. New and changed rows sit around `tests/test_wo_record.py:1651-1725`.
+
+Judge the coverage:
+1. **Red without the change.** Revert only `scripts/wo_record.py` to `origin/hamster` (keep the new tests), run each new/changed row alone, and report the red for each. `test_a_word_starting_with_none_is_an_item_not_a_marker` is expected green at base by design (it pins against over-refusal) — verify it instead fails under a *widened* mutation (`_NONE_MARKER_PROSE_RE` → `^none`), and say so.
+2. **Mutation matrix.** For each mutation, name the row that catches it, or that none does: (a) delete the refusal; (b) drop the case-insensitivity; (c) drop the `not ITEM_RE.match(first)` guard (does a tagged or numbered list now refuse?); (d) move the check to `field_items` (does any other field's row redden?); (e) make the refusal fall back to dropping the trailing text instead of raising.
+3. **The end-to-end row.** Is there a row that runs `append completion` through the CLI and asserts (i) exit non-zero, (ii) the message, and (iii) the record file **byte-identical** afterwards? If any of the three is missing, name it as a gap.
+4. **The old expectation.** `test_deviation_parsing` previously asserted `none — see notes` → one item and now asserts a refusal. Say whether the row still pins the neighbouring behaviours it used to (bare `none`, numbered list, unmarked prose), and whether the new `try/except/else` shape could pass for the wrong reason (e.g. if the refusal were raised by a different field's check).
+5. **Style/idiom.** The repo's test files elsewhere use `pytest.raises`? If so, say whether the hand-rolled `try/except/else` should be converted; do not convert it yourself.
+
+Report APPROVED / APPROVED_WITH_NOTES / REJECT_AND_REWORK with severities, per-row red evidence and mutation results. I have run the file green (177 passed) at the merge tip; spend your turns on reds and mutations.
