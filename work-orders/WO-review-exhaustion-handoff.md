@@ -7,7 +7,7 @@ Status: **draft**, 2026-12-12. Integrator: rokusho (was vps-setup).
 [059](../decisions/subagents/059-review-exhaustion-is-a-finished-state.md) (owner 2026-12-12):
 - At the 3-round cap the implementer stops and reports review exhausted: what landed, the findings the rounds iterated on, and the findings still open.
 - The lane passes that report to the Claude dispatcher (`charlie` for tfd).
-- The dispatcher re-dispatches with revised instructions and a fresh budget, or asks the owner.
+- The dispatcher re-dispatches with revised instructions and a fresh budget, asks the owner, or finishes the work itself or with Claude workers when the pi implementer looks unable to do it correctly (owner 2026-12-18, `$C2U3A2jsxdE2DcB5KfpsyVJJAirPEtb4t1Yutd2DQA0`; 059 note).
 
 Owner 2026-12-18 (`$w0QoN-x7kBMDHiqaFCKeTjqJUXbh6mR3I5Za1MdWvf8`, thread `$9D4upan9gAJ91NbMlYSqR7C9fSSzj44HoZPWipTA8eE`): "Yes please", to charlie's question "fix the harness to count rounds per order instead of per implementer session, and build the handoff order".
 

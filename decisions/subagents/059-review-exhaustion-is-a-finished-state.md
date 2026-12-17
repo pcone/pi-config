@@ -34,4 +34,10 @@ Each round answered the previous round's paperwork. The dispatcher stepped in on
 - A re-plan that reaches its own cap returns to the dispatcher like the first.
 - The rule changes nothing before the cap.
 
+**Note (owner 2026-12-18, two rulings to charlie, thread `$9D4upan9gAJ91NbMlYSqR7C9fSSzj44HoZPWipTA8eE`).**
+- `$w0QoN-x7kBMDHiqaFCKeTjqJUXbh6mR3I5Za1MdWvf8`: "Yes please", to "fix the harness to count rounds per order instead of per implementer session, and build the handoff order". The cap counts rounds per work order, so a fresh implementer on the same order does not restart it.
+- `$C2U3A2jsxdE2DcB5KfpsyVJJAirPEtb4t1Yutd2DQA0`: "Slight tweak - you finishing the implementation yourself or with Claude workers is also an option when we come back from review exhaustion like that, if it seems like the pi implementer is just not strong enough to do it correctly". Item 3 gains a third option.
+
+**What holds now.** At the cap, counted per work order, the dispatcher re-dispatches on pi with revised instructions and a fresh budget, puts the open point to the owner, or finishes the work itself or with Claude workers when the pi implementer looks unable to do it correctly.
+
 **Carried by** [WO-review-exhaustion-handoff](../../work-orders/WO-review-exhaustion-handoff.md).
