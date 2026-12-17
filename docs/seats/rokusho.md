@@ -20,9 +20,9 @@ Gate, merge and push pi-config. Also runs chat ops on tfd-box and the infra repo
 | `apply_patch` extension (stage 2) | done | | `work-orders/WO-astra-tooling.md` |
 | Rebuild time with and without cargo's incremental cache (R3) | done | | `work-orders/WO-disk-cruft.md` D4.5 |
 | Incremental compile time on a burst box | done | | `work-orders/WO-burst-ci.md` § Open |
-| Test-speed profile, runtime census and test-stack review | running | tfd page landed (6ec16c9a2); closing its measure-first rows with the retro landing | `docs/investigations/measure-first.md` |
+| Test-speed profile, runtime census and test-stack review | done | | `docs/investigations/measure-first.md` |
 | Jerry trial launch (stage 3): restart Jerry with `apply_patch` and the trimmed tool set | blocked | owner OK to restart Jerry's seat; and Jerry's reload first, so the trial measures one change |  `work-orders/WO-astra-tooling.md` |
-| Record eleven past results as experiment pages | running | Haiku worker on rows 2, 4, 11 (pi-config); agent-chat and tfd rows follow | `work-orders/WO-experiment-retro.md` |
+| Record eleven past results as experiment pages | ready | rows 2, 4, 5, 11 done; rows 1, 3, 6–10 (agent-chat, tfd) next | `work-orders/WO-experiment-retro.md` |
 | DeepSeek V4.1 Flash 1214 trial | blocked | spends pi models; pi is at 124% of today's allowance (2026-12-17) | `docs/investigations/deepseek-1214-trial-2026-12.md` |
 | Broadcast wakes per day after the 5-minute thread window | blocked | two days after the window deploys | agent-chat `work-orders/WO-chat-context-shrink.md` |
 | R2026-12-12-1: require a work order at subagent spawn | blocked | owner question, no reply since 2026-12-12 | agent-chat `work-orders/WO-chat-review-recs-2026-12-14.md` |
