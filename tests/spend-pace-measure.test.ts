@@ -10,6 +10,7 @@ import { afterAll, describe, expect, it } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { FLEET_COMPACTION_EVENT } from "../extensions/lib/fleet-model.ts";
+import { HOLD_IO_KEY } from "../extensions/spend-pace.ts";
 import { childEnv, scrubSubagentEnv, setEnvForRow } from "./helpers/subagent-env.ts";
 import {
 	GO,
@@ -19,6 +20,7 @@ import {
 	removeTempDirs,
 	startSession,
 	tempDir,
+	USAGE_PAYLOAD,
 	withinMs,
 } from "./helpers/spend-pace-session.ts";
 
@@ -266,6 +268,13 @@ describe("S2 row 7b: the status line follows the model", () => {
 	it("off opencode-go the status is cleared; on it the status is the pace", async () => {
 		const dir = tempDir("spend-pace-ledger-");
 		const restore = setEnvForRow("SPEND_PACE_DIR", dir);
+		// The clock sits inside USAGE_PAYLOAD's billing period, so the reading arms the pace whatever the date.
+		const at = Date.parse(USAGE_PAYLOAD.usage.monthly.resetsAt) - 5 * 86_400_000;
+		(globalThis as Record<string, unknown>)[HOLD_IO_KEY] = {
+			now: () => at,
+			sleep: () => Promise.reject(new Error("row 7b: no hold expected")),
+			random: () => 0,
+		};
 		const other = await startSession(OTHER, "other-1", ["hi"], [0.5]);
 		const go = await startSession(GO, GO_MODEL, ["hi"], [0.01]);
 		try {
@@ -280,6 +289,7 @@ describe("S2 row 7b: the status line follows the model", () => {
 			expect(typeof lastGo?.text).toBe("string");
 			expect(lastGo?.text?.startsWith("day ")).toBe(true);
 		} finally {
+			delete (globalThis as Record<string, unknown>)[HOLD_IO_KEY];
 			await other.dispose();
 			await go.dispose();
 			restore();

@@ -129,7 +129,7 @@ export default function (pi: ExtensionAPI) {
 			return;
 		}
 		const dir = spendPaceDir();
-		const now = Date.now();
+		const now = holdIo().now();
 		const key = await ctx.modelRegistry.getApiKeyForProvider(GO_PROVIDER);
 		if (closed) return;
 		const pace = composePace(dir, now, await refreshGoAnchor(dir, now, key));
