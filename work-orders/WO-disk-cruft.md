@@ -14,7 +14,7 @@ Slug-only until dispatch. Status: **plan**, 2026-12-04; D4 ruled 2026-12-07. Evi
 
 1. **D1 (pi-config reaper):** R2 and R4 in `checkout-reaper.ts` / `build-output-reaper.ts`, reusing their probes (`removeWorktreeTarget`, `enforceCargoTargetBound`, `planCargoBound`). R2: a landed, clean, nothing-unpushed, process-free tree idle 1 day loses `target/`; the tree itself keeps the 7-day rule. R4: gone-clone folders removed; no cap.
 2. **D2 (pi-config rule + report):** R7 in APPEND_SYSTEM § Scratch locations (no cargo target under `notes/`) and a reaper report row per `notes/<topic>` over 500 MB idle N days, never deleted.
-3. **R3** measured 2026-12-17 ([docs/investigations/cargo-incremental-2026-12.md](../docs/investigations/cargo-incremental-2026-12.md)): off saves 1.35 GB a worktree and adds about 23 s to each rebuild after an edit. Waits on the owner's call; recommendation sent: keep it on.
+3. **R3** measured 2026-12-17 ([docs/investigations/cargo-incremental-2026-12.md](../docs/investigations/cargo-incremental-2026-12.md)): off saves 1.35 GB a worktree and adds about 23 s to each rebuild after an edit. Ruled (owner 2026-12-17, `$pFtlwp32brfzRfox3bvA9FzlYGRn_8sLlXZFRP_juIY`: "Agree", to keep it on): incremental stays on; R3 is closed with no work.
 
 ## D3: finished trees are removed whole (ruled 2026-12-04)
 

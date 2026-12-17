@@ -10,7 +10,6 @@ Each row states the result that decides it (`Decide`), before the data is taken;
 
 | Data | Gates | Carrier | Due | Where |
 |---|---|---|---|---|
-| Rebuild time with and without cargo's incremental cache | Turning incremental off to save disk (R3) | rokusho, with charlie | owner's call; data in 2026-12-17 ([page](cargo-incremental-2026-12.md)) | pi-config `work-orders/WO-disk-cruft.md` D4.5 |
 | Jerry's tool-call baseline, then one day on `apply_patch` and the trimmed tool set | Whether Jerry keeps the trimmed set | rokusho | 2026-12-18 | pi-config `work-orders/WO-astra-tooling.md` |
 | GPT overage after the chat-efficiency changes | Whether those changes cut spend enough | rokusho | the day after Jerry and Mira reload (their pi processes date from 2026-12-13, before the changes) | `~/Developer/notes/gpt-spend/2026-12-14.md` |
 | Broadcast wakes per day before and after the 5-minute thread window (before: 7 in 24 h) | Whether the window does its job | rokusho | two days after deploy | agent-chat `work-orders/WO-chat-context-shrink.md` |
@@ -28,3 +27,4 @@ Each row states the result that decides it (`Decide`), before the data is taken;
 | OVH billing granularity | Compute bills per second from ACTIVE (1-minute minimum); local disk per started hour per instance. Burst runs go ahead on flex flavors. | 2026-12-14 |
 | Burst flavor size against suite time | c3-32-flex (16 vCPU): 108 s, about A$0.03 a run. | 2026-12-14 |
 | Incremental compile time on a burst box for a new tfd commit | 46 s median (p90 61 s, n=68) on c3-32-flex with a cache up to three days old: about a quarter of a 202 s queue run, A$0.01. Daily image rebuild left open ([page](burst-incremental-compile-2026-12.md)). | 2026-12-17 |
+| Rebuild time with and without cargo's incremental cache | Off saves 1.35 GB a tfd worktree and adds about 23 s a rebuild; kept on (owner, `$pFtlwp32brfzRfox3bvA9FzlYGRn_8sLlXZFRP_juIY`) ([page](cargo-incremental-2026-12.md)). | 2026-12-17 |

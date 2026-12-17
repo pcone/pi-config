@@ -9,7 +9,7 @@ date: 2026-12-17
 
 ## Expect
 
-No deciding result was written before the run, so this page is exploratory (`docs/design/experiments.md`): its verdicts are leads for the owner's R3 call. The question was what turning off incremental saves in disk per worktree, and what it costs in rebuild time after an edit.
+No deciding result was written before the run, so this page is exploratory (`docs/design/experiments.md`); the owner's ruling settles its verdict. The question was what turning off incremental saves in disk per worktree, and what it costs in rebuild time after an edit.
 
 ## Data
 
@@ -43,4 +43,4 @@ Turning incremental off saves 1.35 GB a worktree (39% of `target/`) and makes ea
 
 ## Verdicts
 
-- inconclusive: turning off incremental for the disk it saves. The recommendation sent to the owner is to keep it on: each seat rebuilds many times a day, and 23 s a rebuild costs more than 1.35 GB a worktree, which R2's one-day removal of landed worktrees' build output already reclaims. Revisit: the owner's R3 call; or the disk filling again with R2 live; or a code-edit run showing the gap under 5 s.
+- rejected: turning off incremental for the disk it saves (owner 2026-12-17, `$pFtlwp32brfzRfox3bvA9FzlYGRn_8sLlXZFRP_juIY`: "Agree", to the recommendation to keep it on). Each seat rebuilds many times a day, and 23 s a rebuild costs more than 1.35 GB a worktree, which R2's one-day removal of landed worktrees' build output already reclaims. Revisit: if the disk fills again with R2 live, or a code-edit run shows the gap under 5 s.
