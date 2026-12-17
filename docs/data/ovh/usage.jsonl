@@ -1,0 +1,148 @@
+{"event": "up", "by": "rokusho-queue-test", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "7264b166-59f1-4934-a21c-faad9bf47fe9", "at": "2026-12-14T05:42:12+00:00"}
+{"event": "down", "by": "rokusho-queue-test", "id": "7264b166-59f1-4934-a21c-faad9bf47fe9", "at": "2026-12-14T05:49:07+00:00"}
+{"event": "up", "by": "charlie", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "d730192a-35d4-4a35-9553-30b0436d151e", "at": "2026-12-14T06:03:44+00:00"}
+{"event": "down", "by": "charlie", "id": "d730192a-35d4-4a35-9553-30b0436d151e", "at": "2026-12-14T06:07:35+00:00"}
+{"event": "up", "by": "rokusho-replay", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "16449980-b9fb-427b-83c1-0eeb476e6132", "at": "2026-12-14T06:36:53+00:00"}
+{"event": "down", "by": "rokusho-replay", "id": "16449980-b9fb-427b-83c1-0eeb476e6132", "at": "2026-12-14T06:43:15+00:00"}
+{"event": "up", "by": "jerry", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "d3d4a8b0-a5c4-4963-8e89-ec366620a203", "at": "2026-12-14T08:07:25+00:00"}
+{"event": "down", "by": "jerry", "id": "d3d4a8b0-a5c4-4963-8e89-ec366620a203", "at": "2026-12-14T08:09:21+00:00"}
+{"event": "up", "by": "jerry", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "9d86e55b-bd66-476a-bdd9-b4cc06d5edf5", "at": "2026-12-14T08:13:02+00:00"}
+{"event": "down", "by": "jerry", "id": "9d86e55b-bd66-476a-bdd9-b4cc06d5edf5", "at": "2026-12-14T08:19:59+00:00"}
+{"event": "up", "by": "charlie", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "e7d0b55e-b090-439e-827d-fc621e2ce89d", "at": "2026-12-14T08:24:27+00:00"}
+{"event": "down", "by": "charlie", "id": "e7d0b55e-b090-439e-827d-fc621e2ce89d", "at": "2026-12-14T08:30:36+00:00"}
+{"event": "up", "by": "charlie", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "a0c4b73f-df1c-46ba-b48e-c97ffaf9b55d", "at": "2026-12-14T08:31:57+00:00"}
+{"event": "down", "by": "charlie", "id": "a0c4b73f-df1c-46ba-b48e-c97ffaf9b55d", "at": "2026-12-14T08:37:59+00:00"}
+{"event": "up", "by": "charlie", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "137d1402-4012-4cf6-8d95-0277ee3e8893", "at": "2026-12-14T08:40:43+00:00"}
+{"event": "down", "by": "charlie", "id": "137d1402-4012-4cf6-8d95-0277ee3e8893", "at": "2026-12-14T08:47:32+00:00"}
+{"event": "up", "by": "tfd-delta", "name": "burst-tfd-66d111a11-c3-64-flex", "flavor": "c3-64-flex", "image": "tfd-burst-20261214", "id": "da8fc722-29d6-423a-ac97-4a62f5d5d649", "at": "2026-12-14T09:28:26+00:00"}
+{"event": "down", "by": "tfd-delta", "id": "da8fc722-29d6-423a-ac97-4a62f5d5d649", "at": "2026-12-14T09:34:34+00:00"}
+{"event": "up", "by": "tfd-delta", "name": "burst-tfd-b68bd1c4f-c3-64-flex", "flavor": "c3-64-flex", "image": "tfd-burst-20261214", "id": "65269cd8-653c-42f0-b5a4-2bd5657a45dc", "at": "2026-12-14T10:34:35+00:00"}
+{"event": "down", "by": "tfd-delta", "id": "65269cd8-653c-42f0-b5a4-2bd5657a45dc", "at": "2026-12-14T10:41:10+00:00"}
+{"event": "up", "by": "tfd-delta", "name": "burst-tfd-0828d56c4-c3-32-flex", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "422b8b2e-c659-4f3e-9b48-4923a1475313", "at": "2026-12-14T12:30:29+00:00"}
+{"event": "down", "by": "tfd-delta", "id": "422b8b2e-c659-4f3e-9b48-4923a1475313", "at": "2026-12-14T12:37:02+00:00"}
+{"event": "up", "by": "charlie", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "d84de88c-359f-4c17-92b9-f25c5ab7380c", "at": "2026-12-14T12:52:27+00:00"}
+{"event": "down", "by": "charlie", "id": "d84de88c-359f-4c17-92b9-f25c5ab7380c", "at": "2026-12-14T12:59:26+00:00"}
+{"event": "up", "by": "charlie", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "2b47bbe6-d3df-4274-9255-89cc8d2fcd6d", "at": "2026-12-14T13:00:53+00:00"}
+{"event": "down", "by": "charlie", "id": "2b47bbe6-d3df-4274-9255-89cc8d2fcd6d", "at": "2026-12-14T13:05:23+00:00"}
+{"event": "up", "by": "tfd-delta", "name": "burst-tfd-1d2a6a20e-c3-32-flex", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "ce85e178-8f7f-4069-a562-08b6b7126af9", "at": "2026-12-14T13:35:01+00:00"}
+{"event": "down", "by": "tfd-delta", "id": "ce85e178-8f7f-4069-a562-08b6b7126af9", "at": "2026-12-14T13:40:19+00:00"}
+{"event": "up", "by": "charlie", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "2da44e0f-7eac-4b78-a87c-1b5095db9bb1", "at": "2026-12-14T13:58:14+00:00"}
+{"event": "down", "by": "charlie", "id": "2da44e0f-7eac-4b78-a87c-1b5095db9bb1", "at": "2026-12-14T14:20:14+00:00"}
+{"event": "up", "by": "theta", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "1e790c7a-e0f9-4f6f-b59f-990b50af5a39", "at": "2026-12-14T14:33:42+00:00"}
+{"event": "down", "by": "theta", "id": "1e790c7a-e0f9-4f6f-b59f-990b50af5a39", "at": "2026-12-14T14:42:04+00:00"}
+{"event": "up", "by": "tfd-delta", "name": "burst-tfd-877bbe747-c3-32-flex", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "87554d9b-fd9d-46e9-80b3-b4a40383e639", "at": "2026-12-14T15:32:11+00:00"}
+{"event": "down", "by": "tfd-delta", "id": "87554d9b-fd9d-46e9-80b3-b4a40383e639", "at": "2026-12-14T15:38:57+00:00"}
+{"event": "up", "by": "theta", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "ca978b28-b498-4938-9a07-4b38d8346428", "at": "2026-12-14T16:08:36+00:00"}
+{"event": "down", "by": "theta", "id": "ca978b28-b498-4938-9a07-4b38d8346428", "note": "orphan: its runner died", "at": "2026-12-14T16:12:42+00:00"}
+{"event": "up", "by": "theta", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "349fdebb-5c6f-4ae6-916f-73c9a18d4f71", "at": "2026-12-14T16:12:56+00:00"}
+{"event": "down", "by": "theta", "id": "349fdebb-5c6f-4ae6-916f-73c9a18d4f71", "at": "2026-12-14T16:25:37+00:00"}
+{"event": "up", "by": "theta", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "2cffe8f8-1614-48f6-8df2-19d4174e9b88", "at": "2026-12-14T17:25:05+00:00"}
+{"event": "down", "by": "theta", "id": "2cffe8f8-1614-48f6-8df2-19d4174e9b88", "at": "2026-12-14T17:37:44+00:00"}
+{"event": "up", "by": "theta", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "cf8748e4-d016-4843-a6b7-b4744a30e168", "at": "2026-12-14T17:39:04+00:00"}
+{"event": "down", "by": "charlie", "id": "cf8748e4-d016-4843-a6b7-b4744a30e168", "note": "orphan: its runner died", "at": "2026-12-14T17:43:24+00:00"}
+{"event": "up", "by": "charlie", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "0c3f6a8a-458b-4c04-9c28-9c46da47eab1", "at": "2026-12-14T17:43:37+00:00"}
+{"event": "down", "by": "charlie", "id": "0c3f6a8a-458b-4c04-9c28-9c46da47eab1", "at": "2026-12-14T17:53:59+00:00"}
+{"event": "up", "by": "tfd-delta", "name": "burst-tfd-0e51a7870-c3-32-flex", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "4f90a150-0d36-4850-ae1a-2c12268e237f", "at": "2026-12-14T17:58:23+00:00"}
+{"event": "down", "by": "tfd-delta", "id": "4f90a150-0d36-4850-ae1a-2c12268e237f", "at": "2026-12-14T18:05:56+00:00"}
+{"event": "up", "by": "theta", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "5f0869d0-d1e5-4a74-8c16-f204f04e6c75", "at": "2026-12-14T18:11:54+00:00"}
+{"event": "down", "by": "theta", "id": "5f0869d0-d1e5-4a74-8c16-f204f04e6c75", "at": "2026-12-14T18:24:47+00:00"}
+{"event": "up", "by": "charlie", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "435f9919-bfce-4ef4-84c9-d7e6c9e4aee0", "at": "2026-12-14T19:01:32+00:00"}
+{"event": "down", "by": "charlie", "id": "435f9919-bfce-4ef4-84c9-d7e6c9e4aee0", "at": "2026-12-14T19:08:38+00:00"}
+{"event": "up", "by": "theta", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "5a3392b5-25df-4307-a59f-257c467ea25a", "at": "2026-12-14T19:48:36+00:00"}
+{"event": "down", "by": "theta", "id": "5a3392b5-25df-4307-a59f-257c467ea25a", "at": "2026-12-14T19:56:00+00:00"}
+{"event": "up", "by": "theta", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "8bda3c84-f373-4652-bb44-693f30b5d641", "at": "2026-12-14T20:33:51+00:00"}
+{"event": "down", "by": "theta", "id": "8bda3c84-f373-4652-bb44-693f30b5d641", "at": "2026-12-14T20:46:45+00:00"}
+{"event": "up", "by": "theta", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "f01a175d-4398-4555-8a09-7f8b1203a775", "at": "2026-12-14T20:50:31+00:00"}
+{"event": "down", "by": "charlie", "id": "f01a175d-4398-4555-8a09-7f8b1203a775", "note": "orphan: its runner died", "at": "2026-12-14T20:54:28+00:00"}
+{"event": "up", "by": "charlie", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "9ab0548d-087e-4838-b8e8-ef51216e4c1d", "at": "2026-12-14T20:54:42+00:00"}
+{"event": "down", "by": "charlie", "id": "9ab0548d-087e-4838-b8e8-ef51216e4c1d", "at": "2026-12-14T21:07:28+00:00"}
+{"event": "up", "by": "theta", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "277535d7-58c4-47cd-ba9e-d48a54ac8eea", "at": "2026-12-14T22:44:26+00:00"}
+{"event": "down", "by": "theta", "id": "277535d7-58c4-47cd-ba9e-d48a54ac8eea", "note": "orphan: its runner died", "at": "2026-12-14T23:05:34+00:00"}
+{"event": "up", "by": "theta", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "7bfaf901-c637-4fb7-903c-b87af9a0ba96", "at": "2026-12-14T23:05:46+00:00"}
+{"event": "down", "by": "theta", "id": "7bfaf901-c637-4fb7-903c-b87af9a0ba96", "note": "orphan: its runner died", "at": "2026-12-14T23:06:27+00:00"}
+{"event": "up", "by": "theta", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "02b7a9de-b9dc-4f14-8ff9-5da88e4fc411", "at": "2026-12-14T23:06:41+00:00"}
+{"event": "down", "by": "theta", "id": "02b7a9de-b9dc-4f14-8ff9-5da88e4fc411", "at": "2026-12-14T23:14:38+00:00"}
+{"event": "up", "by": "theta", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "ac32ccd4-775b-4738-b4f1-55efb8486177", "at": "2026-12-14T23:23:27+00:00"}
+{"event": "down", "by": "theta", "id": "ac32ccd4-775b-4738-b4f1-55efb8486177", "note": "orphan: its runner died", "at": "2026-12-14T23:33:51+00:00"}
+{"event": "up", "by": "theta", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "5ca54c0e-4909-4b32-8d23-d9fd11c31902", "at": "2026-12-14T23:34:04+00:00"}
+{"event": "down", "by": "theta", "id": "5ca54c0e-4909-4b32-8d23-d9fd11c31902", "at": "2026-12-14T23:44:17+00:00"}
+{"event": "up", "by": "theta", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "be63cf0d-a983-463c-8979-a8601faa8496", "at": "2026-12-15T00:09:37+00:00"}
+{"event": "down", "by": "theta", "id": "be63cf0d-a983-463c-8979-a8601faa8496", "note": "orphan: its runner died", "at": "2026-12-15T00:15:05+00:00"}
+{"event": "up", "by": "theta", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "487cae78-8b10-4c4a-86e3-26bcca28acef", "at": "2026-12-15T00:15:18+00:00"}
+{"event": "down", "by": "theta", "id": "487cae78-8b10-4c4a-86e3-26bcca28acef", "at": "2026-12-15T00:21:30+00:00"}
+{"event": "up", "by": "theta", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "d0a86d6f-5031-4e55-9ffc-31c2c5810930", "at": "2026-12-15T00:56:17+00:00"}
+{"event": "down", "by": "theta", "id": "d0a86d6f-5031-4e55-9ffc-31c2c5810930", "note": "orphan: its runner died", "at": "2026-12-15T01:00:47+00:00"}
+{"event": "up", "by": "theta", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "1a5b6b96-91bb-49ff-a1c8-42a8c066e4a2", "at": "2026-12-15T01:01:01+00:00"}
+{"event": "down", "by": "theta", "id": "1a5b6b96-91bb-49ff-a1c8-42a8c066e4a2", "at": "2026-12-15T01:10:09+00:00"}
+{"event": "up", "by": "theta", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "efc53698-9465-4092-af66-434ba59019fe", "at": "2026-12-15T03:11:28+00:00"}
+{"event": "down", "by": "theta", "id": "efc53698-9465-4092-af66-434ba59019fe", "note": "orphan: its runner died", "at": "2026-12-15T03:17:24+00:00"}
+{"event": "up", "by": "theta", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "17bba8c8-21e4-4c3f-b81b-d1e60408b4d1", "at": "2026-12-15T03:17:37+00:00"}
+{"event": "down", "by": "theta", "id": "17bba8c8-21e4-4c3f-b81b-d1e60408b4d1", "at": "2026-12-15T03:19:45+00:00"}
+{"event": "down", "by": "theta", "id": "17bba8c8-21e4-4c3f-b81b-d1e60408b4d1", "note": "orphan: its runner died", "at": "2026-12-15T03:19:50+00:00"}
+{"event": "up", "by": "theta", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "7bd28ce8-d9b6-42b8-aa51-5c154d55e8d5", "at": "2026-12-15T03:20:03+00:00"}
+{"event": "down", "by": "theta", "id": "7bd28ce8-d9b6-42b8-aa51-5c154d55e8d5", "at": "2026-12-15T03:26:09+00:00"}
+{"event": "up", "by": "theta", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "31493794-a47e-44f8-b10b-b66ae6b078e6", "at": "2026-12-15T03:26:37+00:00"}
+{"event": "down", "by": "theta", "id": "31493794-a47e-44f8-b10b-b66ae6b078e6", "at": "2026-12-15T03:32:40+00:00"}
+{"event": "up", "by": "charlie", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "bfd78d73-3797-4406-bafa-2be413b4b304", "at": "2026-12-15T06:32:20+00:00"}
+{"event": "down", "by": "charlie", "id": "bfd78d73-3797-4406-bafa-2be413b4b304", "at": "2026-12-15T06:39:30+00:00"}
+{"event": "up", "by": "charlie", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "93d8ce68-7811-4651-b773-019167df1af9", "at": "2026-12-15T08:55:07+00:00"}
+{"event": "down", "by": "charlie", "id": "93d8ce68-7811-4651-b773-019167df1af9", "at": "2026-12-15T09:03:22+00:00"}
+{"event": "up", "by": "charlie", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "a0f1e984-8d99-47e8-a4bf-a374fca61949", "at": "2026-12-15T09:55:45+00:00"}
+{"event": "down", "by": "charlie", "id": "a0f1e984-8d99-47e8-a4bf-a374fca61949", "at": "2026-12-15T10:04:35+00:00"}
+{"event": "up", "by": "charlie", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "fea68269-ee2f-4aa1-9e17-2756f93fdc3f", "at": "2026-12-15T18:08:09+00:00"}
+{"event": "down", "by": "charlie", "id": "fea68269-ee2f-4aa1-9e17-2756f93fdc3f", "at": "2026-12-15T18:16:01+00:00"}
+{"event": "up", "by": "charlie", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "bccce0d9-9428-4eaa-954f-bd4cf8d1754b", "at": "2026-12-15T20:23:39+00:00"}
+{"event": "down", "by": "charlie", "id": "bccce0d9-9428-4eaa-954f-bd4cf8d1754b", "at": "2026-12-15T20:31:49+00:00"}
+{"event": "up", "by": "charlie", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "a42b5f6f-139b-4871-b3d4-39ec552275e2", "at": "2026-12-15T21:09:05+00:00"}
+{"event": "down", "by": "charlie", "id": "a42b5f6f-139b-4871-b3d4-39ec552275e2", "at": "2026-12-15T21:16:14+00:00"}
+{"event": "up", "by": "charlie", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "4302d813-d86d-4187-8eaf-5f3beb43c0f1", "at": "2026-12-16T20:08:13+00:00"}
+{"event": "down", "by": "charlie", "id": "4302d813-d86d-4187-8eaf-5f3beb43c0f1", "at": "2026-12-16T20:15:05+00:00"}
+{"event": "up", "by": "charlie", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "0a5f8e31-59b7-4d4a-86e1-d5b891ba4110", "at": "2026-12-16T20:48:05+00:00"}
+{"event": "down", "by": "charlie", "id": "0a5f8e31-59b7-4d4a-86e1-d5b891ba4110", "at": "2026-12-16T20:55:02+00:00"}
+{"event": "up", "by": "charlie", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "285d02ae-2424-44a3-89d4-ee76269c5458", "at": "2026-12-17T00:02:29+00:00"}
+{"event": "down", "by": "charlie", "id": "285d02ae-2424-44a3-89d4-ee76269c5458", "at": "2026-12-17T00:09:46+00:00"}
+{"event": "up", "by": "charlie", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "801997ce-b878-40e9-a35d-39042fe862ca", "at": "2026-12-17T00:41:28+00:00"}
+{"event": "down", "by": "charlie", "id": "801997ce-b878-40e9-a35d-39042fe862ca", "at": "2026-12-17T00:45:54+00:00"}
+{"event": "up", "by": "charlie", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "6b694c98-21fa-4dd5-b032-a714636f09c6", "at": "2026-12-17T01:04:00+00:00"}
+{"event": "down", "by": "charlie", "id": "6b694c98-21fa-4dd5-b032-a714636f09c6", "at": "2026-12-17T01:11:21+00:00"}
+{"event": "down", "by": "charlie", "id": "6b694c98-21fa-4dd5-b032-a714636f09c6", "note": "orphan: its runner died", "at": "2026-12-17T01:11:28+00:00"}
+{"event": "up", "by": "charlie", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "77488a07-2e83-46d8-a864-584797315e55", "at": "2026-12-17T01:11:42+00:00"}
+{"event": "down", "by": "charlie", "id": "77488a07-2e83-46d8-a864-584797315e55", "at": "2026-12-17T01:17:48+00:00"}
+{"event": "up", "by": "charlie", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "7a383abc-05bc-4c99-80be-67c09fc55ca6", "at": "2026-12-17T01:18:17+00:00"}
+{"event": "down", "by": "charlie", "id": "7a383abc-05bc-4c99-80be-67c09fc55ca6", "at": "2026-12-17T01:23:04+00:00"}
+{"event": "up", "by": "charlie", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "f93e2262-0fb2-4c42-bc06-0ed9fb742801", "at": "2026-12-17T01:45:50+00:00"}
+{"event": "down", "by": "charlie", "id": "f93e2262-0fb2-4c42-bc06-0ed9fb742801", "at": "2026-12-17T01:53:07+00:00"}
+{"event": "up", "by": "charlie", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "08c1e67e-9213-4d01-8aa1-a0c064f93394", "at": "2026-12-17T02:09:35+00:00"}
+{"event": "down", "by": "charlie", "id": "08c1e67e-9213-4d01-8aa1-a0c064f93394", "at": "2026-12-17T02:17:06+00:00"}
+{"event": "up", "by": "charlie", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "07bcfebd-620e-4518-a976-c6352b05dba4", "at": "2026-12-17T02:24:28+00:00"}
+{"event": "down", "by": "charlie", "id": "07bcfebd-620e-4518-a976-c6352b05dba4", "at": "2026-12-17T02:36:24+00:00"}
+{"event": "down", "by": "charlie", "id": "07bcfebd-620e-4518-a976-c6352b05dba4", "note": "orphan: its runner died", "at": "2026-12-17T02:36:34+00:00"}
+{"event": "up", "by": "charlie", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "4453aa82-4c2e-4ade-9178-6799299fa7b5", "at": "2026-12-17T02:36:48+00:00"}
+{"event": "down", "by": "charlie", "id": "4453aa82-4c2e-4ade-9178-6799299fa7b5", "at": "2026-12-17T02:58:20+00:00"}
+{"event": "up", "by": "charlie", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "64fb2c73-541d-461e-9943-d372e1c5690b", "at": "2026-12-17T02:59:55+00:00"}
+{"event": "down", "by": "charlie", "id": "64fb2c73-541d-461e-9943-d372e1c5690b", "at": "2026-12-17T03:06:38+00:00"}
+{"event": "up", "by": "theta", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "0d73441d-34bd-47e6-82bb-145c196199a9", "at": "2026-12-17T03:08:10+00:00"}
+{"event": "down", "by": "theta", "id": "0d73441d-34bd-47e6-82bb-145c196199a9", "at": "2026-12-17T03:33:36+00:00"}
+{"event": "up", "by": "theta", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "9f2702c9-add0-46f8-a68f-2e618731c256", "at": "2026-12-17T03:34:50+00:00"}
+{"event": "down", "by": "theta", "id": "9f2702c9-add0-46f8-a68f-2e618731c256", "at": "2026-12-17T03:40:28+00:00"}
+{"event": "up", "by": "charlie", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "f879bf4c-b5c3-480c-95d1-242487e4fd7e", "at": "2026-12-17T03:41:09+00:00"}
+{"event": "down", "by": "charlie", "id": "f879bf4c-b5c3-480c-95d1-242487e4fd7e", "at": "2026-12-17T03:48:07+00:00"}
+{"event": "up", "by": "charlie", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "5e718ce8-cfd0-41f8-8dff-21df6a39d07a", "at": "2026-12-17T03:48:37+00:00"}
+{"event": "down", "by": "charlie", "id": "5e718ce8-cfd0-41f8-8dff-21df6a39d07a", "at": "2026-12-17T04:00:13+00:00"}
+{"event": "up", "by": "theta", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "6a77f5ba-bcc9-498a-a5e1-9dcbc61b8e20", "at": "2026-12-17T04:03:31+00:00"}
+{"event": "down", "by": "theta", "id": "6a77f5ba-bcc9-498a-a5e1-9dcbc61b8e20", "at": "2026-12-17T04:10:17+00:00"}
+{"event": "up", "by": "theta", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "14390f10-0654-45f3-977e-82b495097ef1", "at": "2026-12-17T04:10:50+00:00"}
+{"event": "down", "by": "theta", "id": "14390f10-0654-45f3-977e-82b495097ef1", "at": "2026-12-17T04:16:00+00:00"}
+{"event": "up", "by": "theta", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "efe50de0-777d-41a7-806e-2e34afebefaa", "at": "2026-12-17T04:18:32+00:00"}
+{"event": "down", "by": "theta", "id": "efe50de0-777d-41a7-806e-2e34afebefaa", "at": "2026-12-17T04:25:12+00:00"}
+{"event": "up", "by": "theta", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "bf8c5bda-63fa-48cd-a482-f109f7b3bd1d", "at": "2026-12-17T04:42:06+00:00"}
+{"event": "down", "by": "theta", "id": "bf8c5bda-63fa-48cd-a482-f109f7b3bd1d", "at": "2026-12-17T04:48:05+00:00"}
+{"event": "up", "by": "charlie", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "9473e680-4877-4e0d-877e-45288bcffe18", "at": "2026-12-17T05:53:33+00:00"}
+{"event": "down", "by": "charlie", "id": "9473e680-4877-4e0d-877e-45288bcffe18", "at": "2026-12-17T06:02:03+00:00"}
+{"event": "up", "by": "charlie", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "7381dd36-ecff-4f3e-93d5-3e08f403ab49", "at": "2026-12-17T06:48:14+00:00"}
+{"event": "down", "by": "charlie", "id": "7381dd36-ecff-4f3e-93d5-3e08f403ab49", "at": "2026-12-17T06:56:14+00:00"}
+{"event": "up", "by": "charlie", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "8dd6c89d-7f4b-4a38-9331-a71da0a6abb6", "at": "2026-12-17T07:13:02+00:00"}
+{"event": "down", "by": "charlie", "id": "8dd6c89d-7f4b-4a38-9331-a71da0a6abb6", "at": "2026-12-17T07:21:01+00:00"}
+{"event": "up", "by": "charlie", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "5c9669b5-487e-4d2a-bd20-327992392388", "at": "2026-12-17T07:21:51+00:00"}
+{"event": "down", "by": "charlie", "id": "5c9669b5-487e-4d2a-bd20-327992392388", "at": "2026-12-17T07:28:48+00:00"}
+{"event": "up", "by": "charlie", "name": "burst-queue", "flavor": "c3-32-flex", "image": "tfd-burst-20261214", "id": "67684c26-605d-438c-9bfc-8b964a96ee08", "at": "2026-12-17T07:37:48+00:00"}

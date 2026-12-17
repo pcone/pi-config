@@ -18,7 +18,7 @@ date: 2026-12-12
 - Scouts, compaction and seats are unchanged.
 - `settings.json` gives Hy4 `reserveTokens` 828,576, so a subagent compacts at 220,000 tokens like the DeepSeek routes ([subagents/056](../subagents/056-subagent-compaction-brief-and-cancel.md) item 1). Hy4's window is 1,048,576 tokens.
 
-**Why.** The implementer and its reviewers come from different labs (Tencent, DeepSeek), so their misses correlate less. The implementer spends most of the tokens, so the cheaper model goes there. Evidence, all in `~/Developer/notes/reviewer-trial/` and `~/Developer/notes/implementer-trial/`:
+**Why.** The implementer and its reviewers come from different labs (Tencent, DeepSeek), so their misses correlate less. The implementer spends most of the tokens, so the cheaper model goes there. Evidence, all in [the trial page](../../docs/investigations/reviewer-implementer-trial-2026-12.md):
 - **As reviewers, on bare briefs ([subagents/060](../subagents/060-review-briefs-carry-the-record-only.md)), over 6 tfd landings whose in-loop review missed a defect:** Hy4 caught 2, at a median of about 6 min. DeepSeek caught 1, plus 1 partial, at a median of about 21 min. Six samples cannot separate them.
 - **As implementer, the pair the owner named:** Hy4 implemented WO-2026-589 from its dispatch base in 30 min. It touched the same five files as DeepSeek's landing, and the touched crates' tests pass. A blind DeepSeek review of it gave APPROVED_WITH_NOTES, with four LOW findings.
 - **More evidence, after the ruling:** Hy4 implemented WO-2026-584 in 52 min and WO-2026-571 in 31 min, each with a 2.5 h cap. Neither is reviewed yet.
