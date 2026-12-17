@@ -15,8 +15,9 @@ Gate, merge and push pi-config. Also runs chat ops on tfd-box and the infra repo
 | item | state | because | carrier |
 |---|---|---|---|
 | Reload jerry and mira, then backfill their openai ledger rows from 2026-12-16T09:46:08Z | blocked | owner runs `/reload`; the auto-mode check refuses mine (asked 2026-12-16) | pi-config#83 |
-| GPT overage after the chat-efficiency changes | ready | | `docs/investigations/measure-first.md` |
-| Jerry's tool-call baseline, then a day on `apply_patch` | ready | | `work-orders/WO-astra-tooling.md` |
+| GPT overage after the chat-efficiency changes | blocked | Jerry and Mira still run their 2026-12-13 code, so no change is loaded to measure; waits on the reload row | `docs/investigations/measure-first.md` |
+| Jerry's tool-call baseline (stage 1) | done | | `work-orders/WO-astra-tooling.md` |
+| `apply_patch` extension (stage 2) | blocked | owner question sent 2026-12-17: may it write outside Jerry's cwd (the order's premise about pi's `edit` is false) | `work-orders/WO-astra-tooling.md` |
 | Rebuild time with and without cargo's incremental cache (R3) | ready | | `work-orders/WO-disk-cruft.md` D4.5 |
 | Incremental compile time on a burst box | ready | | `work-orders/WO-burst-ci.md` § Open |
 | Test-speed profile, runtime census and test-stack review | ready | | `docs/investigations/measure-first.md` |

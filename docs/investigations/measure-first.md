@@ -12,7 +12,7 @@ Each row states the result that decides it (`Decide`), before the data is taken;
 |---|---|---|---|---|
 | Rebuild time with and without cargo's incremental cache | Turning incremental off to save disk (R3) | rokusho, with charlie | 2026-12-16 (open since 2026-12-07) | pi-config `work-orders/WO-disk-cruft.md` D4.5 |
 | Jerry's tool-call baseline, then one day on `apply_patch` and the trimmed tool set | Whether Jerry keeps the trimmed set | rokusho | 2026-12-18 | pi-config `work-orders/WO-astra-tooling.md` |
-| GPT overage after the chat-efficiency changes | Whether those changes cut spend enough | rokusho | 2026-12-17 | `~/Developer/notes/gpt-spend/2026-12-14.md` |
+| GPT overage after the chat-efficiency changes | Whether those changes cut spend enough | rokusho | the day after Jerry and Mira reload (their pi processes date from 2026-12-13, before the changes) | `~/Developer/notes/gpt-spend/2026-12-14.md` |
 | Broadcast wakes per day before and after the 5-minute thread window (before: 7 in 24 h) | Whether the window does its job | rokusho | two days after deploy | agent-chat `work-orders/WO-chat-context-shrink.md` |
 | Incremental compile time on a burst box for a new tfd commit | Burst CI's per-run cost and the image rebuild cadence | rokusho | 2026-12-16 | pi-config `work-orders/WO-burst-ci.md` § Open |
 | Per-file wall time and peak memory of tfd's Python and Rust tests (quiet burst box) and the bun suites (landing logs) | Which unit-test layers to speed up first (owner 2026-12-14: "the python, bun and rust unit tests have all just happened mostly ad-hoc … I suspect there's low hanging fruit") | rokusho | 2026-12-15 | `~/Developer/notes/test-speed/` |
