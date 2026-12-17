@@ -126,7 +126,17 @@ can audit row by row. Cover at minimum:
 - Regressions for every issue fixed or discovered during implementation
 
 Each row should name the case precisely. The implementer's tests and
-the test reviewer's coverage matrix both target these rows.>
+the test reviewer's coverage matrix both target these rows.
+
+Freeze test semantics, not lines. Keep each reported failing example intact
+with its fixture builders and setup; pin it red at the base and add a
+one-fact contrast row. State the rule in one sentence, with the evidence the
+code uses to distinguish the cases. Inputs indistinguishable to the code but
+needing different outputs stop `PREMISE FALSIFIED` with both examples. A
+branch keyed to an example's literal value is HIGH.
+
+Keep one matrix, failing rows first; do not add a second matrix for changed
+or deleted cases.>
 
 **Representation-level checks**: <only when applicable — IR shape,
 generated code, optimization invariants, internal data-structure
@@ -211,7 +221,7 @@ Risk patterns every order shares. The implementer checks each one.
 
 ### Completion Report Format
 
-The implementer must produce a completion report in their final assistant message. All implementers use: status / invariant_exhaustiveness / files_modified / tests (with each new row's red-turning revert) / structural_checks (each prohibition with its check's output, then the shared risks) / deviations_from_spec / notes_for_orchestrator.
+The implementer must produce a completion report in their final assistant message. All implementers use: status / invariant_exhaustiveness / files_modified / tests (with each new row's red-turning revert) / structural_checks (each prohibition with its check's output, then the shared risks) / deviations_from_spec / notes_for_orchestrator. The `test_coverage` summary puts the failing row first and lists changed or deleted existing cases old→new with authority; no second matrix.
 
 **`deviations_from_spec` has one shape: `none` alone, or a list of departures.** The
 field is the first line of its own paragraph and holds *only* that answer. Prose after
@@ -224,7 +234,7 @@ For code-changing work (`review_policy: required`), also include:
 - **assumptions_made** — invariants assumed, not explicit in work order
 - **unexpected_changes** — files touched outside scope, with justification
 - **issues_encountered** — bugs found, workarounds applied
-- **test_coverage** — one-line summary (per-case matrix is `review-tests`'s job)
+- **test_coverage** — one-line summary (per-case matrix is `review-tests`'s job): failing row first, changed/deleted existing cases old→new with authority, no second matrix
 - **adversarial_reviews** — both reviewer verdicts, session IDs, rounds used, remaining findings
 - **review_cap_reached** — `true` if 3-round cap hit
 - **accepted_notes** (optional) — low-severity notes intentionally not fixed, with rationale

@@ -97,11 +97,24 @@ program that tried. Every arm that takes the rule gets its own row,
 including a rejection row where the rule refuses. A rule tested on one
 shape is tested for that shape only.
 
+Before coding, state the new rule in one sentence. Keep the motivating
+failing example and its shared fixture builders/setup intact: pin the example
+red at the base, add a contrasting case that changes one relevant fact, name
+the invariant and the evidence the code uses to distinguish the cases, then
+fix the rule at its source. If two inputs are indistinguishable to the code
+but need different outputs, stop with `PREMISE FALSIFIED` and both examples.
+
 ### 2. Implementation
 
 - Follow the spec. Implement exactly what the work order describes.
   If the spec says "follow the pattern in `constant_propagation.rs`",
   read that file and match its structure.
+- **Freeze test semantics, not lines.** Never change an existing test case's
+  inputs, fixture text or setup to make a fix pass. Any change to an existing
+  case or fixture is a departure unless the work order, its contract or a
+  ruling authorizes it. Keep the original stimulus as a regression where it
+  remains valid. Report every modified or deleted existing case old→new with
+  its authority in `test_coverage`; do not add a second matrix.
 - Do not re-plan. If you discover the work order is fundamentally
   broken (wrong file, wrong approach, missing dependency that can't be
   resolved locally), STOP and report a plan mismatch:
@@ -245,9 +258,10 @@ fields so the orchestrator can verify both reviewers signed off:
 - `unexpected_changes` — files touched outside scope, with reason
 - `issues_encountered` — bugs found, workarounds applied, expected-fail
   reproductions
-- `test_coverage` — the dimension matrix from step 1: each
-  combination and the row that covers it. `review-tests` builds its own
-  matrix from the order, blind to this one
+- `test_coverage` — the dimension matrix from step 1, failing-example row
+  first: each combination and the row that covers it. List changed/deleted
+  existing cases old→new with authority; no second matrix. `review-tests`
+  builds its own matrix from the order, blind to this one
   ([060](../decisions/subagents/060-review-briefs-carry-the-record-only.md)).
 - `adversarial_reviews` — both reviewer verdicts, session IDs,
   rounds used, and remaining findings (use `accepted_notes` for
@@ -305,8 +319,9 @@ with justification, or "none"
 expected-failure reproductions (with the project's
 expected-failure convention cited, if any), or "none"
 
-**test_coverage:** the dimension matrix from step 1: each combination
-and the row that covers it
+**test_coverage:** the dimension matrix from step 1, failing-example row
+first: each combination and the row that covers it; changed/deleted existing
+cases old→new with authority
 
 **adversarial_reviews:**
 ```
@@ -431,8 +446,9 @@ The review/rework loop is bounded to **at most 3 rounds**. After 3
 unsuccessful rounds (same or equivalent finding still flagged, or a
 new critical/high issue), report `partial` or `blocked` with the
 literal phrase `review loop did not converge` in
-`notes_for_orchestrator`. Do not report `complete` on a non-converged
-loop.
+`notes_for_orchestrator`. A non-converged loop is a partial result: replan
+the rule, do not patch it a fourth time. Do not report `complete` on a
+non-converged loop.
 
 ### Reviewers are read-only
 

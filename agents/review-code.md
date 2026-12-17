@@ -254,6 +254,10 @@ For each item in `Structural Risks`:
    binary is not evidence: it can be wrong the same way. A finding
    whose expected output has no cited rule is an assumption, and is
    reported as one.
+11. **Rule, not example** — a branch keyed to a listed example's literal
+   value, or a rule not derivable from the work order's one-sentence rule,
+   is HIGH. Probe neighboring and held-out cases outside the matrix; report
+   a case no row covers as a missing row.
 
 ### Preparatory refactor commit
 
