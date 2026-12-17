@@ -23,3 +23,10 @@ Why (recorder's reading, charlie's evidence): tfd WO-2026-591 reached review rou
 Preparatory refactor: to be settled with the scope.
 
 Related: pi-config#85 (the review gate counts reviewer spawns, not delivered verdicts) touches the same tracker; settle the shared shape in the preparatory refactor.
+
+## Spike notes (rokusho, 2026-12-18)
+
+- **Counter is per spawn, per session.** `recordReviewerSpawn` (`extensions/subagent-async/index.ts:410-421`) adds one to `reviewRounds` for every reviewer spawn of a requirement kind, so a round of review-code plus review-tests counts as 2 and the cap of 3 trips inside the second round. It is keyed by the implementer's pi session (`/tmp/pi-subagent-<session>.reviewers.json`), so a fresh implementer starts at 0.
+- **A per-order count already exists.** `completeWorkRecord` (`extensions/subagent-async/records.ts`) appends each review to the work-order record via `scripts/wo_record.py` with `--round` derived from the record's recorded reviews (`recordedReviews(record).count`). The record lives in the tree that gets committed, keyed by the order. Candidate single source of truth for rounds: the record, not the `/tmp` tracker. Open: a fresh implementer sees the earlier rounds only when it branches from a tip that carries the record's earlier entries; check how lanes cut rework bases.
+- **Fallbacks on the path.** `readPersistedSpawns` answers any read or parse failure with an empty tracker (`index.ts:449-461`); a missing `reviewRounds` reads as 1 when spawns exist. Both close in the preparatory refactor (APPEND_SYSTEM § Every fallback on your path is yours), together with pi-config#85's delivered-verdict field on `SpawnEntry` (`process-state.ts:37-42`).
+- **The cap enforces nothing.** It only suppresses the missing-reviewer nudge (`spawn.ts:651`).
