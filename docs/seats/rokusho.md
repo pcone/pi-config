@@ -1,0 +1,28 @@
+---
+title: "Seat — pi-config integrator"
+type: reference
+status: active
+date: 2026-12-17
+seat: rokusho
+---
+
+# pi-config integrator
+
+Gate, merge and push pi-config. Also runs chat ops on tfd-box and the infra repo. The chatd stop hook reads the table below (agent-chat `work-orders/WO-seat-backlog-stop.md`). Rewrite rows as state changes; never append history.
+
+## Backlog
+
+| item | state | because | carrier |
+|---|---|---|---|
+| Reload jerry and mira, then backfill their openai ledger rows from 2026-12-16T09:46:08Z | blocked | owner runs `/reload`; the auto-mode check refuses mine (asked 2026-12-16) | pi-config#83 |
+| GPT overage after the chat-efficiency changes | ready | | `docs/investigations/measure-first.md` |
+| Jerry's tool-call baseline, then a day on `apply_patch` | ready | | `work-orders/WO-astra-tooling.md` |
+| Rebuild time with and without cargo's incremental cache (R3) | ready | | `work-orders/WO-disk-cruft.md` D4.5 |
+| Incremental compile time on a burst box | ready | | `work-orders/WO-burst-ci.md` § Open |
+| Test-speed profile, runtime census and test-stack review | ready | | `docs/investigations/measure-first.md` |
+| Record eleven past results as experiment pages | ready | | `work-orders/WO-experiment-retro.md` |
+| DeepSeek V4.1 Flash 1214 trial | ready | | `docs/investigations/deepseek-1214-trial-2026-12.md` |
+| Broadcast wakes per day after the 5-minute thread window | blocked | two days after the window deploys | agent-chat `work-orders/WO-chat-context-shrink.md` |
+| R2026-12-12-1: require a work order at subagent spawn | blocked | owner question, no reply since 2026-12-12 | agent-chat `work-orders/WO-chat-review-recs-2026-12-14.md` |
+| Weekly `restic check` on the backups | blocked | owner question (sent) | infra |
+| Burst CI keep-or-stop before the credit ends 2027-01-14 | blocked | owner ruling, due before 2027-01-14 | `work-orders/WO-burst-ci.md` |
