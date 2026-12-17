@@ -19,7 +19,7 @@ Gate, merge and push pi-config. Also runs chat ops on tfd-box and the infra repo
 | Jerry's tool-call baseline (stage 1) | done | | `work-orders/WO-astra-tooling.md` |
 | `apply_patch` extension (stage 2) | blocked | owner question sent 2026-12-17: may it write outside Jerry's cwd (the order's premise about pi's `edit` is false) | `work-orders/WO-astra-tooling.md` |
 | Rebuild time with and without cargo's incremental cache (R3) | running | `notes/r3-incremental/measure.sh` under `bin/heavy`, started 2026-12-17 | `work-orders/WO-disk-cruft.md` D4.5 |
-| Incremental compile time on a burst box | ready | | `work-orders/WO-burst-ci.md` § Open |
+| Incremental compile time on a burst box | done | | `work-orders/WO-burst-ci.md` § Open |
 | Test-speed profile, runtime census and test-stack review | ready | | `docs/investigations/measure-first.md` |
 | Record eleven past results as experiment pages | ready | | `work-orders/WO-experiment-retro.md` |
 | DeepSeek V4.1 Flash 1214 trial | ready | | `docs/investigations/deepseek-1214-trial-2026-12.md` |

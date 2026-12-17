@@ -44,4 +44,4 @@ A box that runs pi-config's or agent-chat's suite uses the pi version tfd-box ru
 ## Open
 
 - c3-16-flex (8 vCPU) is unmeasured: its first run hit a slice sized for tfd-box (`run-suite.sh` now sizes `heavy.slice` to 85% of RAM).
-- An incremental compile on a new commit is unmeasured.
+- An incremental compile on a new commit: 46 s median on c3-32-flex with a three-day-old image ([docs/investigations/burst-incremental-compile-2026-12.md](../docs/investigations/burst-incremental-compile-2026-12.md)). Whether the image needs a daily rebuild is open there.
