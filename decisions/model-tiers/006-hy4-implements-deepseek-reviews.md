@@ -21,8 +21,10 @@ date: 2026-12-12
 **Why.** The implementer and its reviewers come from different labs (Tencent, DeepSeek), so their misses correlate less. The implementer spends most of the tokens, so the cheaper model goes there. Evidence, all in [the trial page](../../docs/investigations/reviewer-implementer-trial-2026-12.md):
 - **As reviewers, on bare briefs ([subagents/060](../subagents/060-review-briefs-carry-the-record-only.md)), over 6 tfd landings whose in-loop review missed a defect:** Hy4 caught 2, at a median of about 6 min. DeepSeek caught 1, plus 1 partial, at a median of about 21 min. Six samples cannot separate them.
 - **As implementer, the pair the owner named:** Hy4 implemented WO-2026-589 from its dispatch base in 30 min. It touched the same five files as DeepSeek's landing, and the touched crates' tests pass. A blind DeepSeek review of it gave APPROVED_WITH_NOTES, with four LOW findings.
-- **More evidence, after the ruling:** Hy4 implemented WO-2026-584 in 52 min and WO-2026-571 in 31 min, each with a 2.5 h cap. Neither is reviewed yet.
+- **More evidence, after the ruling:** Hy4 implemented WO-2026-584 in 52 min and WO-2026-571 in 31 min, each with a 2.5 h cap. Their DeepSeek reviews, dated 2026-12-12, came after this record: WO-2026-584 APPROVED_WITH_NOTES on code and tests; WO-2026-571 REJECT_AND_REWORK on both ([reviewer-implementer-trial-2026-12](../../docs/investigations/reviewer-implementer-trial-2026-12.md)).
 
 **Recorder's reading.** The trial runs used Hy4's provider-default thinking level. `:high` matches the implementer tier's level ([thinking-levels](../../docs/thinking-levels.md)). If Hy4 at `:high` regresses, the first check is the default level.
 
 **Revisit** if Hy4 implementations need more review rounds than DeepSeek's did, measured on the record gate's round counts.
+
+**Watch** (owner 2026-12-17, `$6uWJEFgYwYIjHM8gudnH1sX2V-bAC25T-g0D3tm1Nng`, told of 571's rejection: "let's keep an eye on hy4 quality and consider switching back to DS if we see too many issues"). The Revisit measurement above is carried as a row in [measure-first](../../docs/investigations/measure-first.md).

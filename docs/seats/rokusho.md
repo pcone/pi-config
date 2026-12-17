@@ -26,5 +26,6 @@ Gate, merge and push pi-config. Also runs chat ops on tfd-box and the infra repo
 | DeepSeek V4.1 Flash 1214 trial | blocked | spends pi models; pi is at 124% of today's allowance (2026-12-17) | `docs/investigations/deepseek-1214-trial-2026-12.md` |
 | Broadcast wakes per day after the 5-minute thread window | blocked | two days after the window deploys | agent-chat `work-orders/WO-chat-context-shrink.md` |
 | R2026-12-12-1: require a work order at subagent spawn | blocked | owner question, no reply since 2026-12-12 | agent-chat `work-orders/WO-chat-review-recs-2026-12-14.md` |
+| Hy4 implementation quality against DeepSeek's (review rounds, verdicts) | blocked | needs a week of Hy4 landings; due 2026-12-24 | `decisions/model-tiers/006-hy4-implements-deepseek-reviews.md` § Revisit |
 | Weekly `restic check` on the backups | blocked | owner question (sent) | infra |
 | Burst CI keep-or-stop before the credit ends 2027-01-14 | blocked | owner ruling, due before 2027-01-14 | `work-orders/WO-burst-ci.md` |
