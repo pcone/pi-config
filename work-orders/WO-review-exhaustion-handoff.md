@@ -1,6 +1,6 @@
 # WO-review-exhaustion-handoff — review exhausted is a finished state the Claude dispatcher re-plans
 
-Status: **draft**, 2026-12-12. Integrator: vps-setup.
+Status: **draft**, 2026-12-12. Integrator: rokusho (was vps-setup).
 
 ## Ruling
 
@@ -9,10 +9,17 @@ Status: **draft**, 2026-12-12. Integrator: vps-setup.
 - The lane passes that report to the Claude dispatcher (`charlie` for tfd).
 - The dispatcher re-dispatches with revised instructions and a fresh budget, or asks the owner.
 
+Owner 2026-12-18 (`$w0QoN-x7kBMDHiqaFCKeTjqJUXbh6mR3I5Za1MdWvf8`, thread `$9D4upan9gAJ91NbMlYSqR7C9fSSzj44HoZPWipTA8eE`): "Yes please", to charlie's question "fix the harness to count rounds per order instead of per implementer session, and build the handoff order".
+
+Why (recorder's reading, charlie's evidence): tfd WO-2026-591 reached review round 12 with the cap never firing. `REVIEW_ROUND_CAP` (`extensions/subagent-async/index.ts:349`) counts per tracker key (`getParentTrackerKey` / `rs.piSessionId`), and a lane dispatches a fresh implementer for each rework, so the count restarts. The cap only suppresses the missing-reviewer nudge (`spawn.ts:651`); nothing ends the loop or hands it back. Until this lands, charlie hands tfd's exhausted loops back by hand.
+
 ## Scope, to be pinned before dispatch
 
+- The round count is keyed by the work order, not the implementer session: every implementer dispatched on one order adds to one count. Only the dispatcher's re-plan starts a fresh budget.
 - The harness's cap path (`extensions/subagent-async/index.ts`, `REVIEW_ROUND_CAP`): the implementer's completion status gains `review_exhausted`, with the report fields above.
 - The orchestrator rule in 006 and `agents/implement.md`: a lane does not re-dispatch past the cap. It mails the report to the dispatcher by chat.
-- The dispatcher's side: the re-plan brief, and how a fresh budget resets the round count.
+- The dispatcher's side: the re-plan brief, and how it starts the fresh budget on the per-order count.
 
 Preparatory refactor: to be settled with the scope.
+
+Related: pi-config#85 (the review gate counts reviewer spawns, not delivered verdicts) touches the same tracker; settle the shared shape in the preparatory refactor.
