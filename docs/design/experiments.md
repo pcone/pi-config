@@ -9,6 +9,8 @@ Owner 2026-12-15 (`$MQ0-Blg33GXalOpCz_WP_OYEdWkaxZdpcO_sRVk7et0`, "Yeah agree wi
 
 **State the deciding result before measuring.** Write "if X, do A; otherwise keep B" before the run. A look with no stated rule is `exploratory`, and its conclusions are leads.
 
+**Vary one variable per comparison** (owner 2026-12-18, `$3daCjY93VrlMgPjq3I0FNIKyIT1OXvNC2tvZALxCGMw`: "Past tests have stumbled due to comparing things with different prompts and different models - make sure to vary one variable at a time so the causes are clear"). Two arms compared directly differ in one of model, reasoning level, prompt, brief, tools or input, and the page names it. A question about two variables runs as two comparisons that share an arm.
+
 **One page per experiment**, in `docs/investigations/` of the repo whose decision it feeds, with front matter `by:` and `gates:` and six short parts: Expect, Data (source, window, n, sha, machine and load), Method (the command that reproduces it; its script in the repo), Result, Limits, Verdicts.
 
 **One verdict line per idea tested**, so a page that picks a winner keeps its losers: `- adopted: <idea>. <reason>.`, or `- rejected:` / `- inconclusive:` with `Revisit: <condition>`. A negative is a dated finding with a way back, not a ban. The verdict and its revisit condition live on the page alone. A design doc the idea would have changed gets one "Tried, rejected" line linking it.
