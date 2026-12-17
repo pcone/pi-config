@@ -10,7 +10,7 @@ Each row states the result that decides it (`Decide`), before the data is taken;
 
 | Data | Gates | Carrier | Due | Where |
 |---|---|---|---|---|
-| Rebuild time with and without cargo's incremental cache | Turning incremental off to save disk (R3) | rokusho, with charlie | 2026-12-16 (open since 2026-12-07) | pi-config `work-orders/WO-disk-cruft.md` D4.5 |
+| Rebuild time with and without cargo's incremental cache | Turning incremental off to save disk (R3) | rokusho, with charlie | owner's call; data in 2026-12-17 ([page](cargo-incremental-2026-12.md)) | pi-config `work-orders/WO-disk-cruft.md` D4.5 |
 | Jerry's tool-call baseline, then one day on `apply_patch` and the trimmed tool set | Whether Jerry keeps the trimmed set | rokusho | 2026-12-18 | pi-config `work-orders/WO-astra-tooling.md` |
 | GPT overage after the chat-efficiency changes | Whether those changes cut spend enough | rokusho | the day after Jerry and Mira reload (their pi processes date from 2026-12-13, before the changes) | `~/Developer/notes/gpt-spend/2026-12-14.md` |
 | Broadcast wakes per day before and after the 5-minute thread window (before: 7 in 24 h) | Whether the window does its job | rokusho | two days after deploy | agent-chat `work-orders/WO-chat-context-shrink.md` |

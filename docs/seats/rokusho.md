@@ -18,7 +18,7 @@ Gate, merge and push pi-config. Also runs chat ops on tfd-box and the infra repo
 | GPT overage after the chat-efficiency changes | blocked | Jerry and Mira still run their 2026-12-13 code, so no change is loaded to measure; waits on the reload row | `docs/investigations/measure-first.md` |
 | Jerry's tool-call baseline (stage 1) | done | | `work-orders/WO-astra-tooling.md` |
 | `apply_patch` extension (stage 2) | blocked | owner question sent 2026-12-17: may it write outside Jerry's cwd (the order's premise about pi's `edit` is false) | `work-orders/WO-astra-tooling.md` |
-| Rebuild time with and without cargo's incremental cache (R3) | running | `notes/r3-incremental/measure.sh` under `bin/heavy`, started 2026-12-17 | `work-orders/WO-disk-cruft.md` D4.5 |
+| Rebuild time with and without cargo's incremental cache (R3) | blocked | measured; owner's R3 call (sent 2026-12-17) | `work-orders/WO-disk-cruft.md` D4.5 |
 | Incremental compile time on a burst box | done | | `work-orders/WO-burst-ci.md` § Open |
 | Test-speed profile, runtime census and test-stack review | ready | | `docs/investigations/measure-first.md` |
 | Record eleven past results as experiment pages | ready | | `work-orders/WO-experiment-retro.md` |
