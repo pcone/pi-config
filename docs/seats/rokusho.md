@@ -29,4 +29,4 @@ Gate, merge and push pi-config. Also runs chat ops on tfd-box and the infra repo
 | Hy4 implementation quality against DeepSeek's (review rounds, verdicts) | blocked | needs a week of Hy4 landings; due 2026-12-24 | `decisions/model-tiers/006-hy4-implements-deepseek-reviews.md` § Revisit |
 | Weekly `restic check` on the backups | blocked | owner question (sent) | infra |
 | Burst CI keep-or-stop before the credit ends 2027-01-14 | blocked | owner ruling, due before 2027-01-14 | `work-orders/WO-burst-ci.md` |
-| Review rounds counted per work order, and the exhausted-review handoff (owner 2026-12-18) | ready | | `work-orders/WO-review-exhaustion-handoff.md` |
+| Review rounds counted per work order, and the exhausted-review handoff (owner 2026-12-18) | running | pinning scope (tracker key, finished state) while trial runs | `work-orders/WO-review-exhaustion-handoff.md` |
