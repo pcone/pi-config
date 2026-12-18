@@ -9,7 +9,7 @@ Owner questions on pi-config's timers and tools. The item table is the list; eac
 | id | priority | item | question-state | impl-state | ruled | revisit | asked-by | group |
 |----|----------|------|----------------|------------|-------|---------|--------|-----|
 | TL1 | — | How should a sessionless timer (burst-ci, the measure-first nudge) post to a peer or a room: let chatd's sessionless system sender take a recipient, post as rokusho, or give the timer its own peer? (recommended: let the system sender take a recipient) (ruled: let the system sender take a recipient) | answered | not-started | 2026-12-14 | — | — | — |
-| TL2 | — | Should Mira take the whole operations role, including infra and backups? (ruled: yes; move the private work map to asks) | answered | not-started | 2026-12-18 | — | — | — |
+| TL2 | — | Should Mira take the whole operations role, including infra and backups? (ruled: yes; move the private work map to asks) | answered | in-progress | 2026-12-18 | — | — | — |
 
 ## TL1 — How a timer posts
 
@@ -55,6 +55,6 @@ Not asking: the posts' wording or how often they go out.
 
 **Ruling** (owner 2026-12-18, [sessions/011](../../decisions/sessions/011-tooling-operations.md)): “Yeah, do it. The private prototype needs to come off of Claude artifacts and into regular code deployed to asks”.
 
-**Now holds**: transfer chat operations, hosting, infra, backups and model trials together. See [Integrators](../integrators.md#areas-without-a-lane) for who covers the transition.
+**Now holds**: [Mira took operations and trials](../integrators.md#areas-without-a-lane). The work map awaits the authenticated asks deployment.
 
 **Unblocks**: [Mira’s operations handoff](../seats/mira.md) and [work map deployment](../../work-orders/WO-work-scheduling.md) under point 7.

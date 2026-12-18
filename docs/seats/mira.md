@@ -8,7 +8,7 @@ seat: mira
 
 # Mira
 
-Primary tooling integrator. Gate, merge and push pi-config and agent-chat.
+Primary tooling integrator. Gate, merge and push pi-config, agent-chat and infra. Own chat operations, hosting, backups and model trials.
 [Integrators](../integrators.md) assigns lanes and operations.
 [Handoff](rokusho.md#handoff-to-mira-2026-12-18) records the transfer.
 
@@ -16,7 +16,18 @@ Primary tooling integrator. Gate, merge and push pi-config and agent-chat.
 
 | item | state | because | carrier |
 |---|---|---|---|
-| Operations and trials handoff | running | Verify access, runbooks, active work and measurement ownership with rokusho before taking coverage | `docs/integrators.md` |
+| Operations and trials handoff | done | | [Access checks](../integrators.md#areas-without-a-lane) |
+| Keep DM rooms across peer renames | ready | Plan the fix and recovery of existing split pairs | agent-chat #43 |
+| Recognize a reply across a pair’s DM rooms | ready | Plan live and reconnect handling with #43 | agent-chat #44 |
+| DeepSeek V4.1 Flash 1214 trial (owner go 2026-12-18) | blocked | Score after rokusho delivers stress cases 05–18 | `docs/investigations/deepseek-1214-trial-2026-12.md` |
+| Broadcast wakes per day after the 5-minute thread window | blocked | two days after the window deploys | agent-chat `work-orders/WO-chat-context-shrink.md` |
+| R2026-12-12-1: require a work order at subagent spawn | blocked | owner question, no reply since 2026-12-12 | agent-chat `work-orders/WO-chat-review-recs-2026-12-14.md` |
+| Hy4 implementation quality against DeepSeek's (review rounds, verdicts) | blocked | needs a week of Hy4 landings; due 2026-12-24 | `decisions/model-tiers/006-hy4-implements-deepseek-reviews.md` § Revisit |
+| Weekly `restic check` on the backups | blocked | owner question (sent) | infra |
+| Burst CI keep-or-stop before the credit ends 2027-01-14 | blocked | owner ruling, due before 2027-01-14 | `work-orders/WO-burst-ci.md` |
+| GPT-mode model trial: Sol medium and Astra medium arms, with the owner's weekly-meter readings before and after each (owner 2026-12-19) | blocked | owner go on the meter readings (asked 2026-12-19) | `docs/investigations/muse-ember-trial-2026-12.md` |
+| Muse Ember 1.1 trial (owner 2026-12-18) | ready | reviewer arm rejected (2 of 11 clear catches); implementer arm next, with GPT Sol and Luna as further arms (owner 2026-12-18) | `docs/investigations/muse-ember-trial-2026-12.md` |
+| Claude Max: downgrade or keep at renewal, from Claude use after the switch | blocked | needs a week of post-switch Claude use; ChatGPT Pro 100 bought 2026-12-18 | `docs/integrators.md` |
 | Move the private work map to asks | ready | Deploy authenticated code, verify phone and desktop access, then confirm removal of the Claude artifact with rokusho | `work-orders/WO-work-scheduling.md` point 7 |
 | Work scheduling and the work map | ready | Agree the item and feature format with rokusho, then map the backlog with Jerry for tfd | `work-orders/WO-work-scheduling.md` |
 | Review exhaustion handoff | ready | Pin the tracker key and the finished state with #85 | `work-orders/WO-review-exhaustion-handoff.md` |
@@ -25,6 +36,6 @@ Primary tooling integrator. Gate, merge and push pi-config and agent-chat.
 | Experiment retro: row 12 | ready | Record the bun suite results | `work-orders/WO-experiment-retro.md` |
 | Dynamic lanes | ready | Plan start and stop signals, routing, capacity and lifecycle | `work-orders/WO-dynamic-lanes.md` |
 | Daily Astra sweep, pre-merge review, GPT restarts and dispatch | ready | Plan pi-only changes with Jerry; retain Claude mechanisms | `work-orders/WO-drop-claude-workarounds.md` |
-| Backfill OpenAI usage from 2026-12-16 09:46:08 UTC to each seat's reload | blocked | Mira needs a reload; Jerry restarted 2026-12-18 20:58 UTC | pi-config#83 |
+| Backfill OpenAI usage from 2026-12-16 09:46:08 UTC to each seat's reload | ready | Both reloaded by 2026-12-18 22:34 UTC. Verify cutoffs and the backfill before writing | pi-config#83 |
 | GPT overage after the chat-efficiency changes | blocked | Needs reload and backfill | `docs/investigations/measure-first.md` |
 | Jerry tool trial: keep, revert or extend | blocked | Measure through 2026-12-19 21:00 UTC against the baseline | `work-orders/WO-astra-tooling.md` stage 4 |

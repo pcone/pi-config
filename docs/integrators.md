@@ -25,7 +25,7 @@ A lane is a pi seat that implements tooling work orders. Each lane has one owner
 
 ## Areas without a lane
 
-The production chat service (chatd on tfd-box, the homeserver on the VPS) and the infra repo are operated directly by an integrator, not through a lane. [Operations transfer (owner 2026-12-18)](../decisions/sessions/011-tooling-operations.md): Mira takes chat operations, hosting, infra, backups and model trials. Until Mira verifies access and records the handoff here, rokusho retains operational responsibility. The transfer includes deployment and recovery.
+The production chat service (chatd on tfd-box, the homeserver on the VPS) and the infra repo are operated directly by an integrator, not through a lane. [Mira owns chat operations, hosting, infra, backups and model trials](../decisions/sessions/011-tooling-operations.md), including deployment and recovery. The [handoff](seats/rokusho.md#ops-and-trials-handoff-to-mira-2026-12-19) lists the runbooks. Mira accepted coverage on 2026-12-19 NZDT after checking chatd, the five user timers and service results, the spend meter and a deploy login over WireGuard. This was not a restore test.
 
 ## Design between peers
 

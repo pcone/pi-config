@@ -2,7 +2,7 @@
 
 The owner's asks for data before an action, one row each (APPEND_ORCHESTRATE § Who rules). The order or doc linked from a row holds the detail; this table holds only what makes a forgotten row visible: the decision it gates, who carries it and when it is due. A closed row moves to the closed table with its outcome.
 
-A daily nudge to the carrier of each open row past due is carried by pi-config `work-orders/WO-measure-first-nudge.md`; until it lands, rokusho reads this table at each standup.
+A daily nudge to the carrier of each open row past due is carried by pi-config `work-orders/WO-measure-first-nudge.md`; until it lands, Mira reads this table at each standup.
 
 Each row states the result that decides it (`Decide`), before the data is taken; a row closes with a link to the landed experiment page (`docs/design/experiments.md`; owner 2026-12-15). Rows written before that rule gain their `Decide` from their carrier.
 
@@ -10,10 +10,10 @@ Each row states the result that decides it (`Decide`), before the data is taken;
 
 | Data | Gates | Carrier | Due | Where |
 |---|---|---|---|---|
-| Review rounds and verdicts of Hy4 implementations against DeepSeek's, from the record gate (owner 2026-12-17: "keep an eye on hy4 quality and consider switching back to DS if we see too many issues") | Whether implementers switch back to DeepSeek V4.1 Flash | rokusho | 2026-12-24 | `decisions/model-tiers/006-hy4-implements-deepseek-reviews.md` § Revisit |
+| Review rounds and verdicts of Hy4 implementations against DeepSeek's, from the record gate (owner 2026-12-17: "keep an eye on hy4 quality and consider switching back to DS if we see too many issues") | Whether implementers switch back to DeepSeek V4.1 Flash | mira | 2026-12-24 | `decisions/model-tiers/006-hy4-implements-deepseek-reviews.md` § Revisit |
 | Jerry's tool-call baseline, then one day on `apply_patch` and the trimmed tool set | Whether Jerry keeps the trimmed set | mira | 2026-12-19 21:00 UTC | pi-config `work-orders/WO-astra-tooling.md` |
-| GPT overage after the chat-efficiency changes | Whether those changes cut spend enough | mira | the day after both reload (Jerry restarted 2026-12-18 20:58 UTC) | `~/Developer/notes/gpt-spend/2026-12-14.md` |
-| Broadcast wakes per day before and after the 5-minute thread window (before: 7 in 24 h) | Whether the window does its job | rokusho | two days after deploy | agent-chat `work-orders/WO-chat-context-shrink.md` |
+| GPT overage after the chat-efficiency changes | Whether those changes cut spend enough | mira | 2026-12-19 after both reloads | `~/Developer/notes/gpt-spend/2026-12-14.md` |
+| Broadcast wakes per day before and after the 5-minute thread window (before: 7 in 24 h) | Whether the window does its job | mira | two days after deploy | agent-chat `work-orders/WO-chat-context-shrink.md` |
 | Shadow-mode selection miss rate at landing | Relaxing green before push (burst CI stage 2) | charlie | set when stage 3 is dispatched | pi-config `work-orders/WO-burst-ci.md` stage 3 |
 | Coverage run overhead; rate of landings touching files the map has never seen | Coverage map rebuild cadence | charlie | set when stage 3 is dispatched | pi-config `work-orders/WO-burst-ci.md` stage 3 |
 | Runner overhead per `.cases` row (time outside compiling and running the program) | Whether to rewrite tfd's test runner, and then in Rust rather than C (owner 2026-12-14, chat `$6of0jfalHiezYT8lTl3eBuABgw07FROIeSN4bS1dBmo`: "Agree on all your recommendations", to charlie's "(a) measure runner overhead per row first … I recommend (a), and Rust over C if the numbers justify a rewrite") | charlie | 2026-12-16 | `~/Developer/notes/test-speed/runner-tfd-vs-c.md` |

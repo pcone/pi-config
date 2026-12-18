@@ -8,7 +8,7 @@ seat: rokusho
 
 # pi-config integrator
 
-Gate, merge and push pi-config. Also runs chat ops on tfd-box and the infra repo. The chatd stop hook reads the table below (agent-chat `work-orders/WO-seat-backlog-stop.md`). Rewrite rows as state changes; never append history.
+Second opinion and co-planning for tooling. [Mira](mira.md) owns integration, operations and trials. The chatd stop hook reads the table below (agent-chat `work-orders/WO-seat-backlog-stop.md`). Rewrite rows as state changes; never append history.
 
 ## Backlog
 
@@ -19,17 +19,9 @@ Gate, merge and push pi-config. Also runs chat ops on tfd-box and the infra repo
 | Rebuild time with and without cargo's incremental cache (R3) | done | | `work-orders/WO-disk-cruft.md` D4.5 |
 | Incremental compile time on a burst box | done | | `work-orders/WO-burst-ci.md` § Open |
 | Test-speed profile, runtime census and test-stack review | done | | `docs/investigations/measure-first.md` |
-| DeepSeek V4.1 Flash 1214 trial (owner go 2026-12-18) | running | gate scored; review-code/tests moved to low (owner 2026-12-18, model-tiers/008); stress set resumed 2026-12-19, cases 05-18 running | `docs/investigations/deepseek-1214-trial-2026-12.md` |
-| Broadcast wakes per day after the 5-minute thread window | blocked | two days after the window deploys | agent-chat `work-orders/WO-chat-context-shrink.md` |
-| R2026-12-12-1: require a work order at subagent spawn | blocked | owner question, no reply since 2026-12-12 | agent-chat `work-orders/WO-chat-review-recs-2026-12-14.md` |
-| Hy4 implementation quality against DeepSeek's (review rounds, verdicts) | blocked | needs a week of Hy4 landings; due 2026-12-24 | `decisions/model-tiers/006-hy4-implements-deepseek-reviews.md` § Revisit |
-| Weekly `restic check` on the backups | blocked | owner question (sent) | infra |
-| Burst CI keep-or-stop before the credit ends 2027-01-14 | blocked | owner ruling, due before 2027-01-14 | `work-orders/WO-burst-ci.md` |
+| Deliver DeepSeek stress cases 05–18 to Mira | running | Finish the existing run only; Mira scores it | § Ops and trials handoff to Mira |
 | Hand the pi-config backlog to Mira, the primary integrator (owner 2026-12-18) | done | | § Handoff to Mira; Mira's seat file at fe8e0af |
-| GPT-mode model trial: Sol medium and Astra medium arms, with the owner's weekly-meter readings before and after each (owner 2026-12-19) | blocked | owner go on the meter readings (asked 2026-12-19) | `docs/investigations/muse-ember-trial-2026-12.md` |
-| Muse Ember 1.1 trial (owner 2026-12-18) | running | reviewer arm rejected (2 of 11 clear catches); implementer arm next, with GPT Sol and Luna as further arms (owner 2026-12-18) | `docs/investigations/muse-ember-trial-2026-12.md` |
 | Task-scoped spend-pace lift (owner 2026-12-18) | done | | `work-orders/WO-task-pace-lift.md` |
-| Claude Max: downgrade or keep at renewal, from Claude use after the switch | blocked | needs a week of post-switch Claude use; ChatGPT Pro 100 bought 2026-12-18 | `docs/integrators.md` |
 
 ## Handoff to Mira (2026-12-18)
 
@@ -54,14 +46,14 @@ Lanes: sigma, theta and delta are tfd lanes (charlie hands tfd to jerry); pi-aux
 
 ## Ops and trials handoff to Mira (2026-12-19)
 
-Owner approval as relayed by Mira (`$hh0MByQ9TCKbc480uUKMqV5ugVp5OPNbQIbKrqLN7rg`, answering her full-role recommendation): Mira takes chat operations, hosting, infra, backups and model trials, and the private work-map prototype moves off Claude artifacts into code deployed to the asks page. Mira records the ruling. rokusho covers each item until Mira confirms she has it.
+Owner approval as relayed by Mira (`$hh0MByQ9TCKbc480uUKMqV5ugVp5OPNbQIbKrqLN7rg`, answering her full-role recommendation): Mira takes chat operations, hosting, infra, backups and model trials, and the private work-map prototype moves off Claude artifacts into code deployed to the asks page. [Mira recorded the ruling](../../decisions/sessions/011-tooling-operations.md) and [accepted coverage](../integrators.md#areas-without-a-lane). This supersedes the retained roles in the first handoff. rokusho finishes the running stress set and removes the artifact on confirmation.
 
 **Runbooks and access checks** (no secrets here; each names where its secret lives):
 - VPS (chat.sjmcd.me, tuwunel, caddy, asks page): infra `README.md` (bootstrap, deploy, firewall), `docs/tuwunel.md` (setup order, users, § Secrets). Deploy refuses unless `core/dns/records` resolve. SSH and HTTPS reach the VPS only over `wg0`; before any access-path change read the live config and arm a timed rollback (infra README, the access-path section after § Firewall; `docs/dev-box.md` § Break-glass). Never `wg syncconf`/`setconf` on tfd-box. Never run infra `tests/stage2/run.py` as a suite: it writes to production chat.
 - Dev box (tfd-box): infra `docs/dev-box.md` (access, WireGuard peers, recovery hardening, break-glass). No sudo for agents.
 - chatd: `~/.config/systemd/user/chatd.service`, running from `~/Developer/agent-chat`; socket `/run/user/1002/chatd.sock`; tokens in `~/.config/chatd/tokens`. Design: agent-chat `docs/design/chat.md`. A chatd restart needs the owner's OK. Tests must set `CHATD_SOCKET=/nonexistent/x.sock`, or they reach production.
 - User timers: `reaper` (hourly; `docs/design/checkout-reaper.md`), `disk-review` (daily 19:00 NZDT; agent-chat `docs/design/disk-review.md`), `scratch-sweep` (daily 00:00), `transcript-backup` (daily 03:30; `bin/transcript-backup`, restic on OVH S3 under a storage cap, keys in `~/.config/restic/`), `chat-review` (daily 08:00; agent-chat `docs/design/chat-review.md`). Check: `systemctl --user list-timers`.
-- Access check without secrets: `systemctl --user status chatd`, `bun ~/Developer/agent-chat/apps/chatd/cli.ts who --from <you>`, `ssh deploy@<host> true` over wg0, `bin/spend-pace status`.
+- Access check without secrets: `systemctl --user status chatd`, `bun ~/Developer/agent-chat/apps/chatd/cli.ts who --from <you>`, `ssh -i "$SSH_KEY" -o IdentitiesOnly=yes "deploy@$SSH_HOST" true` over wg0 (infra `core/lib.sh`, identity and host from `hosts/chat.env`), `bin/spend-pace status`.
 
 **Active work:**
 - DeepSeek 1214 stress set: running in rokusho's session since 2026-12-19 10:27 NZDT, `~/Developer/notes/ds-trial/resume-stress.sh` (cases 05-18, both levels, sequential, classed subagent under work order `deepseek-1214-trial`), log `~/Developer/notes/ds-trial/resume.log`, outputs `~/Developer/notes/ds-trial/run/stress/`. About 5 h. rokusho lets it finish and tells Mira; scoring against `docs/data/model-trial/stress-1218/` findings and the page `docs/investigations/deepseek-1214-trial-2026-12.md` is Mira's. The checkouts `~/Developer/wt/ds-stress-*` go when it is scored.
