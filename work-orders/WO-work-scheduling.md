@@ -6,6 +6,17 @@ Status: **brief for an investigation session**, 2026-12-18. Integrator: rokusho.
 
 Owner 2026-12-18 (`$0kRE2YJNw9z22CRAyy7zVN3G7PHUAE9C0eCk1PRZNCw`, chat to rokusho): "Yeah it sounds like we need to start scheduling future work in a more organized way, let's look into that in a parallel session too". It followed the planned-work tree prototype (`$wbk4AMSI6an8Zw0uohfqOL40BOlVtWle4Ai2AheOE1I`: one root per project; dependent items chained; parallel items as branches; cross-links for other blockers; done work collapsed; in-flight highlighted; ready bright; question-blocked red, linking to the questions).
 
+## Requirements (owner 2026-12-18)
+
+"I want to make sure each piece of information has a single source of truth, changes are idempotent, derivable values are never stored, errors fail loudly rather than falling back to defaults" (`$0DLQdn4QoKljF2TXFBAmcYiv8YNvpMaKVt9qWaIyz5o`). Every proposal meets these four, and shows how:
+
+- **One source of truth.** Each fact (an edge, an order's priority, a question's state) is written in one place. The roadmap, seat tables, the asks-page tree and any order list are views derived from it, never edited beside it.
+- **Idempotent changes.** Recording an edge, a landing or a ruling twice leaves the same state as recording it once; a generator re-run on the same inputs writes the same bytes.
+- **Derivable values are never stored.** An item's state (landed, in flight, ready, blocked) is computed from facts held elsewhere: the landing record, dispatch, an open registry row whose carrier names it. Ready means no open dependency and no open blocking question. Counts, orderings and "blocked" flags are computed, not written.
+- **Fail loudly.** A dependency on an id that does not exist, a cycle, a carrier naming no order, or an item with no derivable state is an error at the first check that sees it (a validator on push), never a default such as "ready" or "no dependency".
+
+Recorder's reading (rokusho): existing stores that break these rules are findings for the session. Examples are the roadmap's In flight and Recently landed sections and the seat tables' status column, which may restate what the records already hold. Name each, with the source it should derive from.
+
 ## What the prototype found (rokusho, 2026-12-18)
 
 - tfd's upcoming work lives in `docs/roadmap.md` prose (In flight, two Next sections, Backlog, Recently landed). Of 362 items, 11 carry a dependency the prose states readably ("after WO-2026-569", "waits on WO-…"). Items repeat across sections, and many Next bullets name no work order.
@@ -15,7 +26,7 @@ Owner 2026-12-18 (`$0kRE2YJNw9z22CRAyy7zVN3G7PHUAE9C0eCk1PRZNCw`, chat to rokush
 
 ## Questions for the session
 
-1. **Where does the schedule live?** It needs one source of truth per project: the roadmap, work-order metadata, or a schedule file. The roadmap, seat tables and the order list must derive from it, never sit beside it.
+1. **Where does each fact live?** For each fact the schedule needs, name its one home and the views derived from it.
 2. **The dependency field.** It needs a name, grammar and validator: depends-on between orders, blocked-by registry ids, and which side records the edge. It is new surface, so it needs an owner ruling.
 3. **Who keeps it current, and when.** Order authoring, dispatch, landing and the registry's carrier field. A check that fails a push when the data drifts, like the docs validators.
 4. **Ordering.** How a seat picks next work from the graph: priority, critical path, the owner's asks.
