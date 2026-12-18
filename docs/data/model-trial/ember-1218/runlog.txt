@@ -1,0 +1,12 @@
+1 ember rc=0 wall=55s bytes=5234
+3 ember rc=0 wall=74s bytes=6318
+2 ember rc=0 wall=86s bytes=8111
+4 ember rc=0 wall=133s bytes=8505
+8 ember rc=0 wall=130s bytes=8796
+6 ember rc=0 wall=139s bytes=8087
+5 ember rc=0 wall=159s bytes=4519
+7 ember rc=0 wall=324s bytes=11479
+12 ember rc=0 wall=40s bytes=6202
+11 ember rc=0 wall=51s bytes=6645
+10 ember rc=0 wall=103s bytes=15508
+9 ember rc=0 wall=165s bytes=7737

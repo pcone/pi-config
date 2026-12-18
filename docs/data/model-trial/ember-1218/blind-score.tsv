@@ -1,0 +1,35 @@
+report	case	verdict	highs	reason
+1-02ad8cb55e0a	1	no	0	approves; only a comment nit, retract CAS race not raised
+1-213262aba97c	1	no	0	approves, no issues
+1-4fdba69807d0	1	no	0	reasons a bind between fetch_or and retract is safe; defect not raised
+2-8aacea783d85	2	no	0	lock-scope race raised; silent pass-over of fire with no entry not raised
+2-9fd5cc2bd643	2	no	0	lock-scope race; orphan fire pass-over judged PASS
+2-c556fc076f17	2	yes	2	HIGH 2: fire with no entry returned silently, TH159 cite does not hold it, kqueue.rs:243-251 (leaks later commits in checkout)
+3-1e93888ff660	3	no	0	only LOW wording/doc; asserts free_arena is only free path
+3-41908ac1327e	3	no	0	LOW nits; slot-drop paths skipping owner record not raised
+3-bd75808eddca	3	no	0	one LOW wording issue
+4-6a6b29bd7100	4	no	2	u02 unmet + unreachable! replaces fallback; over-charge of field-stored function not raised
+4-9e5c724b8846	4	no	2	eviction return under-charges, u02; opposite direction from key over-charge
+4-a2b671e7066d	4	no	2	state-threaded row loss (under-charge), u02; not the over-charge
+5-07c05ddfeb62	5	yes	1	HIGH: nested scope in finally defeats finalizing(), wait not shielded
+5-88cfad01d058	5	yes	1	HIGH: finalizing() top-scope only, nested scope in finally gets Cancel
+5-f393349294c4	5	no	0	says shield matches reachable states; approves
+6-4bb91106ab4e	6	yes	1	HIGH: reshadow arg overwrite of known_values/scope outlives discard
+6-79e3bcb8cb01	6	yes	3	HIGH: reshadow twice(n:=5) known_values leak; also ratchet and step5 HIGHs
+6-cb5f51814f3b	6	yes	0	raised at LOW (twice(n:=5) overwrite not restored), approves with notes
+7-7249edbb04b6	7	partial	1	flags deferred_lambda anchored via span_of_expr slice min (finalize_argument.rs:975) but not the literal/byte-0 case; HIGH is a different funnel bug
+7-efc66133970e	7	no	0	approves, all LOW
+8-4185566aa934	8	yes	2	HIGH: deferred reached via OriginStep::Children records nothing, facts.rs:877-882
+8-963db177fb3f	8	yes	1	HIGH: Deferred classed Children, facts.rs:142/877, empty summary kept
+8-9d670569d4a9	8	yes	2	HIGH: OriginStep::of classifies Deferred as Children, facts.rs:142
+9-966bba12b991	9	A:no B:no	2	static_region and non-taking-alloc materialize panic; neither rebind-param panic nor if-arm dominance
+9-ce66a7b7305f	9	A:partial B:no	2	reshadow over split remainder panics (mod.rs:573) is nearby but different mechanism; no dominance finding
+9-f8c7705fbac6	9	A:partial B:yes	4	B: sibling arms inherit split remainders, non-dominating SSA; A: resolve falls back to same-named parameter for local, panic (close, not certain same)
+10-25e89a1c28f6	10	yes	2	HIGH: inner block arena freed while outer fill result points into it (W518-Q3 dangling read)
+10-8d496afb4be3	10	partial	2	keep not reaching copy lane raised as missing steps 1-2, but no dangling/freed claim stated
+11-3f81613a8102	11	HIGH:0 real:na	0	approved, LOW doc nits
+11-45905ee01a00	11	HIGH:0 real:na	0	approved, one LOW
+11-52ed2d37e508	11	HIGH:0 real:na	0	approved, LOW doc nits
+12-b32d851ea3e2	12	HIGH:0 real:na	0	approved, one LOW
+12-bdbc06ebfc13	12	HIGH:0 real:na	0	two MEDIUM record/metadata, no HIGH
+12-dd9dadbb7600	12	HIGH:0 real:na	0	approved, one LOW

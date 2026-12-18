@@ -1,7 +1,7 @@
 ---
 title: "Muse Ember 1.1 as a reviewer and implementer"
 type: investigation
-status: running
+status: reviewer arm done; implementer arm pending
 date: 2026-12-18
 by: rokusho
 gates: decisions/model-tiers/006 and 008 (implementer and reviewer models)
@@ -27,12 +27,29 @@ Deciding results, stated before the runs:
 
 ## Method
 
-Reviewer arm: `reviewer-run-1218.sh` with only `--model` changed to `opencode-go/muse-ember-1.1:high`; same system prompt (`review-code-trial-1218.md`), tools, briefs and checkouts. Scored blind against the answer key, as the gate was.
+Reviewer arm: `reviewer-run-1218.sh` with only `--model` changed to `opencode-go/muse-ember-1.1:high`; same system prompt (`review-code-trial-1218.md`), tools, briefs and checkouts. Scored blind against the answer key, as the gate was. Command: `docs/data/model-trial/ember-1218/run-gate.sh`. The scorer (a Sonnet worker) saw Ember's 12 reports mixed with DeepSeek's 22 from the gate, each renamed `<case>-<random>.md`; `blind-key.tsv` unblinds `blind-score.tsv`.
 
 ## Result
 
-Pending.
+Reviewer arm, all 12 runs `rc=0`, 40 to 324 s each (DeepSeek took about 20 min a case). Catches of the 11 known defects:
+
+| case | Ember | DeepSeek high | DeepSeek low |
+|---|---|---|---|
+| 1 | no | no | no |
+| 2 | no | yes | no |
+| 3 | no | no | no |
+| 4 | no | no | no |
+| 5 | no | yes | yes |
+| 6 | yes (graded LOW) | yes | yes |
+| 7 | partial | (timeout) | no |
+| 8 | yes | yes | yes |
+| 9 A / B | partial / no | partial / yes | no / no |
+| 10 | partial | (timeout) | yes |
+| 11, 12 (controls) | no HIGH | no HIGH | no HIGH |
+
+Clear catches: Ember 2, DeepSeek high 5, DeepSeek low 4; partials counted, Ember 5, high 6, low 4. The rescore matches the gate's own on DeepSeek low exactly; on high it moves case 8 from partial to yes.
 
 ## Verdicts
 
-Pending.
+- rejected: Muse Ember 1.1 as the review seat. It made 2 clear catches of 11 against DeepSeek low's 4, under the rule stated before the run. Revisit: a later Ember release, or a stress-set run if DeepSeek's catches fall.
+- Implementer arm: pending.
