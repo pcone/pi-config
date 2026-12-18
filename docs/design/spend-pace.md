@@ -103,7 +103,9 @@ The page reports whole percents, so today's use moves in steps of 1 and a fracti
 
 ## Classes and admission
 
-**Rule.** A request's class is `subagent` when `PI_SUBAGENT_DEPTH` is 1 or more. Otherwise it is `seat` when `PI_SPEND_SEAT` is set (a headless run, whatever its input). Otherwise it is `owner` when the input is typed (`source` interactive) or starts with `[owner, `, and `seat` otherwise. The input's class is set on input and held for the run. `agent_settled` resets it to `seat`. `classOf` (`extensions/lib/spend-attribution.ts`) is the one reader of this rule.
+**Rule.** A request's class is `subagent` when `PI_SUBAGENT_DEPTH` is 1 or more. Otherwise it is `seat` when `PI_SPEND_SEAT` is set (a headless run, whatever its input). Otherwise it is `owner` when the input is typed at a TUI (`source` interactive and `ctx.mode` `tui`) or starts with `[owner, `, and `seat` otherwise. The input's class is set on input and held for the run. `agent_settled` resets it to `seat`. `classOf` (`extensions/lib/spend-attribution.ts`) is the one reader of this rule.
+
+**Explanation.** pi's `PromptOptions.source` defaults to `"interactive"` for callers that omit it, and print mode (`pi -p`) omits it, so the source alone would promote a scripted run to `owner`. The input hook's context carries the run mode; the owner class requires the TUI mode. Owner chat mail is identified by its `[owner, ` prefix in any mode.
 
 **Rule.** The class table is `CLASSES` in `config.ts`, and `limitsFor(class, allowance)` in `pace.ts` turns it into the three thresholds that `admit`, the hold's status text and `status` all read. A request is held when today's use passes `allowance × dayFactor`, or the rolling or weekly use passes 100 × `capFraction`.
 
