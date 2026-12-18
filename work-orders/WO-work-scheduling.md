@@ -68,6 +68,15 @@ Not a ruling. Each numbered point is an owner question until he answers.
     - **Missing links caught at dispatch.** The spike names the files an order will touch. The checker compares them with in-flight orders' files and flags an overlap that no `needs` link records: a missing dependency or a merge collision. Dispatch is the earliest point, because a placeholder item names no files.
     - **Urgency stays out of the type.** A purpose (point 9) says what an item is. Urgency comes only from feature priority, age limits and the shares (point 11), so no kind such as "critical bug" is ever added.
 
+13. **Questions get repo-unique ids and one file each.** Owner 2026-12-18 (`$OuJOYRaMly1heeRXjYNwAcUVN_rW3-2_j4ZPreHcZJk`): "'questions fully named' implies questions don't have some kind of unique id and easy lookup?"; (`$1SGCvkdkw7XvRfFJZKhIaRF7KFK2NgeD4eY0jbypCTI`) "wondering if we should be retiring the 'all questions in one file' storage format too?"; (`$Ty3v3fT_pHG1VOIo8N2tfGh0v2KIn5dClSpfvUIQpRM`) "yeah this seems solid, I agree on this plan".
+    - Today an id is unique only within its file: 1,527 rows in 144 registry files across tfd, pi-config and agent-chat at their tips on 2026-12-18, with 57 ids reused (`Q1` in over 30 files).
+    - Each question gets one id unique in its repo (`tfd:Q1412`), minted by the registry tool as the next free number and never reused, and one file (`questions/<id>.md`): the filename is the id, the area is a field, the write-up and options are the body. One lookup finds it by id.
+    - One mechanical migration per repo moves the rows and rewrites every reference. Old ids are not kept as a second name. The readers move first: the registry tool, tfd's `reviews_status.py` and `ruling_trace.py`, the asks mirror and the validators. charlie co-owns the tfd side.
+    - The asks room stores nothing the files lack except conversation: the owner's answers (recorded onto the row from his message), threads, timestamps, and post bookkeeping rebuilt from the room.
+    - The drafts of the backlog pass cite questions by repo, file and old id; the migration rewrites those references with the rest.
+
+**Go-ahead.** Owner 2026-12-18 (`$Ty3v3fT_pHG1VOIo8N2tfGh0v2KIn5dClSpfvUIQpRM`), to the whole plan (points 1-13 and the backlog pass): "yeah this seems solid, I agree on this plan".
+
 Trace: tfd `python3 scripts/ruling_trace.py 'memory rework.*priority|memory lane.*ahead|memory rework first|RP25\b|R137\b|R145\b'`.
 
 ## Practice elsewhere (research, 2026-12-18)
