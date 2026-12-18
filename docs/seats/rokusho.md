@@ -30,5 +30,5 @@ Gate, merge and push pi-config. Also runs chat ops on tfd-box and the infra repo
 | Weekly `restic check` on the backups | blocked | owner question (sent) | infra |
 | Burst CI keep-or-stop before the credit ends 2027-01-14 | blocked | owner ruling, due before 2027-01-14 | `work-orders/WO-burst-ci.md` |
 | Harness refuses a review report whose parallel-mechanism line contradicts its verdict (owner 2026-12-18) | blocked | needs the report reader shared with #85; scope with the exhaustion handoff | `work-orders/WO-review-report-lines.md` |
-| Planned-work tree on the asks page, and scheduling work as data (owner 2026-12-18) | in progress | plan agreed (owner 2026-12-18); next: pin the item and feature file format with Mira, then draft the backlog (charlie's seat for tfd) | `work-orders/WO-work-scheduling.md` |
+| Planned-work tree on the asks page, and scheduling work as data (owner 2026-12-18) | running | plan agreed (owner 2026-12-18); next: pin the item and feature file format with Mira, then draft the backlog (charlie's seat for tfd) | `work-orders/WO-work-scheduling.md` |
 | Review rounds counted per work order, and the exhausted-review handoff (owner 2026-12-18) | running | pinning scope (tracker key, finished state) while trial runs | `work-orders/WO-review-exhaustion-handoff.md` |
