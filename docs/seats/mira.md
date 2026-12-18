@@ -23,7 +23,7 @@ Primary tooling integrator. Gate, merge and push pi-config, agent-chat and infra
 | Operations and trials handoff | done | | [Access checks](../integrators.md#areas-without-a-lane) |
 | Retire the old Mira–rokusho DM | blocked | OVH restore verified. Both wait checks clear. Get owner approval to restart chatd before changing routes | [TL3](../reviews/tooling.md#tl3--which-dm-room-a-split-pair-uses) |
 | Keep DM rooms across peer renames | ready | Prevent new splits without retiring unrelated rooms | agent-chat #43 |
-| Handle an existing split DM | blocked | [TL4](../reviews/tooling.md#tl4--what-answers-a-waiting-question-across-dm-rooms): await confirmation of the conflict rule before replanning | agent-chat #44 |
+| Report conflicting DM rooms without choosing one | ready | [TL4](../reviews/tooling.md#tl4--what-answers-a-waiting-question-across-dm-rooms): replace the cross-room wait plan and pin an existing split | agent-chat #44 |
 | DeepSeek V4.1 Flash 1214 trial (owner go 2026-12-18) | blocked | Score after rokusho delivers stress cases 05–18 | `docs/investigations/deepseek-1214-trial-2026-12.md` |
 | Broadcast wakes per day after the 5-minute thread window | blocked | two days after the window deploys | agent-chat `work-orders/WO-chat-context-shrink.md` |
 | R2026-12-12-1: require a work order at subagent spawn | blocked | owner question, no reply since 2026-12-12 | agent-chat `work-orders/WO-chat-review-recs-2026-12-14.md` |
