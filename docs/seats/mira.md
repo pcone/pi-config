@@ -16,6 +16,8 @@ Primary tooling integrator. Gate, merge and push pi-config and agent-chat.
 
 | item | state | because | carrier |
 |---|---|---|---|
+| Operations and trials handoff | running | Verify access, runbooks, active work and measurement ownership with rokusho before taking coverage | `docs/integrators.md` |
+| Move the private work map to asks | ready | Deploy authenticated code, verify phone and desktop access, then confirm removal of the Claude artifact with rokusho | `work-orders/WO-work-scheduling.md` point 7 |
 | Work scheduling and the work map | ready | Agree the item and feature format with rokusho, then map the backlog with Jerry for tfd | `work-orders/WO-work-scheduling.md` |
 | Review exhaustion handoff | ready | Pin the tracker key and the finished state with #85 | `work-orders/WO-review-exhaustion-handoff.md` |
 | Reject contradictory review reports | blocked | Needs the report reader shared with #85 | `work-orders/WO-review-report-lines.md` |

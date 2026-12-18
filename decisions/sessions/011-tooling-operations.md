@@ -1,0 +1,16 @@
+---
+title: "Mira takes tooling operations and model trials"
+type: decision
+status: accepted
+date: 2026-12-18
+---
+
+# Tooling operations
+
+**Ruling (owner 2026-12-18, chat to Mira).** “Seems like you should also take chat operations, hosting and model trials?” (`$-u-pVXiC-2hJBN5MUTQ2K2h4_xwDUoTcEWJn9bilCnc`).
+
+Mira asked “Should I take the whole operations role, including infra and backups?” (`$CsPJJum-RESxEtjLjg_HhF8rk4fCA8_AevAofixeBVk`). The recommendation kept rokusho responsible until access checks and a recorded handoff. Keeping infra and backups separate would split deployment from recovery.
+
+**Owner** (`$hh0MByQ9TCKbc480uUKMqV5ugVp5OPNbQIbKrqLN7rg`): “Yeah, do it. The private prototype needs to come off of Claude artifacts and into regular code deployed to asks”.
+
+**Recorder’s reading.** Mira takes the full role. This supersedes the operations exception in the [first handoff](../../docs/seats/rokusho.md#handoff-to-mira-2026-12-18), not rokusho’s second-opinion role. The artifact moves to asks under the [work map’s authenticated feed rule](../../work-orders/WO-work-scheduling.md). The ruling does not authorize publishing the private sample in a static bundle.

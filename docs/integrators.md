@@ -25,11 +25,11 @@ A lane is a pi seat that implements tooling work orders. Each lane has one owner
 
 ## Areas without a lane
 
-The production chat service (chatd on tfd-box, the homeserver on the VPS) and the infra repo are operated directly by an integrator, not through a lane. rokusho owns both until it hands one over here.
+The production chat service (chatd on tfd-box, the homeserver on the VPS) and the infra repo are operated directly by an integrator, not through a lane. [Operations transfer (owner 2026-12-18)](../decisions/sessions/011-tooling-operations.md): Mira takes chat operations, hosting, infra, backups and model trials. Until Mira verifies access and records the handoff here, rokusho retains operational responsibility. The transfer includes deployment and recovery.
 
 ## Design between peers
 
-**Spend GPT on tfd, not on tooling tandem work** (owner 2026-12-14, `$q5gzyJKbBuYIiEXG_TQ1Yp0ehwCZhkqNWHVvXRIVlpU`: "lighten the working in tandem part for you and Mira too - I want to save the bulk of our gpt spend for tfd focused work"). rokusho carries tooling work by default, dispatching to Claude workers or the pi-aux lane. **Superseded 2026-12-18:** ChatGPT is on Pro, and the GPT seats become the primary integrators: Mira for pi-config and the tooling repos, jerry for tfd. rokusho and charlie stay on Claude as second-opinion seats; rokusho keeps chat ops on tfd-box. Owner (`$30HvxxmThpGiuldgGUIQDDc5VMwPpUkXcdBJ_mMEE7U`): "is it more sensible to just switch to mira as the primary tools session, and keep you as is?"; then (`$a_FdT9NS1U2PbFh8OUGBwVm9vQWj5gCwA-8Ap1D4OnE`) "cool yeah this sounds solid - same deal with Charlie and Jerry".
+**Spend GPT on tfd, not on tooling tandem work** (owner 2026-12-14, `$q5gzyJKbBuYIiEXG_TQ1Yp0ehwCZhkqNWHVvXRIVlpU`: "lighten the working in tandem part for you and Mira too - I want to save the bulk of our gpt spend for tfd focused work"). rokusho carries tooling work by default, dispatching to Claude workers or the pi-aux lane. **Superseded 2026-12-18:** ChatGPT is on Pro, and the GPT seats become the primary integrators: Mira for pi-config and the tooling repos, jerry for tfd. rokusho and charlie stay on Claude as second-opinion seats. The operations transfer above supersedes the exception for chat ops. Owner (`$30HvxxmThpGiuldgGUIQDDc5VMwPpUkXcdBJ_mMEE7U`): "is it more sensible to just switch to mira as the primary tools session, and keep you as is?"; then (`$a_FdT9NS1U2PbFh8OUGBwVm9vQWj5gCwA-8Ap1D4OnE`) "cool yeah this sounds solid - same deal with Charlie and Jerry".
 
 Pull Jerry (tfd) in only when a tooling change affects how tfd builds, tests or lands. Send just that question and its evidence (owner 2026-12-14, #bug-triage-tfd thread `$oFZs-y_TqeWDFiwAVavc3cZKlI_OvEJU_NzLhSokpDQ`).
 
