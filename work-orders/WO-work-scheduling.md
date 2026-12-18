@@ -1,6 +1,6 @@
 # WO-work-scheduling — schedule future work as data: dependencies, blockers, order
 
-Status: **brief for an investigation session**, 2026-12-18. Integrator: rokusho.
+Status: **plan approved**, 2026-12-18. Integrator: Mira.
 
 ## Ask
 
@@ -19,7 +19,7 @@ Recorder's reading (rokusho): existing stores that break these rules are finding
 
 ## Joint proposal (rokusho and Mira, 2026-12-18; for the owner)
 
-Not a ruling. Each numbered point is an owner question until he answers.
+The owner approved points 1–13 and the backlog pass (see **Go-ahead** below).
 
 1. **The unit is a plan item, not a work order.** Its id is stable: `repo:item[/stage]`. tfd writes an order only when its lane is about to dispatch it (tfd R14, owner 2026-11-02; tfd `work-orders/README.md` § Write an order). Later work lives in plan sections, so a scheduling unit must exist before its order does. The order points back at its item, so the edges survive renumbering. A staged order's last stage closes it (tfd R145). A step is sized to become one work order: id, title, purpose, prerequisites, features and a pointer to the plan section that explains it. Owner 2026-12-18 (`$QHKFS40UhdLM33Sx2Jio-pbcv6WFc8-NQSRyZUUgszY`): "each item would get turned into a work order when development gets to it - I still agree on only creating the work order with detail, spiking etc immediately before dispatching". An item that turns out to need more than one work order at dispatch is split then, one item per order. Each item carries a freeform todo list, kept by the orchestrator and the implementing subagents, for the tasks the work reveals. Owner 2026-12-18 (`$BpgykO_1iu2FBUbVhR_LXkhOmdNOQs6HCVDAlVuW838`): "if we get to work order dispatch and realize that an item needs to be more than one work order, we should split the item into one per work order at that point"; "each item can have a relatively freeform 'todo list' on it … likely be the responsibility of the orchestrator, and the implementing subagents".
 2. **Edges are written once, on the dependent item.** Each item lists its direct prerequisites (an explicit `[]` when there are none). There is no sequence field and no edge added to force an order. Priority is not on the item: it comes from its features (point 8).
@@ -34,6 +34,10 @@ Not a ruling. Each numbered point is an owner question until he answers.
 6. **One validator over the combined graph**, run on push against pinned tips of every repo. It fails on an unknown id, a cycle (cross-repo included), a missing `needs` list, or a question ref that does not resolve to a registry row.
 7. **The repos are the tree's source; the room only carries it.** chatd reads plan items and registry rows from the repos, as it does for the asks mirror, and posts only changed per-item facts to the authenticated room. The page derives the tree from them. A JSON file shipped at deploy would go stale between deploys and bypass the room's sign-in (agent-chat `WO-asks-page` P1, owner 2026-12-03). A blocked item links to its question's post. The page shows whether that post has an active thread, read from the room's own threads as the asks page already does. Conversation is the one fact the room owns.
    Owner 2026-12-18 (`$-zxcWaOA2e7fgxQQitEFZxH1EfGRKSC6xl0cPdFnS0E`): "feels like the tree should use the repo registry as its source of truth too rather than the asks channel, although it should probably show whether there's a conversation thread active, just like the asks page - up to you on appropriate data flow there".
+
+   **Deployment (owner 2026-12-18, [sessions/011](../decisions/sessions/011-tooling-operations.md)).** Move the private prototype out of Claude Artifacts into regular code deployed to asks.
+
+   **Cutover plan (Mira).** Use the existing asks sign-in and the feed above. Keep private sample data out of the web bundle. Check signed-out access, phone gestures and desktop navigation before rokusho unpublishes the artifact. Verify the old link no longer serves the map.
 
 8. **Features are nodes; each step lists the features it serves.** Owner 2026-12-18: "We also need to be able to know what feature each item belongs to. I'm not totally sure on best approach for that - I think it's either tags, or the ability to essentially nest work step nodes inside a higher level feature node?" (`$zvM6MJDqR08wHI3s9PzYtM6ShBi1HghalAbYaTA8TWc`); "Suspect we would occasionally have single pieces of work that technically contribute to more than one feature?" (`$iF1PJ3ycYynPbO1rvX22ffYhh1-zUfUzuB5UDzrnHTY`).
    - A feature is an outcome, maintenance and operations included, with an id, a title and the owner's priority, set once (tfd `docs/roadmap.md` holds today's ordering, owner 2026-12-12: memory ahead of concurrency and FFI). There is no catch-all default feature.
@@ -98,7 +102,7 @@ A Sonnet worker's web search. Most sources were read from search summaries, not 
 - pi-config's and agent-chat's work lives in seat backlog tables (`docs/seats/*.md`: ready / running / blocked / done) with no dependency data. agent-chat has no seat files.
 - Work-order metadata has `sequence_position`, `parent_plan_id` and `priority` on most tfd orders, but no dependency field; `unblocks` appears on 5.
 
-## Questions for the session
+## Investigation prompts (answered by the approved plan above)
 
 1. **Where does each fact live?** For each fact the schedule needs, name its one home and the views derived from it.
 2. **The dependency field.** It needs a name, grammar and validator: depends-on between orders, blocked-by registry ids, and which side records the edge. It is new surface, so it needs an owner ruling.
