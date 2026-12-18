@@ -7,7 +7,7 @@ date: 2026-12-10
 
 # Idle lanes (sessions/007)
 
-Carried by `work-orders/WO-idle-lanes.md`. Stages 1 and 2 landed; the detector (stages 4 and 5) and the kill rule (stage 3, row SL6) have not.
+Carried by `work-orders/WO-idle-lanes.md`. Stages 1 and 2 landed. The detector landed through stage 5 (agent-chat `edecf49`); stage 6 carries adoption across session switches (SL13). Stage 3 carries the kill rule (SL6).
 
 **Rulings (owner).**
 - 2026-12-09, `$BDidE5N-7Ea3xjS97iuSrI7fDmuVpHv80mdgqGLvS4U`: "Agree", to the proposal to plan one work order for the hold signal, item-scoped waits, an idle-lane detector and the kill rule.

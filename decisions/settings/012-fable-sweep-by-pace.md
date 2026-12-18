@@ -7,6 +7,8 @@ date: 2026-12-09
 
 # Fable sweep by pace
 
+> **Superseded for pi (owner 2026-12-19, [sweep order](../../work-orders/WO-drop-claude-workarounds.md#ask), `$hodQogvYYuEancWk0bTlKhpgza3qmVtZqiZimIFw3Z8`).** Schedule Astra daily rather than by landing count and Claude quota. Retain the mechanisms below for Claude seats. Include already-reviewed landings in synthesis.
+
 **What:**
 - tfd's Fable sweep comes due at 40 code landings since the last sweep's `reviewed_through`. A landing counts by the sweep's own rule (tfd `docs/fable-sweeps.md`, `non_code:`).
 - A due sweep starts when the gate is open: Opus allowed, Claude's 7-day use at most 85% of pace, and at least 30% of the week's allowance left.

@@ -36,4 +36,4 @@ On the mechanism, after the work order's draft proposed a variable for the Claud
 
 > **Superseded in part (owner 2026-12-14, `$sTOm4wzJwmK3qqxM1MEBEQ_NZkIzQOEA0-Dc0CaLC0Y`):** ruling 2's "one Claude dispatcher" no longer holds. tfd has two peer integrators, `charlie` (Claude Code) and `jerry` (pi, GPT-6.3 Astra). Either may take primary ownership of any lane, and they discuss design between them before an owner question goes up: "I'd rather they just both exist as first class peers, who can take primary ownership of any of the three pi lanes as they wish, and discuss design between them before surfacing questions to me". See [sessions/009](009-sounding-board-seat.md).
 
-**Not ruled yet:** nothing in this decision.
+> **Superseded for the cutover (owner 2026-12-19, [dynamic lanes](../../work-orders/WO-dynamic-lanes.md) points 4 and 6).** New lanes use `<project>-<go|gpt>-<word>`. After the launcher works, drain delta, sigma and theta instead of renaming them. Confirm each stop with the owner.
