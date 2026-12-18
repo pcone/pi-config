@@ -13,6 +13,10 @@ Owner 2026-12-18 (`$w0QoN-x7kBMDHiqaFCKeTjqJUXbh6mR3I5Za1MdWvf8`, thread `$9D4up
 
 Why (recorder's reading, charlie's evidence): tfd WO-2026-591 reached review round 12 with the cap never firing. `REVIEW_ROUND_CAP` (`extensions/subagent-async/index.ts:349`) counts per tracker key (`getParentTrackerKey` / `rs.piSessionId`), and a lane dispatches a fresh implementer for each rework, so the count restarts. The cap only suppresses the missing-reviewer nudge (`spawn.ts:651`); nothing ends the loop or hands it back. Until this lands, charlie hands tfd's exhausted loops back by hand.
 
+Owner 2026-12-19, restart target (supersedes the Claude-dispatcher default above for Go-lane work): Owner 2026-12-19 (`$TneBcczfUFL2-MAJgk6rKLi2TAaO10qja7cjOHJUHOE`): "yeah, agree", to rokusho's proposal answering his ask (`$79MDSHNqXIbJs0aZhkn20px0LSoBmUUW3AbTp7IO1as`) "make sure that for each work order we can easily say 'this goes to an opencode based lane running Hy4/DS' or 'this goes to a gpt based lane running Sol/Astra' … the sol/astra tier would also become the target for DS/Hy4 work that hit the review cap and needed restarting, right?"
+- Go-lane work that exhausts review restarts on a GPT lane (Sol implements, Astra reviews) with the revised brief and a fresh budget.
+- No Claude fallback. Owner 2026-12-19 (`$aJJIQ4hbCTGOUPCZEeQNG7sMS6s3DBHtVShQCaFV0HM`): "no falling back to claude at all though, even if opencode *and* gpt are exhausted - claude stays as just for second opinion/coplanning seats". When the GPT restart also exhausts, the GPT integrator re-plans or asks the owner; when the GPT side is held, the restart waits.
+
 ## Scope, to be pinned before dispatch
 
 - The round count is keyed by the work order, not the implementer session: every implementer dispatched on one order adds to one count. Only the dispatcher's re-plan starts a fresh budget.
