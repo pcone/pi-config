@@ -60,6 +60,8 @@ After 3 rounds:
 
 ### Orchestrator behavior
 
+> **Restart target superseded (owner 2026-12-19, [059](059-review-exhaustion-is-a-finished-state.md), `$TneBcczfUFL2-MAJgk6rKLi2TAaO10qja7cjOHJUHOE` and `$aJJIQ4hbCTGOUPCZEeQNG7sMS6s3DBHtVShQCaFV0HM`).** Count per order (owner 2026-12-18). Go work restarts on GPT after a replan. Claude seats do not take over implementation.
+>
 > **Superseded in part (owner 2026-12-12, [059](059-review-exhaustion-is-a-finished-state.md)):** a HIGH still open at the cap no longer re-dispatches same-model rounds. The lane stops at review exhausted, and the Claude dispatcher re-plans: a revised re-dispatch with a fresh budget, or a question to the owner.
 
 When `review_cap_reached: true`:

@@ -19,6 +19,16 @@ Spawns a child in the background.
 - `model` (`provider/id[:level]`) runs the child on that model, only when the agent's `allowedModels` frontmatter lists its id. A `:level` on `model` wins; otherwise the seat's level applies. The call is an error when the id is unlisted or when `inheritParentModel` is also set (decision 054).
 - `silenceTimeoutMs` auto-kills a child that makes no progress (no tool calls and no assistant messages) for that many milliseconds. The default is 30 min; `0` or a negative value disables the auto-kill. The session stays resumable with `subagent_resume` (decision 015).
 
+## Review completion and handoff
+
+**Rule.** A gated implementation needs delivered, approving verdicts from both required reviewers. A launch, a missing report, a timeout or a rejection does not authorize completion. Resolve notes under [the implementer's verdict rules](../../agents/implement.md#verdict-handling). A plan review satisfies neither requirement and spends no review budget.
+
+**Manual gate.** Check the reports themselves. `subagent_review_status` reports spawns, not delivery ([#85](https://github.com/pcone/pi-config/issues/85)). Count review rounds on the work order, across implementers. A different implementer is not a fresh budget.
+
+After three unsuccessful rounds, stop. Send the integrator the branch tip, what changed, the findings the reviewers kept raising and what remains open. Exhaustion is a handoff, not approval. The [handoff order](../../work-orders/WO-review-exhaustion-handoff.md) carries automated enforcement.
+
+**Restart.** The GPT integrator replans. Go work restarts with a revised brief and fresh budget on a GPT lane (Sol implements, Astra reviews). If GPT is held, the work waits. If the restart exhausts review, replan or ask the owner. Claude seats give second opinions and help plan; they do not take over implementation ([059, amended 2026-12-19](../../decisions/subagents/059-review-exhaustion-is-a-finished-state.md)).
+
 ## The other tools
 
 | Tool | Does |

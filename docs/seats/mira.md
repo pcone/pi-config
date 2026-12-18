@@ -30,8 +30,8 @@ Primary tooling integrator. Gate, merge and push pi-config, agent-chat and infra
 | Muse Ember 1.1 trial (owner 2026-12-18) | ready | reviewer arm rejected (2 of 11 clear catches); implementer arm next, with GPT Sol and Luna as further arms (owner 2026-12-18) | `docs/investigations/muse-ember-trial-2026-12.md` |
 | Claude Max: downgrade or keep at renewal, from Claude use after the switch | blocked | needs a week of post-switch Claude use; ChatGPT Pro 100 bought 2026-12-18 | `docs/integrators.md` |
 | Move the private work map to asks | blocked | Wait for a usable map with all data, verify phone and desktop access, then confirm removal with rokusho | `work-orders/WO-work-scheduling.md` point 7 |
-| Work scheduling and the work map | ready | Draft landed bb5fe10. Check staged dependencies with Jerry before the backlog pass | `work-orders/WO-work-scheduling.md` |
-| Review exhaustion handoff | ready | Pin the tracker key and the finished state with #85 | `work-orders/WO-review-exhaustion-handoff.md` |
+| Work scheduling and the work map | ready | Draft bb5fe10, stage proposal 1efcd2e. Map the backlog using one id per separately sealed landing | `work-orders/WO-work-scheduling.md` |
+| Review exhaustion handoff | ready | Separate delivered verdicts (#85) from the per-order review budget; settle what counts as a round | `work-orders/WO-review-exhaustion-handoff.md` |
 | Reject contradictory review reports | blocked | Needs the report reader shared with #85 | `work-orders/WO-review-report-lines.md` |
 | Experiment retro: row 10 | blocked | Charlie's landing | `work-orders/WO-experiment-retro.md` |
 | Experiment retro: row 12 | done | | [Bun profile](../investigations/bun-profile-2026-12.md) |
