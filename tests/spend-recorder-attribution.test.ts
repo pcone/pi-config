@@ -76,7 +76,7 @@ function session(sessionName: string | undefined) {
 	return {
 		handle,
 		reports,
-		input: (source: string, text = "hi") => fire("input", { source, text }),
+		input: (source: string, text = "hi", mode = "tui") => fire("input", { source, text }, { mode }),
 		turn: (cost = 0.1) =>
 			fire("message_end", { message: { role: "assistant", provider: GO_PROVIDER, model: MODEL, usage: { cost: { total: cost } } } }),
 		compaction: (cost = 0.2) => fireEvent(FLEET_COMPACTION_EVENT, { sessionId: SID, usage: { cost: { total: cost } } }),
@@ -363,6 +363,28 @@ describe("S2f: a stamped run is class seat for every input", () => {
 		expect(rowsIn(dir).map((r) => r.cls)).toEqual(["owner"]);
 	});
 
+	it("only a TUI interactive source is owner; print, json and rpc modes are seat", () => {
+		for (const mode of ["print", "json", "rpc"]) {
+			const dir = tempDir();
+			withEnv({ SPEND_PACE_DIR: dir, PI_SUBAGENT_DEPTH: undefined, PI_SPEND_SEAT: undefined, PI_PEER_NAME: undefined }, () => {
+				const s = session("scripted");
+				s.input("interactive", "Review the landing", mode);
+				s.turn();
+			});
+			expect(rowsIn(dir).map((r) => r.cls)).toEqual(["seat"]);
+		}
+	});
+
+	it("owner mail is owner in a non-TUI mode too", () => {
+		const dir = tempDir();
+		withEnv({ SPEND_PACE_DIR: dir, PI_SUBAGENT_DEPTH: undefined, PI_SPEND_SEAT: undefined, PI_PEER_NAME: undefined }, () => {
+			const s = session("scripted");
+			s.input("rpc", "[owner, $e] reply from chat", "print");
+			s.turn();
+		});
+		expect(rowsIn(dir).map((r) => r.cls)).toEqual(["owner"]);
+	});
+
 	it("the gate is asked for the class the row is written under", () => {
 		const dir = tempDir();
 		const asked: string[] = [];
@@ -376,14 +398,14 @@ describe("S2f: a stamped run is class seat for every input", () => {
 				const { pi, fire } = fakePi(undefined);
 				spendPace(pi);
 				const ctx = { model: { provider: GO_PROVIDER, id: MODEL }, sessionManager: { getEntries: () => [] }, ui: {}, hasUI: false };
-				fire("input", { source: "interactive", text: "typed" });
+				fire("input", { source: "interactive", text: "typed" }, { mode: "tui" });
 				fire("cache_warming_decision", {}, ctx);
 			});
 			withEnv({ SPEND_PACE_DIR: dir, PI_SUBAGENT_DEPTH: undefined, PI_SPEND_SEAT: undefined, PI_PEER_NAME: undefined }, () => {
 				const { pi, fire } = fakePi("typed");
 				spendPace(pi);
 				const ctx = { model: { provider: GO_PROVIDER, id: MODEL }, sessionManager: { getEntries: () => [] }, ui: {}, hasUI: false };
-				fire("input", { source: "interactive", text: "typed" });
+				fire("input", { source: "interactive", text: "typed" }, { mode: "tui" });
 				fire("cache_warming_decision", {}, ctx);
 			});
 		} finally {

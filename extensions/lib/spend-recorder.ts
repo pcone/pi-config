@@ -97,8 +97,11 @@ export function installRecorder(pi: ExtensionAPI, report: (err: Error) => void):
 		seen = ctx.sessionManager.getEntries().length;
 	});
 
-	pi.on("input", (event) => {
-		const owner = event.source === "interactive" || OWNER_MAIL.test(event.text);
+	pi.on("input", (event, ctx) => {
+		// pi's PromptOptions.source defaults to "interactive" for callers that omit it,
+		// including print mode (`pi -p`); owner input is typed at a TUI or owner chat mail.
+		// See docs/design/spend-pace.md § Classes and admission.
+		const owner = (event.source === "interactive" && ctx.mode === "tui") || OWNER_MAIL.test(event.text);
 		if (owner) cls = "owner";
 		else if (!runActive) cls = "seat";
 		return undefined;
