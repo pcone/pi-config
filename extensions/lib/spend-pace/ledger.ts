@@ -74,7 +74,7 @@ interface Segment {
 }
 
 const isText = (v: unknown): v is string => typeof v === "string";
-const isName = (v: unknown): v is string => typeof v === "string" && v !== "";
+export const isName = (v: unknown): v is string => typeof v === "string" && v !== "";
 const isPlanName = (v: unknown): v is PlanName => typeof v === "string" && Object.hasOwn(METERED_PLANS, v);
 
 /** Rows written before the table name no plan; § Ledger makes those opencode-go rows. */

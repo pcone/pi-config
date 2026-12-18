@@ -5,9 +5,10 @@
  *
  *   status                                    the pace as the gate reads it, the Claude limits reading, and the lean
  *   lean                                      the lean in one line, from stored state only
- *   lift <duration> --owner-event <event id>  hold nothing until then (30m, 6h, 1d; at most 7d)
+ *   lift <duration> --owner-event <event id> [--wo <work order>]  hold nothing until then (30m, 6h, 1d; at most 7d);
+ *                                             with --wo, only that work order's requests
  *   calibrate <plan> <window> <pct> --owner-event <event id>  set one window's allowance from the owner's reading
- *   restore                                   remove the lift
+ *   restore [--wo <work order>]               remove the lift, or that work order's task lift
  *   report [--since D --until D] [--json]     the window's spend by seat, work order and role (§ Owner surface)
  */
 import {
@@ -24,13 +25,13 @@ import { readAnchor, readAnchorHistory, storedAnchor } from "./anchor.ts";
 import { composePace, type Pace, gateFor } from "./compose.ts";
 import { impliedRates, planDollarsPerPercent, skippedPairs } from "./calibrate.ts";
 import { planDollars, planMeter } from "./estimate.ts";
-import { Ledger } from "./ledger.ts";
+import { isName, Ledger } from "./ledger.ts";
 import { buildReport, renderReport, type Report } from "./report.ts";
 import { DAY_MS, limitsFor, paceDayStart, utcDay, windowResetsAt } from "./pace.ts";
 import { episodeOngoing, latestEpisode } from "./notice.ts";
 import { holdReason } from "./hold.ts";
 import { type ClaudeReading, leanLine, leanOf, piInputOf, readClaudeLimits } from "./lean.ts";
-import { clearLift, readCalibrations, readLift, writeCalibration, writeLift } from "./state.ts";
+import { clearLift, clearTaskLift, readCalibrations, readLift, readTaskLifts, writeCalibration, writeLift, writeTaskLift } from "./state.ts";
 import { timeAgo } from "../view-text.ts";
 
 export interface CliIo {
@@ -69,23 +70,59 @@ function claudeLines(reading: ClaudeReading | null, now: number): string[] {
 	return lines;
 }
 
+/** A flag and its value, if the flag is present; `rest` is `argv` without both. */
+function takeFlag(argv: string[], flag: string): { present: boolean; value: string | undefined; rest: string[] } {
+	const i = argv.indexOf(flag);
+	if (i < 0) return { present: false, value: undefined, rest: argv };
+	return { present: true, value: argv[i + 1], rest: argv.filter((_, k) => k !== i && k !== i + 1) };
+}
+
 function lift(argv: string[], io: CliIo): number {
-	const i = argv.indexOf("--owner-event");
-	const event = i < 0 ? undefined : argv[i + 1];
-	const rest = argv.filter((_, k) => k !== i && k !== i + 1);
-	if (rest.length !== 1) {
-		io.err("usage: spend-pace lift <duration> --owner-event <event id>");
+	const owner = takeFlag(argv, "--owner-event");
+	const work = takeFlag(owner.rest, "--wo");
+	const usage = "usage: spend-pace lift <duration> --owner-event <event id> [--wo <work order>]";
+	if (work.rest.length !== 1) {
+		io.err(usage);
 		return 2;
 	}
+	const event = owner.value;
 	// The CLI cannot verify the id. Requiring one makes a lift without the owner's say-so a visible lie.
 	if (event === undefined || !/^\$\S+$/.test(event)) {
 		io.err("spend-pace lift: --owner-event <event id> is required: the owner's chat event (it starts with $) that asked for the lift");
 		return 2;
 	}
-	const until = io.now + parseDuration(rest[0]!);
-	if (!Number.isSafeInteger(until)) throw new Error(`a lift of ${rest[0]} ends at no valid time`);
+	if (work.present && !isName(work.value)) {
+		io.err(`spend-pace lift: --wo needs a work order name: got ${JSON.stringify(work.value)}`);
+		return 2;
+	}
+	const until = io.now + parseDuration(work.rest[0]!);
+	if (!Number.isSafeInteger(until)) throw new Error(`a lift of ${work.rest[0]} ends at no valid time`);
+	if (work.present) {
+		writeTaskLift(io.dir, work.value!, { until, ownerEvent: event, at: io.now });
+		io.out(`lifted ${work.value} until ${iso(until)} on ${event}`);
+		return 0;
+	}
 	writeLift(io.dir, { until, ownerEvent: event, at: io.now });
 	io.out(`lifted until ${iso(until)} on ${event}`);
+	return 0;
+}
+
+/** `restore`: the global lift, or with `--wo`, that work order's task lift. */
+function restore(argv: string[], io: CliIo): number {
+	const work = takeFlag(argv, "--wo");
+	if (work.rest.length !== 0) {
+		io.err("usage: spend-pace restore [--wo <work order>]");
+		return 2;
+	}
+	if (!work.present) {
+		io.out(clearLift(io.dir) ? "lift removed" : "no lift on record");
+		return 0;
+	}
+	if (!isName(work.value)) {
+		io.err(`spend-pace restore: --wo needs a work order name: got ${JSON.stringify(work.value)}`);
+		return 2;
+	}
+	io.out(clearTaskLift(io.dir, work.value) ? `task lift on ${work.value} removed` : `no task lift on ${work.value} on record`);
 	return 0;
 }
 
@@ -141,7 +178,7 @@ function calibrate(argv: string[], io: CliIo): number {
  */
 function heldNow(pace: Pace, now: number): string {
 	if (!pace.armed) return `held now: none (unarmed: ${pace.why})`;
-	const gates = (Object.keys(CLASSES) as ClassName[]).map((cls) => [cls, gateFor(pace, cls, now)] as const);
+	const gates = (Object.keys(CLASSES) as ClassName[]).map((cls) => [cls, gateFor(pace, cls, null, now)] as const);
 	const parts = gates.map(([cls, gate]) => {
 		if (!gate.held) return `${cls} no`;
 		const r = holdReason(cls, gate);
@@ -223,6 +260,10 @@ function status(io: CliIo): number {
 	out(`lean: ${verdict.lean} (opus ${verdict.opusAllowed ? "allowed" : "off"}${verdict.claudeWorkers ? "" : "; claude workers paused"}) — ${verdict.why}`);
 	const l = readLift(dir);
 	out(l ? `lift: until ${iso(l.until)}${l.until <= now ? " (expired)" : ""}, owner event ${l.ownerEvent}, set ${iso(l.at)}` : "lift: none");
+	const taskLifts = Object.entries(readTaskLifts(dir));
+	out(taskLifts.length === 0
+		? "task lifts: none"
+		: `task lifts: ${taskLifts.map(([wo, t]) => `${wo} until ${iso(t.until)}${t.until <= now ? " (expired)" : ""}, owner event ${t.ownerEvent}`).join("; ")}`);
 	out(`episode: ${lastEpisode(dir, now)}`);
 	const ledger = new Ledger(dir);
 	const firstDay = ledger.firstDay();
@@ -329,12 +370,9 @@ export function runCli(argv: string[], io: CliIo): number {
 		if (cmd === "lean" && rest.length === 0) return leanCmd(io);
 		if (cmd === "lift") return lift(rest, io);
 		if (cmd === "calibrate") return calibrate(rest, io);
-		if (cmd === "restore" && rest.length === 0) {
-			io.out(clearLift(io.dir) ? "lift removed" : "no lift on record");
-			return 0;
-		}
+		if (cmd === "restore") return restore(rest, io);
 		if (cmd === "report") return reportCmd(rest, io);
-		io.err("usage: spend-pace status | lean | lift <duration> --owner-event <event id> | calibrate <plan> <window> <percent> --owner-event <event id> | restore | report [--since <YYYY-MM-DD> --until <YYYY-MM-DD>] [--json]");
+		io.err("usage: spend-pace status | lean | lift <duration> --owner-event <event id> [--wo <work order>] | calibrate <plan> <window> <percent> --owner-event <event id> | restore [--wo <work order>] | report [--since <YYYY-MM-DD> --until <YYYY-MM-DD>] [--json]");
 		return 2;
 	} catch (err) {
 		io.err(`spend-pace: ${err instanceof Error ? err.message : String(err)}`);

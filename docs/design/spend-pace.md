@@ -115,13 +115,17 @@ The page reports whole percents, so today's use moves in steps of 1 and a fracti
 
 **Rule.** An owner lift (`override.json`: `until`, `ownerEvent`, `at`) overrides every condition until `until`. `bin/spend-pace lift` writes it (§ Owner surface).
 
+**Rule.** A task lift (`task-lifts.json`: work order to `until`, `ownerEvent`, `at`) overrides every condition for requests of that work order until its `until`. A request with no work order matches no task lift. `bin/spend-pace lift … --wo <work order>` writes it.
+
+**Why.** A global lift releases every held session. A task lift releases only the work the owner named.
+
 ## The hold
 
 **Rule.** The extension holds in `before_provider_request`, for requests whose `ctx.model.provider` is `opencode-go`. Other providers pass untouched. Compaction does not go through this hook and is not held: a session at its context limit that cannot compact is stuck. Rate, as distinct from budget, is logged and to be paced for every request, compaction included, by a fetch wrapper (`docs/design/model-proxy.md`).
 
 **Rule.** The hook reads the pace from the stored anchor (`storedAnchor`) and never awaits the network. A missing or stale anchor starts a refresh beside the read. The refresh shares one fetch across processes (§ Readings and the anchor).
 
-**Rule.** `gateFor(pace, class, now)` is the one answer: not held, or held and why (`day`, `rolling`, `weekly`). An unarmed pace is not held.
+**Rule.** `gateFor(pace, class, wo, now)` is the one answer: not held, or held and why (`day`, `rolling`, `weekly`). `wo` is the request's work order, `null` for none. An unarmed pace is not held.
 
 **Rule.** A hold is not a wait. A held request waits in the gate, and no `wait_for` record stands for it. `status` says whether a hold is on (`held now`).
 
@@ -163,11 +167,11 @@ Explanation: the lift goes through a session because the owner is on chat and on
 
 **Rule.** `bin/spend-pace` runs the commands of `extensions/lib/spend-pace/cli.ts` over the same core as the gate.
 
-- `status` prints the stored anchor and its age, the three windows, whether the pace is armed, `held now` (`none (unarmed: <why>)` when unarmed; else each class's gate answer, `yes` with its reason or `no`), the day's opening, `use` (today, 5 h and 7 d), each class's thresholds as `held above`, the lean, the lift, the latest hold episode as `ongoing` or `ended`, and the implied dollars per percent next to the plan's. It also shows the Claude subscription limits that agent-chat's statusline writes to `~/.cache/claude-code/rate-limits.json` (display only; the gate does not read them).
+- `status` prints the stored anchor and its age, the three windows, whether the pace is armed, `held now` (`none (unarmed: <why>)` when unarmed; else each class's gate answer, `yes` with its reason or `no`), the day's opening, `use` (today, 5 h and 7 d), each class's thresholds as `held above`, the lean, the lift, the task lifts, the latest hold episode as `ongoing` or `ended`, and the implied dollars per percent next to the plan's. It also shows the Claude subscription limits that agent-chat's statusline writes to `~/.cache/claude-code/rate-limits.json` (display only; the gate does not read them).
 - `lean` prints the lean in one line (§ Lean). It reads stored state only, exits 0, and prints `pace lean: unknown (<error>)` when it cannot compute.
-- `lift <duration> --owner-event <event id>` writes `override.json`. A duration is whole minutes, hours or days: `30m`, `6h`, `1d`. The event id is required and starts with `$`: it is the owner's chat event that asked for the lift. No agent lifts on its own say-so, and a dispatcher's message is not the owner's.
+- `lift <duration> --owner-event <event id> [--wo <work order>]` writes `override.json`, or with `--wo` the work order's task lift in `task-lifts.json`. A duration is whole minutes, hours or days: `30m`, `6h`, `1d`. The event id is required and starts with `$`: it is the owner's chat event that asked for the lift. No agent lifts on its own say-so, and a dispatcher's message is not the owner's.
 - `calibrate <plan> <window> <percent> --owner-event <event id>` writes one window's calibration under `calibration/<plan>.json`: `allowance = dollars × 100 / percent`, from that window's ledger sum at `now`. The plan and window must be named in the table, the reading a whole 1..100 and the event id `$`-prefixed; each refusal is exit 2, and no spend in the window is exit 1. `status` prints one line per estimate window and the newest calibration's age.
-- `restore` removes the lift.
+- `restore [--wo <work order>]` removes the lift, or with `--wo` that work order's task lift.
 - `report [--since <YYYY-MM-DD> --until <YYYY-MM-DD>] [--json]` prints the spend in a window as leaves (pace day, seat, work order, role) and buckets. Give both dates or neither; both days are included. The default window is the current pace day. `--json` prints the same numbers as one object.
 
 **Rule.** `report` reads the ledger and the monthly renewal of `anchor.json`, nothing else. Its leaves and buckets must sum to the ledger's sum over the window (within 1e-9 dollars), or it exits 1. With no stored anchor it exits 1.
@@ -176,7 +180,7 @@ Explanation: the lift goes through a session because the owner is on chat and on
 
 **Sids.** Each bucket lists its distinct sids, in the text and in `--json`. A malformed line with no string `sid` is counted as `(no sid) ×N` in its bucket's list.
 
-A lift ends at its `until`: the gate compares it, and the file may stay. A lift is at most `MAX_LIFT_MS` (7d). A longer duration is refused before anything is written, so no lift disables the gate for good.
+A lift ends at its `until`: the gate compares it, and the file may stay. A lift and a task lift are at most `MAX_LIFT_MS` (7d). A longer duration is refused before anything is written, so no lift disables the gate for good.
 
 **Rule.** `status` writes nothing. It evaluates with `composePace(…, peek = true)`: a day's opening that is not on record is computed and not stored, and only the gate's evaluation stores it.
 

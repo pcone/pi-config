@@ -50,14 +50,16 @@ export type Admission = "admitted" | "aborted";
  */
 export async function awaitAdmission(args: {
 	cls: ClassName;
+	/** The request's work order, null for none. A task lift on it lets the request go. */
+	wo: string | null;
 	signal: AbortSignal | undefined;
 	io: HoldIo;
 	pace: (now: number) => Pace;
 	onTick: (tick: HoldTick) => void;
 	onClear: (now: number) => void;
 }): Promise<Admission> {
-	const { cls, signal, io, pace, onTick, onClear } = args;
-	const evaluate = (now: number) => gateFor(pace(now), cls, now);
+	const { cls, wo, signal, io, pace, onTick, onClear } = args;
+	const evaluate = (now: number) => gateFor(pace(now), cls, wo, now);
 	const since = io.now();
 	let gate = evaluate(since);
 	if (!gate.held) return "admitted";

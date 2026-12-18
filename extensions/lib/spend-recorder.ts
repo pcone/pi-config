@@ -36,6 +36,8 @@ export interface Recorder {
 	inputClass(): ClassName;
 	/** The class a request of this process is held and recorded under. */
 	currentClass(): ClassName;
+	/** The work order this process spends for: null when none, or when its seat does not resolve. */
+	currentWo(): string | null;
 }
 
 /**
@@ -53,6 +55,9 @@ export function installRecorder(pi: ExtensionAPI, report: (err: Error) => void):
 
 	const inputClass = (): ClassName => cls;
 	const currentClass = (): ClassName => classOf(process.env, cls);
+
+	/** The gate's work order: the one the process's ledger rows carry (`attributionFor`). */
+	const currentWo = (): string | null => attributionFor().attribution.wo;
 
 	/**
 	 * The row's attribution, and the error to report when the seat is unresolvable: such a row
@@ -148,5 +153,5 @@ export function installRecorder(pi: ExtensionAPI, report: (err: Error) => void):
 		scanWarm(ctx);
 	});
 
-	return { scanWarm, inputClass, currentClass };
+	return { scanWarm, inputClass, currentClass, currentWo };
 }

@@ -7,7 +7,7 @@
 import { type ClassName, OPENING_LOOKBACK_MS, WINDOW_PERCENT } from "./config.ts";
 import { type Anchor, type AnchorRead, readAnchorHistory, type UnarmedWhy } from "./anchor.ts";
 import { admit, dayAllowance, daysLeft, paceDayStart, periodDays, type PaceState, type Verdict, windowPercent, windowResetsAt } from "./pace.ts";
-import { type DayOpen, openDay, peekDay, readLift } from "./state.ts";
+import { type DayOpen, openDay, peekDay, readLift, readTaskLifts } from "./state.ts";
 
 export type Pace =
 	| { armed: true; anchor: Anchor; state: PaceState; day: DayOpen; dayStart: number }
@@ -65,6 +65,7 @@ export function composePace(dir: string, now: number, read: AnchorRead, peek = f
 		usedRolling: windowPercent("rolling", anchor, now),
 		usedWeekly: windowPercent("weekly", anchor, now),
 		liftedUntil: readLift(dir)?.until,
+		taskLifts: Object.fromEntries(Object.entries(readTaskLifts(dir)).map(([wo, l]) => [wo, l.until])),
 	};
 	return { armed: true, anchor, state, day, dayStart };
 }
@@ -75,12 +76,12 @@ export type ArmedPace = Extract<Pace, { armed: true }>;
 export type Gate = { held: false } | { held: true; why: Extract<Verdict, { go: false }>["why"]; pace: ArmedPace };
 
 /**
- * Whether a request of class `cls` waits. An unarmed pace never holds: the owner ruled
- * that no reading means no hold, said loudly (O3). Every gate asks here.
+ * Whether a request of class `cls` and work order `wo` (null for none) waits. An unarmed pace never
+ * holds: the owner ruled that no reading means no hold, said loudly (O3). Every gate asks here.
  */
-export function gateFor(pace: Pace, cls: ClassName, now: number): Gate {
+export function gateFor(pace: Pace, cls: ClassName, wo: string | null, now: number): Gate {
 	if (!pace.armed) return { held: false };
-	const v = admit(pace.state, cls, now);
+	const v = admit(pace.state, cls, wo, now);
 	return v.go ? { held: false } : { held: true, why: v.why, pace };
 }
 

@@ -7,6 +7,7 @@ import { mkdirSync, readFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { METERED_PLANS, type PlanName, type WindowName } from "./config.ts";
 import { publishNew, replaceFile } from "./files.ts";
+import { isName } from "./ledger.ts";
 
 export interface DayOpen {
 	/** Monthly percent used when the day opened. */
@@ -83,6 +84,54 @@ export function readLift(dir: string): Lift | undefined {
 export function writeLift(dir: string, lift: Lift): void {
 	mkdirSync(dir, { recursive: true });
 	replaceFile(liftPath(dir), JSON.stringify(lift));
+}
+
+function taskLiftsPath(dir: string): string {
+	return join(dir, "task-lifts.json");
+}
+
+/** The task lifts on record, by work order. Each may have expired: `admit` compares `until`. */
+export function readTaskLifts(dir: string): Record<string, Lift> {
+	const file = taskLiftsPath(dir);
+	let text: string;
+	try {
+		text = readFileSync(file, "utf8");
+	} catch (err) {
+		if ((err as NodeJS.ErrnoException).code === "ENOENT") return {};
+		throw err;
+	}
+	const malformed = () => new Error(`spend pace: malformed task-lifts.json: ${file}`);
+	let v: Record<string, Partial<Lift> | null>;
+	try {
+		v = JSON.parse(text) as Record<string, Partial<Lift> | null>;
+	} catch {
+		throw malformed();
+	}
+	if (!v || typeof v !== "object" || Array.isArray(v)) throw malformed();
+	// fromEntries, not an assignment loop: a work order named `__proto__` must stay an own key.
+	return Object.fromEntries(
+		Object.entries(v).map(([wo, l]) => {
+			if (!isName(wo) || !l || typeof l.until !== "number" || typeof l.ownerEvent !== "string" || typeof l.at !== "number") {
+				throw malformed();
+			}
+			return [wo, { until: l.until, ownerEvent: l.ownerEvent, at: l.at }];
+		}),
+	);
+}
+
+/** Record a task lift for one work order, replacing that work order's earlier one. */
+export function writeTaskLift(dir: string, wo: string, lift: Lift): void {
+	mkdirSync(dir, { recursive: true });
+	replaceFile(taskLiftsPath(dir), JSON.stringify({ ...readTaskLifts(dir), [wo]: lift }));
+}
+
+/** Remove one work order's task lift. Returns whether one was on record. */
+export function clearTaskLift(dir: string, wo: string): boolean {
+	const lifts = readTaskLifts(dir);
+	if (!Object.hasOwn(lifts, wo)) return false;
+	delete lifts[wo];
+	replaceFile(taskLiftsPath(dir), JSON.stringify(lifts));
+	return true;
 }
 
 /** The owner's reading of one window, and the allowance it implies. */

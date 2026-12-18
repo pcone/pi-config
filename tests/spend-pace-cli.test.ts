@@ -14,6 +14,7 @@ import {
 	planMeter,
 	readCalibrations,
 	readLift,
+	readTaskLifts,
 	recordSpend,
 	runCli,
 	storedAnchor,
@@ -128,7 +129,7 @@ describe("S4 lift: the override the gate reads", () => {
 		seed(dir, 70, NOW + 1000);
 		const at = NOW + 2000;
 		const held = (now: number) =>
-			(["subagent", "seat", "owner"] as const).map((c) => gateFor(composePace(dir, now, storedAnchor(dir, now)), c, now).held);
+			(["subagent", "seat", "owner"] as const).map((c) => gateFor(composePace(dir, now, storedAnchor(dir, now)), c, null, now).held);
 		expect(held(at)).toEqual([true, true, true]);
 		run(dir, ["lift", "1h", "--owner-event", "$e"], at);
 		expect(held(at + 1)).toEqual([false, false, false]);
@@ -148,7 +149,7 @@ describe("S4 lift: the override the gate reads", () => {
 		const r = run(dir, ["restore"], NOW + 3000);
 		expect(r).toEqual({ code: 0, out: ["lift removed"], err: [] });
 		expect(readLift(dir)).toBeUndefined();
-		expect(gateFor(composePace(dir, NOW + 3000, storedAnchor(dir, NOW + 3000)), "seat", NOW + 3000).held).toBe(true);
+		expect(gateFor(composePace(dir, NOW + 3000, storedAnchor(dir, NOW + 3000)), "seat", null, NOW + 3000).held).toBe(true);
 		expect(run(dir, ["restore"]).out).toEqual(["no lift on record"]);
 	});
 });
@@ -177,6 +178,7 @@ describe("S4 status", () => {
 			"held above (owner)",
 			"lean",
 			"lift",
+			"task lifts",
 			"episode",
 			"implied monthly",
 			"implied rolling",
@@ -477,5 +479,64 @@ describe("S4 the entry script", () => {
 		const lift = JSON.parse(readFileSync(join(dir, "override.json"), "utf8"));
 		expect(lift.ownerEvent).toBe("$abc");
 		expect(lift.until - lift.at).toBe(6 * 3_600_000);
+	});
+});
+
+describe("S4 lift --wo: a task lift covers one work order", () => {
+	it("lift 2h --owner-event $x --wo trial-a writes task-lifts.json and no global lift", () => {
+		const dir = tempDir();
+		const r = run(dir, ["lift", "2h", "--owner-event", "$x", "--wo", "trial-a"]);
+		expect(r.code).toBe(0);
+		expect(r.out).toEqual([`lifted trial-a until ${new Date(NOW + 2 * 3_600_000).toISOString()} on $x`]);
+		expect(readTaskLifts(dir)).toEqual({ "trial-a": { until: NOW + 2 * 3_600_000, ownerEvent: "$x", at: NOW } });
+		expect(readLift(dir)).toBeUndefined();
+	});
+
+	it("a missing event id, a bad duration, a duration over 7d and a bad name are refused and write nothing", () => {
+		const refused: string[][] = [
+			["lift", "2h", "--wo", "trial-a"],
+			["lift", "2h", "--owner-event", "x", "--wo", "trial-a"],
+			["lift", "2x", "--owner-event", "$x", "--wo", "trial-a"],
+			["lift", "8d", "--owner-event", "$x", "--wo", "trial-a"],
+			["lift", "2h", "--owner-event", "$x", "--wo", ""],
+			["lift", "2h", "--owner-event", "$x", "--wo"],
+		];
+		for (const argv of refused) {
+			const dir = tempDir();
+			const r = run(dir, argv);
+			expect(r.code).not.toBe(0);
+			expect(existsSync(join(dir, "task-lifts.json"))).toBe(false);
+			expect(existsSync(join(dir, "override.json"))).toBe(false);
+		}
+	});
+
+	it("restore --wo removes only that work order's task lift", () => {
+		const dir = tempDir();
+		run(dir, ["lift", "2h", "--owner-event", "$a", "--wo", "trial-a"]);
+		run(dir, ["lift", "2h", "--owner-event", "$b", "--wo", "trial-b"]);
+		expect(run(dir, ["restore", "--wo", "trial-a"]).out).toEqual(["task lift on trial-a removed"]);
+		expect(Object.keys(readTaskLifts(dir))).toEqual(["trial-b"]);
+		expect(run(dir, ["restore", "--wo", "trial-a"]).out).toEqual(["no task lift on trial-a on record"]);
+		expect(run(dir, ["restore", "--wo"]).code).not.toBe(0);
+	});
+
+	it("a malformed task-lifts.json throws, naming the file", () => {
+		const dir = tempDir();
+		writeFileSync(join(dir, "task-lifts.json"), JSON.stringify({ "trial-a": { until: "soon", ownerEvent: "$a", at: NOW } }));
+		expect(() => readTaskLifts(dir)).toThrow(join(dir, "task-lifts.json"));
+		expect(run(dir, ["status"]).err.join("\n")).toContain(join(dir, "task-lifts.json"));
+	});
+
+	it("status prints the task lifts: none, then each lift with its work order, expiry and owner event", () => {
+		const dir = tempDir();
+		seed(dir, 52);
+		const line = (at: number) => run(dir, ["status"], at).out.find((l) => l.startsWith("task lifts:"));
+		expect(line(NOW)).toBe("task lifts: none");
+		run(dir, ["lift", "2h", "--owner-event", "$a", "--wo", "trial-a"]);
+		run(dir, ["lift", "1h", "--owner-event", "$b", "--wo", "trial-b"]);
+		expect(line(NOW + 90 * 60_000)).toBe(
+			`task lifts: trial-a until ${new Date(NOW + 2 * 3_600_000).toISOString()}, owner event $a; ` +
+				`trial-b until ${new Date(NOW + 3_600_000).toISOString()} (expired), owner event $b`,
+		);
 	});
 });

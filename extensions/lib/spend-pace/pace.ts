@@ -104,6 +104,8 @@ export interface PaceState {
 	usedWeekly: number;
 	/** Set while an owner lift is in force. */
 	liftedUntil?: number;
+	/** Work order to the `until` of its task lift. A task lift covers only requests of its work order. */
+	taskLifts: Record<string, number>;
 }
 
 export type Verdict = { go: true } | { go: false; why: "day" | "rolling" | "weekly" };
@@ -114,9 +116,13 @@ export function limitsFor(cls: ClassName, allowance: number): { day: number; rol
 	return { day: allowance * c.dayFactor, rolling: WINDOW_PERCENT * c.capFraction, weekly: WINDOW_PERCENT * c.capFraction };
 }
 
-/** Whether a request of class `cls` may go now. Checks run in the order day, rolling, weekly. */
-export function admit(state: PaceState, cls: ClassName, now: number): Verdict {
+/**
+ * Whether a request of class `cls`, of work order `wo` (null when it has none), may go now. Checks run
+ * in the order day, rolling, weekly, after the owner's lifts.
+ */
+export function admit(state: PaceState, cls: ClassName, wo: string | null, now: number): Verdict {
 	if (state.liftedUntil !== undefined && now < state.liftedUntil) return { go: true };
+	if (wo !== null && Object.hasOwn(state.taskLifts, wo) && now < state.taskLifts[wo]!) return { go: true };
 	const limit = limitsFor(cls, state.allowance);
 	if (state.todayUse >= limit.day) return { go: false, why: "day" };
 	if (state.usedRolling >= limit.rolling) return { go: false, why: "rolling" };

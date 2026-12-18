@@ -325,34 +325,34 @@ describe("row 2d: a waiter and the lock", () => {
 });
 
 describe("row 3: admit, in percent", () => {
-	const base: PaceState = { allowance: 4, todayUse: 0, usedRolling: 0, usedWeekly: 0 };
+	const base: PaceState = { allowance: 4, todayUse: 0, usedRolling: 0, usedWeekly: 0, taskLifts: {} };
 
 	it("each condition alone holds the request at its own threshold", () => {
-		expect(admit(base, "subagent", NOW)).toEqual({ go: true });
-		expect(admit({ ...base, todayUse: 4 }, "subagent", NOW)).toEqual({ go: false, why: "day" });
-		expect(admit({ ...base, todayUse: 3 }, "subagent", NOW)).toEqual({ go: true });
-		expect(admit({ ...base, usedRolling: 80 }, "subagent", NOW)).toEqual({ go: false, why: "rolling" });
-		expect(admit({ ...base, usedRolling: 79 }, "subagent", NOW)).toEqual({ go: true });
-		expect(admit({ ...base, usedWeekly: 80 }, "subagent", NOW)).toEqual({ go: false, why: "weekly" });
-		expect(admit({ ...base, usedWeekly: 79 }, "subagent", NOW)).toEqual({ go: true });
+		expect(admit(base, "subagent", null, NOW)).toEqual({ go: true });
+		expect(admit({ ...base, todayUse: 4 }, "subagent", null, NOW)).toEqual({ go: false, why: "day" });
+		expect(admit({ ...base, todayUse: 3 }, "subagent", null, NOW)).toEqual({ go: true });
+		expect(admit({ ...base, usedRolling: 80 }, "subagent", null, NOW)).toEqual({ go: false, why: "rolling" });
+		expect(admit({ ...base, usedRolling: 79 }, "subagent", null, NOW)).toEqual({ go: true });
+		expect(admit({ ...base, usedWeekly: 80 }, "subagent", null, NOW)).toEqual({ go: false, why: "weekly" });
+		expect(admit({ ...base, usedWeekly: 79 }, "subagent", null, NOW)).toEqual({ go: true });
 	});
 
 	it("at a use between two classes' day thresholds the lower class waits and the higher goes", () => {
 		// day thresholds at allowance 4: subagent 4, seat 5, owner 6
-		expect(admit({ ...base, todayUse: 4 }, "subagent", NOW).go).toBe(false);
-		expect(admit({ ...base, todayUse: 4 }, "seat", NOW).go).toBe(true);
-		expect(admit({ ...base, todayUse: 5 }, "seat", NOW).go).toBe(false);
-		expect(admit({ ...base, todayUse: 5 }, "owner", NOW).go).toBe(true);
-		expect(admit({ ...base, todayUse: 6 }, "owner", NOW).go).toBe(false);
+		expect(admit({ ...base, todayUse: 4 }, "subagent", null, NOW).go).toBe(false);
+		expect(admit({ ...base, todayUse: 4 }, "seat", null, NOW).go).toBe(true);
+		expect(admit({ ...base, todayUse: 5 }, "seat", null, NOW).go).toBe(false);
+		expect(admit({ ...base, todayUse: 5 }, "owner", null, NOW).go).toBe(true);
+		expect(admit({ ...base, todayUse: 6 }, "owner", null, NOW).go).toBe(false);
 	});
 
 	it("each class holds at its own fraction of the rolling and the weekly window", () => {
 		// 80, 90 and 97 percent of 100
 		for (const [cls, at] of [["subagent", 80], ["seat", 90], ["owner", 97]] as const) {
-			expect(admit({ ...base, usedRolling: at - 1 }, cls, NOW).go).toBe(true);
-			expect(admit({ ...base, usedRolling: at }, cls, NOW)).toEqual({ go: false, why: "rolling" });
-			expect(admit({ ...base, usedWeekly: at - 1 }, cls, NOW).go).toBe(true);
-			expect(admit({ ...base, usedWeekly: at }, cls, NOW)).toEqual({ go: false, why: "weekly" });
+			expect(admit({ ...base, usedRolling: at - 1 }, cls, null, NOW).go).toBe(true);
+			expect(admit({ ...base, usedRolling: at }, cls, null, NOW)).toEqual({ go: false, why: "rolling" });
+			expect(admit({ ...base, usedWeekly: at - 1 }, cls, null, NOW).go).toBe(true);
+			expect(admit({ ...base, usedWeekly: at }, cls, null, NOW)).toEqual({ go: false, why: "weekly" });
 		}
 	});
 
@@ -362,18 +362,18 @@ describe("row 3: admit, in percent", () => {
 		expect(limitsFor("owner", 4)).toEqual({ day: 6, rolling: 97, weekly: 97 });
 		for (const cls of ["subagent", "seat", "owner"] as const) {
 			const l = limitsFor(cls, 3.7);
-			expect(admit({ ...base, allowance: 3.7, todayUse: l.day }, cls, NOW)).toEqual({ go: false, why: "day" });
-			expect(admit({ ...base, allowance: 3.7, todayUse: l.day - 0.01 }, cls, NOW).go).toBe(true);
-			expect(admit({ ...base, usedRolling: l.rolling }, cls, NOW)).toEqual({ go: false, why: "rolling" });
-			expect(admit({ ...base, usedWeekly: l.weekly }, cls, NOW)).toEqual({ go: false, why: "weekly" });
+			expect(admit({ ...base, allowance: 3.7, todayUse: l.day }, cls, null, NOW)).toEqual({ go: false, why: "day" });
+			expect(admit({ ...base, allowance: 3.7, todayUse: l.day - 0.01 }, cls, null, NOW).go).toBe(true);
+			expect(admit({ ...base, usedRolling: l.rolling }, cls, null, NOW)).toEqual({ go: false, why: "rolling" });
+			expect(admit({ ...base, usedWeekly: l.weekly }, cls, null, NOW)).toEqual({ go: false, why: "weekly" });
 		}
 	});
 
 	it("a fractional allowance gates on the whole percent the page reports", () => {
 		// 3.6 percent a day: 3 used is under it, 4 is over it
 		const frac = { ...base, allowance: 3.6 };
-		expect(admit({ ...frac, todayUse: 3 }, "subagent", NOW).go).toBe(true);
-		expect(admit({ ...frac, todayUse: 4 }, "subagent", NOW).go).toBe(false);
+		expect(admit({ ...frac, todayUse: 3 }, "subagent", null, NOW).go).toBe(true);
+		expect(admit({ ...frac, todayUse: 4 }, "subagent", null, NOW).go).toBe(false);
 	});
 
 	it("an override lifts every class until its expiry", () => {
@@ -383,10 +383,23 @@ describe("row 3: admit, in percent", () => {
 		writeLift(dir, { until, ownerEvent: "$test", at: NOW });
 		const liftedUntil = readLift(dir)?.until;
 		for (const cls of ["subagent", "seat", "owner"] as const) {
-			expect(admit({ ...lifted, liftedUntil }, cls, NOW)).toEqual({ go: true });
+			expect(admit({ ...lifted, liftedUntil }, cls, null, NOW)).toEqual({ go: true });
 		}
 		// Expiry: at `until` the lift is over and the caps hold again.
-		expect(admit({ ...lifted, liftedUntil }, "owner", until)).toEqual({ go: false, why: "day" });
+		expect(admit({ ...lifted, liftedUntil }, "owner", null, until)).toEqual({ go: false, why: "day" });
+	});
+
+	it("a task lift lets only its work order's requests go, until its expiry", () => {
+		const hot = { ...base, todayUse: 100, usedRolling: 100, usedWeekly: 200 };
+		const until = NOW + 3_600_000;
+		const state = { ...hot, taskLifts: { "trial-a": until } };
+		for (const cls of ["subagent", "seat", "owner"] as const) {
+			expect(admit(state, cls, "trial-a", NOW)).toEqual({ go: true });
+			expect(admit(state, cls, "trial-b", NOW)).toEqual({ go: false, why: "day" });
+			expect(admit(state, cls, null, NOW)).toEqual({ go: false, why: "day" });
+		}
+		// Expiry: at `until` the task lift is over for its own work order too.
+		expect(admit(state, "owner", "trial-a", until)).toEqual({ go: false, why: "day" });
 	});
 });
 

@@ -171,6 +171,7 @@ export default function (pi: ExtensionAPI) {
 		try {
 			await awaitAdmission({
 				cls,
+				wo: recorder.currentWo(),
 				signal: ctx.signal,
 				io: holdIo(),
 				pace: (now) => currentPace(ctx, dir, now),
@@ -224,7 +225,7 @@ export default function (pi: ExtensionAPI) {
 		try {
 			const dir = spendPaceDir();
 			const now = holdIo().now();
-			const gate = gateOf()(composePace(dir, now, storedAnchor(dir, now)), recorder.currentClass(), now);
+			const gate = gateOf()(composePace(dir, now, storedAnchor(dir, now)), recorder.currentClass(), recorder.currentWo(), now);
 			return gate.held ? { action: "stop" as const } : undefined;
 		} catch (err) {
 			faults.report("gate", ctx.ui, ctx.hasUI, err);

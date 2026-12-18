@@ -11,8 +11,12 @@ import { afterAll, describe, expect, it } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+	awaitAdmission,
+	composePace,
 	dayKey,
 	endEpisode,
+	storedAnchor,
+	writeTaskLift,
 	HOLD_POLL_MS,
 	HOLD_STATUS_KEY,
 	CLASSES,
@@ -799,5 +803,70 @@ describe("S4 releaseSettledAt", () => {
 		expect(CLASSES.seat.releaseDelayMs).toBeGreaterThan(0);
 		expect(releaseSettledAt(episode)).toBe(1_000 + RELEASE_SPREAD_MS + CLASSES.seat.releaseDelayMs);
 		expect(releaseSettledAt(episode)).toBeGreaterThan(1_000 + RELEASE_SPREAD_MS);
+	});
+});
+
+describe("task lift: awaitAdmission passes the request's work order to the gate", () => {
+	const BASE = Date.parse("2026-12-04T10:00:00Z");
+
+	/** An armed pace held for owner requests: today's use is 6, the owner's day threshold. */
+	function heldDir(): string {
+		const dir = tempDir("spend-pace-task-hold-");
+		const renewal = BASE + 10 * DAY;
+		writeAnchor(dir, {
+			at: BASE,
+			rolling: { percent: 1, resetsAtMs: BASE + 4 * 3_600_000 },
+			weekly: { percent: 10, resetsAtMs: BASE + 3 * DAY },
+			monthly: { percent: OPEN + 6, resetsAtMs: renewal },
+		});
+		openDay(dir, dayKey(paceDayStart(BASE, renewal), renewal), () => ({ openPercent: OPEN, allowance: 4 }));
+		return dir;
+	}
+
+	row("a held request goes under a task lift on its work order, and stays held for another or after the lift's until", async () => {
+		const dir = heldDir();
+		const clock = fakeIo(BASE);
+		writeTaskLift(dir, "trial-a", { until: BASE + 3_600_000, ownerEvent: "$t", at: BASE });
+		const pace = (now: number) => composePace(dir, now, storedAnchor(dir, now));
+		const attempt = (wo: string, ticks: string[]) => {
+			const ac = new AbortController();
+			const run = awaitAdmission({
+				cls: "owner",
+				wo,
+				signal: ac.signal,
+				io: clock.io,
+				pace,
+				onTick: () => ticks.push("tick"),
+				onClear: () => {},
+			});
+			return { run, abort: () => ac.abort() };
+		};
+
+		const matching: string[] = [];
+		const go = attempt("trial-a", matching);
+		expect(matching).toEqual([]);
+		go.abort();
+		expect(await go.run).toBe("admitted");
+
+		const other: string[] = [];
+		const held = attempt("trial-b", other);
+		expect(other).toEqual(["tick"]);
+		held.abort();
+		expect(await held.run).toBe("aborted");
+
+		// A reading older than ANCHOR_MAX_AGE_MS is unarmed and holds nothing, so the late step records a fresh one.
+		clock.setNow(BASE + 3_600_000);
+		const renewal = BASE + 10 * DAY;
+		writeAnchor(dir, {
+			at: clock.now(),
+			rolling: { percent: 1, resetsAtMs: BASE + 4 * 3_600_000 },
+			weekly: { percent: 10, resetsAtMs: BASE + 3 * DAY },
+			monthly: { percent: OPEN + 6, resetsAtMs: renewal },
+		});
+		const expired: string[] = [];
+		const late = attempt("trial-a", expired);
+		expect(expired).toEqual(["tick"]);
+		late.abort();
+		expect(await late.run).toBe("aborted");
 	});
 });
