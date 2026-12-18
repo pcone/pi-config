@@ -14,3 +14,4 @@ date: 2026-10-07
 | 005 | Go allowance is shared + weighted — per-model figures are solo capacity, not buckets | done |
 | 006 | Implementers run Hy4 Flash (`:high`); review seats stay on DeepSeek V4.1 Flash; different labs (owner 2026-12-12) | active |
 | 007 | Past the Go allowance both tiers bill OpenCode Zen credit; OpenRouter for Hy4 revisited after December (owner 2026-12-14) | active |
+| 008 | review-code and review-tests run DeepSeek V4.1 Flash at `low` (owner 2026-12-18) | active |

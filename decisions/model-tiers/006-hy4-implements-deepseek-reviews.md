@@ -15,6 +15,7 @@ date: 2026-12-12
 **What.**
 - `agents/implement.md` runs `opencode-go/hy4-flash:high`.
 - `review-code`, `review-tests` and `review-plan` keep `opencode-go/deepseek-v4.1-flash:high` ([subagents/055](../subagents/055-review-seats-stay-on-deepseek.md)).
+  - **Superseded in part (owner 2026-12-18, [008](008-review-seats-on-low.md)):** `review-code` and `review-tests` run at `:low`.
 - Scouts, compaction and seats are unchanged.
 - `settings.json` gives Hy4 `reserveTokens` 828,576, so a subagent compacts at 220,000 tokens like the DeepSeek routes ([subagents/056](../subagents/056-subagent-compaction-brief-and-cancel.md) item 1). Hy4's window is 1,048,576 tokens.
 
