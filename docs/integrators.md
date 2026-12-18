@@ -17,7 +17,7 @@ A lane is a pi seat that implements tooling work orders. Each lane has one owner
 
 | Lane | Seat | Owner | Since |
 |---|---|---|---|
-| pi-aux | `pi-01a18bfd-6d15-71e2-8aca-ce95f67d87ae` | rokusho | 2026-12-14 |
+| pi-aux | `pi-01a18bfd-6d15-71e2-8aca-ce95f67d87ae` | mira | 2026-12-19 |
 
 **To take a lane, claim it before dispatching to it.** Edit this table and push it, then tell the other integrator by DM. A lane changes owner only when its owner hands it over, or agrees to in chat. The owning integrator dispatches to the lane, gates and lands its work, and relays its owner questions.
 

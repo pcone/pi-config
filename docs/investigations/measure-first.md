@@ -11,8 +11,8 @@ Each row states the result that decides it (`Decide`), before the data is taken;
 | Data | Gates | Carrier | Due | Where |
 |---|---|---|---|---|
 | Review rounds and verdicts of Hy4 implementations against DeepSeek's, from the record gate (owner 2026-12-17: "keep an eye on hy4 quality and consider switching back to DS if we see too many issues") | Whether implementers switch back to DeepSeek V4.1 Flash | rokusho | 2026-12-24 | `decisions/model-tiers/006-hy4-implements-deepseek-reviews.md` § Revisit |
-| Jerry's tool-call baseline, then one day on `apply_patch` and the trimmed tool set | Whether Jerry keeps the trimmed set | rokusho | 2026-12-18 | pi-config `work-orders/WO-astra-tooling.md` |
-| GPT overage after the chat-efficiency changes | Whether those changes cut spend enough | rokusho | the day after Jerry and Mira reload (their pi processes date from 2026-12-13, before the changes) | `~/Developer/notes/gpt-spend/2026-12-14.md` |
+| Jerry's tool-call baseline, then one day on `apply_patch` and the trimmed tool set | Whether Jerry keeps the trimmed set | mira | 2026-12-19 21:00 UTC | pi-config `work-orders/WO-astra-tooling.md` |
+| GPT overage after the chat-efficiency changes | Whether those changes cut spend enough | mira | the day after both reload (Jerry restarted 2026-12-18 20:58 UTC) | `~/Developer/notes/gpt-spend/2026-12-14.md` |
 | Broadcast wakes per day before and after the 5-minute thread window (before: 7 in 24 h) | Whether the window does its job | rokusho | two days after deploy | agent-chat `work-orders/WO-chat-context-shrink.md` |
 | Shadow-mode selection miss rate at landing | Relaxing green before push (burst CI stage 2) | charlie | set when stage 3 is dispatched | pi-config `work-orders/WO-burst-ci.md` stage 3 |
 | Coverage run overhead; rate of landings touching files the map has never seen | Coverage map rebuild cadence | charlie | set when stage 3 is dispatched | pi-config `work-orders/WO-burst-ci.md` stage 3 |
