@@ -57,7 +57,9 @@ Not asking: the posts' wording or how often they go out.
 
 **Ruling** (owner 2026-12-18, [sessions/011](../../decisions/sessions/011-tooling-operations.md)): “Yeah, do it. The private prototype needs to come off of Claude artifacts and into regular code deployed to asks”.
 
-**Now holds**: [Mira took operations and trials](../integrators.md#areas-without-a-lane). The work map awaits the authenticated asks deployment.
+**Timing** (owner 2026-12-18, [sessions/011](../../decisions/sessions/011-tooling-operations.md)): “Yeah no rush on migrating that - fine to just wait until the first usable version with all the data”.
+
+**Now holds**: [Mira took operations and trials](../integrators.md#areas-without-a-lane). The private map can stay until asks is usable with the full data.
 
 **Unblocks**: [Mira’s operations handoff](../seats/mira.md) and [work map deployment](../../work-orders/WO-work-scheduling.md) under point 7.
 

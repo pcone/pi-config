@@ -28,7 +28,7 @@ Primary tooling integrator. Gate, merge and push pi-config, agent-chat and infra
 | GPT-mode model trial: Sol medium and Astra medium arms, with the owner's weekly-meter readings before and after each (owner 2026-12-19) | blocked | owner go on the meter readings (asked 2026-12-19) | `docs/investigations/muse-ember-trial-2026-12.md` |
 | Muse Ember 1.1 trial (owner 2026-12-18) | ready | reviewer arm rejected (2 of 11 clear catches); implementer arm next, with GPT Sol and Luna as further arms (owner 2026-12-18) | `docs/investigations/muse-ember-trial-2026-12.md` |
 | Claude Max: downgrade or keep at renewal, from Claude use after the switch | blocked | needs a week of post-switch Claude use; ChatGPT Pro 100 bought 2026-12-18 | `docs/integrators.md` |
-| Move the private work map to asks | ready | Deploy authenticated code, verify phone and desktop access, then confirm removal of the Claude artifact with rokusho | `work-orders/WO-work-scheduling.md` point 7 |
+| Move the private work map to asks | blocked | Wait for a usable map with all data, verify phone and desktop access, then confirm removal with rokusho | `work-orders/WO-work-scheduling.md` point 7 |
 | Work scheduling and the work map | ready | Draft landed bb5fe10. Check staged dependencies with Jerry before the backlog pass | `work-orders/WO-work-scheduling.md` |
 | Review exhaustion handoff | ready | Pin the tracker key and the finished state with #85 | `work-orders/WO-review-exhaustion-handoff.md` |
 | Reject contradictory review reports | blocked | Needs the report reader shared with #85 | `work-orders/WO-review-report-lines.md` |
