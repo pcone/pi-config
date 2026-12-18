@@ -63,6 +63,11 @@ Not a ruling. Each numbered point is an owner question until he answers.
     - This replaces tfd R137's "over the cap, a bug before each feature" rule; the cap of 50 becomes the bug trend's target. The R137 record lives in tfd's registry, so charlie records the change there.
     - Point 3's "mandatory policy" is these overrides and shares.
 
+12. **Three practices from the research.** Owner 2026-12-18 (`$A-FKnh9n1rnK1zTS_Y77Xn7ACxqPHNeGjXc77GQPmB8`): "fine with 1 if the items to delete come to me to confirm first / 2 agree / 3 agree".
+    - **Standing prune.** A periodic sweep proposes deleting items that nothing needs and that have gone untouched past an age set from the backlog pass's data. Every proposed deletion goes to the owner to confirm; none is deleted without his yes.
+    - **Missing links caught at dispatch.** The spike names the files an order will touch. The checker compares them with in-flight orders' files and flags an overlap that no `needs` link records: a missing dependency or a merge collision. Dispatch is the earliest point, because a placeholder item names no files.
+    - **Urgency stays out of the type.** A purpose (point 9) says what an item is. Urgency comes only from feature priority, age limits and the shares (point 11), so no kind such as "critical bug" is ever added.
+
 Trace: tfd `python3 scripts/ruling_trace.py 'memory rework.*priority|memory lane.*ahead|memory rework first|RP25\b|R137\b|R145\b'`.
 
 ## Practice elsewhere (research, 2026-12-18)
