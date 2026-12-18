@@ -55,6 +55,14 @@ Not a ruling. Each numbered point is an owner question until he answers.
    - The checker adds: every order names exactly one item, and no item has two orders.
    - Rejected: one table per repo, because concurrent seats collide on one file and a freeform list does not fit a cell; JSON or a database, because they are awkward to review and a database leaves the repo.
 
+11. **Bugs and refactors get capacity shares, tuned from their trends.** Owner 2026-12-18 (`$nZI33wwv9kshvVfLV6SDrWo7XyT9SO9XU9dd05IFrVI`): "not really sold on *capping* bugs or refactors, but recording needed refactors and keeping an eye on growth of bugs + refactors to tune an automatically allocated part of capacity towards fixing them seems sensible?"; then (`$8sAom3H_y9TbFxlWF-SyRERacZX_HjXGSmorlgf-U3c`) "I agree, are you sure about combining bugs and refactors?"; then (`$XrQGtnijSnvX2UGIp_7PT4qwsNf_8ndftxhHEk5rEtQ`) "yeah happy with that shape", to two separate shares.
+    - A bug share and a refactor share, each a fraction of the items a lane takes. Each is retuned on a fixed cadence from its own backlog's trend: up a step when the backlog grew, down when it shrank. The share is computed from the counts, never set by hand.
+    - Separate, because the backlogs grow for different reasons, small bug fixes would starve refactors inside one share, and the two differ in size.
+    - A refactor a feature needs (a closed area, a preparatory refactor) is that feature's prerequisite and rises with its priority (point 3). The refactor share covers proactive cleanup.
+    - Hard overrides stay ahead of the shares: a bug past its age limit (tfd R137: 14, 30 or 60 days by severity) and a closed area.
+    - This replaces tfd R137's "over the cap, a bug before each feature" rule; the cap of 50 becomes the bug trend's target. The R137 record lives in tfd's registry, so charlie records the change there.
+    - Point 3's "mandatory policy" is these overrides and shares.
+
 Trace: tfd `python3 scripts/ruling_trace.py 'memory rework.*priority|memory lane.*ahead|memory rework first|RP25\b|R137\b|R145\b'`.
 
 ## Practice elsewhere (research, 2026-12-18)
