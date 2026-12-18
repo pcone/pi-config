@@ -228,6 +228,13 @@ For each item in `Structural Risks`:
    (`REFACTOR FIRST`): extract or extend instead. Cite both sites.
    A copy that a later order is supposed to fold is still HIGH
    unless that order lands first.
+   Two shapes count even when the new code covers fewer cases,
+   other inputs, or keys on a shared classification (owner
+   2026-12-18, `$RQb4CHkk1PgIe9BJ0-2UTMvCfx4IkBqOMIS4UU36gZc`):
+   a new walk over a tree an existing walk covers, deciding a fact
+   that walk decides; and a second evaluator for values an
+   existing evaluator computes. Grading either below HIGH is a
+   misgrade: the line's only values are NONE and REFACTOR FIRST.
 8. **Decision placement** — where the project's docs assign a
    decision to a stage (e.g. front end vs codegen), flag a later
    stage re-deriving or making a decision an earlier stage made or
