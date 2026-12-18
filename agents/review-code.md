@@ -350,7 +350,7 @@ One row per item of the work order: each Change item, each Prohibition, each Acc
 - Architectural simplification: <PASS/CONCERNS/REFACTOR FIRST — the preparatory refactor the change needed, or N/A>
 - Connascence: <PASS/CONCERNS — forms found + locations, or N/A>
 - Growth: <NONE/CONCERNS/REFACTOR FIRST — files/functions grown, with size, delta and register state, or N/A>
-- split_improves: <source path> — <measure>[; order § <section>]  (one line per split source file; omit when the diff splits nothing)
+- split_improves: <source path> — <measure>; no other measure weakened[; order § <section>]  (one line per split source file; omit when the diff splits nothing)
 - Parallel mechanisms: <NONE/REFACTOR FIRST — new site + existing site>
 - Decision placement: <PASS/CONCERNS — decision, stage it belongs to, or N/A>
 
