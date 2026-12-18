@@ -17,6 +17,7 @@ import {
 	SessionManager,
 	SettingsManager,
 	type AgentSession,
+	type ExtensionMode,
 } from "@earendil-works/pi-coding-agent";
 import { FLEET_COMPACTION_EVENT } from "../extensions/lib/fleet-model.ts";
 import { disposeSessionLikeTheRuntime } from "./session-teardown.ts";
@@ -121,6 +122,8 @@ export function stubUI(notes: Notice[], statuses: { key: string; text: string | 
 
 export interface SessionOptions {
 	settings?: Record<string, unknown>;
+	/** The extension run mode the session binds with; default `tui`. */
+	mode?: ExtensionMode;
 	/** Load tests/helpers/faux-priced.ts's prices and compaction-model.ts, in that order, before the extension. */
 	compactionModel?: boolean;
 	/** The usage endpoint never answers. */
@@ -254,7 +257,7 @@ export async function startSession(
 	});
 	const notes: Notice[] = [];
 	const statuses: { key: string; text: string | undefined }[] = [];
-	await created.session.bindExtensions({ uiContext: stubUI(notes, statuses), mode: "tui" });
+	await created.session.bindExtensions({ uiContext: stubUI(notes, statuses), mode: options.mode ?? "tui" });
 	return {
 		session: created.session,
 		requests: () => handle.state.callCount,
