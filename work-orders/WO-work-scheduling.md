@@ -17,6 +17,20 @@ Owner 2026-12-18 (`$0kRE2YJNw9z22CRAyy7zVN3G7PHUAE9C0eCk1PRZNCw`, chat to rokush
 
 Recorder's reading (rokusho): existing stores that break these rules are findings for the session. Examples are the roadmap's In flight and Recently landed sections and the seat tables' status column, which may restate what the records already hold. Name each, with the source it should derive from.
 
+## Joint proposal (rokusho and Mira, 2026-12-18; for the owner)
+
+Not a ruling. Each numbered point is an owner question until he answers.
+
+1. **The unit is a plan item, not a work order.** Its id is stable: `repo:item[/stage]`. tfd writes an order only when its lane is about to dispatch it (tfd R14, owner 2026-11-02; tfd `work-orders/README.md` § Write an order). Later work lives in plan sections, so a scheduling unit must exist before its order does. The order points back at its item, so the edges survive renumbering. A staged order's last stage closes it (tfd R145).
+2. **Edges and priority are written once, on the dependent item.** Each item lists its direct prerequisites (an explicit `[]` when there are none) and an owner-set priority. There is no sequence field and no edge added to force an order.
+3. **The next item is computed.** Among ready items: first mandatory policy (tfd R137, owner 2026-12-13: over the bug cap, bugs before features), then the highest priority, counting the items it unblocks downstream, then the stable id.
+4. **Question blockers are typed on the registry row.** `Unblocks` names item ids, or an explicit `none`. Carrier is not a blocker: of 64 open tfd rows at `d4eaa122c`, 49 have no Carrier line and 7 say unscheduled. Two rows carried by one order can gate different stages of it (Q21 and Q41 on WO-2026-424). An answered row's carrier rule stays tfd R13.
+5. **State is derived, never stored.** Done comes from completion facts, in progress from a visible claim (released on stop), blocked from an open row whose Unblocks names the item or from an external gate (a reload, a date), ready otherwise. Neither tooling repo tracks its work records today: dispatch writes them in the worker's tree. So claims and completions need a home that is tracked. The Stop hook's readiness check reads the same derivation (agent-chat `docs/design/chat.md` § the Stop hook), not a second status column.
+6. **One validator over the combined graph**, run on push against pinned tips of every repo. It fails on an unknown id, a cycle (cross-repo included), a missing prerequisites list, or an Unblocks target that does not exist.
+7. **The asks page gets per-item facts over Matrix.** The fill step posts only changed facts to the authenticated room, and the page derives the tree. A JSON file shipped at deploy would go stale between deploys and bypass the room's sign-in (agent-chat `WO-asks-page` P1, owner 2026-12-03).
+
+Trace: tfd `python3 scripts/ruling_trace.py 'R13|R14|R137|R145|unscheduled backlog|carrier line'`.
+
 ## What the prototype found (rokusho, 2026-12-18)
 
 - tfd's upcoming work lives in `docs/roadmap.md` prose (In flight, two Next sections, Backlog, Recently landed). Of 362 items, 11 carry a dependency the prose states readably ("after WO-2026-569", "waits on WO-…"). Items repeat across sections, and many Next bullets name no work order.
