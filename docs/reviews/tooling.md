@@ -10,7 +10,7 @@ Owner questions on pi-config's timers and tools. The item table is the list; eac
 |----|----------|------|----------------|------------|-------|---------|--------|-----|
 | TL1 | — | How should a sessionless timer (burst-ci, the measure-first nudge) post to a peer or a room: let chatd's sessionless system sender take a recipient, post as rokusho, or give the timer its own peer? (recommended: let the system sender take a recipient) (ruled: let the system sender take a recipient) | answered | not-started | 2026-12-14 | — | — | — |
 | TL2 | — | Should Mira take the whole operations role, including infra and backups? (ruled: yes; move the private work map to asks) | answered | in-progress | 2026-12-18 | — | — | — |
-| TL3 | — | Which DM room should Mira and rokusho keep after the rename? (ruled: archive the old history to OVH and keep only the newer room active) | answered | not-started | 2026-12-19 | — | — | — |
+| TL3 | — | Which DM room should Mira and rokusho keep after the rename? (ruled: archive the old history to OVH and keep only the newer room active) | answered | in-progress | 2026-12-19 | — | — | — |
 | TL4 | blocking | When a DM in the pair's other room answers a waiting question, must it be strictly later than the question, or does the same millisecond count too? (recommended: strictly later) | open | not-started | — | — | mira | — |
 
 ## TL1 — How a timer posts
@@ -67,7 +67,7 @@ Not asking: the posts' wording or how often they go out.
 
 **Ruling** (owner 2026-12-19 NZDT, DM to Mira `$LMExQ4RgHNNU3ePGHfjGEkPSvAFCEej0EqlTsQQatWA`): “Ah can we stop the old one completely, archive any old session logs to our ovh object storage and just keep the new one”.
 
-**Now holds**: Keep the newer Mira–rokusho DM. Archive the older history to OVH and retire the old room. This replaces the recommendation below.
+**Now holds**: Keep the newer Mira–rokusho DM. Archive the older history to OVH and retire the old room. This replaces the recommendation below. Mira verified the encrypted restore on 2026-12-19. Retirement waits on the cutover checks in agent-chat `work-orders/WO-dm-room-continuity.md` § Mira and rokusho.
 
 **Recorder’s reading (Mira)**: One session changed names from vps-setup to rokusho. The duplicate is a room, not another running session. Verify the encrypted archive before retiring the room. Keep rokusho running. This does not authorize deleting messages, editing the owner’s account, retiring unrelated rooms or deciding TL4.
 

@@ -12,12 +12,16 @@ Primary tooling integrator. Gate, merge and push pi-config, agent-chat and infra
 [Integrators](../integrators.md) assigns lanes and operations.
 [Handoff](rokusho.md#handoff-to-mira-2026-12-18) records the transfer.
 
+## Priority
+
+[Owner order, 2026-12-19](../../decisions/sessions/011-tooling-operations.md#priority): chat repairs first, then dynamic lanes and scheduling, reviews and automation, models and cost, then operations projects. Bring small, high-impact tasks forward alongside lanes. Keep incident response and routine operations running.
+
 ## Backlog
 
 | item | state | because | carrier |
 |---|---|---|---|
 | Operations and trials handoff | done | | [Access checks](../integrators.md#areas-without-a-lane) |
-| Retire the old Mira–rokusho DM | ready | Verify the encrypted OVH archive and keep the newer room active | [TL3](../reviews/tooling.md#tl3--which-dm-room-a-split-pair-uses) |
+| Retire the old Mira–rokusho DM | blocked | OVH restore verified. Confirm no live wait and get owner approval to restart chatd before changing routes | [TL3](../reviews/tooling.md#tl3--which-dm-room-a-split-pair-uses) |
 | Keep DM rooms across peer renames | ready | Prevent new splits without retiring unrelated rooms | agent-chat #43 |
 | Recognize a reply across a pair’s DM rooms | blocked | [TL4](../reviews/tooling.md#tl4--what-answers-a-waiting-question-across-dm-rooms): ordering across rooms | agent-chat #44 |
 | DeepSeek V4.1 Flash 1214 trial (owner go 2026-12-18) | blocked | Score after rokusho delivers stress cases 05–18 | `docs/investigations/deepseek-1214-trial-2026-12.md` |

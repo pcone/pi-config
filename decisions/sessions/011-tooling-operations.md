@@ -16,3 +16,9 @@ Mira asked “Should I take the whole operations role, including infra and backu
 **Timing (owner 2026-12-18, chat `$QIbW_N-qxXiwVeiBj0A9UuY_ruDA0D2rwbH-Crk5Fc8`).** “Yeah no rush on migrating that - fine to just wait until the first usable version with all the data”.
 
 **Recorder’s reading.** Mira takes the full role. This supersedes the operations exception in the [first handoff](../../docs/seats/rokusho.md#handoff-to-mira-2026-12-18), not rokusho’s second-opinion role. The artifact moves to asks under the [work map’s authenticated feed rule](../../work-orders/WO-work-scheduling.md). The ruling does not authorize publishing the private sample in a static bundle.
+
+## Priority
+
+**Owner 2026-12-19 NZDT** (DM to Mira `$bu0zTC9WCctQBG1hpGpPasmFFmqGtu3htVDvZm1AUwM`, on the backlog in `$eojCtoTrEC1LJ4hKAELVgCLXTsWEtAvfyF9jNy_mC24`): “I think the list you gave me is a decent priority order, just being anything trivial but high impact from later steps forward and do alongside 2”.
+
+**Recorder’s reading.** Keep [the five groups in order](../../docs/seats/mira.md#priority). Group 2 is lanes and scheduling. Bring forward work from later groups only when it is both small and high impact.
