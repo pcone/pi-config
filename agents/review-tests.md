@@ -92,6 +92,19 @@ fixture modified or deleted. Any change to an existing case or fixture is a
 departure and HIGH unless the work order, its contract or a ruling authorizes
 it. The original stimulus stays as a regression where it remains valid.
 
+## Rounds
+
+A later round reviews two things only: whether each earlier
+finding is fixed, and whether the diff since the previous round
+regressed coverage (owner 2026-12-19: "Subsequent review rounds
+should just be reviewing that the findings from the first round
+have all been fixed, and that the changes made since then haven't
+caused regressions"). A gap that predates the round's diff, or that
+the first round could have found, is not a finding of this round.
+List it under `Out-of-round observations`, for the orchestrator to
+file. It never sets the verdict. `review-code.md` § Rounds is the
+same rule for code.
+
 ## Rule, not example
 
 A branch keyed to a listed example's literal value, or a rule not derivable

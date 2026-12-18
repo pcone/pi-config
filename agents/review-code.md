@@ -53,6 +53,18 @@ round's findings against the author's fixes. Read the specific
 file:line they cite, not the function. Number new findings to
 continue the sequence.
 
+A later round reviews two things only: whether each earlier
+finding is fixed, and whether the diff since the previous round
+regressed anything (owner 2026-12-19: "Subsequent review rounds
+should just be reviewing that the findings from the first round
+have all been fixed, and that the changes made since then haven't
+caused regressions"). A regression is a defect the round's diff
+introduced, or behaviour it broke against the base. A defect that
+predates the round's diff, or that the first round could have
+found, is not a finding of this round. List it under
+`Out-of-round observations` with file:line and evidence, for the
+orchestrator to file. It never sets the verdict.
+
 ## Ownership boundary with `review-tests`
 
 This agent and `review-tests` run in parallel after implementation.
