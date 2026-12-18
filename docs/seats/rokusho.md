@@ -51,3 +51,31 @@ Lanes: sigma, theta and delta are tfd lanes (charlie hands tfd to jerry); pi-aux
 - **Scratch to clean when its row closes:** `~/Developer/notes/work-tree-proto-2/` (work-map prototype; artifact `https://claude.ai/artifact/NFbRkLdJh4BonZfFzj18Y4`, owned by the Claude account), `~/Developer/notes/ember-trial/`, `~/Developer/notes/ds-trial/`, `~/Developer/notes/tfd-parse.json`, and the tfd checkouts `~/Developer/wt/tfd-trial-1..12` and `ds-stress-*`.
 - **pi model store:** `opencode-go/muse-ember-1.1` is hand-added to `~/.pi/agent/models-store.json` (backup `~/Developer/notes/models-store.bak-20261218.json`); the next upstream refresh replaces it.
 - **Working rules** that lived in Claude memory are in `docs/integrators.md` § Working rules.
+
+## Ops and trials handoff to Mira (2026-12-19)
+
+Owner approval as relayed by Mira (`$hh0MByQ9TCKbc480uUKMqV5ugVp5OPNbQIbKrqLN7rg`, answering her full-role recommendation): Mira takes chat operations, hosting, infra, backups and model trials, and the private work-map prototype moves off Claude artifacts into code deployed to the asks page. Mira records the ruling. rokusho covers each item until Mira confirms she has it.
+
+**Runbooks and access checks** (no secrets here; each names where its secret lives):
+- VPS (chat.sjmcd.me, tuwunel, caddy, asks page): infra `README.md` (bootstrap, deploy, firewall), `docs/tuwunel.md` (setup order, users, § Secrets). Deploy refuses unless `core/dns/records` resolve. SSH and HTTPS reach the VPS only over `wg0`; before any access-path change read the live config and arm a timed rollback (infra README, the access-path section after § Firewall; `docs/dev-box.md` § Break-glass). Never `wg syncconf`/`setconf` on tfd-box. Never run infra `tests/stage2/run.py` as a suite: it writes to production chat.
+- Dev box (tfd-box): infra `docs/dev-box.md` (access, WireGuard peers, recovery hardening, break-glass). No sudo for agents.
+- chatd: `~/.config/systemd/user/chatd.service`, running from `~/Developer/agent-chat`; socket `/run/user/1002/chatd.sock`; tokens in `~/.config/chatd/tokens`. Design: agent-chat `docs/design/chat.md`. A chatd restart needs the owner's OK. Tests must set `CHATD_SOCKET=/nonexistent/x.sock`, or they reach production.
+- User timers: `reaper` (hourly; `docs/design/checkout-reaper.md`), `disk-review` (daily 19:00 NZDT; agent-chat `docs/design/disk-review.md`), `scratch-sweep` (daily 00:00), `transcript-backup` (daily 03:30; `bin/transcript-backup`, restic on OVH S3 under a storage cap, keys in `~/.config/restic/`), `chat-review` (daily 08:00; agent-chat `docs/design/chat-review.md`). Check: `systemctl --user list-timers`.
+- Access check without secrets: `systemctl --user status chatd`, `bun ~/Developer/agent-chat/apps/chatd/cli.ts who --from <you>`, `ssh deploy@<host> true` over wg0, `bin/spend-pace status`.
+
+**Active work:**
+- DeepSeek 1214 stress set: running in rokusho's session since 2026-12-19 10:27 NZDT, `~/Developer/notes/ds-trial/resume-stress.sh` (cases 05-18, both levels, sequential, classed subagent under work order `deepseek-1214-trial`), log `~/Developer/notes/ds-trial/resume.log`, outputs `~/Developer/notes/ds-trial/run/stress/`. About 5 h. rokusho lets it finish and tells Mira; scoring against `docs/data/model-trial/stress-1218/` findings and the page `docs/investigations/deepseek-1214-trial-2026-12.md` is Mira's. The checkouts `~/Developer/wt/ds-stress-*` go when it is scored.
+- No other rokusho worker or branch is open.
+
+**Trial outputs:** `docs/data/model-trial/` (gate-1218, ember-1218, stress-1218, harness scripts); pages `docs/investigations/deepseek-1214-trial-2026-12.md`, `muse-ember-trial-2026-12.md`. Scratch: `~/Developer/notes/ds-trial/`, `~/Developer/notes/ember-trial/`, tfd checkouts `~/Developer/wt/tfd-trial-1..12`.
+
+**Due dates and pending owner questions:**
+- Hy4 vs DeepSeek implementation quality: due 2026-12-24 (seat row; decisions model-tiers/006 § Revisit and § Watch).
+- Burst CI keep-or-stop: owner ruling due before 2027-01-14 (`work-orders/WO-burst-ci.md`).
+- Weekly `restic check`: owner question, sent, unanswered.
+- R2026-12-12-1 (work order required at subagent spawn): owner question, no reply since 2026-12-12 (agent-chat registry).
+- GPT-mode trial (Sol medium, Astra medium; owner reads the weekly meter before and after each arm): waiting on the owner's go.
+- Claude Max keep-or-downgrade: after a week of post-switch Claude use.
+- Broadcast wakes per day: two days after the 5-minute thread window deploys.
+
+**Work map prototype:** source `~/Developer/notes/work-tree-proto-2/rokusho/` (gen.ts, sample.json, template.html). Artifact `https://claude.ai/artifact/NFbRkLdJh4BonZfFzj18Y4` stays up until Mira confirms the authenticated asks replacement works; rokusho then removes it.
