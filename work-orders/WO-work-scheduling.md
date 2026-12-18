@@ -21,7 +21,7 @@ Recorder's reading (rokusho): existing stores that break these rules are finding
 
 Not a ruling. Each numbered point is an owner question until he answers.
 
-1. **The unit is a plan item, not a work order.** Its id is stable: `repo:item[/stage]`. tfd writes an order only when its lane is about to dispatch it (tfd R14, owner 2026-11-02; tfd `work-orders/README.md` § Write an order). Later work lives in plan sections, so a scheduling unit must exist before its order does. The order points back at its item, so the edges survive renumbering. A staged order's last stage closes it (tfd R145).
+1. **The unit is a plan item, not a work order.** Its id is stable: `repo:item[/stage]`. tfd writes an order only when its lane is about to dispatch it (tfd R14, owner 2026-11-02; tfd `work-orders/README.md` § Write an order). Later work lives in plan sections, so a scheduling unit must exist before its order does. The order points back at its item, so the edges survive renumbering. A staged order's last stage closes it (tfd R145). A step is sized to become one work order: id, title, purpose, prerequisites, features and a pointer to the plan section that explains it. Owner 2026-12-18 (`$QHKFS40UhdLM33Sx2Jio-pbcv6WFc8-NQSRyZUUgszY`): "each item would get turned into a work order when development gets to it - I still agree on only creating the work order with detail, spiking etc immediately before dispatching".
 2. **Edges are written once, on the dependent item.** Each item lists its direct prerequisites (an explicit `[]` when there are none). There is no sequence field and no edge added to force an order. Priority is not on the item: it comes from its features (point 8).
 3. **The next item is computed.** Among ready items: first mandatory policy (tfd R137, owner 2026-12-13: over the bug cap, bugs before features), then the highest priority among the features this step serves or its unfinished downstream steps serve, then the stable id. A low-priority prerequisite of a high-priority step inherits the urgency, not the membership. Serving more features or paths adds no boost.
 4. **Question blockers are typed on the registry row.** `Unblocks` names item ids, or an explicit `none`. Carrier is not a blocker: of 64 open tfd rows at `d4eaa122c`, 49 have no Carrier line and 7 say unscheduled. Two rows carried by one order can gate different stages of it (Q21 and Q41 on WO-2026-424). An answered row's carrier rule stays tfd R13.
@@ -44,6 +44,18 @@ Not a ruling. Each numbered point is an owner question until he answers.
    - Open: standalone operations and measurement work (a seat reload, a model trial) fits none of the three. Whether it gets its own `ops` tag is an owner question.
 
 Trace: tfd `python3 scripts/ruling_trace.py 'memory rework.*priority|memory lane.*ahead|memory rework first|RP25\b|R137\b|R145\b'`.
+
+## Practice elsewhere (research, 2026-12-18)
+
+A Sonnet worker's web search. Most sources were read from search summaries, not in full.
+
+- **Item size:** keep items as small as possible, and turn an oversized one into a project ([Linear method](https://linear.app/method/introduction), [parent and sub-issues](https://linear.app/docs/parent-and-sub-issues)). INVEST asks for small, vertically sliced items that depend only on earlier ones. Shape Up finds scopes and tasks during the work, not before it ([ch. 11](https://basecamp.com/shapeup/3.3-chapter-11)). So steps get added and split as work reveals them.
+- **Hierarchy:** keep it shallow. Projects over deep parent trees, and add a level only for a real coordination problem. Many-to-many membership has weak support; the usual shape is one parent plus labels ([Atlassian community](https://community.atlassian.com/forums/App-Central-articles/Above-Epic-hierarchy-in-Jira-Standard-what-works-what-breaks-and/ba-p/3239193)).
+- **Dependencies:** hand-kept links are often missing, and a study of Qt's Jira proposes detecting the missing ones ([arXiv 2102.08485](https://arxiv.org/abs/2102.08485)). Slicing to avoid links beats recording them.
+- **Classification:** Kanban caps tech-debt work as a capacity share (the "intangible" class of service), and warns against putting urgency in a type ([Thoughtworks](https://www.thoughtworks.com/en-us/insights/blog/predictability-and-classes-service)). No source settles a fourth chore type.
+- **Priority:** one ranked order beats numeric labels, which invite ties ([Simser](https://weblogs.asp.net/bsimser/priority-is-a-sequence-not-a-single-number)). Cost of delay and WIP limits are Reinertsen's frame ([InformIT](https://www.informit.com/articles/article.aspx?p=2928185&seqNum=6)).
+- **Backlog size:** "no grooming or backlog to organize"; ideas that matter come back ([Shape Up ch. 8](https://basecamp.com/shapeup/2.2-chapter-08)). Keep the backlog manageable (Linear).
+- **Tracking as code:** issue files in the repo, validated in CI, exist as tools (git-issue, IssueSpec). No source argues derived against stored state.
 
 ## What the prototype found (rokusho, 2026-12-18)
 
