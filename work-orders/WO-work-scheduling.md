@@ -37,6 +37,12 @@ Not a ruling. Each numbered point is an owner question until he answers.
    - The tree nests steps under each feature they serve, marked shared where there are several.
    - Migration: tfd's `parent_plan_id` is provenance, and an input to `scripts/coupling_scan.py` (tfd RP25, owner 2026-10-29). It is not migrated mechanically: several references are not several features (WO-614 cites A152 and two builtins decisions, all one feature). Its values are leads; the author confirms each membership, and historic orders stay as written.
 
+9. **Each step has one purpose tag.** Owner 2026-12-18 (`$x-Rfz_rpyd6kkbpUgXSB3UviUO0i-CN0rh8cZGytbh4`): "can we clearly separate bugs from feature work from refactors?"
+   - The tag is `bug(<bug record>)`, `refactor(<target>)` or `feature`. It is written once; the map's badge, filter and per-kind progress derive from it.
+   - The kind is never inferred from which links a step happens to carry. A feature step can pay down a closed area, and a bug fix can need a preparatory refactor; tfd R137's bug-first ordering must still see the bug.
+   - `features:` stays membership (point 8). The purpose does not repeat a feature id. If two outcomes can land independently, split the step.
+   - Open: standalone operations and measurement work (a seat reload, a model trial) fits none of the three. Whether it gets its own `ops` tag is an owner question.
+
 Trace: tfd `python3 scripts/ruling_trace.py 'memory rework.*priority|memory lane.*ahead|memory rework first|RP25\b|R137\b|R145\b'`.
 
 ## What the prototype found (rokusho, 2026-12-18)
