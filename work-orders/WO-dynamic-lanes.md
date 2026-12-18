@@ -20,5 +20,6 @@ Context: the owner moved to ChatGPT Pro the same day, and the GPT seats became t
 4. **Names.** `lane-<project>-<word>`: chat names are unique (chatd peers), so a name is reserved at start and released at stop. Seat files, `integratorOf` (`extensions/lib/triage-seats.ts`) and the triage rooms read fixed names today; list every reader.
 5. **Lifecycle.** Seat file per lane or none; how a stopped lane's in-flight work, worktrees and claims are handed back (WO-work-scheduling point 5 claims); the reaper; the Stop hook's backlog check.
 6. **What replaces sigma, theta and delta,** and their seat files and tmux windows.
+   - Resolved, owner 2026-12-19 (`$EbJ5JV5NNb4u4yCtaxXUnsbbuxlY220EJ-RdStq5Yi4`): "or alternatively remove them in favor of starting lanes for upcoming work using the new system", to rokusho's proposal to rename them as the last step. Once the lane tool works, new work goes only to lanes it starts; delta, sigma and theta take nothing new, finish what they hold, and are removed with their seat files, supervisor entries and tmux windows. Stopping them is a seat stop: confirm with the owner at the time.
 
 Preparatory refactor: to be found in planning. Producers of a lane's identity today: `rg -n 'sigma|theta|delta' extensions/ docs/seats/ ~/Developer/agent-chat/apps ~/Developer/agent-chat/extensions`.
