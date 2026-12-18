@@ -19,7 +19,6 @@ import {
 	type AgentSession,
 	type ExtensionMode,
 } from "@earendil-works/pi-coding-agent";
-import { FLEET_COMPACTION_EVENT } from "../extensions/lib/fleet-model.ts";
 import { disposeSessionLikeTheRuntime } from "./session-teardown.ts";
 
 export const EXTENSION = join(import.meta.dir, "..", "..", "extensions", "spend-pace.ts");
