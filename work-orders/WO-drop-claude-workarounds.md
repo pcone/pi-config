@@ -25,4 +25,22 @@ Ruling (`$hodQogvYYuEancWk0bTlKhpgza3qmVtZqiZimIFw3Z8`): "yeah agree on the drop
 4. **Work reaches GPT integrators by dispatch,** not by the prompt-line nudges and the Stop hook built for Claude seats (agent-chat `docs/design/chat.md` § Backlog stop, § Sweep due). Claude seats keep them.
 5. **Check:** live mail injection for pi seats covers everything the Claude-side watch restart and question-routing transcript read do; neither is needed for pi.
 
-Preparatory refactor: to be settled per item before dispatch.
+## Sweep boundary (planning, not dispatchable)
+
+**tfd (Jerry)** owns the landing range, evidence, per-landing deep-review skip, synthesis and advancing `reviewed_through`. Retain `--count`, `--start`, the marker path and heartbeat shape (tfd `docs/fable-sweeps.md` §§ Contract, Pre-merge review and Synthesis). Count code landings *before* applying any skip. If all have qualifying reviews, run synthesis on those results and the backlog. No code landings means no run.
+
+**Gate before launch.** At tfd `8ed596f08`, `scripts/wo_record.py:54` records a model, not the independent role and exact landing. The unnumbered fix example in `docs/integrators.md` § Reviewing code a Claude session wrote gives verdicts without findings. A model match cannot prove independent review. Jerry is settling which reviews qualify and how to retrieve landing-specific findings or an explicit clean result for numbered, staged and unnumbered work. WO-598 covers the register trigger, not this sweep.
+
+**Tooling (Mira)** owns pi launch, coordination and hold. Preserve the Claude path, not a second launch of the same range. Before dispatch settle the GPT hold signal and meter, calendar boundary, exclusive claim, interrupted-run recovery and launch authorization. A heartbeat reports activity; a read followed by a write does not exclude concurrent launches. Do not infer GPT headroom from the Claude gate.
+
+**Preparatory refactor.** Keep the count and heartbeat readers in agent-chat `extensions/owner-asks/sweep.ts`. Separate shared progress from Claude admission in pi-config `extensions/lib/spend-pace/sweep-due.ts`. Characterize the prompt and wake together with `tests/spend-pace-sweep-due.test.ts` and agent-chat `tests/chatd/sweep-*.test.ts` and `tests/owner-asks-sweep.test.ts`. Use an injected clock and simulated providers. Items 3–4 share the [lane routing refactor](WO-dynamic-lanes.md#migration-proposal-not-dispatchable); item 5 needs the mail-path comparison first.
+
+## Mail before GPT dispatch (items 4–5)
+
+**Status: partial coverage**, agent-chat `6e5eb5d`. See `docs/design/chat.md` §§ Delivery state, Reply-waits and Backlog stop. A live pi socket replaces a one-shot watch while connected. It does not turn ready work into a message.
+
+- `tests/chatd/extension.test.ts` covers reconnect and a reply during downtime. `tests/chat-behaviour/pi-delivery.test.ts` covers a failed initialisation, not a prolonged outage. After a failed reconnect the extension reports non-delivery until restart (`extensions/chat/index.ts`); Claude’s watch-gap alert excludes pi (`tests/chatd/watch-gap.test.ts`). Prove recovery or a visible failure for unattended starts, repeated drops and a live process with no chat connection.
+- Before relying on replay, resolve [#40](https://github.com/pcone/agent-chat/issues/40): a later acknowledgement can hide an undelivered event. Pin the delayed event independently of the original incident. Exercise pending waits and owner answers across reconnect. Distinguish a chatd restart from restarting pi, which loses the live wait ([checkpoint waits](../docs/design/checkpoint-waits.md)).
+- `tests/chatd/asks.test.ts` covers routing an answer and deduplicating a retry. Prove delivery to the right GPT seat after a handoff and reconnect, then its reply in the same thread. Keep pi's owner-chat rule (`APPEND_ORCHESTRATE.md` § Peers). The prompt-line permission in [013](../decisions/external-tools/013-tos-line-credentials-not-turns.md) belongs to the planned Claude hook (`WO-chat-questions`), not pi.
+
+Trace (tfd R98 2026-11-23, R131 2026-12-10, R136 2026-12-13): `python3 scripts/ruling_trace.py 'Astra sweep|Fable sweep|pre-merge deep review|sweep due|sweep schedule|already had an Astra|daily sweep|pre-merge review'`.

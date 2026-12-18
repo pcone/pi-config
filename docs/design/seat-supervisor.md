@@ -43,6 +43,8 @@ retried with its mail still marked.
 
 ## Seat rules
 
+**Planned cutover.** [Dynamic lanes](../../work-orders/WO-dynamic-lanes.md) take project, model family and a word as their name. Keep the three fixed tfd seats supervised until the launcher works, their work is handed back or finished and the owner confirms their retirement. A disconnected seat has not surrendered its name.
+
 The entry passes `[...PERMANENT_SEATS, ...CLAUDE_SEATS]` as `permanent` (`bin/supervise-seats`);
 the wake names follow. `CLAUDE_SEATS` derives from `INTEGRATORS` (its values, deduplicated, order
 kept): every Claude integrator is an alert-only supervised seat, so a new integrator needs no second
