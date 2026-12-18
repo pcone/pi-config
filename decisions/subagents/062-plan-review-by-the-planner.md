@@ -14,6 +14,7 @@ date: 2026-12-18
 
 **What holds now.**
 - A session never dispatches `review-plan` on a plan or work order it received. Its caller had it reviewed.
+- An implementer cannot dispatch `review-plan`: it only receives plans (owner 2026-12-18, `$mcxgTXvE7PliQ02lGVAOokT122_6VqfYYbTG1B7pxLc` 👍 to the recommended option; `agents/implement.md` `allowedSubagents`).
 - The session that wrote a plan has it reviewed. A pi lane reviewing a plan of its own uses `review-plan` (DeepSeek V4.1 Flash `:high`).
 - A plan written by a Claude seat is reviewed in Claude or GPT sessions; the seat may add a DeepSeek `review-plan` at `:high` for decorrelation.
 

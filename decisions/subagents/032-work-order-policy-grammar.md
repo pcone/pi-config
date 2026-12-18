@@ -108,6 +108,8 @@ before coding. The **required** reviewer set —
 allowlist widens what an implementer may dispatch, never what the gate demands.
 `decisions/subagents/004` is amended in place.
 
+**Superseded in part (owner 2026-12-18, [062](062-plan-review-by-the-planner.md)):** implementers lose `review-plan`. An implementer only receives plans, and a received plan is never reviewed again.
+
 **Reopening triggers.** A gate flips from a declaration quoted in prose →
 anchor or ignore comments/fences. The mirror drifts again → make it consume
 shared logic instead of a `KEEP IN SYNC` comment. A second field needs the same

@@ -325,12 +325,12 @@ describe("discoverAgents scope gate", () => {
 // Pins the frontmatter values the decisions rest on, through the same parser
 // discovery uses — a trim/typo/unplanned widening goes red here, not at spawn.
 describe("the repo's own agent configs parse", () => {
-	it("implement keeps a bounded allowlist and admits the read-only plan reviewer (decision 032)", () => {
+	it("implement keeps a bounded allowlist without the plan reviewer (decision 062)", () => {
 		const agents = _loadAgentsFromDir(join(import.meta.dir, "..", "agents"), "user");
 		const implement = agents.find((a) => a.name === "implement");
 		expect(implement, "agents/implement.md parses").toBeTruthy();
 		// Decision 004 as amended: the exact bound is the invariant (a widening
 		// without a ruling is as much a finding as a trim).
-		expect(implement!.allowedSubagents).toEqual(["scout-code", "review-plan", "review-code", "review-tests"]);
+		expect(implement!.allowedSubagents).toEqual(["scout-code", "review-code", "review-tests"]);
 	});
 });

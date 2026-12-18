@@ -119,7 +119,7 @@ completion.
 Implementer `allowedSubagents` is bounded to
 `scout-code, review-code, review-tests` (amended 2026-10-07, decision 032:
 `review-plan` added — the read-only plan reviewer, for pre-implementation
-checks; the *required* set, `requires_parent_reviewers`, is unchanged). Reviewers have read-only
+checks; the *required* set, `requires_parent_reviewers`, is unchanged; removed again 2026-12-18 by owner ruling, decision 062: an implementer only receives plans). Reviewers have read-only
 tools (`read, grep, find, ls, bash` for read-only inspection) and
 no recursive subagent fan-out. This restores the controlled
 nested-delegation channel that `WO-2026-008` closed by default,
