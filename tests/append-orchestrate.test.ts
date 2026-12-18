@@ -215,7 +215,7 @@ describe("pre-split lead coverage", () => {
 	"**A brief points at the role's checklist, never paraphrases it.**",
 	"**Default to parallel dispatch.**",
 	"**Orchestrator nesting is capped at one level.**",
-	"**Reviewers run another lab's model (decisions/model-tiers/006).**",
+	"**The strongest affordable reviewer gates a landing (decisions/model-tiers/009).**",
 	"**A turn cap is a tripwire, not a finish line.**",
 	"**A spend-pace hold is a pause, not a fault**",
 	"**`/tmp` holds only what you can lose today.**",

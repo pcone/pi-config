@@ -36,3 +36,5 @@ date: 2026-08-04
 > **Superseded (2026-08-11):** standard reviewers moved off Luna to `deepseek/deepseek-v4-flash-0731`, and the model-diversity principle stated here is consciously reversed — Luna was ~50% of OpenRouter spend at <1/5 of token volume; same-lab correlation accepted for the cost win. Deep tier (GLM-5.2) retained as the decorrelated path. See [decision 019](019-standard-reviewers-flash-0731.md).
 
 > **Superseded (2026-08-28):** orchestrator moved `zai/glm-5.2` → `zai/glm-5.3` with reasoning effort capped at `high` (this decision's own follow-up note, now implemented); reviewer model choices superseded again — see [decision 020](020-fleet-glm-53-flash-single-tier.md).
+
+> **Superseded in part 2026-12-19** by [model-tiers/009](../model-tiers/009-reviewer-strength-over-lab.md): the lab rule. Reviewer strength gates; a different family is optional coverage (owner `$BSOU0lBPEAdFq8Ro30Pzl5Y30S1quwGni-N5lf7Zj0o`).

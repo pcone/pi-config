@@ -412,8 +412,8 @@ Flash** are the picks; the AIME-only leaders are flagged.
 AA-LCR ×3 `mm` · SWE-bench Pro ×3 `mm` (comprehension-tilt: find bugs).
 **review-tests** = AA-Intelligence ×5 `mm` · IFBench ×4 `raw` · AA-LCR ×4 `mm` ·
 AA-Coding ×3 `mm` · SWE-bench Pro ×2 `mm` (reasoning-tilt: find coverage gaps).
-Lab decorrelation from the implementer (currently DeepSeek) is a **hard filter applied
-at assignment time**, not a score term.
+Lab decorrelation from the implementer is not a filter (decision model-tiers/009,
+2026-12-19): the strongest affordable reviewer gates, and a different family adds coverage.
 
 ---
 

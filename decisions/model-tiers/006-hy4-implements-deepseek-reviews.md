@@ -29,3 +29,5 @@ date: 2026-12-12
 **Revisit** if Hy4 implementations need more review rounds than DeepSeek's did, measured on the record gate's round counts.
 
 **Watch** (owner 2026-12-17, `$6uWJEFgYwYIjHM8gudnH1sX2V-bAC25T-g0D3tm1Nng`, told of 571's rejection: "let's keep an eye on hy4 quality and consider switching back to DS if we see too many issues"). The Revisit measurement above is carried as a row in [measure-first](../../docs/investigations/measure-first.md).
+
+> **Superseded in part 2026-12-19** by [model-tiers/009](009-reviewer-strength-over-lab.md): the lab rule. Reviewer strength gates; a different family is optional coverage (owner `$BSOU0lBPEAdFq8Ro30Pzl5Y30S1quwGni-N5lf7Zj0o`).

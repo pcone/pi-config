@@ -81,3 +81,5 @@ Decision rule: **keep** if verdicts are clean and cost/wall-clock improve; **try
 > to `opencode-go/glm-5.3-flash:high` — Zhipu lab, decorrelation axis preserved, but the
 > Xiaomi-lab premise and the `models.json` MiMo pin are gone. This file remains the record
 > of the experiment design and why reviewer-tier decorrelation from the implementer matters.
+
+> **Superseded in part 2026-12-19** by [model-tiers/009](../model-tiers/009-reviewer-strength-over-lab.md): the lab rule. Reviewer strength gates; a different family is optional coverage (owner `$BSOU0lBPEAdFq8Ro30Pzl5Y30S1quwGni-N5lf7Zj0o`).
