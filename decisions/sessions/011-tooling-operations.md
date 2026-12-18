@@ -13,4 +13,6 @@ Mira asked “Should I take the whole operations role, including infra and backu
 
 **Owner** (`$hh0MByQ9TCKbc480uUKMqV5ugVp5OPNbQIbKrqLN7rg`): “Yeah, do it. The private prototype needs to come off of Claude artifacts and into regular code deployed to asks”.
 
+**Timing (owner 2026-12-18, chat `$QIbW_N-qxXiwVeiBj0A9UuY_ruDA0D2rwbH-Crk5Fc8`).** “Yeah no rush on migrating that - fine to just wait until the first usable version with all the data”.
+
 **Recorder’s reading.** Mira takes the full role. This supersedes the operations exception in the [first handoff](../../docs/seats/rokusho.md#handoff-to-mira-2026-12-18), not rokusho’s second-opinion role. The artifact moves to asks under the [work map’s authenticated feed rule](../../work-orders/WO-work-scheduling.md). The ruling does not authorize publishing the private sample in a static bundle.
