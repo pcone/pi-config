@@ -38,24 +38,32 @@ The header requires all four fields. The body points to the section explaining t
 - `needs` lists direct prerequisites only. Write `[]` for none. Missing is an error. Use a typed reference for each, for example `{item: 'agent-chat:dm-reply-wait/2'}` or `{question: 'pi-config:Q27'}`. These illustrate syntax, not dependencies of the example item.
 - Before the question migration, backlog drafts qualify question ids by file, e.g. `{question: 'pi-config:docs/reviews/tooling.md#TL2'}`. The migration replaces those references once. The permanent reader resolves `pi-config:Q27` to `questions/Q27.md` in pi-config, not through an old-id lookup.
 
+## Which stages can a plan name? (proposal with Jerry)
+
+A plan section called a stage that becomes its own order is an ordinary item. In tfd `docs/plans/suspension-as-return.md`, item 3 needs 1 and 2, and 12 needs 6 and 8. These edges exist before the orders do.
+
+Reserve `/stage` for a landing within one order. To expose a landing before dispatch, declare its opaque id on the planned item. The order assigns acceptance rows to stages and must cover each declaration. Reject an unknown stage rather than waiting on the whole order. Do not infer the last stage from the largest id or file order: tfd WO-424 Q28 put 5 before 4 (2026-12-04, under R115). WO-607 used `PR`; its successors 617–620 are separate orders.
+
+A wait can gate a particular landing. At tfd `5e186b07f`, W594-Q4 is open under WO-594 but gates WO-596 stage B (`work-orders/WO-2026-596-…`, § Stage B). Put the wait on that consumer, not on 594. If a question affects part of a landing, the landing waits, not its independent tasks. WO-424 Q37 held up eight lines, not the swap or the other pins (answered 2026-12-12).
+
 ## What changes at dispatch and landing?
 
 The order names its item once, for example `item: agent-chat:dm-reply-wait`. It owns the working todo list and the stage breakdown. A proposed `family: go` or `family: gpt` in order metadata records the dispatch choice, not planned work ([dynamic lanes](../../work-orders/WO-dynamic-lanes.md), point 2a). An implementer cannot change planned fields in a landing.
 
-An unstaged landing carries `Item: agent-chat:dm-reply-wait`. For staged work each landing names its stage, e.g. `Item: agent-chat:dm-reply-wait/2`. The final stage closes the item. One order per item still applies. If the plan needs separate orders, split the item before dispatch.
+An unstaged landing carries `Item: agent-chat:dm-reply-wait`. For staged work each landing names its stage, e.g. `Item: agent-chat:dm-reply-wait/2`. Match each stage trailer to the landing record and its reviewed item set. The item closes when all required stages have landed. One order per item still applies. If the plan needs separate orders, split the item before dispatch.
 
 Keep claims, releases and external gate facts apart from planned fields. Attempt ids distinguish retries. A claim does not erase a blocker. The page and dispatchers must read the same derivation, not parallel status columns.
 
 ## Decisions still needed
 
 - Priority labels and their order; the reference grammar for bug records and refactor targets.
-- How a dependency names a stage before the order exists, and which fact establishes the final stage.
+- Where to declare stage ids, encode stage-specific needs and validate the required set against the order without duplicating the order’s acceptance rows.
 - Where to persist attempts, external gates and evidence that question linkage is complete across repos. A missing edge is not a declaration that a question blocks nothing.
 - How to publish a consistent graph from pinned repo tips without exposing partial updates in asks. Keep question details and discussion on the existing authenticated room path. Do not package private sample data with the page.
 
 ## Work map delivery plan (draft)
 
-The deployment decision landed in pi-config `19e7c21`. Operations transferred in `c627ec6`. The map is not deployed.
+The deployment decision landed in pi-config `19e7c21`. Operations transferred in `c627ec6`. The first file proposal landed in `bb5fe10`. The map is not deployed.
 
 1. **Settle the file contract.** Check the open points against a backlog draft with Jerry for tfd. Keep the author’s feature assignments separate from inherited urgency. Verify the question migration against file-qualified references.
 2. **Read and validate facts.** One graph reader checks pinned tips, references, cycles, attempts and stage landings. Exercise the reader against fixture repos before moving live data. Missing facts must not make an item ready.
@@ -65,8 +73,10 @@ The deployment decision landed in pi-config `19e7c21`. Operations transferred in
 
 ## Trace
 
-Owner approvals: [work scheduling](../../work-orders/WO-work-scheduling.md), 2026-12-18, points 1–13; [deployment](../../decisions/sessions/011-tooling-operations.md), 2026-12-18. tfd: R13 and R14 (2026-11-02), R137 (2026-12-13, amended by point 11), R145 (2026-12-15). Trace command in tfd:
+Owner approvals: [work scheduling](../../work-orders/WO-work-scheduling.md), 2026-12-18, points 1–13; [deployment](../../decisions/sessions/011-tooling-operations.md), 2026-12-18. tfd: R13 and R14 (2026-11-02), R98 (2026-11-23), R137 (2026-12-13, amended by point 11), R145 (2026-12-15). Trace commands in tfd:
 
 ```sh
 python3 scripts/ruling_trace.py 'plan/items|plan/features|item file|work scheduling|R137\b|R145\b|R14\b|R13\b|feature priority'
+python3 scripts/ruling_trace.py 'stage 5 before stage 4|stage 4 cannot land before stage 5|chunk 1 stage 4'
+python3 scripts/ruling_trace.py 'W594-Q4|parameter capture carries'
 ```

@@ -17,7 +17,7 @@ Each row becomes one page in the named repo's `docs/investigations/`, in the `do
 | 9 | Token replay behind the chat context shrink (mira, 2026-12-14) | baseline | numbers in agent-chat `WO-chat-context-shrink.md`; method in mira's reply | agent-chat. Done: agent-chat `docs/investigations/chat-context-token-replay-2026-12.md` (2567d67) |
 | 10 | Linker and PTI bench on tfd-box (2026-11-26) | none written | scratch | write the verdict or delete |
 | 11 | OVH billing and flavor rows (closed 2026-12-14) | adopted | closed rows, no link | pi-config. Done: `docs/investigations/ovh-burst-billing-2026-12.md`, scripts in `docs/data/ovh/` |
-| 12 | Per-file wall time and RSS of the agent-chat and pi-config bun suites (2026-12-14) | baseline | `notes/test-speed/bun-1752/` | pi-config |
+| 12 | Per-file wall time and RSS of the agent-chat and pi-config bun suites (2026-12-14) | baseline | `docs/data/bun-2026-12-14.tsv` | pi-config. Done: `docs/investigations/bun-profile-2026-12.md`. Partial agent-chat data only. |
 
 Also carried here: the chat-review prompt (agent-chat `apps/chat-review/PROMPT.md`) runs the verdict query of `docs/design/experiments.md` for agent-chat and pi-config before recommending.
 
