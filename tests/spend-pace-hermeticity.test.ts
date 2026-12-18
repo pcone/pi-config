@@ -3,9 +3,9 @@
  * under ~/.cache (tests/preload-subagent-roots.ts sets SPEND_PACE_DIR).
  */
 import { describe, expect, it } from "bun:test";
-import { existsSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { spendPaceDir } from "../extensions/lib/spend-pace/index.ts";
 
 describe("spend pace hermeticity", () => {
@@ -14,14 +14,34 @@ describe("spend pace hermeticity", () => {
 		expect(dir).toBe(process.env.SPEND_PACE_DIR!);
 		expect(dir.startsWith(join(homedir(), ".cache"))).toBe(false);
 	});
+});
 
-	it("the spend-pace session helper's relative imports resolve", async () => {
-		// Bun elides the unused helper import at runtime, so only a static walk catches the dead path.
-		const file = join(import.meta.dir, "helpers", "spend-pace-session.ts");
-		const source = await Bun.file(file).text();
-		const unresolved = [...source.matchAll(/\bfrom\s+["'](\.\.?\/[^"']+)["']/g)]
-			.map((m) => m[1]!)
-			.filter((spec) => !existsSync(resolve(dirname(file), spec)));
+describe("test helper imports", () => {
+	it("relative local imports in tests/helpers resolve", () => {
+		const dir = join(import.meta.dir, "helpers");
+		const unresolved: string[] = [];
+		let checked = 0;
+		for (const name of readdirSync(dir).filter((f) => f.endsWith(".ts"))) {
+			const file = join(dir, name);
+			const source = readFileSync(file, "utf8")
+				.replace(/`(?:\\[\s\S]|[^`\\])*`/g, "``")
+				.replace(/\/\*[\s\S]*?\*\//g, "")
+				.replace(/^\s*\/\/.*$/gm, "");
+			const specs = [
+				...source.matchAll(/\bfrom\s+["'](\.\.?\/[^"']+)["']/g),
+				...source.matchAll(/^\s*import\s+["'](\.\.?\/[^"']+)["']/gm),
+				...source.matchAll(/\bimport\s*\(\s*["'](\.\.?\/[^"']+)["']\s*\)/g),
+			].map((m) => m[1]!);
+			for (const spec of specs) {
+				checked++;
+				try {
+					Bun.resolveSync(spec, dirname(file));
+				} catch {
+					unresolved.push(`${name}: ${spec}`);
+				}
+			}
+		}
+		expect(checked).toBeGreaterThan(0);
 		expect(unresolved).toEqual([]);
 	});
 });
