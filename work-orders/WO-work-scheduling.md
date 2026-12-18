@@ -48,6 +48,13 @@ Not a ruling. Each numbered point is an owner question until he answers.
    - `features:` stays membership (point 8). The purpose does not repeat a feature id. If two outcomes can land independently, split the step.
    - Open: standalone operations and measurement work (a seat reload, a model trial) fits none of the three. Whether it gets its own `ops` tag is an owner question.
 
+10. **Storage: one file per item, the work order beside it.** Owner 2026-12-18 (`$nZI33wwv9kshvVfLV6SDrWo7XyT9SO9XU9dd05IFrVI`): "sounds good", to this shape after he asked (`$z6VfZ5IDked17jOMJP310MdwguQ4oaa3WzwY9LIpsfY`) "wondering if the editable data like the todo list should sit in a parallel file rather than the single main one?"
+   - An item is a Markdown file in its own repo (`plan/items/<name>.md`); a feature is one in `plan/features/`. The filename is the id. A YAML header holds the planned fields (title, purpose, needs, features), validated on push; the body points to the plan section.
+   - The item file changes only by a deliberate replan. The working data, the todo list from point 1, lives in the item's work order, written at dispatch and edited by the orchestrator and implementers. A push check refuses an implementer's landing that edits an item's fields.
+   - Done is derived: the landing commit carries an `Item: <repo>:<name>` trailer.
+   - The checker adds: every order names exactly one item, and no item has two orders.
+   - Rejected: one table per repo, because concurrent seats collide on one file and a freeform list does not fit a cell; JSON or a database, because they are awkward to review and a database leaves the repo.
+
 Trace: tfd `python3 scripts/ruling_trace.py 'memory rework.*priority|memory lane.*ahead|memory rework first|RP25\b|R137\b|R145\b'`.
 
 ## Practice elsewhere (research, 2026-12-18)
