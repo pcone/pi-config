@@ -42,9 +42,11 @@ The header requires all four fields. The body points to the section explaining t
 
 A plan section called a stage that becomes its own order is an ordinary item. In tfd `docs/plans/suspension-as-return.md`, item 3 needs 1 and 2, and 12 needs 6 and 8. These edges exist before the orders do.
 
-Reserve `/stage` for a landing within one order. To expose a landing before dispatch, declare its opaque id on the planned item. The order assigns acceptance rows to stages and must cover each declaration. Reject an unknown stage rather than waiting on the whole order. Do not infer the last stage from the largest id or file order: tfd WO-424 Q28 put 5 before 4 (2026-12-04, under R115). WO-607 used `PR`; its successors 617–620 are separate orders.
+Reserve `/stage` for one separately sealed landing within an order. Declare its opaque id on the planned item, with the direct needs specific to that landing. At dispatch the order assigns each order item to a landing and covers every declared id (tfd R145). Reject an unknown stage rather than waiting on the whole order.
 
-A wait can gate a particular landing. At tfd `5e186b07f`, W594-Q4 is open under WO-594 but gates WO-596 stage B (`work-orders/WO-2026-596-…`, § Stage B). Put the wait on that consumer, not on 594. If a question affects part of a landing, the landing waits, not its independent tasks. WO-424 Q37 held up eight lines, not the swap or the other pins (answered 2026-12-12).
+A heading is not a landing id. In tfd WO-424, stage 5 spans the swap (`7f62a11d2`), step (c) (`ece4924e1`) and step (d) (`6168506a2`), with work left at `8ed596f08`. Give them distinct ids such as `5-swap`, `5-c` and `5-d`. Do not infer the last landing from the largest id or file order: Q28 put 5 before 4 (2026-12-04, under R115). WO-607 used `PR`; its successors 617–620 are separate orders.
+
+A wait can gate a particular landing. At tfd `5e186b07f`, W594-Q4 is open under WO-594 but gates WO-596 stage B (`work-orders/WO-2026-596-…`, § Stage B). Put the wait on that consumer, not on 594. If a question affects part of a landing, the landing waits, not its independent tasks. WO-424 Q37 held up the guard repairs, not the swap or the other pins (Q35 supersession and Q37, 2026-12-12).
 
 ## What changes at dispatch and landing?
 
@@ -57,7 +59,7 @@ Keep claims, releases and external gate facts apart from planned fields. Attempt
 ## Decisions still needed
 
 - Priority labels and their order; the reference grammar for bug records and refactor targets.
-- Where to declare stage ids, encode stage-specific needs and validate the required set against the order without duplicating the order’s acceptance rows.
+- How to encode stage ids and stage-specific needs on the item and validate them without duplicating the order’s item assignments.
 - Where to persist attempts, external gates and evidence that question linkage is complete across repos. A missing edge is not a declaration that a question blocks nothing.
 - How to publish a consistent graph from pinned repo tips without exposing partial updates in asks. Keep question details and discussion on the existing authenticated room path. Do not package private sample data with the page.
 
@@ -79,4 +81,5 @@ Owner approvals: [work scheduling](../../work-orders/WO-work-scheduling.md), 202
 python3 scripts/ruling_trace.py 'plan/items|plan/features|item file|work scheduling|R137\b|R145\b|R14\b|R13\b|feature priority'
 python3 scripts/ruling_trace.py 'stage 5 before stage 4|stage 4 cannot land before stage 5|chunk 1 stage 4'
 python3 scripts/ruling_trace.py 'W594-Q4|parameter capture carries'
+python3 scripts/ruling_trace.py 'per-stage item|stage landing|review budget|review cap|stage 4 cannot land before stage 5|W594-Q4|guard should assert'
 ```
