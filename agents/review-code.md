@@ -221,6 +221,22 @@ For each item in `Structural Risks`:
    diff is a large share of the file's growth. Each growth
    finding is a strike against its area: list it under "Notes
    for orchestrator" so it reaches the register.
+   Growth ranks below every other rule here (tfd R146, owner
+   2026-12-18: "high line count is a signal that there might be
+   some other problem, the line count itself is not the
+   problem"). A strike asks you to find that problem. When
+   reducing the count would cost one source of truth or a sound
+   design, the design wins and the strike stays booked.
+   A split (lines moved into another file) must not weaken another
+   measure: one that copies logic, widens an interface or scatters
+   a concept is HIGH (owner 2026-12-18: "splitting files should
+   never be done if it weakens some other quality measure"). A
+   split earns register credit only through a `split_improves:`
+   line you write, one per source file, naming what it improved:
+   one concept per file, a narrower interface, or unrelated work no
+   longer touching one file. Write it only when no other measure
+   weakened, citing the order's section when the order named the
+   improvement.
 7. **Parallel mechanisms** — for each new helper, predicate,
    traversal, or dispatcher, `grep` for an existing one doing the
    same job (repo, stdlib, installed deps). A second implementation
@@ -281,9 +297,9 @@ When the work builds on an area that strongly needs a refactor
 and does not refactor it first, record a HIGH finding tagged
 `REFACTOR FIRST`. That covers a new parallel mechanism, a copied
 block, a branch added to duplicated structure, and growth in a
-closed area. The finding gives the evidence (sites, sizes) and
-the proposed preparatory refactor, which goes in the rework
-instructions. Only the owner can override (decision subagents/040).
+closed area (ranked last: item 6). The finding gives the evidence
+(sites, sizes) and the proposed preparatory refactor, which goes
+in the rework instructions. Only the owner can override (decision subagents/040).
 
 ## Output
 
@@ -334,6 +350,7 @@ One row per item of the work order: each Change item, each Prohibition, each Acc
 - Architectural simplification: <PASS/CONCERNS/REFACTOR FIRST — the preparatory refactor the change needed, or N/A>
 - Connascence: <PASS/CONCERNS — forms found + locations, or N/A>
 - Growth: <NONE/CONCERNS/REFACTOR FIRST — files/functions grown, with size, delta and register state, or N/A>
+- split_improves: <source path> — <measure>[; order § <section>]  (one line per split source file; omit when the diff splits nothing)
 - Parallel mechanisms: <NONE/REFACTOR FIRST — new site + existing site>
 - Decision placement: <PASS/CONCERNS — decision, stage it belongs to, or N/A>
 
