@@ -1,19 +1,18 @@
-# WO-review-exhaustion-handoff — review exhausted is a finished state the Claude dispatcher re-plans
+# WO-review-exhaustion-handoff — hand exhausted reviews to the GPT integrator
 
-Status: **draft**, 2026-12-12. Integrator: rokusho (was vps-setup).
+Status: **draft, not dispatchable**. Integrator: Mira. [Review policy](../docs/design/subagent-tools.md#review-completion-and-handoff) governs the manual handoff.
 
 ## Ruling
 
 [059](../decisions/subagents/059-review-exhaustion-is-a-finished-state.md) (owner 2026-12-12):
 - At the 3-round cap the implementer stops and reports review exhausted: what landed, the findings the rounds iterated on, and the findings still open.
-- The lane passes that report to the Claude dispatcher (`charlie` for tfd).
-- The dispatcher re-dispatches with revised instructions and a fresh budget, asks the owner, or finishes the work itself or with Claude workers when the pi implementer looks unable to do it correctly (owner 2026-12-18, `$C2U3A2jsxdE2DcB5KfpsyVJJAirPEtb4t1Yutd2DQA0`; 059 note).
+- The lane hands the report back to its integrator. The 2026-12-19 ruling below supersedes the Claude restart options in 059.
 
 Owner 2026-12-18 (`$w0QoN-x7kBMDHiqaFCKeTjqJUXbh6mR3I5Za1MdWvf8`, thread `$9D4upan9gAJ91NbMlYSqR7C9fSSzj44HoZPWipTA8eE`): "Yes please", to charlie's question "fix the harness to count rounds per order instead of per implementer session, and build the handoff order".
 
-Why (recorder's reading, charlie's evidence): tfd WO-2026-591 reached review round 12 with the cap never firing. `REVIEW_ROUND_CAP` (`extensions/subagent-async/index.ts:349`) counts per tracker key (`getParentTrackerKey` / `rs.piSessionId`), and a lane dispatches a fresh implementer for each rework, so the count restarts. The cap only suppresses the missing-reviewer nudge (`spawn.ts:651`); nothing ends the loop or hands it back. Until this lands, charlie hands tfd's exhausted loops back by hand.
+Why (recorder's reading, charlie's evidence): tfd WO-2026-591 reached review round 12 with the cap never firing. `REVIEW_ROUND_CAP` (`extensions/subagent-async/index.ts:349`) counts per tracker key (`getParentTrackerKey` / `rs.piSessionId`), and a lane dispatches a fresh implementer for each rework, so the count restarts. The cap only suppresses the missing-reviewer nudge (`spawn.ts:651`); nothing ends the loop or hands it back. Until enforcement lands, the integrator counts by hand (tfd `docs/integrators.md` “Take an order back at review round 3”).
 
-Owner 2026-12-19, restart target (supersedes the Claude-dispatcher default above for Go-lane work): Owner 2026-12-19 (`$TneBcczfUFL2-MAJgk6rKLi2TAaO10qja7cjOHJUHOE`): "yeah, agree", to rokusho's proposal answering his ask (`$79MDSHNqXIbJs0aZhkn20px0LSoBmUUW3AbTp7IO1as`) "make sure that for each work order we can easily say 'this goes to an opencode based lane running Hy4/DS' or 'this goes to a gpt based lane running Sol/Astra' … the sol/astra tier would also become the target for DS/Hy4 work that hit the review cap and needed restarting, right?"
+Restart target, owner 2026-12-19 (`$TneBcczfUFL2-MAJgk6rKLi2TAaO10qja7cjOHJUHOE`): "yeah, agree", to rokusho's proposal answering his ask (`$79MDSHNqXIbJs0aZhkn20px0LSoBmUUW3AbTp7IO1as`) "make sure that for each work order we can easily say 'this goes to an opencode based lane running Hy4/DS' or 'this goes to a gpt based lane running Sol/Astra' … the sol/astra tier would also become the target for DS/Hy4 work that hit the review cap and needed restarting, right?"
 - Go-lane work that exhausts review restarts on a GPT lane (Sol implements, Astra reviews) with the revised brief and a fresh budget.
 - No Claude fallback. Owner 2026-12-19 (`$aJJIQ4hbCTGOUPCZEeQNG7sMS6s3DBHtVShQCaFV0HM`): "no falling back to claude at all though, even if opencode *and* gpt are exhausted - claude stays as just for second opinion/coplanning seats". When the GPT restart also exhausts, the GPT integrator re-plans or asks the owner; when the GPT side is held, the restart waits.
 
@@ -24,13 +23,23 @@ Owner 2026-12-19, restart target (supersedes the Claude-dispatcher default above
 - The orchestrator rule in 006 and `agents/implement.md`: a lane does not re-dispatch past the cap. It mails the report to the dispatcher by chat.
 - The dispatcher's side: the re-plan brief, and how it starts the fresh budget on the per-order count.
 
-Preparatory refactor: to be settled with the scope.
+## Preparatory refactor
 
-Related: pi-config#85 (the review gate counts reviewer spawns, not delivered verdicts) touches the same tracker; settle the shared shape in the preparatory refactor.
+Land the delivered-verdict tracker for [#85](https://github.com/pcone/pi-config/issues/85) first. Share one report reader with [the report consistency check](WO-review-report-lines.md). A reviewer's session, a run of that reviewer and a charge to the order's review budget answer different questions. Keep them distinct.
 
-## Spike notes (rokusho, 2026-12-18)
+## Why neither count is a budget
 
-- **Counter is per spawn, per session.** `recordReviewerSpawn` (`extensions/subagent-async/index.ts:410-421`) adds one to `reviewRounds` for every reviewer spawn of a requirement kind, so a round of review-code plus review-tests counts as 2 and the cap of 3 trips inside the second round. It is keyed by the implementer's pi session (`/tmp/pi-subagent-<session>.reviewers.json`), so a fresh implementer starts at 0.
-- **A per-order count already exists.** `completeWorkRecord` (`extensions/subagent-async/records.ts`) appends each review to the work-order record via `scripts/wo_record.py` with `--round` derived from the record's recorded reviews (`recordedReviews(record).count`). The record lives in the tree that gets committed, keyed by the order. Candidate single source of truth for rounds: the record, not the `/tmp` tracker. Open: a fresh implementer sees the earlier rounds only when it branches from a tip that carries the record's earlier entries; check how lanes cut rework bases.
-- **Fallbacks on the path.** `readPersistedSpawns` answers any read or parse failure with an empty tracker (`index.ts:449-461`); a missing `reviewRounds` reads as 1 when spawns exist. Both close in the preparatory refactor (APPEND_SYSTEM § Every fallback on your path is yours), together with pi-config#85's delivered-verdict field on `SpawnEntry` (`process-state.ts:37-42`).
-- **The cap enforces nothing.** It only suppresses the missing-reviewer nudge (`spawn.ts:651`).
+At pi-config `1efcd2e`, `rg -n 'recordReviewerSpawn\(|readPersistedSpawns\(|closeWorkRecord\(' extensions/subagent-async -g '*.ts'` gives one fresh-spawn writer call, three tracker readers (completion guard, status and work record), and two record close paths (normal and recovery).
+
+- **Spawn count.** `index.ts:410–437` starts from process memory. Two parallel spawns add two. A resume adds none (`:2093`). A fresh process can overwrite the same key from zero. The writer logs a failed write and the reader turns errors into an empty tracker or guesses a missing count (`:451–461`). Those paths cannot back an enforceable budget.
+- **Record count.** `records.ts:246–256,296–358` needs a numbered order and a repo with `scripts/wo_record.py`. It counts stored reviewer sessions at implementer close, skips a repeated session and assigns successive numbers to parallel reviewers. `tests/work-record-capture.test.ts:257–281` pins those numbers. A branch cut before a prior review can have the same order blob but not that review. pi-config has no such script.
+- **Stage boundary.** At tfd `8ed596f08`, WO-424's stage 5 (c) ends with record entries 30–31, (d) with 32–33, then (a) has 34–35. Check each with `git show <tip>:work-orders/records/WO-2026-424.md | rg '^round:' | tail -2`, at `ece4924e1`, `6168506a2` and `8ed596f08`. A stage is not a fresh order. R145 (2026-12-15) assigns the seal to the stage; it does not reset the budget.
+- **Record labels.** At that tfd tip, WO-614's two reviews both say `round: 2` (lines 536 and 572). WO-622 has entries 1 and 2 but the second report calls itself round 1 (lines 67, 218 and 245). Neither the entry count nor the largest label establishes how many review cycles ran.
+
+## Before dispatch
+
+- Settle the unit. [006](../decisions/subagents/006-review-loop-control.md#harness-changes) counts fresh post-implementation spawns; [the implementer](../agents/implement.md#per-reviewer-re-review-targeting) reuses reviewer sessions across fixes. Counting spawns alone can miss repeated rejection on resume. Counting every reviewer run separately can split a required pair. Plan reviews stay outside the budget (Q-074-b, owner 2026-11-05).
+- Specify the durable order identity across clones, the dispatcher’s replan identity, and idempotent replay after a restart. Distinguish a gated dispatch without an order from a plan review and an explicit skip. Do not infer a replan from a different session or branch.
+- Pin approval on the last allowed review separately from exhaustion with findings still open. Cover replacement implementers, targeted re-review, interrupted delivery, separate stage landings and both model families. Keep a held GPT restart pending.
+
+Trace in tfd: `python3 scripts/ruling_trace.py 'per-stage item|stage landing|review budget|review cap|stage 4 cannot land before stage 5|W594-Q4|guard should assert'`.
