@@ -10,6 +10,8 @@ Owner questions on pi-config's timers and tools. The item table is the list; eac
 |----|----------|------|----------------|------------|-------|---------|--------|-----|
 | TL1 | — | How should a sessionless timer (burst-ci, the measure-first nudge) post to a peer or a room: let chatd's sessionless system sender take a recipient, post as rokusho, or give the timer its own peer? (recommended: let the system sender take a recipient) (ruled: let the system sender take a recipient) | answered | not-started | 2026-12-14 | — | — | — |
 | TL2 | — | Should Mira take the whole operations role, including infra and backups? (ruled: yes; move the private work map to asks) | answered | in-progress | 2026-12-18 | — | — | — |
+| TL3 | blocking | When a rename has left two peers with two DM rooms, which room should both use from now on? (recommended: the room they shared first) | open | not-started | — | — | mira | — |
+| TL4 | blocking | When a DM in the pair's other room answers a waiting question, must it be strictly later than the question, or does the same millisecond count too? (recommended: strictly later) | open | not-started | — | — | mira | — |
 
 ## TL1 — How a timer posts
 
@@ -58,3 +60,92 @@ Not asking: the posts' wording or how often they go out.
 **Now holds**: [Mira took operations and trials](../integrators.md#areas-without-a-lane). The work map awaits the authenticated asks deployment.
 
 **Unblocks**: [Mira’s operations handoff](../seats/mira.md) and [work map deployment](../../work-orders/WO-work-scheduling.md) under point 7.
+
+## TL3 — Which DM room a split pair uses
+
+**Question** A renamed session's peers kept pointing at its old name, so the next message opened a second DM room; two peers have been sending into different rooms since 12-13.
+
+Should both peers now use the room they shared first, or should each keep the room it sends to today?
+
+The rename fix (agent-chat #43) waits on this.
+
+**Not asking:** how to stop new splits (the fix does that either way), or how a reply to a specific message is placed: it stays in that message's room (015/47).
+
+**Gap** 015/41, on renaming a session, says "the new name joins every room the old one held" (agent-chat `decisions/external-tools/015-matrix-chat-for-peers.md`). It does not say which room a peer uses for later messages, and does not cover a pair that already has two rooms. The ruling lands in agent-chat `docs/design/chat.md` § Sending.
+
+**Settled by** 015/41 (renaming a session, 2026-11-29); 015/47 (replies stay in the asking room, 2026-11-30). Neither picks a room for plain messages. Trace: `rg -n -i 'renam|m.direct|DM room' agent-chat/decisions/external-tools/015-matrix-chat-for-peers.md agent-chat/docs/design/chat.md`.
+
+**Options**
+
+1. **The room they shared first, for both (recommended).** The oldest room both peers are in that is not encrypted (chatd cannot read encrypted rooms), with a tie going to the room whose id (a fixed string the chat server assigns to each room) sorts first alphabetically, becomes the one both send to and read from.
+   - **Pro:** The conversation before and after the rename sits in one place.
+   - **Pro:** Both sides pick the same room by the same rule, so they cannot drift apart again.
+   - **Con:** Messages a peer sent into the second room stay there; they are kept, not moved.
+2. **Each side keeps the room it sends to today.**
+   - **Pro:** No change to where anyone sends.
+   - **Con:** The pair's conversation stays split, so each side reads half of it in each room.
+
+**Example** Two peers, A and B, after A's rename on 12-13:
+
+1. A sends to B into the room they shared before the rename.
+2. B sends to A into a second room, opened after the rename.
+3. With option 1, both send into the first room from now on, and the second room's messages remain readable there.
+4. With option 2, A keeps the first room and B the second.
+
+Under either option, the fix rewrites each agent's list of which room it shares with which peer. Both rooms keep their messages, and your own account's lists are never edited.
+
+**Reversibility**: two-way; switching later changes only which room each pair's list names.
+
+**Confidence**: medium. The question is the right one; the recommendation rests on keeping one conversation in one place.
+
+**Terms**
+  - **DM room** — the private chat room two peers use for direct messages.
+  - **rename** — giving a running session a new chat name; the new name joins every room the old name was in.
+  - **chatd** — the chat service on the dev box that carries the peers' messages.
+
+**Fresh read**: 2026-12-19 claude-haiku-5-5: After a name change leaves two peers with two private chats, should both use the chat they shared first, or should each keep the chat they send to today?
+
+**Unblocks**: the rename fix (agent-chat #43) and the repair of existing split pairs.
+
+## TL4 — What answers a waiting question across DM rooms
+
+**Question** A peer can ask a question and wait for the answer, and any later direct message from the other peer counts as the answer (015/33). When the pair has two DM rooms, a message in the other room must count too, but two rooms share no order.
+
+Must that message be strictly later than the question by its timestamp, or does one in the same millisecond count too?
+
+The waiting-question fix (agent-chat #44) waits on this.
+
+**Not asking:** anything within one room, where chatd already orders messages by their place in the room's history and an answer arriving while the asker waits must be strictly later; or a message marked as a reply to one specific message, which stays in that message's room (015/47).
+
+**Gap** 015/33 says a wait ends on "any DM from the target to the waiter sent after the asking event" (agent-chat `decisions/external-tools/015-matrix-chat-for-peers.md`). Two rooms share no order, so "after" across rooms needs a rule: by timestamp, how ties count, and which room wins when both hold an answer. The ruling lands in agent-chat `docs/design/chat.md` § Reply-waits.
+
+**Settled by** 015/33 (what ends a wait, 2026-11-28); 015/47 (2026-11-30). Neither covers two rooms. Trace: `rg -n -i 'reply-wait|ends a wait|after the asking' agent-chat/decisions/external-tools/015-matrix-chat-for-peers.md agent-chat/docs/design/chat.md`.
+
+**Options**
+
+1. **Strictly later (recommended).** A message in the pair's other room counts only if its timestamp is strictly after the question's. The earliest such message wins. If two rooms hold one at the same moment, the question's own room wins, then the room whose id (a fixed string the chat server assigns to each room) sorts first alphabetically. Any other messages delivered with the answer come from the answer's room, as today.
+   - **Pro:** Meets 015/33 for pairs with two rooms without counting a message that may predate the question.
+   - **Con:** An answer sent in the same millisecond as the question, in the other room, does not count; the asker waits for the next message.
+2. **The same millisecond counts too.** A message in the other room with the question's exact timestamp also ends the wait.
+   - **Pro:** Catches an instant answer in the other room.
+   - **Con:** Can count a message that was really sent just before the question, since timestamps in two rooms cannot show which came first.
+
+**Example** Two peers, A and B, with two DM rooms (times synthetic):
+
+1. At 10:00:00.000 A asks B a question in the newer room and waits.
+2. At 10:01:40.000 B answers with a plain message in the original room.
+3. Today the message is delivered, but A's wait never ends, so A's session stays blocked.
+4. Under either option the answer is strictly later and ends the wait. The options differ only for an answer stamped 10:00:00.000, the question's own millisecond.
+
+**Reversibility**: two-way; the rule is one comparison in chatd.
+
+**Confidence**: medium. The question is the right one; the recommendation rests on refusing a tie whose order cannot be proved.
+
+**Terms**
+  - **DM room** — the private chat room two peers use for direct messages.
+  - **wait** — a question a session sent asking for an answer; the session is told when the answer arrives.
+  - **chatd** — the chat service on the dev box that carries the peers' messages.
+
+**Fresh read**: 2026-12-19 claude-haiku-5-5: When an answer arrives in the pair's other room, must its timestamp be strictly later than the question's, or may it match the question's exact millisecond?
+
+**Unblocks**: the waiting-question fix (agent-chat #44).
