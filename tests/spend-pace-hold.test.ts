@@ -8,6 +8,7 @@
  * Children are `bun -e`, never pi.
  */
 import { afterAll, describe, expect, it } from "bun:test";
+import type { ExtensionMode } from "@earendil-works/pi-coding-agent";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -122,6 +123,7 @@ async function scene(opts: {
 	seed?: boolean;
 	noKey?: boolean;
 	listen?: boolean;
+	mode?: ExtensionMode;
 	usagePayload?: () => unknown;
 	renewal?: number;
 }): Promise<Scene> {
@@ -148,6 +150,7 @@ async function scene(opts: {
 	const h = await startSession(provider, model, texts, opts.costs ?? texts.map(() => 0.01), {
 		noKey: opts.noKey,
 		usagePayload: opts.usagePayload ?? (() => ({})),
+		mode: opts.mode,
 	});
 	const posts: string[] = [];
 	if (opts.listen !== false) {
@@ -238,6 +241,21 @@ describe("S3 admit: a request goes at once below its class's threshold and waits
 			} finally {
 				await free.end();
 			}
+		}
+	});
+
+	row("a print-mode prompt with the default source is held at the seat threshold (5), not the owner's (6)", async () => {
+		const held = await scene({ monthly: OPEN + 5, mode: "print" });
+		try {
+			// print-mode.js calls session.prompt with no source, so pi supplies "interactive".
+			const run = held.h.session.prompt("go");
+			expect(await held.clock.asleep()).toBe(HOLD_POLL_MS);
+			expect(held.h.requests()).toBe(0);
+			held.reading({ monthly: OPEN });
+			await finish(held.clock, run);
+			expect(held.h.requests()).toBe(1);
+		} finally {
+			await held.end();
 		}
 	});
 

@@ -375,14 +375,16 @@ describe("S2f: a stamped run is class seat for every input", () => {
 		}
 	});
 
-	it("owner mail is owner in a non-TUI mode too", () => {
-		const dir = tempDir();
-		withEnv({ SPEND_PACE_DIR: dir, PI_SUBAGENT_DEPTH: undefined, PI_SPEND_SEAT: undefined, PI_PEER_NAME: undefined }, () => {
-			const s = session("scripted");
-			s.input("rpc", "[owner, $e] reply from chat", "print");
-			s.turn();
-		});
-		expect(rowsIn(dir).map((r) => r.cls)).toEqual(["owner"]);
+	it("owner mail is owner in every mode", () => {
+		for (const mode of ["tui", "print", "json", "rpc"]) {
+			const dir = tempDir();
+			withEnv({ SPEND_PACE_DIR: dir, PI_SUBAGENT_DEPTH: undefined, PI_SPEND_SEAT: undefined, PI_PEER_NAME: undefined }, () => {
+				const s = session("scripted");
+				s.input("rpc", "[owner, $e] reply from chat", mode);
+				s.turn();
+			});
+			expect(rowsIn(dir).map((r) => r.cls)).toEqual(["owner"]);
+		}
 	});
 
 	it("the gate is asked for the class the row is written under", () => {
