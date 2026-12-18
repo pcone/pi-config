@@ -67,3 +67,4 @@ date: 2026-07-14
 | 059 | Review exhaustion is a finished state: at the 3-round cap the lane stops and the Claude dispatcher re-plans, re-dispatching with revised instructions and a fresh budget or asking the owner (owner 2026-12-12) | active |
 | 060 | A review brief carries the spec and its recorded changes (order at tip, later rulings by pointer, the whole diff), never the implementer's or orchestrator's account of the work (owner 2026-12-12) | active |
 | 061 | Freeze test semantics, keep failing examples, and state rules in one sentence (owner 2026-12-17) | active |
+| 062 | Only the session that wrote a plan has it reviewed; never review a received plan (owner 2026-12-18) | active |

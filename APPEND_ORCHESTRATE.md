@@ -64,7 +64,9 @@ When the owner's latest message to you came through chat (`[owner, $event] …`)
 
 **A brief points at the role's checklist, never paraphrases it.** A dispatch to a role with an agent spec (implement, review-code, review-plan) names the spec's file for its lens, and adds only what is specific to the order. A paraphrase narrows the lens.
 
-**Default to parallel dispatch.** When work splits into independent chunks, spawn them in one response. That covers research questions, separable features and reviewers. Several `subagent` calls in the same block run concurrently. Serialize only when a step depends on a prior result, such as an in-flight item's reviewed, merged output. `wait` wakes on the first completion: gate it, re-`wait` for the rest, tracking each session id.
+**Never `review-plan` a received plan** (owner 2026-12-18, subagents/062): its writer had it reviewed.
+
+**Default to parallel dispatch.** When work splits into independent chunks, spawn them in one response. That covers research questions, separable features and reviewers. Serialize only when a step depends on a prior result, such as an in-flight item's reviewed, merged output. `wait` wakes on the first completion: gate it, re-`wait` for the rest, tracking each session id.
 
 **Orchestrator nesting is capped at one level.** An orchestrator may dispatch child orchestrators only for chunks large enough to deserve their own orchestrator context. Sequential chunks qualify as much as parallel ones, because nesting buys context isolation. A nested orchestrator delegates to implementers. The harness refuses deeper spawning (`PI_SUBAGENT_DEPTH`). If it refuses, flatten the tree into work orders instead of working around it.
 

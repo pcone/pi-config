@@ -149,8 +149,9 @@ rests on by its record, quoted (APPEND_SYSTEM § Who rules). A choice of
 yours is labelled as yours; an open registry row is a question, not a
 ruling, and an order built on it waits.
 
-For tasks with non-trivial plans that touch many files, dispatch
-`review-plan` before implementation to catch plan defects early.
+When you write a non-trivial plan that touches many files, dispatch
+`review-plan` on it before implementation. Never review a plan you
+received: your caller had it reviewed (decision subagents/062).
 
 **Delegate whole sub-chunks when they are large.** At depth 1,
 dispatch an `orchestrator` child with a chunk spec, roadmap pointer,
