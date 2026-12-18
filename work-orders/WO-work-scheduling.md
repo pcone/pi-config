@@ -1,6 +1,6 @@
 # WO-work-scheduling — schedule future work as data: dependencies, blockers, order
 
-Status: **plan approved**, 2026-12-18. Integrator: Mira.
+Status: **plan approved**, 2026-12-18. Integrator: Mira. [File format draft and open points](../docs/design/work-scheduling.md).
 
 ## Ask
 
