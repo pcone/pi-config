@@ -36,4 +36,12 @@ Context: the owner moved to ChatGPT Pro the same day, and the GPT seats became t
 
 **Reader census.** At pi-config `ec6a03a` and agent-chat `6e5eb5d`, run `rg -n 'LANES\b|PERMANENT_SEATS\b|CLAUDE_SEATS\b|integratorOf\(' bin extensions ../agent-chat-mira/{apps,extensions}` from the pi-config clone. Two lane consumers: supervision via `PERMANENT_SEATS` and chatd's idle feeder via `LANES`. The nudge, asks routing and CLI read the integrator by repo. Triage room ownership is separate. The tooling lane lives in `PERMANENT_EXTRA`, not the tfd list.
 
+## Capacity evidence needed (point 3)
+
+**Before proposing a limit**, replay one constraint at a time. For each affected dispatch, identify the work delayed, what it produced and the spend avoided or shifted. If the data cannot distinguish a deferred start from a lost outcome, leave the limit open. Follow [Experiments](../docs/design/experiments.md).
+
+- Test whether tfd records join to the [ledger](../docs/design/spend-pace.md#ledger) by implementer session and order, including repeated dispatches. Bound each attempt by its dispatch and completion, not the life of the seat. Check when those times were recorded before using them as elapsed time. A landed order can contain failed attempts.
+- Report unmatched attempts and unassigned spend separately. The ledger records assistant completions and estimated cost, not occupancy or billed usage. A child inherits a seat name, not a unique lane lifetime. Exclude the [unreconciled GPT window](../docs/investigations/openai-ledger-gap-2026-12.md) from comparisons.
+- Neither online status nor peak HTTP concurrency measures lanes holding work. The [request log](../docs/design/model-proxy.md) lacks a seat and does not cover OpenAI (`extensions/lib/request-log/events.ts`).
+
 **Still open:** start and stop authority, capacity from past usage, lifetime of a name versus its session, and where a claim survives a crash. The work map's claim design is a dependency, not the page deployment.
