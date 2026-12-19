@@ -1,6 +1,6 @@
 # Work map: chat and scheduling backlog draft
 
-**Planning sample, not a queue.** At pi-config `de29926` and agent-chat `ec05efb`, chat repairs and scheduling can run together. The direct-room index needs worker routing, not the work map. The lane lifecycle needs a durable claim, not a deployed page. Neither the page nor routing is a prerequisite for fixing wait admission.
+**Planning sample, not a queue.** At pi-config `fb68fd8` and agent-chat `dd8a281`, chat repairs and scheduling can run together. The direct-room index needs worker routing, not the work map. The lane lifecycle needs a durable claim, not a deployed page. Neither the page nor routing is a prerequisite for fixing wait admission.
 
 This tests [the file proposal](work-scheduling.md) against [the approved plan](../../work-orders/WO-work-scheduling.md) (owner 2026-12-18, points 1–13). The [priority update](../../decisions/sessions/011-tooling-operations.md#priority) (owner 2026-12-19) sets the focus, not a priority label for each feature. No scheduler should read these tables.
 
@@ -8,22 +8,27 @@ This tests [the file proposal](work-scheduling.md) against [the approved plan](.
 
 `A` means `agent-chat`, `P` means `pi-config`. Each row proposes one item. The feature column names the outcomes it serves, not work that inherits its urgency. Bug numbers refer to the item's repo. The [triage queue](../bug-triage-queue.md) holds the pins.
 
-The needs column proposes direct item edges only. `[]` proposes no item prerequisite. `?` means the list is incomplete: refuse conversion, don't emit an empty list. Checks and unresolved design work in the last column are not question ids. A real item still needs its author to confirm membership and its waits, including external gates.
+The needs column proposes direct item edges and file-qualified question references. `[]` proposes no item or question prerequisite. `?` means the list is incomplete: refuse conversion, don't emit an empty list. Checks and unresolved design work in the last column are not question ids. A real item still needs its author to confirm membership and its waits, including external gates.
 
 ## Chat delivery and routing
 
-Sources: agent-chat `work-orders/WO-dm-room-continuity.md` §§ Mira and rokusho, Replanned work; `WO-wait-lifetime.md` § Replanned work on the review branch at `bb2f76f`; [worker routing](../../work-orders/WO-order-family-route.md#release-boundary). A branch is evidence of a plan, not a landing.
+Sources: agent-chat `work-orders/WO-dm-room-continuity.md` §§ Mira and rokusho, Replanned work; `WO-wait-lifetime.md` §§ Replanned work, Queue replan; [worker routing](../../work-orders/WO-order-family-route.md#release-boundary). A branch is evidence of a plan, not a landing.
 
 | Item | Purpose | Features | Needs | Scope or gate |
 |---|---|---|---|---|
-| A:wait-admission | bug #50 | Delivery | [] | A closed socket cannot acquire a wait. Includes the check-in clock. |
-| A:wait-scan-release | bug #49 | Delivery | A:wait-admission, ? | Replan the watch recheck with queue order and overlapping claims. A visible suffix need not be safe to acknowledge. |
-| A:wait-settlement | bug #50 | Delivery | ? | Resolve registration end, rendering and check-in races. Confirm the boundary with scan cleanup. |
+| A:wait-admission | bug #50 | Delivery | [] | `05e13d3` covers socket admission and the check-in clock only. |
+| A:ack-identity | bug #52 | Delivery | ? | Remove the acknowledged entry even if its position changes. Resolve transfer during a write. |
+| A:wait-claims | bug #53 | Delivery | ? | Releasing one claim must not expose mail another reader holds. Settle concurrent answers. |
+| A:wait-visibility | bug #51 | Delivery | A:ack-identity, A:wait-claims, ? | A reader needs a prefix it can acknowledge in each room. Check the sleeping watch on release. |
+| A:wait-scan-release | bug #49 | Delivery | A:wait-admission, A:wait-visibility, ? | A failed scan must release its ownership before rechecking the watch. |
+| A:wait-registration | bug #54 | Delivery | ? | Distinguish a repeated hello from rollback with an attached wait. |
+| A:wait-settlement | bug #50 | Delivery | ? | Resolve registration end, rendering and check-in races. Confirm the split with registration and scan cleanup. |
+| A:wait-print | bug #56 | Delivery | ? | Distinguish an acknowledged reply from one never queued. Test the same DM in both cases. |
 | A:direct-index | refactor `m.direct` | DM continuity | P:order-family-route, P:family-admission | Verify an authorized Sol/Astra lane. Restart WO-119, not its rejected tip. |
 | A:direct-invite | bug #47 | DM continuity | A:direct-index | Serialize a send with an invite still joining. |
-| A:dm-split-conflict | bug #44 | DM continuity, Delivery | A:direct-index, A:wait-scan-release, A:wait-settlement | Seed the split without a rename. Report it without picking a room. Settle the error paths. |
+| A:dm-split-conflict | bug #44 | DM continuity, Delivery | A:direct-index, A:wait-scan-release, A:wait-settlement, `{question: 'pi-config:docs/reviews/tooling.md#TL4'}` | Seed the split without a rename. Report it without picking a room. Settle the error paths. |
 | A:dm-handover | bug #43 | DM continuity | A:direct-invite, ? | Reuse the pair lookup. Settle where the conflict check lands. Include mirror recipient #48 in the handover tests. |
-| A:retire-old-dm | ops | DM continuity | [] | One pair only. Get restart approval and recheck both routes, waits, unread mail and archive head. |
+| A:retire-old-dm | ops | DM continuity | `{question: 'pi-config:docs/reviews/tooling.md#TL3'}` | One pair only. Get restart approval and recheck both routes, waits, unread mail and archive head. |
 
 [TL3 and TL4](../reviews/tooling.md#tl3--which-dm-room-a-split-pair-uses) (owner 2026-12-19) are answered. The first permits a repair for one pair, not a general choice of room. The second rules out searching both histories. Neither answer grants a restart.
 
@@ -78,8 +83,8 @@ The two Sol/Astra restarts share prerequisites. Neither needs the other. The own
 ## Migration checks
 
 - **Preserve discussion.** The asks mirror keys details by origin, file and id. A missing file can close a post. Exercise a one-time move with an open thread, an edit, a reply during migration and a restart. Verify the same post and answer history, one live detail and no duplicate notification. Rewrite same-file question groups as well as item references. Do not keep a second lookup name.
-- **Distinguish no wait from missing evidence.** `pi-config:docs/reviews/spend-and-lanes.md#SL8` explicitly blocks no code. At the pinned tip `#SL13` in that file names stage 5, which shipped without adoption; [stage 6](../../work-orders/WO-idle-lanes.md#stages) carries it. Neither the old Unblocks text nor implementation state can generate a graph mechanically.
-- **Account for non-rows.** [BT7–BT9](../reviews/bug-triage.md) appear in prose outside the table. Agent-chat `work-orders/WO-chat-review-recs-2026-12-14.md` lists R2026-12-12-1 as an open recommendation. Neither a heading nor a recommendation proves a resolvable registry row. Keep these cases out of a dispatchable graph until reconciled.
+- **Distinguish no wait from missing evidence.** At the pinned tips the shared reader returns 25 rows in pi-config and none in agent-chat. Of those 25, 21 are answered and one deferred. The three open rows ([MR1 and MR2](../reviews/model-routes.md), [SL8](../reviews/spend-and-lanes.md#sl8)) explicitly block no code. That says nothing about whether a step has recorded all its waits. [SL13](../reviews/spend-and-lanes.md#sl13) is answered, but [stage 6](../../work-orders/WO-idle-lanes.md#stages) still carries child adoption.
+- **Account for non-rows.** With `node_modules/agent-chat` at `dd8a281`, run `bun node_modules/agent-chat/registry/cli.ts parse --root . --ref fb68fd8` from pi-config. In [bug triage](../reviews/bug-triage.md), BT1 is in `rows`, BT2 and BT3 in `trailing`. BT4–BT9 are prose, including three marked open. Agent-chat `work-orders/WO-chat-review-recs-2026-12-14.md` lists R2026-12-12-1 as an open recommendation. Reconcile those records with their authors before converting question links. Do not infer approval from a missing row.
 - **Retire duplicate state.** Replace seat status cells and order-status scraping (`agent-chat:apps/chat-review/collect.ts`) with the shared derivation. Test a rejected branch, a partially landed issue and an answered question that still needs an external approval. No branch tip, issue label or answered row alone proves completion.
 
 This slice omits older chat and asks drafts, other seats and the project backlogs. Before cutover, reconcile each with its author. The [stage examples with Jerry](work-scheduling.md#which-stages-can-a-plan-name-proposal-with-jerry) cover order boundaries, not a full tfd inventory.

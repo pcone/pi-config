@@ -30,11 +30,12 @@ needs:
   - {item: 'agent-chat:direct-index'}
   - {item: 'agent-chat:wait-scan-release'}
   - {item: 'agent-chat:wait-settlement'}
+  - {question: 'pi-config:docs/reviews/tooling.md#TL4'}
 ---
 [Reply waits](../../docs/design/chat.md#reply-waits-01533)
 ```
 
-[TL4](../reviews/tooling.md#tl4--what-answers-a-waiting-question-across-dm-rooms) (owner 2026-12-19) rules out searching both rooms. The example uses the [backlog draft](work-backlog-draft.md#chat-delivery-and-routing), not a dispatch decision.
+[TL4](../reviews/tooling.md#tl4--what-answers-a-waiting-question-across-dm-rooms) (owner 2026-12-19) rules out searching both rooms. Keep the reference on the item. The reader resolves the answer from the registry, so it no longer blocks work. The example uses the [backlog draft](work-backlog-draft.md#chat-delivery-and-routing), not a dispatch decision.
 
 The header requires all four fields. The body points to the section explaining the work.
 
