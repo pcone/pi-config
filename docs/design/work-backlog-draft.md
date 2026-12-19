@@ -1,0 +1,85 @@
+# Work map: chat and scheduling backlog draft
+
+**Planning sample, not a queue.** At pi-config `de29926` and agent-chat `ec05efb`, chat repairs and scheduling can run together. The direct-room index needs worker routing, not the work map. The lane lifecycle needs a durable claim, not a deployed page. Neither the page nor routing is a prerequisite for fixing wait admission.
+
+This tests [the file proposal](work-scheduling.md) against [the approved plan](../../work-orders/WO-work-scheduling.md) (owner 2026-12-18, points 1–13). The [priority update](../../decisions/sessions/011-tooling-operations.md#priority) (owner 2026-12-19) sets the focus, not a priority label for each feature. No scheduler should read these tables.
+
+## Reading the sample
+
+`A` means `agent-chat`, `P` means `pi-config`. Each row proposes one item. The feature column names the outcomes it serves, not work that inherits its urgency. Bug numbers refer to the item's repo. The [triage queue](../bug-triage-queue.md) holds the pins.
+
+The needs column proposes direct item edges only. `[]` proposes no item prerequisite. `?` means the list is incomplete: refuse conversion, don't emit an empty list. Checks and unresolved design work in the last column are not question ids. A real item still needs its author to confirm membership and its waits, including external gates.
+
+## Chat delivery and routing
+
+Sources: agent-chat `work-orders/WO-dm-room-continuity.md` §§ Mira and rokusho, Replanned work; `WO-wait-lifetime.md` § Replanned work on the review branch at `bb2f76f`; [worker routing](../../work-orders/WO-order-family-route.md#release-boundary). A branch is evidence of a plan, not a landing.
+
+| Item | Purpose | Features | Needs | Scope or gate |
+|---|---|---|---|---|
+| A:wait-admission | bug #50 | Delivery | [] | A closed socket cannot acquire a wait. Includes the check-in clock. |
+| A:wait-scan-release | bug #49 | Delivery | A:wait-admission, ? | Replan the watch recheck with queue order and overlapping claims. A visible suffix need not be safe to acknowledge. |
+| A:wait-settlement | bug #50 | Delivery | ? | Resolve registration end, rendering and check-in races. Confirm the boundary with scan cleanup. |
+| A:direct-index | refactor `m.direct` | DM continuity | P:order-family-route, P:family-admission | Verify an authorized Sol/Astra lane. Restart WO-119, not its rejected tip. |
+| A:direct-invite | bug #47 | DM continuity | A:direct-index | Serialize a send with an invite still joining. |
+| A:dm-split-conflict | bug #44 | DM continuity, Delivery | A:direct-index, A:wait-scan-release, A:wait-settlement | Seed the split without a rename. Report it without picking a room. Settle the error paths. |
+| A:dm-handover | bug #43 | DM continuity | A:direct-invite, ? | Reuse the pair lookup. Settle where the conflict check lands. Include mirror recipient #48 in the handover tests. |
+| A:retire-old-dm | ops | DM continuity | [] | One pair only. Get restart approval and recheck both routes, waits, unread mail and archive head. |
+
+[TL3 and TL4](../reviews/tooling.md#tl3--which-dm-room-a-split-pair-uses) (owner 2026-12-19) are answered. The first permits a repair for one pair, not a general choice of room. The second rules out searching both histories. Neither answer grants a restart.
+
+One bug can span orders: landing admission cannot close #50. One order may also cover more than one bug. Before converting handover, settle whether #48 is an independent landing or part of #43. Do not infer issue closure from the purpose field.
+
+## Scheduling and the authenticated map
+
+Sources: [delivery plan](work-scheduling.md#work-map-delivery-plan-draft), [scheduling points 4–13](../../work-orders/WO-work-scheduling.md), agent-chat `docs/design/chat.md` §§ `#owner-asks`, The Stop hook. The reader's repo and the split below are proposals.
+
+| Item | Purpose | Features | Needs | Scope or gate |
+|---|---|---|---|---|
+| P:work-file-contract | feature | Scheduling, Map | [] | Settle stage declarations, references, priority vocabulary and tracked facts against backlog examples. |
+| P:work-graph | feature | Scheduling, Map | P:work-file-contract | Validate pinned repo fixtures, including cycles, missing facts and unknown stages. |
+| P:attempt-records | feature | Scheduling, Lanes | P:work-file-contract | Track claims, releases and external gates. An old release cannot free another attempt. |
+| P:order-item-binding | feature | Scheduling, Dispatch | P:work-graph | Check the backlink, stage assignments and landing trailers. Keep the working checklist in the order. |
+| A:question-readers | refactor registry identity | Questions, Scheduling | P:work-file-contract | Move shared readers and mirror identity before moving rows. Preserve thread roots. |
+| P:question-readers | refactor host readers | Questions | A:question-readers | Verify wrappers and validators against the shared reader. |
+| P:question-files | feature | Questions, Scheduling | P:question-readers, ? | Account for prose-only questions and cross-repo references before the one-pass rewrite. |
+| P:backlog-files | feature | Scheduling, Map | P:work-graph, ? | Confirm features and priorities. Before question migration, qualify refs by file. |
+| P:work-state | feature | Scheduling, Map | P:work-graph, P:attempt-records, P:order-item-binding | Derive readiness and completion once. Check a question raised during an attempt and a released claim with that question still open. |
+| A:stop-work-state | feature | Scheduling | P:work-state, P:backlog-files, ? | Switch Stop and the backlog view together. Cover every repo the hook reads. |
+| A:work-map-feed | feature | Map | P:work-state | Extend `AsksMirror`. Prove that a failed update leaves a complete view and restart does not repost. |
+| A:work-map-view | feature | Map | A:work-map-feed | Check shared items, phone and keyboard controls, question links and live thread activity on fixtures. |
+| A:work-map-cutover | ops | Map | A:work-map-view, P:backlog-files, ? | All repos' data, restart approval, tested infra pin and authenticated access checks before retiring the artifact. |
+| P:maintenance-shares | feature | Scheduling | ? | Replay bug and refactor trends separately before setting the policy inputs. |
+| P:next-work | feature | Scheduling | P:work-state, P:maintenance-shares | Hard overrides before shares, then inherited priority and stable id. No boost for multiple paths. |
+| P:dispatch-overlap | feature | Dispatch | P:work-state | Compare the spike's file set with in-flight work at dispatch, not when drafting the item. |
+| P:prune-proposals | ops | Scheduling | P:backlog-files | Use backlog age evidence. Each deletion requires owner confirmation. |
+
+## Lanes and review handoff
+
+Sources: [dynamic lanes](../../work-orders/WO-dynamic-lanes.md) points 1–7 and migration proposal, [report checks](../../work-orders/WO-review-report-lines.md), [review handoff](../../work-orders/WO-review-exhaustion-handoff.md). A review run, a dispatch attempt and a sealed landing are different facts.
+
+| Item | Purpose | Features | Needs | Scope or gate |
+|---|---|---|---|---|
+| P:order-family-route | feature | Dispatch, Lanes | [] | Settle field location, model authority and conflicts. Route both reviewers with the implementer. |
+| P:family-admission | feature | Dispatch, Lanes | [] | Establish GPT availability separately from a Go hold. |
+| P:lane-attempt-evidence | ops | Lanes | P:order-family-route, P:family-admission | Authorized GPT lane. Restart WO-115, not a second experiment. Discard the rejected associations. |
+| P:lane-capacity-replay | ops | Lanes | P:lane-attempt-evidence, ? | Need outcomes as well as matched attempts. |
+| P:seat-routing | refactor `triage-seats` | Dispatch, Lanes | [] | Separate the work recipient from Claude alert coverage. |
+| P:lane-lifetime | feature | Lanes | P:attempt-records, ? | Settle name reuse and crash recovery. A disconnect is not a stop. |
+| P:lane-launcher | feature | Lanes | P:lane-lifetime, P:lane-capacity-replay, P:seat-routing | Owner authority for launch and limits. Prove hand-back and stale releases on fixtures. |
+| P:lane-pilot | ops | Lanes | P:lane-launcher | Mira and Jerry select then-ready single-stage work. Do not reserve an order. |
+| P:lane-children | feature | Lanes | ? | [SL13](../reviews/spend-and-lanes.md#sl13) needs both a live process identity from chatd and disk adoption. Split at the repo boundary. |
+| P:retire-fixed-lanes | ops | Lanes | P:lane-pilot, P:lane-children | Agree the boundary for new work, drain each seat, confirm each stop with the owner. |
+| P:review-verdict | bug #85 | Reviews | [] | Share the report reader. A reviewer launch is not a delivered verdict. |
+| P:review-report-lines | feature | Reviews | P:review-verdict | Check contradictory reports with that reader. |
+| P:review-handoff | feature | Reviews, Dispatch | P:review-verdict, ? | Settle the round unit and durable order and replan identities. |
+
+The two Sol/Astra restarts share prerequisites. Neither needs the other. The owner put chat first, so do not encode a fictional dependency to force that order. Do not make the evidence run depend on a new lane launcher whose limits it informs.
+
+## Migration checks
+
+- **Preserve discussion.** The asks mirror keys details by origin, file and id. A missing file can close a post. Exercise a one-time move with an open thread, an edit, a reply during migration and a restart. Verify the same post and answer history, one live detail and no duplicate notification. Rewrite same-file question groups as well as item references. Do not keep a second lookup name.
+- **Distinguish no wait from missing evidence.** `pi-config:docs/reviews/spend-and-lanes.md#SL8` explicitly blocks no code. At the pinned tip `#SL13` in that file names stage 5, which shipped without adoption; [stage 6](../../work-orders/WO-idle-lanes.md#stages) carries it. Neither the old Unblocks text nor implementation state can generate a graph mechanically.
+- **Account for non-rows.** [BT7–BT9](../reviews/bug-triage.md) appear in prose outside the table. Agent-chat `work-orders/WO-chat-review-recs-2026-12-14.md` lists R2026-12-12-1 as an open recommendation. Neither a heading nor a recommendation proves a resolvable registry row. Keep these cases out of a dispatchable graph until reconciled.
+- **Retire duplicate state.** Replace seat status cells and order-status scraping (`agent-chat:apps/chat-review/collect.ts`) with the shared derivation. Test a rejected branch, a partially landed issue and an answered question that still needs an external approval. No branch tip, issue label or answered row alone proves completion.
+
+This slice omits older chat and asks drafts, other seats and the project backlogs. Before cutover, reconcile each with its author. The [stage examples with Jerry](work-scheduling.md#which-stages-can-a-plan-name-proposal-with-jerry) cover order boundaries, not a full tfd inventory.

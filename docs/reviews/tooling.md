@@ -8,14 +8,14 @@ Owner questions on pi-config's timers and tools. The item table is the list; eac
 
 | id | priority | item | question-state | impl-state | ruled | revisit | asked-by | group |
 |----|----------|------|----------------|------------|-------|---------|--------|-----|
-| TL1 | — | How should a sessionless timer (burst-ci, the measure-first nudge) post to a peer or a room: let chatd's sessionless system sender take a recipient, post as rokusho, or give the timer its own peer? (recommended: let the system sender take a recipient) (ruled: let the system sender take a recipient) | answered | not-started | 2026-12-14 | — | — | — |
+| TL1 | — | How should a sessionless timer (burst-ci, the measure-first nudge) post to a peer or a room: let chatd's sessionless system sender take a recipient, post as rokusho, or give the timer its own peer? (recommended: let the system sender take a recipient) (ruled: let the system sender take a recipient) | answered | landed | 2026-12-14 | — | — | — |
 | TL2 | — | Should Mira take the whole operations role, including infra and backups? (ruled: yes; move the private work map to asks) | answered | in-progress | 2026-12-18 | — | — | — |
 | TL3 | — | Which DM room should Mira and rokusho keep after the rename? (ruled: archive the old history to OVH and keep only the newer room active) | answered | in-progress | 2026-12-19 | — | — | — |
 | TL4 | — | What if two peers have two active DM rooms? (ruled: prevent splits and report a conflict instead of using either room) | answered | not-started | 2026-12-19 | — | — | — |
 
 ## TL1 — How a timer posts
 
-**Now holds**: option A. chatd's sessionless `alert` verb takes an optional recipient, a peer or a `#room`, and posts as `@pi-system`; with none it DMs the owner.
+**Now holds**: option A (agent-chat `295d281`). chatd's sessionless `alert` verb takes an optional recipient, a peer or a `#room`, and posts as `@pi-system`; with none it DMs the owner.
 
 **Ruling** (owner 2026-12-14, chat `$2mT2n193RSfV6h_aBxfjPMe6MnF_22wUW-iKF3O_uNQ`): "agree with A".
 

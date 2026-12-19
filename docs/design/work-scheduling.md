@@ -6,7 +6,7 @@
 
 A **feature** is an outcome, including maintenance and operations. An **item** (the plan's “step”) is the work for one order. A **stage** is a separately landable part of that order. A stage can satisfy a dependency before the whole item closes.
 
-The repo and filename supply identity. `agent-chat:dm-reply-wait` denotes `plan/items/dm-reply-wait.md` in agent-chat. A reference to `agent-chat:dm-reply-wait/2` denotes stage 2 of that item, not a second file. Never rename a landed id: a rename cannot rewrite its landing trailer. Before landing, a replan that renames an id must update its references in the same validated graph. No aliases.
+The repo and filename supply identity. `agent-chat:dm-split-conflict` denotes `plan/items/dm-split-conflict.md` in agent-chat. A reference to `agent-chat:dm-split-conflict/2` denotes stage 2 of that item, not a second file. Never rename a landed id: a rename cannot rewrite its landing trailer. Before landing, a replan that renames an id must update its references in the same validated graph. No aliases.
 
 ### Feature: `plan/features/chat-continuity.md`
 
@@ -19,23 +19,28 @@ priority: high
 
 The owner sets priority once, on the feature. Ordered labels allow ties. The example label is illustrative, not a priority assignment. The feature does not list its items, state or progress.
 
-### Item: `plan/items/dm-reply-wait.md`
+### Item: `plan/items/dm-split-conflict.md`
 
 ```markdown
 ---
-title: Recognize replies across a pair's DM rooms
+title: Report conflicting DM rooms without choosing one
 purpose: {bug: 'agent-chat#44'}
-features: [agent-chat:chat-continuity]
-needs: []
+features: [agent-chat:chat-continuity, agent-chat:delivery]
+needs:
+  - {item: 'agent-chat:direct-index'}
+  - {item: 'agent-chat:wait-scan-release'}
+  - {item: 'agent-chat:wait-settlement'}
 ---
 [Reply waits](../../docs/design/chat.md#reply-waits-01533)
 ```
+
+[TL4](../reviews/tooling.md#tl4--what-answers-a-waiting-question-across-dm-rooms) (owner 2026-12-19) rules out searching both rooms. The example uses the [backlog draft](work-backlog-draft.md#chat-delivery-and-routing), not a dispatch decision.
 
 The header requires all four fields. The body points to the section explaining the work.
 
 - `purpose` is `feature`, `ops`, `{bug: <record>}` or `{refactor: <target>}`. Links in prose do not classify work. Age limits start at bug filing, not item creation (tfd `docs/reviews/process-controls.md` R137).
 - `features` is a nonempty list of distinct feature references for **every** purpose. Shared work has one file and one completion. Inheriting urgency from downstream work adds no membership.
-- `needs` lists direct prerequisites only. Write `[]` for none. Missing is an error. Use a typed reference for each, for example `{item: 'agent-chat:dm-reply-wait/2'}` or `{question: 'pi-config:Q27'}`. These illustrate syntax, not dependencies of the example item.
+- `needs` lists direct prerequisites only. Write `[]` for none. Missing is an error. Use a typed reference for each, for example `{item: 'agent-chat:dm-split-conflict/2'}` or `{question: 'pi-config:Q27'}`. These illustrate syntax, not dependencies of the example item.
 - Before the question migration, backlog drafts qualify question ids by file, e.g. `{question: 'pi-config:docs/reviews/tooling.md#TL2'}`. The migration replaces those references once. The permanent reader resolves `pi-config:Q27` to `questions/Q27.md` in pi-config, not through an old-id lookup.
 
 ## Which stages can a plan name? (proposal with Jerry)
@@ -50,9 +55,9 @@ A wait can gate a particular landing. At tfd `5e186b07f`, W594-Q4 is open under 
 
 ## What changes at dispatch and landing?
 
-The order names its item once, for example `item: agent-chat:dm-reply-wait`. It owns the working todo list and the stage breakdown. A proposed `family: go` or `family: gpt` in order metadata records the dispatch choice, not planned work ([dynamic lanes](../../work-orders/WO-dynamic-lanes.md), point 2a). An implementer cannot change planned fields in a landing.
+The order names its item once, for example `item: agent-chat:dm-split-conflict`. It owns the working todo list and the stage breakdown. A proposed `family: go` or `family: gpt` in order metadata records the dispatch choice, not planned work ([dynamic lanes](../../work-orders/WO-dynamic-lanes.md), point 2a). An implementer cannot change planned fields in a landing.
 
-An unstaged landing carries `Item: agent-chat:dm-reply-wait`. For staged work each landing names its stage, e.g. `Item: agent-chat:dm-reply-wait/2`. Match each stage trailer to the landing record and its reviewed item set. The item closes when all required stages have landed. One order per item still applies. If the plan needs separate orders, split the item before dispatch.
+An unstaged landing carries `Item: agent-chat:dm-split-conflict`. For staged work each landing names its stage, e.g. `Item: agent-chat:dm-split-conflict/2`. Match each stage trailer to the landing record and its reviewed item set. The item closes when all required stages have landed. One order per item still applies. If the plan needs separate orders, split the item before dispatch.
 
 Keep claims, releases and external gate facts apart from planned fields. Attempt ids distinguish retries. A claim does not erase a blocker. The page and dispatchers must read the same derivation, not parallel status columns.
 
@@ -67,7 +72,7 @@ Keep claims, releases and external gate facts apart from planned fields. Attempt
 
 The deployment decision landed in pi-config `19e7c21`. Operations transferred in `c627ec6`. The first file proposal landed in `bb5fe10`. The map is not deployed.
 
-1. **Settle the file contract.** Check the open points against a backlog draft with Jerry for tfd. Keep the author’s feature assignments separate from inherited urgency. Verify the question migration against file-qualified references.
+1. **Settle the file contract.** Use the [chat and scheduling sample](work-backlog-draft.md) and check the open points with Jerry against tfd. Keep the author’s feature assignments separate from inherited urgency. Verify the question migration against file-qualified references.
 2. **Read and validate facts.** One graph reader checks pinned tips, references, cycles, attempts and stage landings. Exercise the reader against fixture repos before moving live data. Missing facts must not make an item ready.
 3. **Carry the graph through asks.** Extend agent-chat’s `AsksMirror` and its restart reconstruction, rather than creating another writer. Prove an unchanged pass writes nothing, a failed pass cannot expose an incomplete graph, and a reader can distinguish an empty graph from a missing feed.
 4. **Render an authenticated view.** Use the existing asks page’s room state, thread summaries and single sync loop. On fixture data check shared items, all four purposes, stage dependencies, collapse, pan, pinch, keyboard navigation and question links. Do not port the prototype’s simulated thread activity or bug-cap ordering. No new scheduling recommendations until the policy inputs exist.
