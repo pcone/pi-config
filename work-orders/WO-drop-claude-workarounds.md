@@ -18,7 +18,7 @@ Ruling (`$hodQogvYYuEancWk0bTlKhpgza3qmVtZqiZimIFw3Z8`): "yeah agree on the drop
 1. **Fable sweep moves to Astra and launches itself** (tfd `docs/fable-sweeps.md`, pi-config `decisions/settings/012-fable-sweep-by-pace.md`).
    - A scheduler starts a pi sweep session on Astra high once a day, over the code landings since `reviewed_through`; no run on a day with none, and none while the GPT pace holds.
    - Replaces the 40-landing count and the Claude 7-day gate. The 40 batch existed because a Claude seat had to be nudged and each sweep cost 12-14% of a Claude week (sweep log, 11-23 to 12-17: five sweeps, 40-46 code landings each, about 8 a day).
-   - A landing that already had a pre-merge review skips the sweep's deep review, and its review's findings still go into the synthesis pass.
+   - An in-cycle Astra review covering the landed changes saves a repeat deep review. Keep the landing in synthesis.
    - Log the GPT usage reading at each sweep's start and end for the first few, to size the cost.
 2. **Pre-merge deep review on Astra** (tfd `docs/fable-sweeps.md` § Pre-merge review): a triggered landing no longer waits while Opus is off.
 3. **GPT seats restart under the supervisor** (decision sessions/008 item 4 stays for Claude seats).
@@ -29,7 +29,7 @@ Ruling (`$hodQogvYYuEancWk0bTlKhpgza3qmVtZqiZimIFw3Z8`): "yeah agree on the drop
 
 **tfd (Jerry)** owns the landing range, evidence, per-landing deep-review skip, synthesis and advancing `reviewed_through`. Retain `--count`, `--start`, the marker path and heartbeat shape (tfd `docs/fable-sweeps.md` §§ Contract, Pre-merge review and Synthesis). Count code landings *before* applying any skip. If all have qualifying reviews, run synthesis on those results and the backlog. No code landings means no run.
 
-**Gate before launch.** At tfd `8ed596f08`, `scripts/wo_record.py:54` records a model, not the independent role and exact landing. The unnumbered fix example in `docs/integrators.md` § Reviewing code a Claude session wrote gives verdicts without findings. A model match cannot prove independent review. Jerry is settling which reviews qualify and how to retrieve landing-specific findings or an explicit clean result for numbered, staged and unnumbered work. WO-598 covers the register trigger, not this sweep.
+**Gate before launch.** Follow tfd `docs/plans/astra-sweep.md` §§ Division of work and Build order (`7e3444d01`). Use the same pinned tip for `--count` and `--start`. For each skip, tfd needs evidence covering that landing and retrievable findings or an explicit clean result, including staged and unnumbered work. A model name alone proves neither. A risky merge separately needs an isolated pre-merge review (tfd `docs/fable-sweeps.md` § Pre-merge review; 007, integrator’s reading, 2026-12-19). Neither check belongs in the launcher.
 
 **Tooling (Mira)** owns pi launch, coordination and hold. Preserve the Claude path, not a second launch of the same range. Before dispatch settle the GPT hold signal and meter, calendar boundary, exclusive claim, interrupted-run recovery and launch authorization. A heartbeat reports activity; a read followed by a write does not exclude concurrent launches. Do not infer GPT headroom from the Claude gate.
 
