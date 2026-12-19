@@ -14,7 +14,7 @@ Primary tooling integrator. Gate, merge and push pi-config, agent-chat and infra
 
 ## Priority
 
-[Owner order, 2026-12-19](../../decisions/sessions/011-tooling-operations.md#priority): chat repairs first, then dynamic lanes and scheduling, reviews and automation, models and cost, then operations projects. Bring small, high-impact tasks forward alongside lanes. Keep incident response and routine operations running.
+[Priority, 2026-12-19](../../decisions/sessions/011-tooling-operations.md#priority): put chat repairs and work organization first. Run the [work map and scheduling](../design/work-scheduling.md#work-map-delivery-plan-draft) alongside chat repairs. Use that work to settle lane dependencies. Reviews and automation, models and cost, then operations projects follow. Bring small, high-impact tasks forward alongside lanes. Keep incident response and routine operations running.
 
 During a Go hold, [use GPT workers for fresh builds](../../decisions/sessions/011-tooling-operations.md#building-during-a-go-hold). Pass `inheritParentModel: true` to the implementer and require it on both reviewer launches. Check the recorded models. Leave held workers in place.
 
@@ -25,6 +25,7 @@ During a Go hold, [use GPT workers for fresh builds](../../decisions/sessions/01
 | Operations and trials handoff | done | | [Access checks](../integrators.md#areas-without-a-lane) |
 | Retire the old Mira–rokusho DM | blocked | OVH restore verified. Both wait checks clear. Get owner approval to restart chatd before changing routes | [TL3](../reviews/tooling.md#tl3--which-dm-room-a-split-pair-uses) |
 | Release mail when a reply-wait ends | ready | Resolve cancellation boundaries for #49 and #50 before #44 | agent-chat `work-orders/WO-wait-lifetime.md` |
+| Work scheduling and the work map | ready | Draft bb5fe10, stage proposal 1efcd2e. Map the backlog using one id per separately sealed landing | `work-orders/WO-work-scheduling.md` |
 | Keep DM rooms across peer renames | blocked | Direct index failed integration. Restart on Sol and Astra before #47 and #43 | agent-chat `work-orders/WO-dm-room-continuity.md` |
 | Report conflicting DM rooms without choosing one | blocked | [TL4](../reviews/tooling.md#tl4--what-answers-a-waiting-question-across-dm-rooms): pin a split independently of rename. Needs the index and wait cleanup | agent-chat #44 |
 | DeepSeek V4.1 Flash 1214 trial (owner go 2026-12-18) | ready | Score completed pairs blind. Separate timed-out runs from misses and check their causes before retries | `docs/investigations/deepseek-1214-trial-2026-12.md` |
@@ -37,7 +38,6 @@ During a Go hold, [use GPT workers for fresh builds](../../decisions/sessions/01
 | Muse Ember 1.1 trial (owner 2026-12-18) | ready | reviewer arm rejected (2 of 11 clear catches); implementer arm next, with GPT Sol and Luna as further arms (owner 2026-12-18) | `docs/investigations/muse-ember-trial-2026-12.md` |
 | Claude Max: downgrade or keep at renewal, from Claude use after the switch | blocked | needs a week of post-switch Claude use; ChatGPT Pro 100 bought 2026-12-18 | `docs/integrators.md` |
 | Move the private work map to asks | blocked | Wait for a usable map with all data, verify phone and desktop access, then confirm removal with rokusho | `work-orders/WO-work-scheduling.md` point 7 |
-| Work scheduling and the work map | ready | Draft bb5fe10, stage proposal 1efcd2e. Map the backlog using one id per separately sealed landing | `work-orders/WO-work-scheduling.md` |
 | Review exhaustion handoff | ready | Separate delivered verdicts (#85) from the per-order review budget; settle what counts as a round | `work-orders/WO-review-exhaustion-handoff.md` |
 | Reject contradictory review reports | blocked | Needs the report reader shared with #85 | `work-orders/WO-review-report-lines.md` |
 | Experiment retro: row 10 | blocked | Charlie's landing | `work-orders/WO-experiment-retro.md` |

@@ -28,3 +28,7 @@ Mira asked “Should I take the whole operations role, including infra and backu
 **Owner 2026-12-19 NZDT** (DM to Mira `$bu0zTC9WCctQBG1hpGpPasmFFmqGtu3htVDvZm1AUwM`, on the backlog in `$eojCtoTrEC1LJ4hKAELVgCLXTsWEtAvfyF9jNy_mC24`): “I think the list you gave me is a decent priority order, just being anything trivial but high impact from later steps forward and do alongside 2”.
 
 **Recorder’s reading.** Keep [the five groups in order](../../docs/seats/mira.md#priority). Group 2 is lanes and scheduling. Bring forward work from later groups only when it is both small and high impact.
+
+**Priority update (owner 2026-12-19 UTC, DM to Mira `$rjbl-Fe4Qom0yWvhzkyr3jNxXnjeErV8PzeKYPwWnc0`).** “Can we prioritize the chat/work organization stuff”
+
+**Recorder’s reading.** This supersedes waiting for chat repairs to finish before starting work organization. Run [chat repairs and work scheduling together](../../docs/seats/mira.md#priority). The map’s cutover condition still holds.
