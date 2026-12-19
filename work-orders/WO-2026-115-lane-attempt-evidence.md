@@ -59,3 +59,22 @@ Boundary: run the analysis on synthetic record metadata and fixture day files th
 - No independent record grammar or ledger decoder. Report the reader call sites. No time-based join, spend cap, seat count recommendation or attribution of a reviewer’s cost to its implementer. Show the collision rows and reconciliation totals.
 
 Use `agents/implement.md` for the report, checks and reviews. Enumerate producers for both join keys, clock units, resume and recovery semantics, and any inherited attribution. The integrator runs the full gate. The next stage needs evidence linking starts to outcomes before it can estimate a limit’s effect.
+
+### Restart brief, 2026-12-19 — blocked on GPT routing
+
+**Gate: REJECT_AND_REWORK.** Keep `mira-lane-attempts` at `ded3ec6` as unlanded input. The three Go rounds fixed validation cwd, CLI path, completion collisions and a missing stamp-conflict test. Round 3 approved code and approved tests with notes. Integration still found HIGH errors in the association and population. The tracker reports two spawns, not the three rounds. No further Go round. Follow [review handoff](../docs/design/subagent-tools.md#review-completion-and-handoff) (059, owner 2026-12-18 and 19): Sol implements and Astra reviews on a fresh budget after [routing](WO-dynamic-lanes.md#audit-restart-point-3) is available.
+
+**Mira’s replan.** Keep Method 1–6, the original expectation, input pins, verification and prohibitions. Replace the rejected comparison in its worktree. Do not publish interim results. All four synthetic probes of `analyze` returned `reconciliation.ok: true`. Pin them before measuring again:
+
+| Probe at `ded3ec6` | Required contrast |
+|---|---|
+| One dispatch at second 0, completion at 10, matching spend at 2 and 12. The candidate filter keeps 2 and drops 12 from the attempt. | With just 2 the attempt qualifies. With both, withhold the whole attempt, flag the late row and account for both. Also vary the early edge and seat. |
+| Repeat the same id and stem at 12, complete at 14, spend at 2 and 13. Time picks an attempt for each row. | Withhold both even if the intervals do not overlap. Vary which dispatch lacks a completion, falls outside the window or was withdrawn. No date, withdrawal or completion filter can make a repeated key unique. Use a distinct id for the fresh-attempt control. |
+| Add an old unrelated dispatch and old orphan completion. Both enter the diagnostics. | Neither belongs in the study counts. Add a window row with the old id: keep its dispatch as outside. Count an in-window orphan against its own order. Separate corpus totals from study totals, including non-session labels. |
+| Two orders dispatch at 0. The second withdraws at 1. The global stamp lookup marks both ambiguous. | Only the second loses its dispatch. Check earlier targets within that record before filtering labels. Contrast repeated stamps there, a later dispatch at the same stamp and a non-session target. |
+
+The withdrawal rule is tfd `decisions/work-order-records/002-withdrawn-entry-kind.md` (owner 2026-10-21, amended 22), enforced by `scripts/wo_record.py` in `validate`. Trace: `python3 -B scripts/ruling_trace.py 'withdrawn entry|dispatch stamp|withdrawn dispatch'`.
+
+Separate record-local events from global identity checks and study counts. Keep record order without a numeric stride. Decide identity before checking dates. Compute one disposition for the entire association, with row diagnostics that explain exclusions. Show counts and dollars by normalized plan within each row disposition. Count attempts without reporting a fictitious zero cost. Reconcile against independently counted inputs per plan. Break the totals in a test, not just the resulting Boolean.
+
+Use the ledger’s exported seat constants. Test the CLI with mixed eligible and withheld attempts. Check the parser pin and cleanliness on both sides of the run; a failed git command is not a clean tree. Document how to prepare the pinned inputs without relying on a particular user's worktree paths. Include recovery and producer changes through the end pin. Use `bin/heavy -- bun test` for focused checks, never set `HEAVY_SLOT_HELD` by hand ([commands](../docs/design/commands.md)).

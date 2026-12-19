@@ -39,7 +39,8 @@ Primary tooling integrator. Gate, merge and push pi-config, agent-chat and infra
 | Reject contradictory review reports | blocked | Needs the report reader shared with #85 | `work-orders/WO-review-report-lines.md` |
 | Experiment retro: row 10 | blocked | Charlie's landing | `work-orders/WO-experiment-retro.md` |
 | Experiment retro: row 12 | done | | [Bun profile](../investigations/bun-profile-2026-12.md) |
-| Dynamic lanes | ready | Plan start and stop signals, routing, capacity and lifecycle | `work-orders/WO-dynamic-lanes.md` |
+| Dynamic lanes | ready | Plan start and stop signals, routing and lifecycle | `work-orders/WO-dynamic-lanes.md` |
+| Dispatch cost evidence | blocked | Integration rejected the time-based match after three rounds. Needs Sol and Astra routing | [Audit restart](../../work-orders/WO-dynamic-lanes.md#audit-restart-point-3) |
 | Daily Astra sweep, pre-merge review, GPT restarts and dispatch | ready | Plan pi-only changes with Jerry; retain Claude mechanisms | `work-orders/WO-drop-claude-workarounds.md` |
 | Reconcile missing OpenAI usage from 2026-12-16 09:46:08 UTC | blocked | Needs verified metadata: Jerry's rows overlap the proposed replay | [Recovery plan](../investigations/openai-ledger-gap-2026-12.md#recovery-plan) |
 | GPT overage after the chat-efficiency changes | blocked | Needs reconciled spend for the comparison window | `docs/investigations/measure-first.md` |
