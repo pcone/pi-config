@@ -12,8 +12,8 @@ Owner 2026-12-18 (`$0kRE2YJNw9z22CRAyy7zVN3G7PHUAE9C0eCk1PRZNCw`, chat to rokush
 
 - **One source of truth.** Each fact (an edge, an order's priority, a question's state) is written in one place. The roadmap, seat tables, the asks-page tree and any order list are views derived from it, never edited beside it.
 - **Idempotent changes.** Recording an edge, a landing or a ruling twice leaves the same state as recording it once; a generator re-run on the same inputs writes the same bytes.
-- **Derivable values are never stored.** An item's state (landed, in flight, ready, blocked) is computed from facts held elsewhere: the landing record, dispatch, an open registry row whose carrier names it. Ready means no open dependency and no open blocking question. Counts, orderings and "blocked" flags are computed, not written.
-- **Fail loudly.** A dependency on an id that does not exist, a cycle, a carrier naming no order, or an item with no derivable state is an error at the first check that sees it (a validator on push), never a default such as "ready" or "no dependency".
+- **Derivable values are never stored.** An item's state (landed, in flight, ready, blocked) is computed from facts held elsewhere: the landing record, dispatch, the questions the step names in `needs` and external gates (points 4–5). Counts, orderings and "blocked" flags are computed, not written.
+- **Fail loudly.** A dependency on an id that does not exist, a cycle, a question reference that resolves to no row, or an item with no derivable state is an error at the first check that sees it (a validator on push), never a default such as "ready" or "no dependency".
 
 Recorder's reading (rokusho): existing stores that break these rules are findings for the session. Examples are the roadmap's In flight and Recently landed sections and the seat tables' status column, which may restate what the records already hold. Name each, with the source it should derive from.
 
@@ -100,7 +100,7 @@ A Sonnet worker's web search. Most sources were read from search summaries, not 
 ## What the prototype found (rokusho, 2026-12-18)
 
 - tfd's upcoming work lives in `docs/roadmap.md` prose (In flight, two Next sections, Backlog, Recently landed). Of 362 items, 11 carry a dependency the prose states readably ("after WO-2026-569", "waits on WO-…"). Items repeat across sections, and many Next bullets name no work order.
-- Question blockers are recoverable from the registry: an open row's `**Carrier:**` names the work order it blocks. Roadmap prose rarely names them.
+- **Superseded by point 4 (owner 2026-12-18).** The prototype inferred waits from `Carrier`. An open row can lack a carrier, and the order carrying the answer need not be the step waiting for it. Record the wait on the consuming step.
 - pi-config's and agent-chat's work lives in seat backlog tables (`docs/seats/*.md`: ready / running / blocked / done) with no dependency data. agent-chat has no seat files.
 - Work-order metadata has `sequence_position`, `parent_plan_id` and `priority` on most tfd orders, but no dependency field; `unblocks` appears on 5.
 
