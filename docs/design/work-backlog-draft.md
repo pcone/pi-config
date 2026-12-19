@@ -33,7 +33,7 @@ Sources: agent-chat `work-orders/WO-dm-room-continuity.md` §§ Mira and rokusho
 
 [TL3 and TL4](../reviews/tooling.md#tl3--which-dm-room-a-split-pair-uses) (owner 2026-12-19) are answered. The first permits a repair for one pair, not a general choice of room. The second rules out searching both histories. Neither answer grants a restart.
 
-One bug can span orders: landing admission cannot close #50. One order may also cover more than one bug. Before converting handover, settle whether #48 is an independent landing or part of #43. Do not infer issue closure from the purpose field.
+Before converting handover, settle whether #48 is an independent landing or part of #43. Test both directions of the [issue-to-item relationship](work-scheduling.md#what-does-a-purpose-identify). Do not infer issue closure from the purpose field.
 
 ## Scheduling and the authenticated map
 
@@ -51,10 +51,10 @@ Sources: [delivery plan](work-scheduling.md#work-map-delivery-plan-draft), [sche
 | P:backlog-files | feature | Scheduling, Map | P:work-graph, ? | Confirm features and priorities. Before question migration, qualify refs by file. |
 | P:work-state | feature | Scheduling, Map | P:work-graph, P:attempt-records, P:order-item-binding | Derive readiness and completion once. Check a question raised during an attempt and a released claim with that question still open. |
 | A:stop-work-state | feature | Scheduling | P:work-state, P:backlog-files, ? | Switch Stop and the backlog view together. Check the recipient in each repo the hook reads against [seat routing](#seat-inventory). |
-| A:work-map-feed | feature | Map | P:work-state | Extend `AsksMirror`. Prove that a failed update leaves a complete view and restart does not repost. |
+| A:work-map-feed | feature | Map | P:work-state, ? | Extend `AsksMirror`. Check #58 before relying on retry state. Prove that a failed update leaves a complete view and restart does not repost. |
 | A:work-map-view | feature | Map | A:work-map-feed | Check shared items, phone and keyboard controls, question links and live thread activity on fixtures. |
 | A:work-map-cutover | ops | Map | A:work-map-view, P:backlog-files, ? | All repos' data, restart approval, tested infra pin and authenticated access checks before retiring the artifact. |
-| P:maintenance-shares | feature | Scheduling | ? | Replay bug and refactor trends separately before setting the policy inputs. |
+| P:maintenance-shares | feature | Scheduling | ? | Replay bug and proactive refactor trends separately. Check [filing, severity and closure evidence](work-scheduling.md#what-does-a-purpose-identify) before setting policy inputs. |
 | P:next-work | feature | Scheduling | P:work-state, P:maintenance-shares | Hard overrides before shares, then inherited priority and stable id. No boost for multiple paths. |
 | P:dispatch-overlap | feature | Dispatch | P:work-state | Compare the spike's file set with in-flight work at dispatch, not when drafting the item. |
 | P:prune-proposals | ops | Scheduling | P:backlog-files | Use backlog age evidence. Each deletion requires owner confirmation. |
@@ -118,12 +118,13 @@ The Terms dry run is separate from the wording gate (`tests/registry/terms.test.
 | Item | Purpose | Features | Needs | Scope or gate |
 |---|---|---|---|---|
 | A:question-digest | feature | Questions | ? | Batch non-blocking notifications, not blocking ones (`WO-chat-rooms`, B, owner 2026-11-30). Settle the period with the owner. |
+| A:question-retry | bug #58 | Questions | ? | After a lost post response and a row change, the visible post must agree with the detail. Keep one thread root. |
 | A:question-repo-fill | feature | Questions | ? | Agent-chat `docs/TODO.md`: the first-fill marker covers the whole room. Settle how a repo added later announces its existing backlog. |
 | A:question-mirror-cost | ops | Questions | ? | `WO-owner-asks-room` stages 4–5: reconcile start-check cost, warm and changed passes, and 24-hour fetch counts, wall time and git growth with the recorded baseline. |
 | P:question-completion | feature | Questions, Dispatch | ? | `WO-chat-rooms` point 5 (owner 2026-11-30): require a real row for each question at subagent completion. Check coverage across roles and harnesses. |
 
 - **Notifications.** First fill notifies only blocking rows (Q1, owner 2026-12-02). After fill, each newly posted open row notifies (`tests/chatd/asks.test.ts`). Neither rule sets the digest period.
-- **Retry.** In the lost-response test, change the row before retry (agent-chat `docs/TODO.md`, “The mirror's edge cases”). Check the visible post and detail after another unchanged pass, not just the event count. This tests stale text, not [#27](../bug-triage-queue.md)'s report of missing posts.
+- **Retry.** [Triage](../bug-triage-queue.md) reproduced agent-chat #58 on `d8c1705` (test `dff08e4`). After the retry and another unchanged pass, detail says `second` but the post still says `first`. This contradicts next-pass recovery in agent-chat `docs/TODO.md`. It differs from #27's report of missing posts.
 - **Cost.** Stage 5 records the start inside one second and marks the two pass timings missed. Recover any historical readings before planning fresh measurements. Do not treat the fetch baseline as the 24-hour result.
 - **Routing.** Answer delivery landed (A `9cdccc6`, `cc119b3`). When P:seat-routing changes, test who receives and may answer in the thread. An offline asker still in the peer list retains it. An absent asker hands it to the repo's integrator (owner 2026-12-05). Keep closed threads readable, not open to session replies (owner 2026-12-06).
 - **Completion.** [R4](../../decisions/subagents/043-owner-state-and-checkpoint-recoverability.md#r4--the-gate-at-the-completion-acceptance-point) checks reference syntax for declaring schemas. [The registry lookup](../../extensions/lib/owner-row.ts) serves checkpoint references. Neither proves a report's row exists. Keep this distinct from A:question-rows, the three-turn check for overdue registration (owner 2026-12-02).

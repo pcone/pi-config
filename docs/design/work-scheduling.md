@@ -39,10 +39,31 @@ needs:
 
 The header requires all four fields. The body points to the section explaining the work.
 
-- `purpose` is `feature`, `ops`, `{bug: <record>}` or `{refactor: <target>}`. Links in prose do not classify work. Age limits start at bug filing, not item creation (tfd `docs/reviews/process-controls.md` R137).
+- `purpose` is `feature`, `ops`, `{bug: <record>}` or `{refactor: <target>}`. Links in prose do not classify work. The [reference cases](#what-does-a-purpose-identify) test the distinction.
 - `features` is a nonempty list of distinct feature references for **every** purpose. Shared work has one file and one completion. Inheriting urgency from downstream work adds no membership.
 - `needs` lists direct prerequisites only. Write `[]` for none. Missing is an error. Use a typed reference for each, for example `{item: 'agent-chat:dm-split-conflict/2'}` or `{question: 'pi-config:Q27'}`. These illustrate syntax, not dependencies of the example item.
 - Before the question migration, backlog drafts qualify question ids by file, e.g. `{question: 'pi-config:docs/reviews/tooling.md#TL2'}`. The migration replaces those references once. The permanent reader resolves `pi-config:Q27` to `questions/Q27.md` in pi-config, not through an old-id lookup.
+
+## What does a purpose identify?
+
+The purpose classifies **one item**, not everything its order touches. Split independently landable outcomes. Keep a bug fix that needs a preparatory refactor under `bug`. Conversely, when a planned feature removes a bug, tfd records the bug against the feature instead of scheduling a second fix (owner 2026-12-17, tfd `docs/seats/tfd.md` § Bug schedule).
+
+**Cases for the file contract, not a proposed encoding.** Pins: pi-config `1ffc978`, agent-chat `d8c1705`, tfd `1e2d6cf57`.
+
+| Distinguish | Check |
+|---|---|
+| Issue from intake | The [tools queue](../bug-triage-queue.md) has two #50s: pi-config's push check and agent-chat's reply waits. Qualify the issue by repo. In tfd `docs/bug-triage-queue.md`, intake label F54 names both #741 and #670. |
+| Issue from item | Agent-chat #50 spans [admission and settlement](work-backlog-draft.md#chat-delivery-and-routing). Count the landed admission once, not as a second bug or as closure of #50. |
+| Cause from symptom | In tfd `docs/roadmap.md`, `WO-extern-by-binder` groups #769–771. Check #618 in the investigation, not as a confirmed fourth symptom. Each symptom needs its own passing repro. |
+| Purpose from provenance | [Pi-config WO-116](../../work-orders/WO-2026-116-facts-import.md) names agent-chat #45 as its parent but fixes pi-config #91. Agent-chat WO-122 fixed #45 and #55 together and reopened the import extraction area. That is one landing. |
+| Area from path | In tfd `docs/investigations/register.json`, FunctionCall construction and DeferredNode child source both cover `types/expression.rs`. Use `python3 scripts/register.py state` for derived state. Rows 27 and 29 are display positions at this pin. |
+| Target from closure | In the [pi-config register](../investigations/structure-trend.md#refactor-needed-register), quota overflow is cleanup without a strike. A target need not be closed. [SL9](../reviews/spend-and-lanes.md#sl9) permits one checkpoint import, not general clearance. |
+
+**Scheduling inputs.** An issue number doesn't supply its age. The tools queue has columns for status and a test pin, not filing date and severity. The `blocks:<session>` label assigns responsibility. In tfd, `scripts/bug_ledger.py` reads number, title and labels from the tracker. A pinned repo alone doesn't freeze a tracker response. Don't substitute an item's creation, first mention or landing date for filing.
+
+Under tfd `docs/reviews/process-controls.md` R137, wrong values and crashes need a carrier order by day 14 from filing. The limits for medium and low severity are 30 and 60 days. Age and closed areas take precedence over capacity shares. Age doesn't waive a closure: check the proposed work against the repo's admission rules (tfd `docs/investigations/structure-trend.md` § Refactor-needed register).
+
+The bug and proactive refactor shares respond to their own trends. A refactor required by a feature takes that feature's priority instead. The tfd target of 50 open bugs isn't a switch to bug-first scheduling. Keep backlog counts separate from the fraction of items a lane takes.
 
 ## Which stages can a plan name? (proposal with Jerry)
 
@@ -77,7 +98,9 @@ The [migration cases](work-backlog-draft.md#dispatch-evidence) show why a worker
 
 ## Decisions still needed
 
-- Priority labels and their order; the reference grammar for bug records and refactor targets.
+- Priority labels and their order.
+- The bug reference grammar, including several symptoms fixed together. How to pin issue history and severity, handle reopened issues and apply the age rules to tooling.
+- How to identify a refactor target across repeated closures and register edits, including targets outside the register. Reconcile the checkpoint growth row with the WO-076 snapshot before using it: the row calls the November strike open, the snapshot calls it spent.
 - How to encode stage ids and stage-specific needs on the item and validate them without duplicating the order’s item assignments.
 - Where to persist attempts, external gates and evidence that question linkage is complete across repos. A missing edge is not a declaration that a question blocks nothing.
 - How to publish a consistent graph from pinned repo tips without exposing partial updates in asks. Keep question details and discussion on the existing authenticated room path. Do not package private sample data with the page.
@@ -89,8 +112,9 @@ The map is not deployed. Planning milestones in pi-config:
 - `19e7c21` settled deployment. `c627ec6` transferred operations.
 - `bb5fe10` proposed the files. `b5952bf` mapped question migration gates and separated spend reporting from the proposed launch requirement.
 - `47d3829` added [attempt and seat checks](work-backlog-draft.md#dispatch-evidence) for retries, rejected branches and handoffs.
+- `b45a9b3` separated [registry, room and page work](work-backlog-draft.md#questions-and-the-asks-page) from the map. The changed-row test case is [agent-chat #58](https://github.com/pcone/agent-chat/issues/58).
 
-1. **Settle the file contract.** Use the [chat and scheduling sample](work-backlog-draft.md) and check the open points with Jerry against tfd. Keep the author’s feature assignments separate from inherited urgency. Verify the question migration against file-qualified references.
+1. **Settle the file contract.** Use the [chat and scheduling sample](work-backlog-draft.md) and replay the [purpose cases](#what-does-a-purpose-identify) with Jerry against tfd. Keep the author’s feature assignments separate from inherited urgency. Verify the question migration against file-qualified references.
 2. **Read and validate facts.** One graph reader checks pinned tips, references, cycles, attempts and stage landings. Before moving live data, replay the [attempt sequence](#what-proves-that-work-started-or-finished) and [seat handoffs](work-backlog-draft.md#seat-inventory) in fixture repos. Missing facts must not make an item ready.
 3. **Carry the graph through asks.** Extend agent-chat’s `AsksMirror` and its restart reconstruction, rather than creating another writer. Prove an unchanged pass writes nothing, a failed pass cannot expose an incomplete graph, and a reader can distinguish an empty graph from a missing feed. Include the [changed-row retry](work-backlog-draft.md#room-and-completion-checks). The map needs stable question links, not confidence sorting or a notification digest.
 4. **Render an authenticated view.** Use the existing asks page’s room state, thread summaries and single sync loop. On fixture data check shared items, all four purposes, stage dependencies, collapse, pan, pinch, keyboard navigation and question links. Do not port the prototype’s simulated thread activity or bug-cap ordering. No new scheduling recommendations until the policy inputs exist.
@@ -98,9 +122,10 @@ The map is not deployed. Planning milestones in pi-config:
 
 ## Trace
 
-Owner approvals: [work scheduling](../../work-orders/WO-work-scheduling.md), 2026-12-18, points 1–13; [deployment](../../decisions/sessions/011-tooling-operations.md), 2026-12-18. tfd: R13 and R14 (2026-11-02), R98 (2026-11-23), R137 (2026-12-13, amended by point 11), R145 (2026-12-15). Trace commands in tfd:
+Owner approvals: [work scheduling](../../work-orders/WO-work-scheduling.md), 2026-12-18, points 1–13; [deployment](../../decisions/sessions/011-tooling-operations.md), 2026-12-18. tfd: R13 and R14 (2026-11-02), R98 (2026-11-23), RP15 (2026-10-24 and 27), R137 (2026-12-13, amended 2026-12-18 by point 11), R141 (2026-12-14), R145 (2026-12-15), R146 (2026-12-18). Trace commands in tfd:
 
 ```sh
+python3 -B scripts/ruling_trace.py 'R137\b|R141\b|R146\b|bug (age|share|backlog)|age limits? from filing|symptom issues?|sev:(critical|high|medium|low)|aging sweep|refactor share|bug registration|closed area.*(critical|severity)|growth ranks|per-stage item sets|daily Astra sweep' --limit 100
 python3 scripts/ruling_trace.py 'plan/items|plan/features|item file|work scheduling|R137\b|R145\b|R14\b|R13\b|feature priority'
 python3 scripts/ruling_trace.py 'stage 5 before stage 4|stage 4 cannot land before stage 5|chunk 1 stage 4'
 python3 scripts/ruling_trace.py 'W594-Q4|parameter capture carries'
