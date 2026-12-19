@@ -443,6 +443,29 @@ describe("under the reviewer flow (requires_parent_reviewers)", () => {
 		expect(child.delivered).toEqual([]);
 		expect(child.rs.isDone).toBe(false);
 	}, 40_000);
+
+	for (const status of ["partial", "blocked"]) {
+		it(`a ${status} stop report before reviewers is delivered without the review-gate prompt`, async () => {
+			const stop = `**Completion Report**\n\n**status:** ${status}\n\n**owner_asks:** none\n\n**REFACTOR FIRST:** required before code; no implementation to review.`;
+			const child = await spawnWithReport(stop, { agent: "gated-implement", review_policy: "required" });
+
+			expect(await waitFor(() => child.delivered.length > 0 || stdinEcho(child).includes("[review-gate]"), 10_000)).toBe(true);
+			expect(stdinEcho(child)).not.toContain("[review-gate]");
+			expect(child.delivered.join("\n")).toContain(`**status:** ${status}`);
+			expect(child.delivered.join("\n")).toContain("REFACTOR FIRST");
+		}, 20_000);
+	}
+
+	it("a report with no status still hits the review gate", async () => {
+		const child = await spawnWithReport("**owner_asks:** none\n\nI stopped before code.\n", {
+			agent: "gated-implement",
+			review_policy: "required",
+		});
+
+		expect(await waitFor(() => stdinEcho(child).includes("[review-gate]") || child.delivered.length > 0, 10_000)).toBe(true);
+		expect(stdinEcho(child)).toContain("[review-gate]");
+		expect(child.delivered).toEqual([]);
+	}, 20_000);
 });
 
 // ── Gate scope ─────────────────────────────────────────────────────────────
