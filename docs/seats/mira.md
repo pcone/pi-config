@@ -24,7 +24,7 @@ During a Go hold, [use GPT workers for fresh builds](../../decisions/sessions/01
 |---|---|---|---|
 | Operations and trials handoff | done | | [Access checks](../integrators.md#areas-without-a-lane) |
 | Repair the sibling import list and chat client audit | done | Agent-chat `d8c1705` closed #45 and #55. Both checkouts reproduce the recorded lists | agent-chat `work-orders/records/WO-2026-122-import-source.md` |
-| Retire the old Mira–rokusho DM | blocked | OVH restore verified. Both wait checks clear. Get owner approval to restart chatd before changing routes | [TL3](../reviews/tooling.md#tl3--which-dm-room-a-split-pair-uses) |
+| Retire the old Mira–rokusho DM | running | OVH restore verified. Restart approved 2026-12-20 NZDT. Recheck both rooms and wait states before cutover | [TL3](../reviews/tooling.md#tl3--which-dm-room-a-split-pair-uses) |
 | Release mail when a reply-wait ends | blocked | Socket admission landed (`05e13d3`). The queue plan (`28e14ae`) needs a ruling on who can take mail during rename. Await Opus to prepare the ask | agent-chat `work-orders/WO-wait-lifetime.md` § Acknowledgment and rename |
 | Work scheduling and the work map | ready | [Draft](../design/work-backlog-draft.md) links DM rulings (`2cb1b01`) and triage questions (`bb99e1a`) to their consumers. Check the remaining project inventories and the question migration with their authors | `work-orders/WO-work-scheduling.md` |
 | Keep DM rooms across peer renames | blocked | Direct index failed integration. Restart on Sol and Astra before #47 and #43 | agent-chat `work-orders/WO-dm-room-continuity.md` |

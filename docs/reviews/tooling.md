@@ -67,7 +67,9 @@ Not asking: the posts' wording or how often they go out.
 
 **Ruling** (owner 2026-12-19 NZDT, DM to Mira `$LMExQ4RgHNNU3ePGHfjGEkPSvAFCEej0EqlTsQQatWA`): “Ah can we stop the old one completely, archive any old session logs to our ovh object storage and just keep the new one”.
 
-**Now holds**: Keep the newer Mira–rokusho DM. Archive the older history to OVH and retire the old room. This replaces the recommendation below. Mira verified the encrypted restore on 2026-12-19. Retirement waits on the cutover checks in agent-chat `work-orders/WO-dm-room-continuity.md` § Mira and rokusho.
+**Restart** (owner 2026-12-20 NZDT, DM to Mira `$tG5i2MPTu8CtjZZZn7pZLwIJc-ed1FqE322U_SVGilA`): “Yeah you're good to do that restart”.
+
+**Now holds**: Keep the newer Mira–rokusho DM. Mira verified the OVH restore on 2026-12-19. The owner approved a brief stop and restart of shared chat for this repair. Follow the cutover checks in agent-chat `work-orders/WO-dm-room-continuity.md` § Mira and rokusho.
 
 **Recorder’s reading (Mira)**: One session changed names from vps-setup to rokusho. The duplicate is a room, not another running session. Verify the encrypted archive before retiring the room. Keep rokusho running. This does not authorize deleting messages, editing the owner’s account, retiring unrelated rooms or deciding TL4.
 
