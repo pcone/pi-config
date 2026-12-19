@@ -51,6 +51,6 @@ During a Go hold, [use GPT workers for fresh builds](../../decisions/sessions/01
 
 ### Rename evidence for the queue plan
 
-Agent-chat #52 (`cf764f0`): both names can take the same message. Sorting incoming mail can also discard a different message. #57 (`aec1bc4`): pi acknowledges a new message on the old connection. The new queue keeps it and rejects the next acknowledgment in that room.
+Agent-chat [#52](https://github.com/pcone/agent-chat/issues/52) (`4bfa143`): both names can take the same message. Sorting incoming mail can also discard a different message. [#57](https://github.com/pcone/agent-chat/issues/57) (`6c819ef`): pi acknowledges a new message on the old connection. The new queue keeps it and rejects the next acknowledgment in that room.
 
-Keep the outcomes as regression checks, not the timing assumptions. The first probe waits for transfer while holding a write. The second polls for the wrong acknowledgment before allowing transfer. Neither wait should force the behaviour under test.
+Keep the outcomes as regression checks. Both probes assume the new connection can act before transfer: #52 waits for its marker write to start; #57 waits for injection and any acknowledgment it sends synchronously. If admission waits for transfer, release the transfer independently of those events.
