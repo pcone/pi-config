@@ -11,6 +11,7 @@ Each row states the result that decides it (`Decide`), before the data is taken;
 | Data | Gates | Carrier | Due | Where |
 |---|---|---|---|---|
 | Review rounds and verdicts of Hy4 implementations against DeepSeek's, from the record gate (owner 2026-12-17: "keep an eye on hy4 quality and consider switching back to DS if we see too many issues") | Whether implementers switch back to DeepSeek V4.1 Flash | mira | 2026-12-24 | `decisions/model-tiers/006-hy4-implements-deepseek-reviews.md` § Revisit |
+| Recall, wake rate and cost of an attention filter replayed over 1–2 weeks of chat (owner 2026-12-19, `$EWJzoeMrO_QRFs4G7EYT96TJOyZSVbUb-by6xq9Whsg`: "Worth doing some research though"; replay approved by 👍 on `$sOJCm0tA7oCpQISPN7wWiORIj7-EKWStWRMTTm-3cf0`) | Whether a cheap filter or a memory match wakes sessions for messages that name nobody | mira | 2026-12-26 (first data check) | agent-chat `docs/investigations/attention-filter.md` § Deciding result |
 | Jerry's tool-call baseline, then one day on `apply_patch` and the trimmed tool set | Whether Jerry keeps the trimmed set | mira | 2026-12-19 21:00 UTC | pi-config `work-orders/WO-astra-tooling.md` |
 | GPT overage after the chat-efficiency changes | Whether those changes cut spend enough | mira | 2026-12-19 after both reloads | [Ledger coverage and backfill gate](openai-ledger-gap-2026-12.md) |
 | Broadcast wakes per day before and after the 5-minute thread window (before: 7 in 24 h) | Whether the window does its job | mira | two days after deploy | agent-chat `work-orders/WO-chat-context-shrink.md` |
