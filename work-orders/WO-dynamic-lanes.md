@@ -27,6 +27,11 @@ Context: the owner moved to ChatGPT Pro the same day, and the GPT seats became t
 6. **What replaces sigma, theta and delta,** and their seat files and tmux windows.
    - Resolved, owner 2026-12-19 (`$EbJ5JV5NNb4u4yCtaxXUnsbbuxlY220EJ-RdStq5Yi4`): "or alternatively remove them in favor of starting lanes for upcoming work using the new system", to rokusho's proposal to rename them as the last step. Once the lane tool works, new work goes only to lanes it starts; delta, sigma and theta take nothing new, finish what they hold, and are removed with their seat files, supervisor entries and tmux windows. Stopping them is a seat stop: confirm with the owner at the time.
 
+7. **Feature work during the migration (resolved).** Owner 2026-12-19 (`$nx-Lcy2zqwD1XqcGQ6Q_KED8in3UxKrteyuXexLujXU`): "All sounds good", to charlie's ledger in #peers (thread `$j0TIHIYe3XmNJR7N6TYeMUMJMg3blZtm8NqcpYbZSaU`), answering his ask that tfd keep building features without blocking the switch (`$l-yus2yRPST5hCmekavKkywBG9NM8GhUwKWboi5TLsk`).
+   - Nothing freezes: Jerry keeps feeding delta, sigma and theta in roadmap order, long orders included; seat files, tfd `docs/integrators.md` and the `LANES` roster stay in service.
+   - No order is reserved for the pilot. When the tool is ready, Mira and Jerry pick a then-ready single-stage tfd order, after crash/reclaim, stop/hand-back and stale release pass on fixtures.
+   - Mira and Jerry set the no-new-work boundary once the launcher works; the old lanes finish or account for held work and children; the owner confirms each retirement. No automatic stops.
+
 ## Migration proposal (not dispatchable)
 
 1. **Separate who receives work from who gets restarted.** [Supervisor rules](../docs/design/seat-supervisor.md#seat-rules) derive the Claude alert list from the integrator table. Replacing charlie and rokusho with Jerry and Mira in that table alone would drop the alert coverage. Share this refactor with [GPT dispatch](WO-drop-claude-workarounds.md) items 3–4. Pin the existing Claude hooks and alerts first.
