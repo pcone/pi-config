@@ -17,6 +17,12 @@ Mira asked “Should I take the whole operations role, including infra and backu
 
 **Recorder’s reading.** Mira takes the full role. This supersedes the operations exception in the [first handoff](../../docs/seats/rokusho.md#handoff-to-mira-2026-12-18), not rokusho’s second-opinion role. The artifact moves to asks under the [work map’s authenticated feed rule](../../work-orders/WO-work-scheduling.md). The ruling does not authorize publishing the private sample in a static bundle.
 
+## Building during a Go hold
+
+**Owner 2026-12-19 UTC** (DM to Mira `$5zf2kBeK010iqNy1oiCsvn1UD1I-2qt8aVk9_C338qs`): “You can launch gpt subagents, build with those”.
+
+**Recorder’s reading.** For fresh tooling work, Mira can use [explicit model inheritance](../../docs/design/subagent-tools.md) at each launch, including reviews. This does not move a held request, lift a limit or change the Sol/Astra restart rule.
+
 ## Priority
 
 **Owner 2026-12-19 NZDT** (DM to Mira `$bu0zTC9WCctQBG1hpGpPasmFFmqGtu3htVDvZm1AUwM`, on the backlog in `$eojCtoTrEC1LJ4hKAELVgCLXTsWEtAvfyF9jNy_mC24`): “I think the list you gave me is a decent priority order, just being anything trivial but high impact from later steps forward and do alongside 2”.

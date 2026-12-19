@@ -16,6 +16,8 @@ Primary tooling integrator. Gate, merge and push pi-config, agent-chat and infra
 
 [Owner order, 2026-12-19](../../decisions/sessions/011-tooling-operations.md#priority): chat repairs first, then dynamic lanes and scheduling, reviews and automation, models and cost, then operations projects. Bring small, high-impact tasks forward alongside lanes. Keep incident response and routine operations running.
 
+During a Go hold, [use GPT workers for fresh builds](../../decisions/sessions/011-tooling-operations.md#building-during-a-go-hold). Pass `inheritParentModel: true` to the implementer and require it on both reviewer launches. Check the recorded models. Leave held workers in place.
+
 ## Backlog
 
 | item | state | because | carrier |
@@ -25,7 +27,7 @@ Primary tooling integrator. Gate, merge and push pi-config, agent-chat and infra
 | Release mail when a reply-wait ends | ready | Resolve cancellation boundaries for #49 and #50 before #44 | agent-chat `work-orders/WO-wait-lifetime.md` |
 | Keep DM rooms across peer renames | blocked | Direct index failed integration. Restart on Sol and Astra before #47 and #43 | agent-chat `work-orders/WO-dm-room-continuity.md` |
 | Report conflicting DM rooms without choosing one | blocked | [TL4](../reviews/tooling.md#tl4--what-answers-a-waiting-question-across-dm-rooms): pin a split independently of rename. Needs the index and wait cleanup | agent-chat #44 |
-| DeepSeek V4.1 Flash 1214 trial (owner go 2026-12-18) | blocked | Score after rokusho delivers stress cases 05–18 | `docs/investigations/deepseek-1214-trial-2026-12.md` |
+| DeepSeek V4.1 Flash 1214 trial (owner go 2026-12-18) | ready | Score completed pairs blind. Separate timed-out runs from misses and check their causes before retries | `docs/investigations/deepseek-1214-trial-2026-12.md` |
 | Broadcast wakes per day after the 5-minute thread window | blocked | two days after the window deploys | agent-chat `work-orders/WO-chat-context-shrink.md` |
 | R2026-12-12-1: require a work order at subagent spawn | blocked | owner question, no reply since 2026-12-12 | agent-chat `work-orders/WO-chat-review-recs-2026-12-14.md` |
 | Hy4 implementation quality against DeepSeek's (review rounds, verdicts) | blocked | needs a week of Hy4 landings; due 2026-12-24 | `decisions/model-tiers/006-hy4-implements-deepseek-reviews.md` § Revisit |
