@@ -29,9 +29,9 @@ Sources: agent-chat `work-orders/WO-dm-room-continuity.md` §§ Mira and rokusho
 | A:direct-invite | bug #47 | DM continuity | A:direct-index | Serialize a send with an invite still joining. |
 | A:dm-split-conflict | bug #44 | DM continuity, Delivery | A:direct-index, A:wait-scan-release, A:wait-settlement, `{question: 'pi-config:docs/reviews/tooling.md#TL4'}` | Seed the split without a rename. Report it without picking a room. Settle the error paths. |
 | A:dm-handover | bug #43 | DM continuity | A:direct-invite, ? | Reuse the pair lookup. Settle where the conflict check lands. Include mirror recipient #48 in the handover tests. |
-| A:retire-old-dm | ops | DM continuity | `{question: 'pi-config:docs/reviews/tooling.md#TL3'}` | One pair only. Recheck both routes, waits, unread mail and archive head. |
+| A:retire-old-dm | ops | DM continuity | `{question: 'pi-config:docs/reviews/tooling.md#TL3'}` | Done 2026-12-20 NZDT. Both peers use the newer room. See the receipt in agent-chat `WO-dm-room-continuity`. |
 
-[TL3 and TL4](../reviews/tooling.md#tl3--which-dm-room-a-split-pair-uses) (owner 2026-12-19) are answered. The first permits a repair for one pair, not a general choice of room. The second rules out searching both histories. The owner separately approved a brief restart for TL3 on 2026-12-20 NZDT.
+[TL3 and TL4](../reviews/tooling.md#tl3--which-dm-room-a-split-pair-uses) (owner 2026-12-19) are answered. The first permits a repair for one pair, not a general choice of room. The second rules out searching both histories. The [restart approval](../reviews/tooling.md#tl3--which-dm-room-a-split-pair-uses) covered that repair only.
 
 Before converting handover, settle whether #48 is an independent landing or part of #43. Test both directions of the [issue-to-item relationship](work-scheduling.md#what-does-a-purpose-identify). Do not infer issue closure from the purpose field.
 
