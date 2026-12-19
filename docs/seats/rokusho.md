@@ -68,6 +68,5 @@ Owner approval as relayed by Mira (`$hh0MByQ9TCKbc480uUKMqV5ugVp5OPNbQIbKrqLN7rg
 - R2026-12-12-1: [Mira tracks the open recommendation](mira.md#backlog). Its record is the agent-chat review, not a registry row.
 - GPT-mode trial (Sol medium, Astra medium; owner reads the weekly meter before and after each arm): waiting on the owner's go.
 - Claude Max keep-or-downgrade: after a week of post-switch Claude use.
-- Broadcast wakes per day: two days after the 5-minute thread window deploys.
 
 **Work map prototype:** source `~/Developer/notes/work-tree-proto-2/rokusho/` (gen.ts, sample.json, template.html). Artifact `https://claude.ai/artifact/NFbRkLdJh4BonZfFzj18Y4` stays up until Mira confirms the authenticated asks replacement works; rokusho then removes it.

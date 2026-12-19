@@ -50,7 +50,7 @@ Sources: [delivery plan](work-scheduling.md#work-map-delivery-plan-draft), [sche
 | P:question-files | feature | Questions, Scheduling | P:question-readers, ? | Account for prose-only questions and cross-repo references before the one-pass rewrite. |
 | P:backlog-files | feature | Scheduling, Map | P:work-graph, ? | Confirm features and priorities. Before question migration, qualify refs by file. |
 | P:work-state | feature | Scheduling, Map | P:work-graph, P:attempt-records, P:order-item-binding | Derive readiness and completion once. Check a question raised during an attempt and a released claim with that question still open. |
-| A:stop-work-state | feature | Scheduling | P:work-state, P:backlog-files, ? | Switch Stop and the backlog view together. Cover every repo the hook reads. |
+| A:stop-work-state | feature | Scheduling | P:work-state, P:backlog-files, ? | Switch Stop and the backlog view together. Check the recipient in each repo the hook reads against [seat routing](#seat-inventory). |
 | A:work-map-feed | feature | Map | P:work-state | Extend `AsksMirror`. Prove that a failed update leaves a complete view and restart does not repost. |
 | A:work-map-view | feature | Map | A:work-map-feed | Check shared items, phone and keyboard controls, question links and live thread activity on fixtures. |
 | A:work-map-cutover | ops | Map | A:work-map-view, P:backlog-files, ? | All repos' data, restart approval, tested infra pin and authenticated access checks before retiring the artifact. |
@@ -109,6 +109,27 @@ Agent-chat `work-orders/WO-chat-review-recs-2026-12-14.md` records the owner's 2
 
 R2026-12-12-1 identifies a recommendation in agent-chat `docs/chat-reviews/2026-12-12.md`, not a question row. The 2026-12-14 report records no reply to the original DM (`$K_gNtcBG-IpuGOeA9QusEXfHNUf4bnRp4dWxSW6O_Rw`). Under 015/56 (owner 2026-12-02), an owner question unanswered after three turns of the asking session needs a registry row. Before conversion, check the original ask and record any overdue question. Do not turn a report id into a registry link.
 
+## Dispatch evidence
+
+Use these cases at pi-config `b5952bf` and agent-chat `d8c1705` to check the [attempt sequence](work-scheduling.md#what-proves-that-work-started-or-finished). They test the distinction between a worker report and shared scheduling facts, not the choice of storage.
+
+| Observation | Migration check |
+|---|---|
+| An implementer and reviewer with the same order path produce one dispatch ([ownership test](../../tests/work-record-ownership.test.ts)). A resumed implementer can report again under the same session id ([capture tests](../../tests/work-record-capture.test.ts)). | Count claims, not spawns. Keep distinct reports from one session. |
+| An isolated worker commits its record on its branch. A non-isolated worker leaves it for the parent to commit. Without `wo_record.py` a worker can deliver without a record ([landing tests](../../tests/work-record-landing.test.ts), R1, R2, R5). | Check visibility from a second checkout. A missing worker record does not mean the item is free. |
+| Integration rejected [WO-115](../../work-orders/WO-2026-115-lane-attempt-evidence.md) at `ded3ec6` and agent-chat WO-119 at `dad0e09` after final review approvals (restart briefs, 2026-12-19). | Neither candidate closes its item. Preserve the restart gates. |
+
+A branch can outlive a refused dispatch (landing tests, “names the branch a refusal leaves behind”). A tracked file under `work-orders/records/` need not be a dispatch record. At the tips above, `git ls-tree -r --name-only HEAD work-orders/records` lists no files in pi-config and one in agent-chat: WO-122’s census and cost measurements.
+
+## Seat inventory
+
+At the same tips, compare the [Mira backlog](../seats/mira.md#backlog) with [rokusho’s backlog](../seats/rokusho.md#backlog) and handoffs. Reconcile by responsibility, not by matching titles.
+
+- **Routing.** Claude’s Stop hook checks the discovered pi-config registry at `origin/<mainline>` (agent-chat `docs/design/chat.md` § Backlog stop, owner 2026-12-17). [The routing table](../../extensions/lib/triage-seats.ts) selects rokusho. Seven rows are done and one is running. Mira’s ready work does not block rokusho’s Stop. Check that a pushed feature branch cannot change that answer (agent-chat `tests/chatd/backlog-hook.test.ts`). When P:seat-routing separates the work recipient from [Claude alert coverage](../../work-orders/WO-dynamic-lanes.md#migration-proposal-not-dispatchable), repeat the check. [GPT dispatch](../../work-orders/WO-drop-claude-workarounds.md) must not remove Claude’s checks.
+- **Transfer.** The [operations handoff](../seats/rokusho.md#ops-and-trials-handoff-to-mira-2026-12-19) supersedes the first division of duties ([owner 2026-12-18](../../decisions/sessions/011-tooling-operations.md)). Count the work map once. Mira verifies the replacement before rokusho removes the artifact. For the stress trial, rokusho finishes the existing run while Mira can score completed pairs.
+- **External gates.** The Hy4 comparison needs a week of landings. Its December 24 due date is not evidence. For [Jerry’s trial](../../work-orders/WO-astra-tooling.md#stages), finishing the day of observation permits comparison with the baseline, not a keep decision.
+- **History.** Do not import the [Mac handover](../seats/pi-config-mac.md) as live claims or interpret “None yet” in the [triage handover](../seats/bug-triage-tools.md) as an empty queue. In the [queue](../bug-triage-queue.md), pi-config #41 supersedes #39. The owner accepted the residual risk in pi-config #48 ([BT9](../reviews/bug-triage.md#bt9), 2026-12-15). Neither disposition creates a separate landing.
+
 ## Migration checks
 
 - **Preserve discussion.** The asks mirror keys details by origin, file and id. A missing file can close a post. Exercise a one-time move with an open thread, an edit, a reply during migration and a restart. Verify the same post and answer history, one live detail and no duplicate notification. Do not keep a second lookup name.
@@ -118,4 +139,4 @@ R2026-12-12-1 identifies a recommendation in agent-chat `docs/chat-reviews/2026-
 - **Separate answers from completion.** [SL13](../reviews/spend-and-lanes.md#sl13) is answered, but [stage 6](../../work-orders/WO-idle-lanes.md#stages) still carries child adoption.
 - **Retire duplicate state.** Replace seat status cells and order-status scraping (`agent-chat:apps/chat-review/collect.ts`) with the shared derivation. Test a rejected branch, a partially landed issue and an answered question that still needs an external approval. No branch tip, issue label or answered row alone proves completion.
 
-Remaining inventory includes `WO-ask-format` confidence and shared terms, agent-chat `docs/TODO.md` host block rules, room follow-ups in `WO-owner-asks-room`, other seats and project backlogs. Before cutover, reconcile each with its author. The [stage examples with Jerry](work-scheduling.md#which-stages-can-a-plan-name-proposal-with-jerry) cover order boundaries, not a full tfd inventory.
+Remaining inventory includes `WO-ask-format` confidence and shared terms, agent-chat `docs/TODO.md` host block rules, room follow-ups in `WO-owner-asks-room` and project backlogs. Before cutover, reconcile each with its author. The [stage examples with Jerry](work-scheduling.md#which-stages-can-a-plan-name-proposal-with-jerry) cover order boundaries, not a full tfd inventory.

@@ -60,7 +60,20 @@ The order names its item once, for example `item: agent-chat:dm-split-conflict`.
 
 An unstaged landing carries `Item: agent-chat:dm-split-conflict`. For staged work each landing names its stage, e.g. `Item: agent-chat:dm-split-conflict/2`. Match each stage trailer to the landing record and its reviewed item set. The item closes when all required stages have landed. One order per item still applies. If the plan needs separate orders, split the item before dispatch.
 
-Keep claims, releases and external gate facts apart from planned fields. Attempt ids distinguish retries. A claim does not erase a blocker. The page and dispatchers must read the same derivation, not parallel status columns.
+### What proves that work started or finished?
+
+Each claim carries an attempt id. On stop, release only that attempt. Keep claims, releases and external gates out of planned fields. The page, dispatchers and Stop hook must derive readiness from the same facts ([points 5 and 10](../../work-orders/WO-work-scheduling.md), owner 2026-12-18).
+
+Exercise this sequence before migrating live work:
+
+1. Claim attempt A. Raise a question the item needs. Show both the claim and the wait.
+2. Release A. The question still blocks the item. Record the answer, clear any other gates and claim B.
+3. Replay A’s release. B still holds the item.
+4. Deliver B’s report and both reviewers’ approvals. The item remains unfinished. Land the change with its `Item:` trailer on the mainline. Verify that the unstaged item closes there.
+
+For each claim, release and completion, replay the event unchanged and check that nothing changes. Then change the payload for that same event and expect rejection.
+
+The [migration cases](work-backlog-draft.md#dispatch-evidence) show why a worker record cannot stand in for these facts.
 
 ## Decisions still needed
 
@@ -71,10 +84,10 @@ Keep claims, releases and external gate facts apart from planned fields. Attempt
 
 ## Work map delivery plan (draft)
 
-The deployment decision landed in pi-config `19e7c21`. Operations transferred in `c627ec6`. The first file proposal landed in `bb5fe10`. The map is not deployed.
+The deployment decision landed in pi-config `19e7c21`. Operations transferred in `c627ec6`. The first file proposal landed in `bb5fe10`. The [backlog pass](work-backlog-draft.md#questions-and-the-asks-page) at `b5952bf` mapped older asks and question migration gates. It separated spend reporting from the proposed launch requirement. The map is not deployed.
 
 1. **Settle the file contract.** Use the [chat and scheduling sample](work-backlog-draft.md) and check the open points with Jerry against tfd. Keep the author’s feature assignments separate from inherited urgency. Verify the question migration against file-qualified references.
-2. **Read and validate facts.** One graph reader checks pinned tips, references, cycles, attempts and stage landings. Exercise the reader against fixture repos before moving live data. Missing facts must not make an item ready.
+2. **Read and validate facts.** One graph reader checks pinned tips, references, cycles, attempts and stage landings. Before moving live data, replay the [attempt sequence](#what-proves-that-work-started-or-finished) and [seat handoffs](work-backlog-draft.md#seat-inventory) in fixture repos. Missing facts must not make an item ready.
 3. **Carry the graph through asks.** Extend agent-chat’s `AsksMirror` and its restart reconstruction, rather than creating another writer. Prove an unchanged pass writes nothing, a failed pass cannot expose an incomplete graph, and a reader can distinguish an empty graph from a missing feed.
 4. **Render an authenticated view.** Use the existing asks page’s room state, thread summaries and single sync loop. On fixture data check shared items, all four purposes, stage dependencies, collapse, pan, pinch, keyboard navigation and question links. Do not port the prototype’s simulated thread activity or bug-cap ordering. No new scheduling recommendations until the policy inputs exist.
 5. **Cut over when usable with the full data** ([owner 2026-12-18](../../decisions/sessions/011-tooling-operations.md)). Keep the private prototype until then. Verify the real backlog and feed, get approval before restarting chatd, then pin the tested agent-chat commit in infra’s asks deployment. Check signed-out isolation and signed-in use on phone and desktop. Keep the previous deploy pin for rollback. Ask rokusho to remove the artifact only after verification, then check the old link.
