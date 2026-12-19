@@ -34,7 +34,6 @@ import { isolateSubagentWorktrees } from "./helpers/subagent-wt-root.ts";
 import { WO_RECORD_STUB } from "./helpers/wo-record-stub.ts";
 import { testPi } from "./helpers/fake-pi.ts";
 import { withFacts } from "./helpers/with-facts.ts";
-import { withFacts } from "./helpers/with-facts.ts";
 
 // R1 spawns isolated out of a temp `wo-landing-repo-*`; its worktree belongs
 // beside the temp repo, not in the real ~/Developer/wt/subagents, where it
