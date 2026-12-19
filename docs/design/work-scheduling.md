@@ -113,6 +113,7 @@ The map is not deployed. Planning milestones in pi-config:
 - `bb5fe10` proposed the files. `b5952bf` mapped question migration gates and separated spend reporting from the proposed launch requirement.
 - `47d3829` added [attempt and seat checks](work-backlog-draft.md#dispatch-evidence) for retries, rejected branches and handoffs.
 - `b45a9b3` separated [registry, room and page work](work-backlog-draft.md#questions-and-the-asks-page) from the map. The changed-row test case is [agent-chat #58](https://github.com/pcone/agent-chat/issues/58).
+- `5e37b21` distinguished items from [bug and refactor records](#what-does-a-purpose-identify).
 
 1. **Settle the file contract.** Use the [chat and scheduling sample](work-backlog-draft.md) and replay the [purpose cases](#what-does-a-purpose-identify) with Jerry against tfd. Keep the author’s feature assignments separate from inherited urgency. Verify the question migration against file-qualified references.
 2. **Read and validate facts.** One graph reader checks pinned tips, references, cycles, attempts and stage landings. Before moving live data, replay the [attempt sequence](#what-proves-that-work-started-or-finished) and [seat handoffs](work-backlog-draft.md#seat-inventory) in fixture repos. Missing facts must not make an item ready.
