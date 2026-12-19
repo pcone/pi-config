@@ -65,7 +65,7 @@ Owner approval as relayed by Mira (`$hh0MByQ9TCKbc480uUKMqV5ugVp5OPNbQIbKrqLN7rg
 - Hy4 vs DeepSeek implementation quality: due 2026-12-24 (seat row; decisions model-tiers/006 § Revisit and § Watch).
 - Burst CI keep-or-stop: owner ruling due before 2027-01-14 (`work-orders/WO-burst-ci.md`).
 - Weekly `restic check`: owner question, sent, unanswered.
-- R2026-12-12-1 (work order required at subagent spawn): owner question, no reply since 2026-12-12 (agent-chat registry).
+- R2026-12-12-1: [Mira tracks the open recommendation](mira.md#backlog). Its record is the agent-chat review, not a registry row.
 - GPT-mode trial (Sol medium, Astra medium; owner reads the weekly meter before and after each arm): waiting on the owner's go.
 - Claude Max keep-or-downgrade: after a week of post-switch Claude use.
 - Broadcast wakes per day: two days after the 5-minute thread window deploys.
