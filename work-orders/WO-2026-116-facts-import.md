@@ -2,7 +2,7 @@
 
 ### Metadata
 
-- **work_order_id**: WO-facts-import
+- **work_order_id**: WO-2026-116
 - **parent_plan_id**: agent-chat #45, sibling import census
 - **sequence_position**: prerequisite, before checking the pi-config tree with the repaired census
 - **routed_to**: implement
@@ -13,7 +13,7 @@
 
 ### Task Summary and premise
 
-Remove one duplicate import in `tests/work-record-landing.test.ts`. At `bd961dc` the file imports `withFacts` twice from `./helpers/with-facts.ts`. Both `spawnAndClose` and R1 use the binding. Strict TS parsing rejects the second declaration, not the module it names.
+Fix [pi-config #91](https://github.com/pcone/pi-config/issues/91) by removing one duplicate import in `tests/work-record-landing.test.ts`. At `712a473` the file imports `withFacts` twice from `./helpers/with-facts.ts`. Both `spawnAndClose` and R1 use the binding. Strict TS parsing rejects the second declaration, not the module it names.
 
 Before editing, parse the file as data with `@babel/parser` 7.29.19, `parse(source, {sourceType: 'module', plugins: ['typescript']})`. Use the local Bun cache for the probe only. Expect `VarRedeclaration` naming `withFacts`. Remove one identical line in memory and parse again. Require success. If either result differs, stop `PREMISE FALSIFIED`.
 
@@ -28,7 +28,7 @@ None. `rg -n 'withFacts' tests/work-record-landing.test.ts` gives two imports an
 
 ### Scope and implementation
 
-Mira’s choice: delete the second of the two byte-identical import lines. No other edit. The permanent strict-parse regression belongs to agent-chat #45’s real `bin/sibling-imports` CLI boundary. Do not add a package, scanner, test, helper, assertion change or script to pi-config.
+Mira’s choice: delete the second of the two byte-identical import lines. No other edit. The triage pin at `8e3548a` checks identical lines. Leave it on the triage branch: the permanent strict-parse regression belongs to agent-chat #45’s real `bin/sibling-imports` CLI boundary. Do not add a package, scanner, test, helper, assertion change or script to pi-config.
 
 ### Verification and prohibitions
 
