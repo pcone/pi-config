@@ -84,11 +84,15 @@ The [migration cases](work-backlog-draft.md#dispatch-evidence) show why a worker
 
 ## Work map delivery plan (draft)
 
-The deployment decision landed in pi-config `19e7c21`. Operations transferred in `c627ec6`. The first file proposal landed in `bb5fe10`. The [backlog pass](work-backlog-draft.md#questions-and-the-asks-page) at `b5952bf` mapped older asks and question migration gates. It separated spend reporting from the proposed launch requirement. The map is not deployed.
+The map is not deployed. Planning milestones in pi-config:
+
+- `19e7c21` settled deployment. `c627ec6` transferred operations.
+- `bb5fe10` proposed the files. `b5952bf` mapped question migration gates and separated spend reporting from the proposed launch requirement.
+- `47d3829` added [attempt and seat checks](work-backlog-draft.md#dispatch-evidence) for retries, rejected branches and handoffs.
 
 1. **Settle the file contract.** Use the [chat and scheduling sample](work-backlog-draft.md) and check the open points with Jerry against tfd. Keep the author’s feature assignments separate from inherited urgency. Verify the question migration against file-qualified references.
 2. **Read and validate facts.** One graph reader checks pinned tips, references, cycles, attempts and stage landings. Before moving live data, replay the [attempt sequence](#what-proves-that-work-started-or-finished) and [seat handoffs](work-backlog-draft.md#seat-inventory) in fixture repos. Missing facts must not make an item ready.
-3. **Carry the graph through asks.** Extend agent-chat’s `AsksMirror` and its restart reconstruction, rather than creating another writer. Prove an unchanged pass writes nothing, a failed pass cannot expose an incomplete graph, and a reader can distinguish an empty graph from a missing feed.
+3. **Carry the graph through asks.** Extend agent-chat’s `AsksMirror` and its restart reconstruction, rather than creating another writer. Prove an unchanged pass writes nothing, a failed pass cannot expose an incomplete graph, and a reader can distinguish an empty graph from a missing feed. Include the [changed-row retry](work-backlog-draft.md#room-and-completion-checks). The map needs stable question links, not confidence sorting or a notification digest.
 4. **Render an authenticated view.** Use the existing asks page’s room state, thread summaries and single sync loop. On fixture data check shared items, all four purposes, stage dependencies, collapse, pan, pinch, keyboard navigation and question links. Do not port the prototype’s simulated thread activity or bug-cap ordering. No new scheduling recommendations until the policy inputs exist.
 5. **Cut over when usable with the full data** ([owner 2026-12-18](../../decisions/sessions/011-tooling-operations.md)). Keep the private prototype until then. Verify the real backlog and feed, get approval before restarting chatd, then pin the tested agent-chat commit in infra’s asks deployment. Check signed-out isolation and signed-in use on phone and desktop. Keep the previous deploy pin for rollback. Ask rokusho to remove the artifact only after verification, then check the old link.
 

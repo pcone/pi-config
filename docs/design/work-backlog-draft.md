@@ -69,7 +69,7 @@ Sources: [dynamic lanes](../../work-orders/WO-dynamic-lanes.md) points 1–7 and
 | P:family-admission | feature | Dispatch, Lanes | [] | Establish GPT availability separately from a Go hold. |
 | P:lane-attempt-evidence | ops | Lanes | P:order-family-route, P:family-admission | Authorized GPT lane. Restart WO-115, not a second experiment. Discard the rejected associations. |
 | P:lane-capacity-replay | ops | Lanes | P:lane-attempt-evidence, ? | Need outcomes as well as matched attempts. |
-| P:seat-routing | refactor `triage-seats` | Dispatch, Lanes | [] | Separate the work recipient from Claude alert coverage. |
+| P:seat-routing | refactor `triage-seats` | Dispatch, Lanes | [] | Separate the work recipient from Claude alert coverage. Check [answer handoff](#room-and-completion-checks) as well as Stop. |
 | P:lane-lifetime | feature | Lanes | P:attempt-records, ? | Settle name reuse and crash recovery. A disconnect is not a stop. |
 | P:lane-launcher | feature | Lanes | P:lane-lifetime, P:lane-capacity-replay, P:seat-routing | Owner authority for launch and limits. Prove hand-back and stale releases on fixtures. |
 | P:lane-pilot | ops | Lanes | P:lane-launcher | Mira and Jerry select then-ready single-stage work. Do not reserve an order. |
@@ -83,20 +83,52 @@ The two Sol/Astra restarts share prerequisites. Neither needs the other. The own
 
 ## Questions and the asks page
 
-At agent-chat `d8c1705` and pi-config `19c9e7c`, the asks room and answer check have landed (`894f66f`, `642ef1f`). The page can show answered questions under the ruled filter (`d166da2`). Reuse the posts and threads described in agent-chat `docs/design/chat.md` § `#owner-asks`. The following work is distinct from building the map.
+At agent-chat `d8c1705` and pi-config `47d3829`, the asks room and answer check have landed (A `894f66f`, P `642ef1f`). The check reports unrecorded answers without refusing the push. Reuse the live threads (A `b2d0223`), filters and paging (A `d49c501`). The ruled filter shows answered rows with room posts, not the entire registry (A `d166da2`). See agent-chat `docs/design/chat.md` § `#owner-asks`.
+
+### Registry and page
+
+The shared registry already supplies placement, weight, reversibility and confidence in `--detail` (agent-chat `docs/design/registry.md` § Detail view). The room's `dev.pi.ask_detail` omits those structured fields (`apps/chatd/asks.ts`, `detailContent`). Carry them through once. Do not parse the displayed Markdown again.
 
 | Item | Purpose | Features | Needs | Scope or gate |
 |---|---|---|---|---|
 | A:question-rows | feature | Questions | ? | `WO-question-rows`: settle how to mark chat and terminal questions and count the asking session's turns in both harnesses. Report missing rows on start and push. Include agent-chat's own registry. |
 | A:question-wording | feature | Questions | ? | `WO-question-wording` (2026-12-16): check the writing record and both fresh reads. At dispatch the owner chooses whether to rewrite open tfd rows or name dated exceptions. |
 | P:question-explain | feature | Questions | ? | Split the pi-config change from `WO-question-wording`: include owner questions in the `explain` skill trigger. |
-| A:question-terms | feature | Questions | ? | `WO-ask-format` F4d: check both hosts' rewrites before enforcing invariant 17 of `docs/design/registry.md`. |
-| A:question-groups | feature | Questions | ? | `WO-ask-format`: show parent and child questions together and display reversibility. The page's priority groups are not parent links. |
-| A:quick-answers | feature | Questions | ? | Derive quick and FYI controls from weight, not extra question states (owner 2026-12-03). Keep confidence sorting and calibration separate. |
+| P:question-block-checks | feature | Questions | ? | Agent-chat `docs/TODO.md`: check `Current`, duplicate headings, hidden rows and open asks in closed reviews. Settle host conventions. Reuse the parser's trailing rows. Duplicate row ids are not duplicate headings. |
+| A:question-terms | feature | Questions | ? | `WO-ask-format` F4d: require each asker's rewrite and clean dry runs on both host mainlines. Enforce invariant 17 and carry Terms in the typed block and detail. |
+| A:shared-terms | feature | Questions | A:question-terms, ? | F5: settle how to share a definition used in three or more asks. [SL3–SL5](../reviews/spend-and-lanes.md#sl3) repeat “lane”; all three are answered. |
+| A:question-detail | feature | Questions | ? | Carry the structured fields through the room. Check parent links across the file move. Deferred and answered rows lack the open row's required fields. |
+| A:question-groups | feature | Questions | A:question-detail, ? | Show parent and child questions together and display reversibility. The page's priority groups are not parent links. |
+| A:quick-answers | feature | Questions | A:question-detail, ? | Derive quick and FYI controls from weight, not extra question states (owner 2026-12-03). |
+| A:confidence-view | feature | Questions | A:question-detail, ? | Sort by confidence. Check preselection against the marked choice and confidence level. Keep submission explicit. |
+| A:confidence-calibration | feature | Questions | ? | Compare confirmed picks with recommendations by asker and level. Settle attribution, edits and free-text answers before counting. |
 | A:dialog-routing | feature | Questions, Delivery | ? | `WO-chat-questions` (015/53, owner 2026-12-01): owner probes P1/P6 for input tracking, P2/P3 for routing, P4 for duplicate notices and P5 for installation. Keep the Claude path. |
 | P:dialog-instructions | feature | Questions | A:dialog-routing, ? | Wait for restart approval, owner installation and live checks L1–L7. Do not change pi's chat rule. |
 
 For the wording gate, the tfd trace at `6e84d4e4e` returned no hits: `python3 scripts/ruling_trace.py 'WO-question-wording|grandfather.{0,50}open (tfd )?rows|two fresh reads|question.{0,15}writing (pass|record)|item cell alone'`. Keep the choice in the order, not a guessed question reference.
+
+The Terms dry run is separate from the wording gate (`tests/registry/terms.test.ts`). The owner chose local Terms first (2026-12-04) and restricted them to work-internal words (2026-12-11). A backtick alone does not require an entry.
+
+**Confidence.** The owner chose coarse levels with a basis and calibration against answers (`WO-ask-format`, 2026-12-03). The recorder proposed preselection on `high`. The page selects the marked option regardless of level (`apps/asks-page/app.js`). Test a disputed recommendation: the asker's pick stays marked but confidence cannot exceed `medium` (owner 2026-12-11). Light and FYI asks have no confidence.
+
+**Calibration.** An answered row can lack both structured confidence and an asker. A thread reply alone does not establish a pick. “Ask about it” requests discussion. A qualified answer needs confirmation (`WO-owner-asks-routing`, owner 2026-12-03).
+
+### Room and completion checks
+
+| Item | Purpose | Features | Needs | Scope or gate |
+|---|---|---|---|---|
+| A:question-digest | feature | Questions | ? | Batch non-blocking notifications, not blocking ones (`WO-chat-rooms`, B, owner 2026-11-30). Settle the period with the owner. |
+| A:question-repo-fill | feature | Questions | ? | Agent-chat `docs/TODO.md`: the first-fill marker covers the whole room. Settle how a repo added later announces its existing backlog. |
+| A:question-mirror-cost | ops | Questions | ? | `WO-owner-asks-room` stages 4–5: reconcile start-check cost, warm and changed passes, and 24-hour fetch counts, wall time and git growth with the recorded baseline. |
+| P:question-completion | feature | Questions, Dispatch | ? | `WO-chat-rooms` point 5 (owner 2026-11-30): require a real row for each question at subagent completion. Check coverage across roles and harnesses. |
+
+- **Notifications.** First fill notifies only blocking rows (Q1, owner 2026-12-02). After fill, each newly posted open row notifies (`tests/chatd/asks.test.ts`). Neither rule sets the digest period.
+- **Retry.** In the lost-response test, change the row before retry (agent-chat `docs/TODO.md`, “The mirror's edge cases”). Check the visible post and detail after another unchanged pass, not just the event count. This tests stale text, not [#27](../bug-triage-queue.md)'s report of missing posts.
+- **Cost.** Stage 5 records the start inside one second and marks the two pass timings missed. Recover any historical readings before planning fresh measurements. Do not treat the fetch baseline as the 24-hour result.
+- **Routing.** Answer delivery landed (A `9cdccc6`, `cc119b3`). When P:seat-routing changes, test who receives and may answer in the thread. An offline asker still in the peer list retains it. An absent asker hands it to the repo's integrator (owner 2026-12-05). Keep closed threads readable, not open to session replies (owner 2026-12-06).
+- **Completion.** [R4](../../decisions/subagents/043-owner-state-and-checkpoint-recoverability.md#r4--the-gate-at-the-completion-acceptance-point) checks reference syntax for declaring schemas. [The registry lookup](../../extensions/lib/owner-row.ts) serves checkpoint references. Neither proves a report's row exists. Keep this distinct from A:question-rows, the three-turn check for overdue registration (owner 2026-12-02).
+
+Trace at tfd `1e2d6cf57` (R4, owner 2026-10-19): `python3 scripts/ruling_trace.py 'F4d\b|shared terms|preselect.{0,22}high|confidence.{0,35}(sort|preselect|pick|calibrat)|owner_asks.{0,30}(exist|row)|subagent.{0,28}question row'`.
 
 ## Spawn declarations and spend
 
@@ -139,4 +171,4 @@ At the same tips, compare the [Mira backlog](../seats/mira.md#backlog) with [rok
 - **Separate answers from completion.** [SL13](../reviews/spend-and-lanes.md#sl13) is answered, but [stage 6](../../work-orders/WO-idle-lanes.md#stages) still carries child adoption.
 - **Retire duplicate state.** Replace seat status cells and order-status scraping (`agent-chat:apps/chat-review/collect.ts`) with the shared derivation. Test a rejected branch, a partially landed issue and an answered question that still needs an external approval. No branch tip, issue label or answered row alone proves completion.
 
-Remaining inventory includes `WO-ask-format` confidence and shared terms, agent-chat `docs/TODO.md` host block rules, room follow-ups in `WO-owner-asks-room` and project backlogs. Before cutover, reconcile each with its author. The [stage examples with Jerry](work-scheduling.md#which-stages-can-a-plan-name-proposal-with-jerry) cover order boundaries, not a full tfd inventory.
+The remaining project backlogs need a pass with their authors before cutover. The [stage examples with Jerry](work-scheduling.md#which-stages-can-a-plan-name-proposal-with-jerry) cover order boundaries, not a full tfd inventory.
