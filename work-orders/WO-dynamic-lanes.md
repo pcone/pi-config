@@ -45,3 +45,9 @@ Context: the owner moved to ChatGPT Pro the same day, and the GPT seats became t
 - Neither online status nor peak HTTP concurrency measures lanes holding work. The [request log](../docs/design/model-proxy.md) lacks a seat and does not cover OpenAI (`extensions/lib/request-log/events.ts`).
 
 **Still open:** start and stop authority, capacity from past usage, lifetime of a name versus its session, and where a claim survives a crash. The work map's claim design is a dependency, not the page deployment.
+
+### Audit restart (point 3)
+
+[WO-2026-115](WO-2026-115-lane-attempt-evidence.md) stopped at the integration gate, 2026-12-19. Do not use its figures. Keep the experiment and the review budget separate: the restart repeats the same test of the same window, not a new experiment or a fourth Go review. See the order’s restart brief.
+
+**Dependency:** point 2a’s Sol implementation and Astra review route. At `e76de63`, `rg -n '^allowedModels:' agents` finds one entry, Bonsai on implement. The [subagent tool](../docs/design/subagent-tools.md) rejects unlisted overrides. The shipped-agent rows in `tests/subagent-model-override.test.ts` pin that roster. Settle dispatch routing before restarting; do not change the defaults for unrelated orders.
