@@ -24,8 +24,8 @@ During a Go hold, [use GPT workers for fresh builds](../../decisions/sessions/01
 |---|---|---|---|
 | Operations and trials handoff | done | | [Access checks](../integrators.md#areas-without-a-lane) |
 | Retire the old Mira–rokusho DM | blocked | OVH restore verified. Both wait checks clear. Get owner approval to restart chatd before changing routes | [TL3](../reviews/tooling.md#tl3--which-dm-room-a-split-pair-uses) |
-| Release mail when a reply-wait ends | ready | Replan #49 and #50 around mail that can be acknowledged in order. Keep socket admission separate | agent-chat `work-orders/WO-wait-lifetime.md` |
-| Work scheduling and the work map | ready | [Chat and scheduling draft](../design/work-backlog-draft.md). Reconcile question links, cross-repo waits and the project inventories | `work-orders/WO-work-scheduling.md` |
+| Release mail when a reply-wait ends | blocked | Socket admission landed (`05e13d3`). The queue plan (`28e14ae`) needs a ruling on who can take mail during rename. Await Opus to prepare the ask | agent-chat `work-orders/WO-wait-lifetime.md` § Acknowledgment and rename |
+| Work scheduling and the work map | ready | [Chat and scheduling draft](../design/work-backlog-draft.md) links the DM rulings to their consumers (`2cb1b01`). Reconcile non-table questions with triage and verify cross-repo waits against the project inventories | `work-orders/WO-work-scheduling.md` |
 | Keep DM rooms across peer renames | blocked | Direct index failed integration. Restart on Sol and Astra before #47 and #43 | agent-chat `work-orders/WO-dm-room-continuity.md` |
 | Report conflicting DM rooms without choosing one | blocked | [TL4](../reviews/tooling.md#tl4--what-answers-a-waiting-question-across-dm-rooms): pin a split independently of rename. Needs the index and wait cleanup | agent-chat #44 |
 | DeepSeek V4.1 Flash 1214 trial (owner go 2026-12-18) | ready | Score completed pairs blind. Separate timed-out runs from misses and check their causes before retries | `docs/investigations/deepseek-1214-trial-2026-12.md` |
@@ -48,3 +48,9 @@ During a Go hold, [use GPT workers for fresh builds](../../decisions/sessions/01
 | Reconcile missing OpenAI usage from 2026-12-16 09:46:08 UTC | blocked | Needs verified metadata: Jerry's rows overlap the proposed replay | [Recovery plan](../investigations/openai-ledger-gap-2026-12.md#recovery-plan) |
 | GPT overage after the chat-efficiency changes | blocked | Needs reconciled spend for the comparison window | `docs/investigations/measure-first.md` |
 | Jerry tool trial: keep, revert or extend | blocked | Measure through 2026-12-19 21:00 UTC against the baseline | `work-orders/WO-astra-tooling.md` stage 4 |
+
+### Rename evidence for the queue plan
+
+Agent-chat #52 (`cf764f0`): both names can take the same message. Sorting incoming mail can also discard a different message. #57 (`aec1bc4`): pi acknowledges a new message on the old connection. The new queue keeps it and rejects the next acknowledgment in that room.
+
+Keep the outcomes as regression checks, not the timing assumptions. The first probe waits for transfer while holding a write. The second polls for the wrong acknowledgment before allowing transfer. Neither wait should force the behaviour under test.
