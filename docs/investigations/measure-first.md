@@ -14,7 +14,6 @@ Each row states the result that decides it (`Decide`), before the data is taken;
 | Recall, wake rate and cost of an attention filter replayed over 1–2 weeks of chat (owner 2026-12-19, `$EWJzoeMrO_QRFs4G7EYT96TJOyZSVbUb-by6xq9Whsg`: "Worth doing some research though"; replay approved by 👍 on `$sOJCm0tA7oCpQISPN7wWiORIj7-EKWStWRMTTm-3cf0`) | Whether a cheap filter or a memory match wakes sessions for messages that name nobody | mira | 2026-12-26 (first data check) | agent-chat `docs/investigations/attention-filter.md` § Deciding result |
 | Jerry's tool-call baseline, then one day on `apply_patch` and the trimmed tool set | Whether Jerry keeps the trimmed set | mira | 2026-12-19 21:00 UTC | pi-config `work-orders/WO-astra-tooling.md` |
 | GPT overage after the chat-efficiency changes | Whether those changes cut spend enough | mira | 2026-12-19 after both reloads | [Ledger coverage and backfill gate](openai-ledger-gap-2026-12.md) |
-| Broadcast wakes per day before and after the 5-minute thread window (before: 7 in 24 h) | Whether the window does its job | mira | two days after deploy | agent-chat `work-orders/WO-chat-context-shrink.md` |
 | Shadow-mode selection miss rate at landing | Relaxing green before push (burst CI stage 2) | charlie | set when stage 3 is dispatched | pi-config `work-orders/WO-burst-ci.md` stage 3 |
 | Coverage run overhead; rate of landings touching files the map has never seen | Coverage map rebuild cadence | charlie | set when stage 3 is dispatched | pi-config `work-orders/WO-burst-ci.md` stage 3 |
 | Runner overhead per `.cases` row (time outside compiling and running the program) | Whether to rewrite tfd's test runner, and then in Rust rather than C (owner 2026-12-14, chat `$6of0jfalHiezYT8lTl3eBuABgw07FROIeSN4bS1dBmo`: "Agree on all your recommendations", to charlie's "(a) measure runner overhead per row first … I recommend (a), and Rust over C if the numbers justify a rewrite") | charlie | 2026-12-16 | `~/Developer/notes/test-speed/runner-tfd-vs-c.md` |
@@ -23,6 +22,7 @@ Each row states the result that decides it (`Decide`), before the data is taken;
 
 | Data | Outcome | Closed |
 |---|---|---|
+| Broadcast wakes under a 5-minute window | Inconclusive. The owner removed the window before the follow-up. See agent-chat `docs/investigations/thread-broadcast-wakes-2026-12.md` and `docs/design/chat.md` § Group discussion, arm 8 (`93403c6`, `fd6855d`). | 2026-12-19 |
 | OVH billing granularity | Compute bills per second from ACTIVE (1-minute minimum); local disk per started hour per instance. Burst runs go ahead on flex flavors. ([page](ovh-burst-billing-2026-12.md)) | 2026-12-14 |
 | Burst flavor size against suite time | c3-32-flex (16 vCPU): 108 s, about A$0.03 a run. ([page](ovh-burst-billing-2026-12.md)) | 2026-12-14 |
 | Incremental compile time on a burst box for a new tfd commit | 46 s median (p90 61 s, n=68) on c3-32-flex with a cache up to three days old: about a quarter of a 202 s queue run, A$0.01. Daily image rebuild left open ([page](burst-incremental-compile-2026-12.md)). | 2026-12-17 |

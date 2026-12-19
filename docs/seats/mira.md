@@ -24,12 +24,11 @@ During a Go hold, [use GPT workers for fresh builds](../../decisions/sessions/01
 |---|---|---|---|
 | Operations and trials handoff | done | | [Access checks](../integrators.md#areas-without-a-lane) |
 | Retire the old Mira–rokusho DM | blocked | OVH restore verified. Both wait checks clear. Get owner approval to restart chatd before changing routes | [TL3](../reviews/tooling.md#tl3--which-dm-room-a-split-pair-uses) |
-| Release mail when a reply-wait ends | ready | Resolve cancellation boundaries for #49 and #50 before #44 | agent-chat `work-orders/WO-wait-lifetime.md` |
-| Work scheduling and the work map | ready | Draft bb5fe10, stage proposal 1efcd2e. Map the backlog using one id per separately sealed landing | `work-orders/WO-work-scheduling.md` |
+| Release mail when a reply-wait ends | ready | Replan #49 and #50 around mail that can be acknowledged in order. Keep socket admission separate | agent-chat `work-orders/WO-wait-lifetime.md` |
+| Work scheduling and the work map | ready | [Chat and scheduling draft](../design/work-backlog-draft.md). Reconcile question links, cross-repo waits and the project inventories | `work-orders/WO-work-scheduling.md` |
 | Keep DM rooms across peer renames | blocked | Direct index failed integration. Restart on Sol and Astra before #47 and #43 | agent-chat `work-orders/WO-dm-room-continuity.md` |
 | Report conflicting DM rooms without choosing one | blocked | [TL4](../reviews/tooling.md#tl4--what-answers-a-waiting-question-across-dm-rooms): pin a split independently of rename. Needs the index and wait cleanup | agent-chat #44 |
 | DeepSeek V4.1 Flash 1214 trial (owner go 2026-12-18) | ready | Score completed pairs blind. Separate timed-out runs from misses and check their causes before retries | `docs/investigations/deepseek-1214-trial-2026-12.md` |
-| Broadcast wakes per day after the 5-minute thread window | blocked | two days after the window deploys | agent-chat `work-orders/WO-chat-context-shrink.md` |
 | R2026-12-12-1: require a work order at subagent spawn | blocked | owner question, no reply since 2026-12-12 | agent-chat `work-orders/WO-chat-review-recs-2026-12-14.md` |
 | Hy4 implementation quality against DeepSeek's (review rounds, verdicts) | blocked | needs a week of Hy4 landings; due 2026-12-24 | `decisions/model-tiers/006-hy4-implements-deepseek-reviews.md` § Revisit |
 | Weekly `restic check` on the backups | blocked | owner question (sent) | infra |

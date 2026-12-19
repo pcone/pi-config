@@ -434,7 +434,7 @@ Not asking: how long a lane may sit idle (SL3) or which waits stop a lane (SL5).
 
 **Fresh read**: 2026-12-10 claude-haiku-5-5: The owner must decide whether chatd should also adopt the subagents its lane seat's own pi process owns (matched by pid), so a subagent started before a session switch (checkpoint_fork then /go) still counts; the recommended option is to match the seat, which needs chatd to record the seat's pid and guard against stale pids after a restart, and the alternative is to accept the gap and document the occasional false idle mail after a fork.
 
-**Unblocks** `work-orders/WO-idle-lanes.md` stage 5 (the idle mail).
+**Unblocks** `work-orders/WO-idle-lanes.md` stage 6 (child adoption). Stage 5 shipped the idle mail without it (`edecf49` in agent-chat).
 
 **Reversibility** two-way — the reader's adoption rule and its rows.
 
