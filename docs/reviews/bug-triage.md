@@ -9,9 +9,15 @@ Owner questions on what the bug-triage seat takes next. The item table is the li
 | id | priority | item | question-state | impl-state | ruled | revisit | asked-by | group |
 |----|----------|------|----------------|------------|-------|---------|--------|-----|
 | BT1 | — | Fix the cargo-artifact bug or the reply-wait bug first? (recommended: the cargo one) (ruled: the cargo one) | answered | in-progress | 2026-12-08 | — | — | — |
-
 | BT2 | — | How should mail reach a print-mode session, so it neither preempts the prompt nor is lost? (recommended: hold until the run exists) (ruled: hold until the run exists) | answered | in-progress | 2026-12-08 | — | — | — |
 | BT3 | — | In a one-turn print session, may every delivery kind go in as `steer`, and a mid-run `nextTurn` be left unacked to replay? (recommended: yes) (ruled: no steering mid-run; mid-run mail replays) | answered | in-progress | 2026-12-08 | — | — | — |
+| BT4 | — | Should the asks-dir lifetime row state that the start's own directory with both asks paths goes with dispose, create both directories at start, or have chatd create the base directory? (recommended: state the guarantee) (ruled: state the guarantee) | answered | landed | 2026-12-09 | — | — | — |
+| BT5 | — | Should the start row's deadline count the owner-login wait and rise to 65 000, or stay 55 000 with the residual recorded on the issue? (recommended: count it and raise to 65 000) (ruled: keep 55 000; record the residual) | answered | landed | 2026-12-09 | — | — | — |
+| BT6 | — | When a reloaded seat's subagent finishes afterwards, should its result deliver to the live instance, drop as decision 026 says, or record and re-deliver at the next session_start? (recommended: deliver to the live instance) (ruled: deliver to the live instance) | answered | landed | 2026-12-09 | — | — | — |
+| BT7 | later | Should the asks page redraw once every requested grammar has settled, including a failed one, or only when every requested grammar loaded? (recommended: redraw once every requested grammar has settled, including a failed one) | open | not-started | — | — | bug-triage-tools | — |
+| BT8 | later | Should the redraw gate be accepted as unpinned with its gap recorded, or should the highlighter step move into a module a row can drive? (recommended: move the step so a row pins the gate) | open | not-started | — | — | bug-triage-tools | — |
+| BT9 | — | Should reload-pi-seats accept the stray-line risk once the console writer is fixed, filter known writer prefixes, or ask the seat for its editor state? (recommended: accept the residual) (ruled: accept the residual) | answered | dropped | 2026-12-15 | — | — | — |
+
 ## BT2
 
 **Question** agent-chat#19: chat-review's analysis phase (`pi -ne -e extensions/chat --print …`) dies with `Agent is already processing` whenever chatd has mail waiting, because the chat extension injects with `pi.sendUserMessage` at `session_start`, which starts a turn, and the print prompt then hits a streaming session. Which mechanism should make print-mode delivery non-preempting?
@@ -84,16 +90,86 @@ Not asking: whether both are fixed, or their order against anything not listed h
 
 **Unblocks** The triage seat's next fix.
 
-## Open owner questions (bug-triage seat)
+## BT4
 
-**BT4 (2026-12-09, agent-chat#22 / WO-triage-22) — answered: (a).** Owner: "Agree" (chat event `$Gz18IyTrK6z8Y7vmmBfMzRz7keL3fDsDUvOVMBuNO7Y`). The row states that the start's own dir, with its two asks paths named under it, goes with `dispose()`; it does not claim the paths are created. Original question: The order asserted that a chatd start's `asks/base` and `asks/cache` "exist during the run". They do not: `asksDirs()` names both paths, `asks/base` is a discovery root chatd only reads, and `asks/cache` appears only once a registry read fills it. So the row can only assert that the start's own dir, with its two asks paths named under it, goes with `dispose()`. Options: **(a)** state that in the row's text (recommended — least code, matches `docs/design/chat.md:297`); **(b)** have the helper create both dirs at start so the row pins create-and-remove; **(c)** have `apps/chatd/` mkdir the base dir (a separate order; WO-triage-22 prohibits it).
+**Ruled 2026-12-09 (owner):** Option **(a)** — "Agree" (chat event `$Gz18IyTrK6z8Y7vmmBfMzRz7keL3fDsDUvOVMBuNO7Y`). The row states that the start's own dir, with its two asks paths named under it, goes with `dispose()`; it does not claim the paths are created. Original question: The order asserted that a chatd start's `asks/base` and `asks/cache` "exist during the run". They do not: `asksDirs()` names both paths, `asks/base` is a discovery root chatd only reads, and `asks/cache` appears only once a registry read fills it. So the row can only assert that the start's own dir, with its two asks paths named under it, goes with `dispose()`. Options: **(a)** state that in the row's text (recommended — least code, matches `docs/design/chat.md:297`); **(b)** have the helper create both dirs at start so the row pins create-and-remove; **(c)** have `apps/chatd/` mkdir the base dir (a separate order; WO-triage-22 prohibits it).
 
-**BT5 (2026-12-09, agent-chat#22 / WO-triage-22) — settled: (ii), 55 000.** The owner challenged the premise ("a total limit less than the sum of individual limits isn't really unusual?"), and he is right: a row deadline is a hang detector, not a guarantee against every ceiling being approached at once. Recorder's reading supporting it: the start path is sequential and every stage throws its own error at its own ceiling — Tuwunel ready 15 s, owner login 10 s, chatd ready 20 s — all below 55 s, so a real start failure reports itself and never the row's timeout; only four near-miss stages at once would reach 55 s, and then the box is unusable anyway. The bound row keeps `START_DEADLINE_MS = 55 000`; the residual (deadline below the sum, no attempt to bound the five-attempt port retry) is recorded on agent-chat#22. Original question: `START_DEADLINE_MS` is 55 000 = Tuwunel 15 s + chatd 20 s + two 10 s dispose graces. The start path's own bounded worst case also includes `waitForOwner`'s unnamed 10 s (`tests/helpers/tuwunel.ts:229`), i.e. 65 s. Options: **(i)** count it and set the bound to 65 000 (recommended — otherwise a start that satisfies every ceiling can be killed at 55 s, the false red #22 exists to remove); **(ii)** keep 55 000 and record the residual on issue #22.
+## BT5
 
-**BT6 (2026-12-09, pi-config#42) — owner ruling.** Asked what a reloaded seat should get when its subagent finishes afterwards, with (a) deliver to the live instance, (b) drop as decision 026 does for an ended session, (c) record and re-deliver at the next `session_start`, recommendation (a). The owner replied "Agree" (chat event `$rV1SjYROJDvak8Bqtw4MiK7G3CBWneF5-Acpv6iIOX0`, thread `$4rZIfJj8a__5LMg_gr-30gLHXh7WG09fpgmmW95t9x8`): **(a)**. So a delivery outlives a `/reload` of the seat that spawned the child — the session survived, and the result reaches it through the live instance. Recorder's reading: the registry stores the live extension API beside its ctx and every async delivery goes through one funnel that refuses to send through any other instance; a stale instance never sends, and no delivery may throw from a dead API. **Landed** at `d7cb9fc` (WO-triage-42): `deliverToParent(text, what)` in `extensions/subagent-async/sleep-guard.ts` is the one send site, and the `pi` parameter is gone from every delivery entry point. Rows: `tests/subagent-session-lifetime.test.ts`, `tests/subagent-delivery-drop-log.test.ts`.
+**Ruled 2026-12-09 (owner):** settled **(ii)** at 55 000. The owner challenged the premise ("a total limit less than the sum of individual limits isn't really unusual?"), and he is right: a row deadline is a hang detector, not a guarantee against every ceiling being approached at once. Recorder's reading supporting it: the start path is sequential and every stage throws its own error at its own ceiling — Tuwunel ready 15 s, owner login 10 s, chatd ready 20 s — all below 55 s, so a real start failure reports itself and never the row's timeout; only four near-miss stages at once would reach 55 s, and then the box is unusable anyway. The bound row keeps `START_DEADLINE_MS = 55 000`; the residual (deadline below the sum, no attempt to bound the five-attempt port retry) is recorded on agent-chat#22. Original question: `START_DEADLINE_MS` is 55 000 = Tuwunel 15 s + chatd 20 s + two 10 s dispose graces. The start path's own bounded worst case also includes `waitForOwner`'s unnamed 10 s (`tests/helpers/tuwunel.ts:229`), i.e. 65 s. Options: **(i)** count it and set the bound to 65 000 (recommended — otherwise a start that satisfies every ceiling can be killed at 55 s, the false red #22 exists to remove); **(ii)** keep 55 000 and record the residual on issue #22.
 
-**BT7 (2026-12-09, agent-chat#23 / WO-triage-23) — open.** `load()` now answers "every language this call asked for is loaded", so one requested grammar failing makes the answer false and the page does not redraw: the *other*, loaded languages stay plain for that render. Base answered true there and redrew (with the failed one plain). Realistic trigger: the runtime-fetched `tfd` grammar failing while another language is loaded. Options: **(a)** keep the literal `every`, record in `docs/design/chat.md` that a failed grammar suppresses that render's redraw, and keep the mixed-window row at false (landed, green); **(b)** quantify over *settled* languages — record a `failed` set in `fetchGrammar`'s catch and answer `every(loaded.has(id) || failed.has(id))` — so a mixed window redraws, the failed language stays plain and is named in the banner, and the row flips to true with a mixed-window row of its own. Recommendation: **(b)**, because a grammar that failed should not blank the languages that loaded.
+## BT6
 
-**BT8 (2026-12-09, agent-chat#23 / WO-triage-23) — open.** `apps/asks-page/app.js:159`'s `if (allLoaded)` redraw gate can be replaced by `if (false)` with the suite green: the vendored shiki build is gitignored and absent in the suite, `mock.module` cannot intercept a missing specifier, and a boot-level row is unreachable because the starting render's redraw already sweeps every cached card. Options: **(a)** accept it and record the gap with the mutation it would miss; **(b)** move the render's highlighter step out of `app.js` into `asks.js` as a function taking `redraw`/`onError`, so a row exercises the real step and the gate is pinned. Recommendation: **(b)** if the branch is worth pinning, else **(a)** with a decision record.
+**Ruled 2026-12-09 (owner):** Option **(a)**. Asked what a reloaded seat should get when its subagent finishes afterwards, with (a) deliver to the live instance, (b) drop as decision 026 does for an ended session, (c) record and re-deliver at the next `session_start`, recommendation (a). The owner replied "Agree" (chat event `$rV1SjYROJDvak8Bqtw4MiK7G3CBWneF5-Acpv6iIOX0`, thread `$4rZIfJj8a__5LMg_gr-30gLHXh7WG09fpgmmW95t9x8`): **(a)**. So a delivery outlives a `/reload` of the seat that spawned the child — the session survived, and the result reaches it through the live instance. Recorder's reading: the registry stores the live extension API beside its ctx and every async delivery goes through one funnel that refuses to send through any other instance; a stale instance never sends, and no delivery may throw from a dead API. **Landed** at `d7cb9fc` (WO-triage-42): `deliverToParent(text, what)` in `extensions/subagent-async/sleep-guard.ts` is the one send site, and the `pi` parameter is gone from every delivery entry point. Rows: `tests/subagent-session-lifetime.test.ts`, `tests/subagent-delivery-drop-log.test.ts`.
 
-**BT9 (2026-12-09, pi-config#48) — open.** `bin/reload-pi-seats` calls a pane "draft" when any non-blank line sits between the editor's last two rules (`extensions/lib/reload-seats/reload.ts:19`), so a stray warning line makes it skip a seat the owner never typed in. A pane's visible text cannot say who wrote a line. Options: **(a)** accept it once issue #47's writer fix lands — no extension in this repo writes to stdout under a live TUI, so the residual is "the next writer that does"; **(b)** filter known writers by prefix, which is enumeration and complete only until a new writer prints; **(c)** give `reload-pi-seats` a real answer from the seat itself, which is new surface (pi exposes no extension API for editor content, so this is a design decision, not wiring). Recommendation: **(a)** now, **(c)** only if reload-skips recur.
+## BT7 — Redraw after a failed grammar
+
+**Question** If one of several requested grammars fails, should the page redraw its code blocks when every requested grammar has either loaded or failed, or only when every requested grammar has loaded?
+Not asking: whether the failed grammar's own code block stays plain, or when the banner appears.
+
+**Terms**
+- **syntax highlighting** — replacing a code block's plain text with coloured token spans.
+- **banner** — the page's error notice when a grammar fails to load.
+
+**Gap** `docs/design/chat.md:309` says the highlighter loads each fence language in view and re-renders that block, that a failed grammar leaves that language plain and shows a banner, but not whether a failed grammar suppresses the render's redraw of other loaded languages. WO-triage-23's branch makes `load()` answer whether every requested language loaded, so a mixed window with one failure asks for no redraw.
+
+**Settled by** none found; ran `rg -n -i 'failed grammar|grammar.*fail|redraw|highlighter|shiki|asks-page' decisions docs/design work-orders --glob '*.md'` in agent-chat and `rg -n -i 'failed grammar|grammar.*fail|redraw|highlighter|shiki|asks-page|BT7|BT8' decisions docs --glob '*.md'` in pi-config. The hits describe lazy loading and the banner; none rules on the mixed window.
+
+**Example** A card has one `tfd` block and one `rust` block. The runtime `tfd` grammar fetch returns 404 while the `rust` grammar loads. Under option (a) the answer is false and the render does not redraw, so the `rust` block stays plain too; under option (b) the render redraws, `rust` gets syntax highlighting, and `tfd` stays plain under the banner.
+
+**Options**
+
+- **(a) Redraw only when all have loaded.** The check asks whether every requested language loaded; record that one failed grammar stops that render from redrawing, and keep the mixed-result row expecting no redraw.
+  **Pro:** Keeps the literal postcondition and the branch's existing rows, with no second state beside `loaded`.
+  **Con:** One failed grammar leaves the languages that did load plain for that render.
+- **(b) Redraw when all have loaded or failed (recommended).** Record each failed language in a `failed` set in the fetch catch, and answer whether every requested language is loaded or failed. A mixed result redraws, the failed language stays plain, and the banner names it.
+  **Pro:** A failed grammar no longer blanks the languages that loaded; the failed one stays plain under the banner.
+  **Con:** Adds a failed-language set and redraws even when a requested grammar failed; the mixed-result row flips to true and gains a companion row.
+
+**Reversibility** two-way — one producer in `asks.js` and its test rows change; reversing restores the literal check.
+
+**Confidence** medium — the mixed window's behavior is measured on the branch; how often a grammar fetch fails in production is unmeasured.
+
+**Fresh read**: 2026-12-20 claude-haiku-5-5: Should a page redraw its code blocks once every requested grammar has either loaded or failed, even when one failed, or only when all of them loaded?
+
+**Unblocks** agent-chat#23 / WO-triage-23; not dispatched today (the branch is evidence, not a ready landing).
+
+## BT8 — Pinning the redraw gate
+
+**Question** Should we accept that no test pins the redraw gate and record that gap, or move the highlighter step into a module a test can run?
+Not asking: whether to keep loading grammars only when needed, or the highlighting fixture's deadline.
+
+**Terms**
+- **redraw gate** — the condition in the page script that decides whether highlighted blocks repaint.
+
+**Gap** WO-triage-23's `if (allLoaded)` gate at `apps/asks-page/app.js:159` can be replaced by `if (false)` with the suite green. The vendored shiki build is gitignored and absent from the suite, `mock.module` cannot intercept a missing specifier, and a boot-level row never reaches the gate because the starting render's redraw sweeps every cached card.
+
+**Settled by** none found; ran `rg -n -i 'failed grammar|grammar.*fail|redraw|highlighter|shiki|asks-page' decisions docs/design work-orders --glob '*.md'` in agent-chat and the matching search in pi-config. The hits describe lazy loading, the banner and the gate; none rules on test coverage of the gate.
+
+**Example** Replacing the gate with `if (false)` keeps the current suite green. Under option (b), a row calls the moved highlighter step with fake `redraw` and `onError` callbacks and a second render that joins a load already in flight; replacing the gate turns that row red.
+
+**Options**
+
+- **(a) Accept the unpinned gate.** Leave the code as it is and record the breaking edit the suite would not catch.
+  **Pro:** No code move; the gap is written down.
+  **Con:** A future change that disables the gate stays green.
+- **(b) Move the highlighter step (recommended).** Move the render's highlighter step out of `app.js` into `asks.js` as a function taking `redraw` and `onError`, so a row exercises the real step and pins the gate.
+  **Pro:** A row drives the real step; replacing the gate with `if (false)` turns it red.
+  **Con:** The two page scripts gain another internal function contract to carry, and the suite still lacks the vendored shiki build for other paths.
+
+**Reversibility** two-way — moving one function between the two page scripts and adding a row is a local refactor; reversing moves it back.
+
+**Confidence** medium — the `if (false)` mutation stays green today; the move is a local refactor with no new user surface.
+
+**Fresh read**: 2026-12-20 claude-haiku-5-5: Should we accept that no test checks the screen-refresh trigger and record that as a known gap, or move the code-highlighting step into its own module so a test can run it and check the trigger?
+
+**Unblocks** agent-chat#23 / WO-triage-23; not dispatched today.
+
+## BT9
+
+**Ruled 2026-12-15 (owner):** "Agree on all but 69" (Matrix, `$9SXQonppBWsy7rq3d6muF5L4nAQKx3I-JZSnqF1VWok`), recorded on pi-config#48.
+**Recorder's reading:** accept the residual console writers (option (a)); record that the next writer is the risk.
+
+`bin/reload-pi-seats` calls a pane "draft" when any non-blank line sits between the editor's last two rules (`extensions/lib/reload-seats/reload.ts:19`), so a stray warning line makes it skip a seat the owner never typed in. A pane's visible text cannot say who wrote a line. Option (a) accepts it now that issue #47's writer fix landed (`3099604`, with `86ea580`): no extension in this repo writes to stdout under a live TUI, so the residual is "the next writer that does". **Implementation:** dropped — no code change beyond #47's writer fix; pi-config#48 closed.
+
+Options asked (2026-12-09): **(a)** accept it once issue #47's writer fix lands; **(b)** filter known writers by prefix, enumeration that is complete only until a new writer prints; **(c)** give `reload-pi-seats` a real answer from the seat itself, new surface (pi exposes no extension API for editor content). Recommendation: **(a)** now, **(c)** only if reload-skips recur.
