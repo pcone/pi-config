@@ -22,6 +22,8 @@ import subagentFactory, {
 	_testRunning,
 	_testSetLiveSessionCtx,
 	metaPath,
+	readMetaJson,
+	readPersistedSpawns,
 	resolveRunningSession,
 } from "../extensions/subagent-async/index.ts";
 import { scrubSubagentEnv } from "./helpers/subagent-env.ts";
@@ -141,6 +143,12 @@ interface Child {
 }
 
 const children: Child[] = [];
+const extraFiles: string[] = [];
+
+function reviewerTrackerPath(parentKey: string): string {
+	const safe = parentKey.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 200) || `pid_${process.pid}`;
+	return `/tmp/pi-subagent-${safe}.reviewers.json`;
+}
 
 async function spawnWithReport(report: string, extra: Record<string, unknown> = {}): Promise<Child> {
 	const cwd = mkdtempSync(join(tmpdir(), "pi-review-gate-case-"));
@@ -217,6 +225,9 @@ afterEach(async () => {
 		}
 		rmSync(child.cwd, { recursive: true, force: true });
 	}
+	for (const f of extraFiles.splice(0)) {
+		try { if (existsSync(f)) unlinkSync(f); } catch { /* best-effort */ }
+	}
 	await _testRunning.clear();
 });
 
@@ -255,4 +266,68 @@ describe("review gate waits for delivered verdicts", () => {
 		expect(stdinEcho(child)).toContain('"streamingBehavior":"steer"');
 		expect(child.rs.isDone).toBe(false);
 	}, 20_000);
+
+	it("a replacement parent that resumes a reviewer records the run under its own tracker", async () => {
+		const stamp = `${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+		const originalKey = `original-parent-${stamp}`;
+		const replacementKey = `replacement-parent-${stamp}`;
+		const cwd = mkdtempSync(join(tmpdir(), "pi-review-gate-replacement-"));
+		const originalTracker = reviewerTrackerPath(originalKey);
+		const replacementTracker = reviewerTrackerPath(replacementKey);
+		const sessionFile = `/tmp/${PI_SESSION_ID}.jsonl`;
+		for (const f of [originalTracker, replacementTracker, sessionFile]) {
+			try { if (existsSync(f)) unlinkSync(f); } catch { /* none from an earlier run */ }
+			extraFiles.push(f);
+		}
+		const { pi, tools, delivered } = createPiStub();
+		subagentFactory(pi);
+		const originalCtx: any = {
+			cwd,
+			ui: { setStatus: () => {}, notify: () => {}, setWidget: () => {}, clearStatus: () => {} },
+			model: { provider: "openrouter", id: "xiaomi/mimo-v2.6-flash" },
+			sessionManager: { getBranch: () => [], getEntries: () => [], getSessionId: () => originalKey },
+		};
+		_testSetLiveSessionCtx(originalCtx, pi);
+
+		const spawned = await tools.get("subagent").execute(
+			"tc",
+			{ agent: "review-code", task: "Review round 1", cwd, isolate: false },
+			undefined,
+			undefined,
+			originalCtx,
+		);
+		expect(spawned.isError).toBeFalsy();
+		const text = spawned.content[0].text as string;
+		const match = /session: (subagent-[0-9a-f-]+)/.exec(text);
+		if (!match) throw new Error(`reviewer spawn did not return a session id:\n${text}`);
+		const sid = match[1];
+		const rs = resolveRunningSession(sid);
+		if (!rs) throw new Error(`no in-memory record for ${sid}`);
+		children.push({ sid, cwd, rs, tools, ctx: originalCtx, delivered });
+		expect(await waitFor(() => Boolean(readMetaJson(sid)?.sessionFile), 10_000)).toBe(true);
+		await tools.get("subagent_kill").execute("tk", { session_id: sid }, undefined, undefined, originalCtx);
+		expect(await waitUntilUntracked(sid, 5_000)).toBe(true);
+
+		// The resumed child loads this session file; its replacement parent is a new session id.
+		writeFileSync(sessionFile, JSON.stringify({ type: "session", version: 3, id: PI_SESSION_ID, cwd }) + "\n");
+		const replacementCtx: any = {
+			...originalCtx,
+			sessionManager: { getBranch: () => [], getEntries: () => [], getSessionId: () => replacementKey },
+		};
+		_testSetLiveSessionCtx(replacementCtx, pi);
+		const resumed = await tools.get("subagent_resume").execute(
+			"tr",
+			{ session_id: sid, task: "Review round 2" },
+			undefined,
+			undefined,
+			replacementCtx,
+		);
+		expect(resumed.isError).toBeFalsy();
+		expect(resumed.content[0].text).toContain("Subagent resumed: review-code");
+
+		const state = readPersistedSpawns(replacementKey);
+		expect(state.spawns.map((s) => ({ kind: s.reviewerKind, child: s.childSessionId, agent: s.childAgentName }))).toEqual([
+			{ kind: "implementation", child: sid, agent: "review-code" },
+		]);
+	}, 30_000);
 });
