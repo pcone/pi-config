@@ -187,11 +187,11 @@ Freeze these before dispatch. They feed the one coverage matrix `implement.md` �
 **Invalid inputs**: each state the change's validators must refuse, and the named failure expected.
 - <e.g., "a message entry without its message → `INVALID_ENTRY` naming the entry id">
 
-**Contrasts and observations**: for each central behaviour, the input, the contrasting input that changes one fact, and what the row observes (the whole effect trace a spy sees, not its title). Reuse an independent red repro (a reviewer's probe, a triage repro) where one exists. The implementer shows each row red at the first runnable boundary, never on a missing symbol.
+**Contrasts and observations**: for each central behaviour, the input, the contrasting input that changes one fact, and what the row observes (the whole effect trace a spy sees, not its title). Reuse an independent red repro (a reviewer's probe, a triage repro) where one exists. The implementer reproduces the failing case at the first runnable boundary, not on a missing symbol. Characterization rows stay green. Each new row shows its isolated red revert or mutation.
 
-**Guards by invariant**: each invariant the change adds or relies on, and the check that enforces it. Implement's `tests` evidence shows each check removed or inverted with a row turning red. A survivor is investigated per `subagents/057`: write the program that reaches it, or name the second guard that masks it.
+**Guards by invariant**: each invariant the change adds or relies on, and the check that enforces it. Implement's `tests` evidence shows each check removed or inverted with a row turning red. A survivor is investigated per `subagents/057`: write the program that reaches it, or show the masking guard blocking that attempted case. An unreachability claim carries the reaching attempt and its design reason.
 
-**Sequence risk** (stateful changes only, when the order names one): the operations a sequence can contain and the independent oracle the result is checked against. The order states the suite cost it measured (wall time, spawns) for any seeded sequence row it adds to the regular suite.
+**Sequence risk** (stateful changes only, when the order names one): the operations a sequence can contain and the independent oracle the result is checked against. For a seeded sequence row in the regular suite, the order fixes the measurement command and scope; the implementer reports wall time and spawns before and after.
 
 **Ported rows**: a row moved to a new interface keeps observing all it observed before. Implement's `test_coverage` lists every changed case old→new with its authority, including any whose observation narrowed.
 
