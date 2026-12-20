@@ -134,7 +134,7 @@ The map is not deployed. Planning milestones in pi-config:
 - `47d3829` added [attempt and seat checks](work-backlog-draft.md#dispatch-evidence) for retries, rejected branches and handoffs.
 - `b45a9b3` separated [registry, room and page work](work-backlog-draft.md#questions-and-the-asks-page) from the map.
 - `5e37b21` distinguished items from [bug and refactor records](#what-does-a-purpose-identify).
-- `766555b` records the [lost-response cases](work-backlog-draft.md#room-and-completion-checks) for the feed. Agent-chat `3b95f52` maps them to the question mirror.
+- `766555b` records the [lost-response cases](work-backlog-draft.md#room-and-completion-checks) for the feed. Agent-chat `3b95f52` maps them to the question mirror. `4f2b885` traces the evidence gap: a missing root can still arrive and recovering an answer does not prove delivery.
 - `1ed64cb` split the offline preview from feed integration. Charlie and Jerry landed the first inventory in tfd `a9b59814d`, `docs/plans/work-map-draft.md`. It proposes features and checks direct waits.
 - `e0de117` pinned the [stage replay](work-backlog-draft.md#migration-checks). Charlie’s [source pass](work-backlog-draft.md#reading-the-sample) in tfd `29118b2e3` covers plans and drafts, not a count of open items.
 
@@ -144,7 +144,7 @@ The map is not deployed. Planning milestones in pi-config:
 
 **Hosting blocked.** Both reviewers rejected the sign-out fix at `ed11ce7`. Agent-chat `work-orders/records/WO-2026-125-asks-signout.md` records the probes and required refactor. Resume the plan with [worker routing and admission](work-backlog-draft.md#lanes-and-review-handoff), then the sign-out restart. Do not build on the rejected branch.
 
-**Stage replay done (agent-chat `2713f17`).** The synthetic replay models the [call-marks example](work-backlog-draft.md#call-marks-source-check). B needs both A and an answer. Either can arrive first. A does not wait for that answer. Reuse the graph in agent-chat `docs/design/work-map.md` § Landing graph. The [linked replay](work-backlog-draft.md#linked-question-replay-proposal) still needs pinned registry inputs.
+**Stage replay done (agent-chat `2713f17`).** The synthetic replay models the [call-marks example](work-backlog-draft.md#call-marks-source-check). B needs both A and an answer. Either can arrive first. A does not wait for that answer. Reuse the graph in agent-chat `docs/design/work-map.md` § Landing graph. The [linked replay](work-backlog-draft.md#linked-question-replay-proposal) will check pinned registry inputs through the mirror and mounted map. It needs neither sign-out nor a live feed.
 
 1. **Settle the file contract.** Use the [chat and scheduling sample](work-backlog-draft.md). [With Charlie and Jerry](../../decisions/sessions/011-tooling-operations.md#work-map-inventory), reconcile tfd drafts and plan sections with bug intake and the refactor register. Replay the [purpose cases](#what-does-a-purpose-identify). Keep the author’s feature assignments separate from inherited urgency. Verify the question migration against file-qualified references.
 2. **Read and validate facts.** One graph reader checks pinned tips, references, cycles, attempts and stage landings. Before moving live data, replay the [attempt sequence](#what-proves-that-work-started-or-finished) and [seat handoffs](work-backlog-draft.md#seat-inventory) in fixture repos. Missing facts must not make an item ready.
