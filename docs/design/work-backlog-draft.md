@@ -6,6 +6,8 @@ This tests [the file proposal](work-scheduling.md) against [the approved plan](.
 
 ## Reading the sample
 
+[Inventory sources](../../decisions/sessions/011-tooling-operations.md#work-map-inventory): use the repos, not chat history. Check roadmap and seat entries against plans, orders, rulings and landing records. For example, tfd at `159ce5ea1` lists WO-529 under both In flight and Next despite its landing. Flag conflicting evidence for the author rather than counting the entry as outstanding.
+
 `A` means `agent-chat`, `P` means `pi-config`. Each row proposes one item. The feature column names the outcomes it serves, not work that inherits its urgency. Bug numbers refer to the item's repo. The [triage queue](../bug-triage-queue.md) holds the pins.
 
 The needs column proposes direct item edges and file-qualified question references. `[]` proposes no item or question prerequisite. `?` means the list is incomplete: refuse conversion, don't emit an empty list. Checks and unresolved design work in the last column are not question ids. A real item still needs its author to confirm membership and its waits, including external gates.

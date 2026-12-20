@@ -39,4 +39,8 @@ Mira asked “Should I take the whole operations role, including infra and backu
 
 **Recorder’s reading.** Coordinate one tfd inventory with the two tfd integrators. Astra may trace items and dependencies. The authors confirm the assignments. This does not authorize a migration or a deployment.
 
+**Inventory sources (owner 2026-12-20 UTC, DM to Mira `$b9e4G_JAkmv0yP3-o5S54cNrGWmb_nPtJe6ygWtjoxs`).** “cool yeah mining chat history isn't necessary - be wary that some roadmap docs might be a bit stale”
+
+**Recorder’s reading.** Use [repo evidence](../../docs/design/work-backlog-draft.md#reading-the-sample) for the backlog pass. A roadmap entry suggests work to check, not a current status.
+
 **Delivery choice (Mira).** Build the renderer against synthetic inputs [alongside the inventory](../../docs/design/work-scheduling.md#work-map-delivery-plan-draft). Waiting for the feed would delay testing the interactions without protecting any live data. Keep the fixture outside the deployed page.
