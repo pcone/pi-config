@@ -175,6 +175,28 @@ List every invariant the implementer must preserve.
 - <e.g., "The work order references 'standard pass conventions' but does not enumerate them — the implementer must check `passes/mod.rs` for the full convention list">
 - <e.g., "Error recovery behavior for malformed IR is not specified — follow the pattern in the existing passes">
 
+### Test design
+
+The order, not the implementer, names what the tests range over. An implementer who picks its own examples tests the cases it thought of, so its blind spots and the suite's coincide (pi-memory WO-2026-011: seven HIGH findings on a suite that passed, each on a shape no row built).
+
+**States**: every valid shape of each value the change reads or writes, including the rare ones the design allows.
+- <e.g., "a turn with records, with none (fork seed), denied, private, abandoned, over the window budget">
+
+Rows build these states through one shared fixture producer, never by hand at each site.
+
+**Invalid inputs**: each state the change's validators and guards must refuse, with the named failure it expects.
+- <e.g., "a message entry without its message → `INVALID_ENTRY` naming the entry id">
+
+**Guards to break**: each check the change adds or relies on, by construct. The report shows each one removed or inverted, in a scratch copy, with a row turning red. A guard on this list that survives is unfinished work, not a probe.
+- <e.g., "`isOrderedGrowth` returns `true`"; "drop the payload-digest recheck before publication">
+
+**Operation model** (stateful changes only: protocols, stores, caches, sync): the operations a sequence can contain and the reference model checked after each step. A seeded random-sequence row runs in the regular suite at fixed seeds.
+- <e.g., "append, edit, relink, branch switch and return, privacy, drop, restart, lost reply; model: the set of indexed turns and the window">
+
+**Acceptance rows first**: rows that pin the order's central behaviour, written before dispatch by the orchestrator or a test writer other than the implementer, committed red. The implementer makes them green and adds its own.
+
+**Ported rows**: when the change moves existing rows to a new interface, each moved row keeps observing everything it observed before. The report lists any row whose observation narrowed, with its authority.
+
 ### Verification Criteria
 
 The implementer must verify all of the following before reporting completion.
@@ -235,6 +257,7 @@ For code-changing work (`review_policy: required`), also include:
 - **unexpected_changes** — files touched outside scope, with justification
 - **issues_encountered** — bugs found, workarounds applied
 - **test_coverage** — one-line summary (per-case matrix is `review-tests`'s job): failing row first, changed/deleted existing cases old→new with authority, no second matrix
+- **guards_broken** — for each entry in § Test design's Guards to break, the mutation and the row it turned red, run alone
 - **adversarial_reviews** — both reviewer verdicts, session IDs, rounds used, remaining findings
 - **review_cap_reached** — `true` if 3-round cap hit
 - **accepted_notes** (optional) — low-severity notes intentionally not fixed, with rationale
