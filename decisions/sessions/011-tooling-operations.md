@@ -32,3 +32,11 @@ Mira asked “Should I take the whole operations role, including infra and backu
 **Priority update (owner 2026-12-19 UTC, DM to Mira `$rjbl-Fe4Qom0yWvhzkyr3jNxXnjeErV8PzeKYPwWnc0`).** “Can we prioritize the chat/work organization stuff”
 
 **Recorder’s reading.** This supersedes waiting for chat repairs to finish before starting work organization. Run [chat repairs and work scheduling together](../../docs/seats/mira.md#priority). The map’s cutover condition still holds.
+
+## Work map inventory
+
+**Owner 2026-12-20 UTC** (DM to Mira `$09hK_InYdEI0CCQpHkLe0gIPCUDgXS-aVS4DQr9VEbc`): “can you talk with Charlie and Jerry to get the tfd items laid out, feel free to use Astra workers for that too”.
+
+**Recorder’s reading.** Coordinate one tfd inventory with the two tfd integrators. Astra may trace items and dependencies. The authors confirm the assignments. This does not authorize a migration or a deployment.
+
+**Delivery choice (Mira).** Build the renderer against synthetic inputs [alongside the inventory](../../docs/design/work-scheduling.md#work-map-delivery-plan-draft). Waiting for the feed would delay testing the interactions without protecting any live data. Keep the fixture outside the deployed page.
