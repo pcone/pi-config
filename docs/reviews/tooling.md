@@ -59,7 +59,9 @@ Not asking: the posts' wording or how often they go out.
 
 **Timing** (owner 2026-12-18, [sessions/011](../../decisions/sessions/011-tooling-operations.md)): “Yeah no rush on migrating that - fine to just wait until the first usable version with all the data”.
 
-**Now holds**: [Mira took operations and trials](../integrators.md#areas-without-a-lane). The private map can stay until asks is usable with the full data.
+**Hosting** (owner 2026-12-20 UTC, [sessions/011](../../decisions/sessions/011-tooling-operations.md#hosted-work-map-preview)): “can you host it on the asks page, as it would be when it's done - fine that it's still got fake data for now”.
+
+**Now holds**: [Mira took operations and trials](../integrators.md#areas-without-a-lane). Host the sample on asks. Keep the private map until asks is usable with the full data.
 
 **Unblocks**: [Mira’s operations handoff](../seats/mira.md) and [work map deployment](../../work-orders/WO-work-scheduling.md) under point 7.
 
