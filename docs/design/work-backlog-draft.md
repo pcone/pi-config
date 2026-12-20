@@ -52,8 +52,9 @@ Sources: [delivery plan](work-scheduling.md#work-map-delivery-plan-draft), [sche
 | P:work-state | feature | Scheduling, Map | P:work-graph, P:attempt-records, P:order-item-binding | Derive readiness and completion once. Check a question raised during an attempt and a released claim with that question still open. |
 | A:stop-work-state | feature | Scheduling | P:work-state, P:backlog-files, ? | Switch Stop and the backlog view together. Check the recipient in each repo the hook reads against [seat routing](#seat-inventory). |
 | A:work-map-feed | feature | Map | P:work-state, ? | Extend `AsksMirror`. Check the [recovery cases](#room-and-completion-checks) before relying on its index. Prove that a failed update leaves a complete view and restart does not repost. |
-| A:work-map-view | feature | Map | A:work-map-feed | Check shared items, phone and keyboard controls, question links and live thread activity on fixtures. |
-| A:work-map-cutover | ops | Map | A:work-map-view, P:backlog-files, ? | All repos' data, restart approval, tested infra pin and authenticated access checks before retiring the artifact. |
+| A:work-map-view | feature | Map | [] | Preview the asks renderer offline with synthetic facts and the question store. |
+| A:work-map-integration | feature | Map | A:work-map-view, A:work-map-feed, ? | Connect the renderer to authenticated updates. Verify a detail change advances sync before relying on live question links. |
+| A:work-map-cutover | ops | Map | A:work-map-integration, P:backlog-files, ? | All repos' data, restart approval, tested infra pin and authenticated access checks before retiring the artifact. |
 | P:maintenance-shares | feature | Scheduling | ? | Replay bug and proactive refactor trends separately. Check [filing, severity and closure evidence](work-scheduling.md#what-does-a-purpose-identify) before setting policy inputs. |
 | P:next-work | feature | Scheduling | P:work-state, P:maintenance-shares | Hard overrides before shares, then inherited priority and stable id. No boost for multiple paths. |
 | P:dispatch-overlap | feature | Dispatch | P:work-state | Compare the spike's file set with in-flight work at dispatch, not when drafting the item. |
