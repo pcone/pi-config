@@ -20,7 +20,7 @@ Ruling (`$hodQogvYYuEancWk0bTlKhpgza3qmVtZqiZimIFw3Z8`): "yeah agree on the drop
    - Replaces the 40-landing count and the Claude 7-day gate. The 40 batch existed because a Claude seat had to be nudged and each sweep cost 12-14% of a Claude week (sweep log, 11-23 to 12-17: five sweeps, 40-46 code landings each, about 8 a day).
    - An in-cycle Astra review covering the landed changes saves a repeat deep review. Keep the landing in synthesis.
    - Log the GPT usage reading at each sweep's start and end for the first few, to size the cost.
-2. **Pre-merge deep review on Astra** (tfd `docs/fable-sweeps.md` § Pre-merge review): a triggered landing no longer waits while Opus is off.
+2. **Pre-merge deep review on Astra** (tfd `docs/fable-sweeps.md` § Pre-merge review): a triggered landing no longer waits while Opus is off. **Superseded 2026-12-20** ([model-tiers/010](../decisions/model-tiers/010-gpt-for-design-sol-reviews-and-integrates.md), owner `$sU8-RPxFK0iZXWIN9DD4G72diez9XzKuVusoQQIdESA`: "can we just drop that extra review for risky changes - our periodic sweep will cover that anyway"): the pre-merge review is dropped.
 3. **GPT seats restart under the supervisor** (decision sessions/008 item 4 stays for Claude seats).
 4. **Work reaches GPT integrators by dispatch,** not by the prompt-line nudges and the Stop hook built for Claude seats (agent-chat `docs/design/chat.md` § Backlog stop, § Sweep due). Claude seats keep them.
 5. **Check:** live mail injection for pi seats covers everything the Claude-side watch restart and question-routing transcript read do; neither is needed for pi.
