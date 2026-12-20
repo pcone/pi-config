@@ -8,6 +8,8 @@ This tests [the file proposal](work-scheduling.md) against [the approved plan](.
 
 [Inventory sources](../../decisions/sessions/011-tooling-operations.md#work-map-inventory): use the repos, not chat history. Check roadmap and seat entries against plans, orders, rulings and landing records. For example, tfd at `159ce5ea1` lists WO-529 under both In flight and Next despite its landing. Flag conflicting evidence for the author rather than counting the entry as outstanding.
 
+**tfd source coverage is not the backlog size.** At `29118b2e3`, `docs/plans/work-map-draft.md` § Source pass covers 161 distinct source files at `159ce5ea1`: 72 plans (2 reference, 12 historical, 58 labelled open) and 89 drafts without order ids. It excludes 17 other orders with draft text. One file can cover several items and several files can name the same item. Reconcile the proposed groups with direct waits, landing evidence, bug intake and the refactor register before counting outstanding work.
+
 `A` means `agent-chat`, `P` means `pi-config`. Each row proposes one item. The feature column names the outcomes it serves, not work that inherits its urgency. Bug numbers refer to the item's repo. The [triage queue](../bug-triage-queue.md) holds the pins.
 
 The needs column proposes direct item edges and file-qualified question references. `[]` proposes no item or question prerequisite. `?` means the list is incomplete: refuse conversion, don't emit an empty list. Checks and unresolved design work in the last column are not question ids. A real item still needs its author to confirm membership and its waits, including external gates.
@@ -44,7 +46,7 @@ Sources: [delivery plan](work-scheduling.md#work-map-delivery-plan-draft), [sche
 | Item | Purpose | Features | Needs | Scope or gate |
 |---|---|---|---|---|
 | P:work-file-contract | feature | Scheduling, Map | [] | Settle stage declarations, references, priority vocabulary and tracked facts against backlog examples. |
-| P:work-graph | feature | Scheduling, Map | P:work-file-contract | Validate pinned repo fixtures, including cycles, missing facts and unknown stages. |
+| P:work-graph | feature | Scheduling, Map | P:work-file-contract | Validate pinned repo fixtures. Extend the [preview projection](work-scheduling.md#work-map-delivery-plan-draft) for stage-owned waits. Reject cycles, missing facts and unknown stages. |
 | P:attempt-records | feature | Scheduling, Lanes | P:work-file-contract | Track claims, releases and external gates. An old release cannot free another attempt. |
 | P:order-item-binding | feature | Scheduling, Dispatch | P:work-graph | Check the backlink, stage assignments and landing trailers. Keep the working checklist in the order. |
 | A:question-readers | refactor registry identity | Questions, Scheduling | P:work-file-contract | Move shared readers and mirror identity before moving rows. Preserve thread roots. |
@@ -54,7 +56,7 @@ Sources: [delivery plan](work-scheduling.md#work-map-delivery-plan-draft), [sche
 | P:work-state | feature | Scheduling, Map | P:work-graph, P:attempt-records, P:order-item-binding | Derive readiness and completion once. Check a question raised during an attempt and a released claim with that question still open. |
 | A:stop-work-state | feature | Scheduling | P:work-state, P:backlog-files, ? | Switch Stop and the backlog view together. Check the recipient in each repo the hook reads against [seat routing](#seat-inventory). |
 | A:work-map-feed | feature | Map | P:work-state, ? | Extend `AsksMirror`. Check the [recovery cases](#room-and-completion-checks) before relying on its index. Prove that a failed update leaves a complete view and restart does not repost. |
-| A:work-map-view | feature | Map | [] | Preview the asks renderer offline with synthetic facts and the question store. |
+| A:work-map-view | feature | Map | [] | Landed in agent-chat `8e547ec` (WO-123). Synthetic facts only. |
 | A:work-map-integration | feature | Map | A:work-map-view, A:work-map-feed, ? | Connect the renderer to authenticated updates. Verify a detail change advances sync before relying on live question links. |
 | A:work-map-cutover | ops | Map | A:work-map-integration, P:backlog-files, ? | All repos' data, restart approval, tested infra pin and authenticated access checks before retiring the artifact. |
 | P:maintenance-shares | feature | Scheduling | ? | Replay bug and proactive refactor trends separately. Check [filing, severity and closure evidence](work-scheduling.md#what-does-a-purpose-identify) before setting policy inputs. |
