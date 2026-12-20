@@ -182,3 +182,29 @@ At the same tips, compare the [Mira backlog](../seats/mira.md#backlog) with [rok
 - **Replay a wait owned by a stage.** Use tfd `docs/plans/work-map-draft.md` § Offline fixture: call marks at `a9b59814d`. Check both event orders: answer first and land A first. Neither alone releases B. Clearing both waits does not land the order. The synthetic preview can depend **on** a stage; the graph reader must also preserve [which stage owns a wait](work-scheduling.md#which-stages-can-a-plan-name-proposal-with-jerry).
 
 Before cutover, confirm the remaining project backlogs with their authors.
+
+### Call marks source check
+
+The [stage proposal](work-scheduling.md#stage-declarations-and-waits-proposal) uses tfd’s two traced waits on B. The inventory at `a9b59814d` describes sources at `159ce5ea1`. At that pin:
+
+- A needs WO-594. Its landing record (`work-orders/records/WO-2026-594.md`) names first-parent merge `d2afda75d`. Child `fbdb44329` records it. The following note distinguishes the landing from a green suite.
+- B needs A and W594-Q4. WO-596 § Implementation Specification also names C2 and C. The pin has no `work-orders/records/WO-2026-596.md`. Headings don't identify separate landings. Don't infer dispatch readiness from two cleared waits, or completion from landing B.
+- In tfd, later stages append their own landings. The order closes on the last required one (R98, 2026-11-23; FS17 in `docs/reviews/fable-sweep-2026-11-27.md`, 2026-11-27; R145, 2026-12-15).
+- W594-Q4 is open. Its Unblocks field names B alone. These reads returned `true`, then the title, the wait and three options. Run from a prepared pi-config checkout with agent-chat `8e547ec` and the pinned tfd clone beside it.
+
+```sh
+bun node_modules/agent-chat/registry/cli.ts parse --root ../tfd-charlie --ref 159ce5ea1 |
+  jq -e '[.files[] | select(.key == "docs/reviews/owner-review-wo-2026-594.md") | .rows[] | select(.id == "W594-Q4") | .["question-state"]] == ["open"]'
+bun node_modules/agent-chat/registry/cli.ts ask-list --root ../tfd-charlie --ref 159ce5ea1 --detail |
+  jq -e '."docs/reviews/owner-review-wo-2026-594.md#W594-Q4" | [.title, .unblocks, (.options | length)]'
+```
+
+### Linked question replay (proposal)
+
+Keep the [source check](#call-marks-source-check) local. Use the traced edges as inputs. Don't parse Unblocks prose into edges. Use synthetic posts and replies, not room history. Simulate stage landings and changes to the registry in isolated fixtures.
+
+1. Read `--plain`, `--all --plain` and `--detail` at the same commit. Use the registry core, `parseView` and `validateDetail` as in agent-chat’s asks mirror. A dirty checkout must not change the result. Bind the repo to the reader’s configured origin and mainline separately: git doesn't pin that configuration.
+2. Reuse the mirror’s row planning and detail construction in `apps/chatd/asks.ts`. The detail key is `<origin> <file>#<id>`. Its `post` identifies the thread. The GitHub link does not. Check a same-id row in another file and another origin.
+3. Pass the events through the asks store to the mounted map. Open B’s question. A changed detail then a reply must change the text then the discussion count, not release the wait. A recorded answer releases just that wait. Reopen on another post: replies to the old post must not count.
+
+**Feed gate.** An answered registry row can lack a post (agent-chat `docs/design/chat.md` § #owner-asks, Page). The offline map requires detail for every referenced question. A:work-map-feed must distinguish an answer without a post from an incomplete sync. Never infer an answer from missing detail.
