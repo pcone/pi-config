@@ -456,6 +456,35 @@ describe("under the reviewer flow (requires_parent_reviewers)", () => {
 		}, 20_000);
 	}
 
+	it("a replacement implementer whose reviewers live under the original parent is not re-prompted", async () => {
+		const stamp = `${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+		const originalKey = `original-parent-${stamp}`;
+		const originalTracker = `/tmp/pi-subagent-${originalKey}.reviewers.json`;
+		const now = Date.now();
+		writeFileSync(originalTracker, JSON.stringify({
+			parentSessionId: originalKey,
+			updatedAt: now,
+			spawns: [
+				{ reviewerKind: "implementation", childSessionId: "reviewer-code", childAgentName: "review-code", spawnedAt: now },
+				{ reviewerKind: "tests", childSessionId: "reviewer-tests", childAgentName: "review-tests", spawnedAt: now },
+			],
+			reviewRounds: 2,
+			reviewCapReached: false,
+		}, null, 2));
+		try {
+			// This replacement parent has no tracker entries of its own.
+			try { unlinkSync(TRACKER); } catch { /* none from an earlier run */ }
+			const stop = `**Completion Report**\n\n**status:** blocked — review exhausted (round 3 of 3)\n\n**owner_asks:** none\n\n**notes_for_orchestrator:** review loop did not converge; both original reviewers resumed and rejected.`;
+			const child = await spawnWithReport(stop, { agent: "gated-implement", review_policy: "required" });
+
+			expect(await waitFor(() => child.delivered.length > 0 || stdinEcho(child).includes("[review-gate]"), 10_000)).toBe(true);
+			expect(stdinEcho(child)).not.toContain("[review-gate]");
+			expect(child.delivered.join("\n")).toContain("**status:** blocked — review exhausted (round 3 of 3)");
+		} finally {
+			try { unlinkSync(originalTracker); } catch { /* best-effort */ }
+		}
+	}, 20_000);
+
 	it("a report with no status still hits the review gate", async () => {
 		const child = await spawnWithReport("**owner_asks:** none\n\nI stopped before code.\n", {
 			agent: "gated-implement",
