@@ -57,7 +57,8 @@ Sources: [delivery plan](work-scheduling.md#work-map-delivery-plan-draft), [sche
 | A:stop-work-state | feature | Scheduling | P:work-state, P:backlog-files, ? | Switch Stop and the backlog view together. Check the recipient in each repo the hook reads against [seat routing](#seat-inventory). |
 | A:work-map-feed | feature | Map | P:work-state, ? | Extend `AsksMirror`. Check the [recovery cases](#room-and-completion-checks) before relying on its index. Prove that a failed update leaves a complete view and restart does not repost. |
 | A:work-map-view | feature | Map | [] | Landed in agent-chat `8e547ec` (WO-123). Synthetic facts only. |
-| A:work-map-integration | feature | Map | A:work-map-view, A:work-map-feed, ? | Connect the renderer to authenticated updates. Verify a detail change advances sync before relying on live question links. |
+| A:work-map-host | feature | Map | A:work-map-view | [Host the fictional sample](work-scheduling.md#work-map-delivery-plan-draft) on asks. Keep real questions and sample data separate. |
+| A:work-map-integration | feature | Map | A:work-map-host, A:work-map-feed, ? | Replace the sample with authenticated updates. Verify a detail change advances sync before relying on live question links. |
 | A:work-map-cutover | ops | Map | A:work-map-integration, P:backlog-files, ? | All repos' data, restart approval, tested infra pin and authenticated access checks before retiring the artifact. |
 | P:maintenance-shares | feature | Scheduling | ? | Replay bug and proactive refactor trends separately. Check [filing, severity and closure evidence](work-scheduling.md#what-does-a-purpose-identify) before setting policy inputs. |
 | P:next-work | feature | Scheduling | P:work-state, P:maintenance-shares | Hard overrides before shares, then inherited priority and stable id. No boost for multiple paths. |

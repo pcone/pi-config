@@ -43,4 +43,10 @@ Mira asked “Should I take the whole operations role, including infra and backu
 
 **Recorder’s reading.** Use [repo evidence](../../docs/design/work-backlog-draft.md#reading-the-sample) for the backlog pass. A roadmap entry suggests work to check, not a current status.
 
-**Delivery choice (Mira).** Build the renderer against synthetic inputs [alongside the inventory](../../docs/design/work-scheduling.md#work-map-delivery-plan-draft). Waiting for the feed would delay testing the interactions without protecting any live data. Keep the fixture outside the deployed page.
+**Delivery choice (Mira).** Build the renderer against synthetic inputs [alongside the inventory](../../docs/design/work-scheduling.md#work-map-delivery-plan-draft). Waiting for the feed would delay testing the interactions without protecting any live data. Keep the fixture outside the deployed page. **Superseded for fictional data** by the hosted preview ruling below.
+
+## Hosted work map preview
+
+**Owner 2026-12-20 UTC** (DM to Mira `$F3-ul14QqNUiAO666sPDcKltdkWW6R5ku6veLQDGGeo`): “can you host it on the asks page, as it would be when it's done - fine that it's still got fake data for now”.
+
+**Recorder’s reading.** This supersedes waiting for all data before showing the map on asks (timing above, 2026-12-18). Host the [fictional preview](../../docs/design/work-scheduling.md#work-map-delivery-plan-draft) in the signed-in page. Keep the full-data check before retiring the private artifact.

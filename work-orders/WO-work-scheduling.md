@@ -39,6 +39,10 @@ The owner approved points 1–13 and the backlog pass (see **Go-ahead** below).
 
    **Timing (owner 2026-12-18, [sessions/011](../decisions/sessions/011-tooling-operations.md)).** “Yeah no rush on migrating that - fine to just wait until the first usable version with all the data”.
 
+   **Hosted preview (owner 2026-12-20 UTC, [sessions/011](../decisions/sessions/011-tooling-operations.md#hosted-work-map-preview)).** “can you host it on the asks page, as it would be when it's done - fine that it's still got fake data for now”.
+
+   **Preview plan (Mira).** Supersede the wait for full data for hosting only. Put the map beside questions in the signed-in asks page. Label the fictional data and keep its questions read-only. Do not ship private data. Replace the sample source with the authenticated feed at integration.
+
    **Cutover plan (Mira).** Use the existing asks sign-in and the feed above. Keep private sample data out of the web bundle. Check signed-out access, phone gestures and desktop navigation before rokusho unpublishes the artifact. Verify the old link no longer serves the map.
 
 8. **Features are nodes; each step lists the features it serves.** Owner 2026-12-18: "We also need to be able to know what feature each item belongs to. I'm not totally sure on best approach for that - I think it's either tags, or the ability to essentially nest work step nodes inside a higher level feature node?" (`$zvM6MJDqR08wHI3s9PzYtM6ShBi1HghalAbYaTA8TWc`); "Suspect we would occasionally have single pieces of work that technically contribute to more than one feature?" (`$iF1PJ3ycYynPbO1rvX22ffYhh1-zUfUzuB5UDzrnHTY`).
