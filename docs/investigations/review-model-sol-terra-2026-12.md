@@ -51,6 +51,8 @@ Across both patches Astra found 7 HIGH issues and Sol 4, of which 2 were shared:
 
 - Terra, both (tfd 9 calls, 139 s): no behavioural findings. Each rejected only for process: file growth and skipped probes (tfd), missing timing and mutation evidence (pi-memory).
 
+Related observation, not a controlled arm (addy, 2026-12-21): pi-memory's send rebuild (`62568ee..edca9aa`, 65 files) was approved with no issues by its DeepSeek V4.1 Flash review. An independent Astra review of the same delta, after it landed, found 7 HIGH findings, each with a probe.
+
 ## Limits
 
 Astra's reviews are historical references, not controlled arms: they ran earlier, and on pi-memory through a different launcher. Two patches, one run each. Sol's three new real findings show it finds different bugs, not only fewer: this matches the partial overlap between reviewers reported in [model-tiers/009](../../decisions/model-tiers/009-reviewer-strength-over-lab.md).
