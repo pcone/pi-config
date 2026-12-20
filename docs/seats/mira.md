@@ -16,7 +16,7 @@ Primary tooling integrator. Gate, merge and push pi-config, agent-chat and infra
 
 [Priority, 2026-12-19](../../decisions/sessions/011-tooling-operations.md#priority): put chat repairs and work organization first. Run the [work map and scheduling](../design/work-scheduling.md#work-map-delivery-plan-draft) alongside chat repairs. Use that work to settle lane dependencies. Reviews and automation, models and cost, then operations projects follow. Bring small, high-impact tasks forward alongside lanes. Keep incident response and routine operations running.
 
-During a Go hold, [use GPT workers for fresh builds](../../decisions/sessions/011-tooling-operations.md#building-during-a-go-hold). Pass `inheritParentModel: true` to the implementer and require it on both reviewer launches. Check the recorded models. Leave held workers in place.
+Use [regular Go workers](../../decisions/model-tiers/010-gpt-for-design-sol-reviews-and-integrates.md) for fresh builds. [Fallback](../design/subagent-tools.md#review-completion-and-handoff) needs DeepSeek V4.1 Flash implementing and Astra reviewing. Verify both providers before dispatch. Leave held workers in place.
 
 ## Backlog
 
@@ -27,9 +27,9 @@ During a Go hold, [use GPT workers for fresh builds](../../decisions/sessions/01
 | Retire the old Mira–rokusho DM | done | Agent-chat `8a115ec` records the 2026-12-20 NZDT restart. Verified OVH restore, two-way delivery and departure from the old room | [TL3](../reviews/tooling.md#tl3--which-dm-room-a-split-pair-uses) |
 | Recover question posts and replies after a lost response | ready | Agent-chat `3b95f52` maps five failures (#58–61). Check what distinguishes an accepted write from an unsuccessful one before choosing a recovery path | agent-chat `work-orders/WO-asks-recovery.md` |
 | Release mail when a reply-wait ends | blocked | Socket admission landed (`05e13d3`). The queue plan (`28e14ae`) needs a ruling on who can take mail during rename. Await Opus to prepare the ask | agent-chat `work-orders/WO-wait-lifetime.md` § Acknowledgment and rename |
-| Host the sample work map on asks | running | [Owner 2026-12-20](../../decisions/sessions/011-tooling-operations.md#hosted-work-map-preview): use fictional data in the signed-in page before feed integration. First fix late updates after sign-out (agent-chat #63, WO-125) | [Delivery plan](../design/work-scheduling.md#work-map-delivery-plan-draft) |
+| Host the sample work map on asks | blocked | [Owner 2026-12-20](../../decisions/sessions/011-tooling-operations.md#hosted-work-map-preview): use fictional data in the signed-in page before feed integration. Sign-out (#63, WO-125) exhausted review at `ed11ce7`. Refactor thread history and smoke helpers on the fallback restart | [Delivery plan](../design/work-scheduling.md#work-map-delivery-plan-draft) |
 | Work scheduling and the work map | running | [Offline preview and stage waits](../design/work-scheduling.md#work-map-delivery-plan-draft) landed in agent-chat `8e547ec` and `2713f17`. Reconcile the [tfd inventory](../design/work-backlog-draft.md#reading-the-sample) and replay the linked question before estimating live delivery | `work-orders/WO-work-scheduling.md` |
-| Keep DM rooms across peer renames | blocked | Direct index failed integration. Restart on Sol and Astra before #47 and #43 | agent-chat `work-orders/WO-dm-room-continuity.md` |
+| Keep DM rooms across peer renames | blocked | Direct index failed integration. Needs fallback routing before #47 and #43 | agent-chat `work-orders/WO-dm-room-continuity.md` |
 | Report conflicting DM rooms without choosing one | blocked | [TL4](../reviews/tooling.md#tl4--what-answers-a-waiting-question-across-dm-rooms): pin a split independently of rename. Needs the index and wait cleanup | agent-chat #44 |
 | DeepSeek V4.1 Flash 1214 trial (owner go 2026-12-18) | ready | Score completed pairs blind. Separate timed-out runs from misses and check their causes before retries | `docs/investigations/deepseek-1214-trial-2026-12.md` |
 | R2026-12-12-1: require an order id or an explicit ad-hoc marker at spawn | blocked | The owner approved measurement only. The [spawn proposal](../design/work-backlog-draft.md#spawn-declarations-and-spend) has no recorded approval or question id | agent-chat `work-orders/WO-chat-review-recs-2026-12-14.md` |
@@ -40,13 +40,13 @@ During a Go hold, [use GPT workers for fresh builds](../../decisions/sessions/01
 | Muse Ember 1.1 trial (owner 2026-12-18) | ready | reviewer arm rejected (2 of 11 clear catches); implementer arm next, with GPT Sol and Luna as further arms (owner 2026-12-18) | `docs/investigations/muse-ember-trial-2026-12.md` |
 | Claude Max: downgrade or keep at renewal, from Claude use after the switch | blocked | needs a week of post-switch Claude use; ChatGPT Pro 100 bought 2026-12-18 | `docs/integrators.md` |
 | Retire the private work map | blocked | Wait for a usable map with all data, verify phone and desktop access, then confirm removal with rokusho | `work-orders/WO-work-scheduling.md` point 7 |
-| Review exhaustion handoff | ready | Separate delivered verdicts (#85) from the per-order review budget; settle what counts as a round | `work-orders/WO-review-exhaustion-handoff.md` |
+| Review exhaustion handoff | ready | Separate delivered verdicts (#85) from the per-order review budget. Stop prompting on blocked reports (#92) | `work-orders/WO-review-exhaustion-handoff.md` |
 | Reject contradictory review reports | blocked | Needs the report reader shared with #85 | `work-orders/WO-review-report-lines.md` |
 | Experiment retro: row 10 | blocked | Charlie's landing | `work-orders/WO-experiment-retro.md` |
 | Experiment retro: row 12 | done | | [Bun profile](../investigations/bun-profile-2026-12.md) |
-| Route implementation and reviews together | ready | Settle family placement and model authority for chat, tfd and the audit | [Worker routing draft](../../work-orders/WO-order-family-route.md) |
+| Route implementation and reviews together | blocked | Settle model authority and placement for sign-out, chat index, tfd and the audit. Await Opus for the owner brief | [Worker routing draft](../../work-orders/WO-order-family-route.md) |
 | Dynamic lanes | ready | Plan start and stop signals, routing and lifecycle | `work-orders/WO-dynamic-lanes.md` |
-| Dispatch cost evidence | blocked | Integration rejected the time-based match after three rounds. Needs Sol and Astra routing | [Audit restart](../../work-orders/WO-dynamic-lanes.md#audit-restart-point-3) |
+| Dispatch cost evidence | blocked | Integration rejected the time-based match after three rounds. Needs fallback routing | [Audit restart](../../work-orders/WO-dynamic-lanes.md#audit-restart-point-3) |
 | Daily Astra sweep, pre-merge review, GPT restarts and dispatch | ready | Plan pi-only changes with Jerry; retain Claude mechanisms | `work-orders/WO-drop-claude-workarounds.md` |
 | Reconcile missing OpenAI usage from 2026-12-16 09:46:08 UTC | blocked | Needs verified metadata: Jerry's rows overlap the proposed replay | [Recovery plan](../investigations/openai-ledger-gap-2026-12.md#recovery-plan) |
 | GPT overage after the chat-efficiency changes | blocked | Needs reconciled spend for the comparison window | `docs/investigations/measure-first.md` |

@@ -23,6 +23,8 @@ Mira asked “Should I take the whole operations role, including infra and backu
 
 **Recorder’s reading.** For fresh tooling work, Mira can use [explicit model inheritance](../../docs/design/subagent-tools.md) at each launch, including reviews. This does not move a held request, lift a limit or change the Sol/Astra restart rule.
 
+**Superseded in part (owner 2026-12-20, [model-tiers/010](../model-tiers/010-gpt-for-design-sol-reviews-and-integrates.md), rulings 2 and 7).** Astra does not implement. The fallback route uses DeepSeek V4.1 Flash for implementation and Astra for review. Inheriting the integrator model for a fresh build does not select that route.
+
 ## Priority
 
 **Owner 2026-12-19 NZDT** (DM to Mira `$bu0zTC9WCctQBG1hpGpPasmFFmqGtu3htVDvZm1AUwM`, on the backlog in `$eojCtoTrEC1LJ4hKAELVgCLXTsWEtAvfyF9jNy_mC24`): “I think the list you gave me is a decent priority order, just being anything trivial but high impact from later steps forward and do alongside 2”.

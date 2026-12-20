@@ -26,6 +26,8 @@ Restart target, owner 2026-12-19 (`$TneBcczfUFL2-MAJgk6rKLi2TAaO10qja7cjOHJUHOE`
 
 ## Preparatory refactor
 
+Handle [#92](https://github.com/pcone/pi-config/issues/92) independently of approval. Agent-chat WO-125, 2026-12-20: replacement implementer `cc5e2d8a` resumed both reviewers from `c9294984`. Both rejected `ed11ce7` on round three. The replacement’s tracker was empty. After the blocked report, the gate sent 46 missing-reviewer prompts before the turn cap ended the process. Pin a replacement parent returning blocked after both rejections, as well as a stop before review. Neither can authorize `complete`.
+
 Land the delivered-verdict tracker for [#85](https://github.com/pcone/pi-config/issues/85) first. Share one report reader with [the report consistency check](WO-review-report-lines.md). A reviewer's session, a run of that reviewer and a charge to the order's review budget answer different questions. Keep them distinct.
 
 ## Why neither count is a budget
