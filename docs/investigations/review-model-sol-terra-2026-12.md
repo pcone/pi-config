@@ -17,11 +17,11 @@ Two patches with five reproduced Astra findings each.
 - tfd certification patch (WO-2026-623), `f3bf2bcab..b01bb5ed8`. Astra found four false admissions and one false refusal; the regular reviews had approved it.
 - pi-memory recall-preview patch (WO-2026-013), `ff953e6..ab7d418`. Astra's round 1 found three bugs (id escaping lets a fetch return and credit the wrong turn; stub speaker from array position after a reordered save; retrieval recomputing activation's stub decision) and two missing test rows.
 
-n = 1 run per model per patch, on the shared box, 2026-12-20 08:40–09:10 UTC.
+n = 1 run per model per patch, on the shared box, 2026-12-20 (tfd 08:40:16–08:44:35 UTC). Astra's tfd brief is `work-orders/records/WO-2026-623.md` line 1263 at tfd `30b2f2e80`.
 
 ## Method
 
-Each arm ran blind in its own detached worktree at the patch tip, with Astra's brief and no access to earlier opinions or later history; the transcripts confirm it. Only the model differs between the Sol and Terra arms. tfd:
+Each arm ran blind in its own detached worktree at the patch tip, with Astra's brief, which withheld earlier verdicts. The tool logs show neither reviewer read earlier opinions or later history; a shared git object store does not enforce it. Only the model differs between the Sol and Terra arms. tfd:
 
 ```sh
 PI_SUBAGENT_DEPTH=1 PI_SPEND_SEAT=jerry PI_SPEND_ROLE=review-trial CHATD_SOCKET=/nonexistent/x.sock \
