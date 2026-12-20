@@ -6,6 +6,8 @@ This tests [the file proposal](work-scheduling.md) against [the approved plan](.
 
 ## Reading the sample
 
+[Inventory sources](../../decisions/sessions/011-tooling-operations.md#work-map-inventory): use the repos, not chat history. Check roadmap and seat entries against plans, orders, rulings and landing records. For example, tfd at `159ce5ea1` lists WO-529 under both In flight and Next despite its landing. Flag conflicting evidence for the author rather than counting the entry as outstanding.
+
 `A` means `agent-chat`, `P` means `pi-config`. Each row proposes one item. The feature column names the outcomes it serves, not work that inherits its urgency. Bug numbers refer to the item's repo. The [triage queue](../bug-triage-queue.md) holds the pins.
 
 The needs column proposes direct item edges and file-qualified question references. `[]` proposes no item or question prerequisite. `?` means the list is incomplete: refuse conversion, don't emit an empty list. Checks and unresolved design work in the last column are not question ids. A real item still needs its author to confirm membership and its waits, including external gates.
@@ -174,5 +176,6 @@ At the same tips, compare the [Mira backlog](../seats/mira.md#backlog) with [rok
 - **Keep waits on the consuming step.** For [agent-chat #23](https://github.com/pcone/agent-chat/issues/23), the redraw work needs both `{question: 'pi-config:docs/reviews/bug-triage.md#BT7'}` and `{question: 'pi-config:docs/reviews/bug-triage.md#BT8'}`. Answering one leaves the other open. Neither gates the fixture deadline. The other three open rows ([MR1 and MR2](../reviews/model-routes.md), [SL8](../reviews/spend-and-lanes.md#sl8)) explicitly block no code.
 - **Separate answers from completion.** [SL13](../reviews/spend-and-lanes.md#sl13) is answered, but [stage 6](../../work-orders/WO-idle-lanes.md#stages) still carries child adoption.
 - **Retire duplicate state.** Replace seat status cells and order-status scraping (`agent-chat:apps/chat-review/collect.ts`) with the shared derivation. Test a rejected branch, a partially landed issue and an answered question that still needs an external approval. No branch tip, issue label or answered row alone proves completion.
+- **Replay a wait owned by a stage.** Use tfd `docs/plans/work-map-draft.md` § Offline fixture: call marks at `a9b59814d`. Check both event orders: answer first and land A first. Neither alone releases B. Clearing both waits does not land the order. The synthetic preview can depend **on** a stage; the graph reader must also preserve [which stage owns a wait](work-scheduling.md#which-stages-can-a-plan-name-proposal-with-jerry).
 
-The remaining project backlogs need a pass with their authors before cutover. The [stage examples with Jerry](work-scheduling.md#which-stages-can-a-plan-name-proposal-with-jerry) cover order boundaries, not a full tfd inventory.
+Before cutover, confirm the remaining project backlogs with their authors.
