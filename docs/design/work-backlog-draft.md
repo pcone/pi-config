@@ -46,7 +46,7 @@ Sources: [delivery plan](work-scheduling.md#work-map-delivery-plan-draft), [sche
 | Item | Purpose | Features | Needs | Scope or gate |
 |---|---|---|---|---|
 | P:work-file-contract | feature | Scheduling, Map | [] | Settle stage declarations, references, priority vocabulary and tracked facts against backlog examples. |
-| P:work-graph | feature | Scheduling, Map | P:work-file-contract | Validate pinned repo fixtures. Extend the [preview projection](work-scheduling.md#work-map-delivery-plan-draft) for stage-owned waits. Reject cycles, missing facts and unknown stages. |
+| P:work-graph | feature | Scheduling, Map | P:work-file-contract, A:map-stages | Validate pinned repo fixtures through the [shared projection](work-scheduling.md#work-map-delivery-plan-draft). Reject cycles, missing facts and unknown stages. |
 | P:attempt-records | feature | Scheduling, Lanes | P:work-file-contract | Track claims, releases and external gates. An old release cannot free another attempt. |
 | P:order-item-binding | feature | Scheduling, Dispatch | P:work-graph | Check the backlink, stage assignments and landing trailers. Keep the working checklist in the order. |
 | A:question-readers | refactor registry identity | Questions, Scheduling | P:work-file-contract | Move shared readers and mirror identity before moving rows. Preserve thread roots. |
@@ -57,7 +57,8 @@ Sources: [delivery plan](work-scheduling.md#work-map-delivery-plan-draft), [sche
 | A:stop-work-state | feature | Scheduling | P:work-state, P:backlog-files, ? | Switch Stop and the backlog view together. Check the recipient in each repo the hook reads against [seat routing](#seat-inventory). |
 | A:work-map-feed | feature | Map | P:work-state, ? | Extend `AsksMirror`. Check the [recovery cases](#room-and-completion-checks) before relying on its index. Prove that a failed update leaves a complete view and restart does not repost. |
 | A:work-map-view | feature | Map | [] | Landed in agent-chat `8e547ec` (WO-123). Synthetic facts only. |
-| A:work-map-host | feature | Map | A:work-map-view | [Host the fictional sample](work-scheduling.md#work-map-delivery-plan-draft) on asks. Keep real questions and sample data separate. |
+| A:map-stages | feature | Map | A:work-map-view | Landed in agent-chat `2713f17` (WO-124). Replay stage waits with fictional events. |
+| A:work-map-host | feature | Map | A:map-stages, A:asks-signout | [Host the fictional sample](work-scheduling.md#work-map-delivery-plan-draft) on asks. Keep real questions and sample data separate. |
 | A:work-map-integration | feature | Map | A:work-map-host, A:work-map-feed, ? | Replace the sample with authenticated updates. Verify a detail change advances sync before relying on live question links. |
 | A:work-map-cutover | ops | Map | A:work-map-integration, P:backlog-files, ? | All repos' data, restart approval, tested infra pin and authenticated access checks before retiring the artifact. |
 | P:maintenance-shares | feature | Scheduling | ? | Replay bug and proactive refactor trends separately. Check [filing, severity and closure evidence](work-scheduling.md#what-does-a-purpose-identify) before setting policy inputs. |
@@ -124,6 +125,7 @@ The Terms dry run is separate from the wording gate (`tests/registry/terms.test.
 | Item | Purpose | Features | Needs | Scope or gate |
 |---|---|---|---|---|
 | A:question-digest | feature | Questions | ? | Batch non-blocking notifications, not blocking ones (`WO-chat-rooms`, B, owner 2026-11-30). Settle the period with the owner. |
+| A:asks-signout | bug #63 | Questions | [] | Agent-chat WO-125: retire the question list on sign-out, including pending reads and callbacks. |
 | A:question-retry | bug #58, #59 | Questions | ? | Recover the accepted post even if the row changed or disappeared. |
 | A:question-edit | bug #60 | Questions | ? | A revert restores the visible text. An unchanged retry preserves the answer and does not repeat the edit. |
 | A:question-reply | bug #61 | Questions | ? | A reply before post recovery reaches the responder once and is not misreported as unmatched. |
@@ -179,7 +181,7 @@ At the same tips, compare the [Mira backlog](../seats/mira.md#backlog) with [rok
 - **Keep waits on the consuming step.** For [agent-chat #23](https://github.com/pcone/agent-chat/issues/23), the redraw work needs both `{question: 'pi-config:docs/reviews/bug-triage.md#BT7'}` and `{question: 'pi-config:docs/reviews/bug-triage.md#BT8'}`. Answering one leaves the other open. Neither gates the fixture deadline. The other three open rows ([MR1 and MR2](../reviews/model-routes.md), [SL8](../reviews/spend-and-lanes.md#sl8)) explicitly block no code.
 - **Separate answers from completion.** [SL13](../reviews/spend-and-lanes.md#sl13) is answered, but [stage 6](../../work-orders/WO-idle-lanes.md#stages) still carries child adoption.
 - **Retire duplicate state.** Replace seat status cells and order-status scraping (`agent-chat:apps/chat-review/collect.ts`) with the shared derivation. Test a rejected branch, a partially landed issue and an answered question that still needs an external approval. No branch tip, issue label or answered row alone proves completion.
-- **Replay a wait owned by a stage.** Use tfd `docs/plans/work-map-draft.md` § Offline fixture: call marks at `a9b59814d`. Check both event orders: answer first and land A first. Neither alone releases B. Clearing both waits does not land the order. The synthetic preview can depend **on** a stage; the graph reader must also preserve [which stage owns a wait](work-scheduling.md#which-stages-can-a-plan-name-proposal-with-jerry).
+- **Replay a wait owned by a stage.** Use tfd `docs/plans/work-map-draft.md` § Offline fixture: call marks at `a9b59814d`. Check both event orders: answer first and land A first. Neither alone releases B. Clearing both waits does not land the order. The synthetic replay covers both orders. The [linked replay](#linked-question-replay-proposal) must preserve the consumer from the plan and read the answer from the registry.
 
 Before cutover, confirm the remaining project backlogs with their authors.
 
