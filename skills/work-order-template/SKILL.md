@@ -175,6 +175,26 @@ List every invariant the implementer must preserve.
 - <e.g., "The work order references 'standard pass conventions' but does not enumerate them — the implementer must check `passes/mod.rs` for the full convention list">
 - <e.g., "Error recovery behavior for malformed IR is not specified — follow the pattern in the existing passes">
 
+### Test design
+
+The order names the cases the tests range over; the implementer builds them. An implementer who picks its own examples tests what it thought of, so its blind spots and the suite's coincide. pi-memory WO-2026-017 § Coverage: five HIGH findings sat on states or inputs no row built, one on a spy that narrowed in a port, one on guards that ran in many rows but failed none.
+
+Freeze these before dispatch. They feed the one coverage matrix `implement.md` § 1 and `review-tests.md` already require, not a second one.
+
+**States**: every valid shape of each value the change reads or writes, including the rare ones the design allows. Rows build them through one shared fixture producer.
+- <e.g., "a turn with records, with none (fork seed), denied, private, abandoned, over the window budget">
+
+**Invalid inputs**: each state the change's validators must refuse, and the named failure expected.
+- <e.g., "a message entry without its message → `INVALID_ENTRY` naming the entry id">
+
+**Contrasts and observations**: for each central behaviour, the input, the contrasting input that changes one fact, and what the row observes (the whole effect trace a spy sees, not its title). Reuse an independent red repro (a reviewer's probe, a triage repro) where one exists. The implementer reproduces the failing case at the first runnable boundary, not on a missing symbol. Characterization rows stay green. Each new row shows its isolated red revert or mutation.
+
+**Guards by invariant**: each invariant the change adds or relies on, and the check that enforces it. Implement's `tests` evidence shows each check removed or inverted with a row turning red. A survivor is investigated per `subagents/057`: write the program that reaches it, or show the masking guard blocking that attempted case. An unreachability claim carries the reaching attempt and its design reason.
+
+**Sequence risk** (stateful changes only, when the order names one): the operations a sequence can contain and the independent oracle the result is checked against. For a seeded sequence row in the regular suite, the order fixes the measurement command and scope; the implementer reports wall time and spawns before and after.
+
+**Ported rows**: a row moved to a new interface keeps observing all it observed before. Implement's `test_coverage` lists every changed case old→new with its authority, including any whose observation narrowed.
+
 ### Verification Criteria
 
 The implementer must verify all of the following before reporting completion.
