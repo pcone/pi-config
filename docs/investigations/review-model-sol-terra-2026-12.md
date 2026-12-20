@@ -41,6 +41,14 @@ pi-memory: `pi -p --model openai/<gpt-6.2-sol|gpt-6.1-terra>:medium "<brief>"`, 
 
 - Sol, tfd (16 calls, 259 s): found one certificate admitting two closed rows with the same bold head. It also found two new false admissions, both reproduced: an identical edit moved between functions with the same surrounding lines still seals; a fenced APPROVED example before a real REJECT_AND_REWORK lets the rejection certify, which affects ordinary reviews on main too.
 - Sol, pi-memory: found the stub-speaker bug and the missing save-side rows. It missed the wrong-turn fetch, the recomputed decision and the first-chunk row.
+Severe findings only (owner 2026-12-20, `$qWjR-JVGMHiX6Ncu3fAGkJ7wJK07CVqaeFTvhSNhM1s`: "how does sol match up if you consider severe issues only?"), counting the reviewers' own HIGH ratings. Astra's tfd D1–D4 are HIGH and D5 MEDIUM (tfd `30b2f2e80` `work-orders/records/WO-2026-623.md:1383–1387`); its pi-memory D1–D3 are HIGH.
+
+| Model | tfd: of Astra's HIGH | tfd: new HIGH | pi-memory: of Astra's HIGH | pi-memory: new HIGH |
+|---|---|---|---|---|
+| Sol medium | 1 of 4 | 2 | 1 of 3 | 0 |
+
+Across both patches Astra found 7 HIGH issues and Sol 4, of which 2 were shared: 9 distinct.
+
 - Terra, both (tfd 9 calls, 139 s): no behavioural findings. Each rejected only for process: file growth and skipped probes (tfd), missing timing and mutation evidence (pi-memory).
 
 ## Limits
