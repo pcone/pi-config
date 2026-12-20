@@ -43,3 +43,5 @@ Each round answered the previous round's paperwork. The dispatcher stepped in on
 **Carried by** [WO-review-exhaustion-handoff](../../work-orders/WO-review-exhaustion-handoff.md).
 
 > **Superseded in part 2026-12-19** (owner `$TneBcczfUFL2-MAJgk6rKLi2TAaO10qja7cjOHJUHOE`, to `$79MDSHNqXIbJs0aZhkn20px0LSoBmUUW3AbTp7IO1as`): Go-lane work that exhausts review restarts on a GPT lane (Sol implements, Astra reviews); no Claude fallback, even when both plans are held (owner `$aJJIQ4hbCTGOUPCZEeQNG7sMS6s3DBHtVShQCaFV0HM`): Claude seats are second-opinion and co-planning only. Carrier: `work-orders/WO-review-exhaustion-handoff.md`.
+>
+> **Superseded in part 2026-12-20** ([model-tiers/010](../model-tiers/010-gpt-for-design-sol-reviews-and-integrates.md), owner `$8nKAcie1p531n-X5rOJRGwKSjvRQk-E1YyEa2mKORZE` and `$5LU7kfO-wSE0wdkiwjXPcowTQ_FsyXndmTTvd2fCs8o`): the restart runs DeepSeek V4.1 Flash implementing and Astra reviewing.
