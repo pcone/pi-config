@@ -177,25 +177,23 @@ List every invariant the implementer must preserve.
 
 ### Test design
 
-The order, not the implementer, names what the tests range over. An implementer who picks its own examples tests the cases it thought of, so its blind spots and the suite's coincide (pi-memory WO-2026-011: seven HIGH findings on a suite that passed, each on a shape no row built).
+The order names the cases the tests range over; the implementer builds them. An implementer who picks its own examples tests what it thought of, so its blind spots and the suite's coincide. pi-memory WO-2026-017 § Coverage: five HIGH findings sat on states or inputs no row built, one on a spy that narrowed in a port, one on guards that ran in many rows but failed none.
 
-**States**: every valid shape of each value the change reads or writes, including the rare ones the design allows.
+Freeze these before dispatch. They feed the one coverage matrix `implement.md` § 1 and `review-tests.md` already require, not a second one.
+
+**States**: every valid shape of each value the change reads or writes, including the rare ones the design allows. Rows build them through one shared fixture producer.
 - <e.g., "a turn with records, with none (fork seed), denied, private, abandoned, over the window budget">
 
-Rows build these states through one shared fixture producer, never by hand at each site.
-
-**Invalid inputs**: each state the change's validators and guards must refuse, with the named failure it expects.
+**Invalid inputs**: each state the change's validators must refuse, and the named failure expected.
 - <e.g., "a message entry without its message → `INVALID_ENTRY` naming the entry id">
 
-**Guards to break**: each check the change adds or relies on, by construct. The report shows each one removed or inverted, in a scratch copy, with a row turning red. A guard on this list that survives is unfinished work, not a probe.
-- <e.g., "`isOrderedGrowth` returns `true`"; "drop the payload-digest recheck before publication">
+**Contrasts and observations**: for each central behaviour, the input, the contrasting input that changes one fact, and what the row observes (the whole effect trace a spy sees, not its title). Reuse an independent red repro (a reviewer's probe, a triage repro) where one exists. The implementer shows each row red at the first runnable boundary, never on a missing symbol.
 
-**Operation model** (stateful changes only: protocols, stores, caches, sync): the operations a sequence can contain and the reference model checked after each step. A seeded random-sequence row runs in the regular suite at fixed seeds.
-- <e.g., "append, edit, relink, branch switch and return, privacy, drop, restart, lost reply; model: the set of indexed turns and the window">
+**Guards by invariant**: each invariant the change adds or relies on, and the check that enforces it. Implement's `tests` evidence shows each check removed or inverted with a row turning red. A survivor is investigated per `subagents/057`: write the program that reaches it, or name the second guard that masks it.
 
-**Acceptance rows first**: rows that pin the order's central behaviour, written before dispatch by the orchestrator or a test writer other than the implementer, committed red. The implementer makes them green and adds its own.
+**Sequence risk** (stateful changes only, when the order names one): the operations a sequence can contain and the independent oracle the result is checked against. The order states the suite cost it measured (wall time, spawns) for any seeded sequence row it adds to the regular suite.
 
-**Ported rows**: when the change moves existing rows to a new interface, each moved row keeps observing everything it observed before. The report lists any row whose observation narrowed, with its authority.
+**Ported rows**: a row moved to a new interface keeps observing all it observed before. Implement's `test_coverage` lists every changed case old→new with its authority, including any whose observation narrowed.
 
 ### Verification Criteria
 
@@ -257,7 +255,6 @@ For code-changing work (`review_policy: required`), also include:
 - **unexpected_changes** — files touched outside scope, with justification
 - **issues_encountered** — bugs found, workarounds applied
 - **test_coverage** — one-line summary (per-case matrix is `review-tests`'s job): failing row first, changed/deleted existing cases old→new with authority, no second matrix
-- **guards_broken** — for each entry in § Test design's Guards to break, the mutation and the row it turned red, run alone
 - **adversarial_reviews** — both reviewer verdicts, session IDs, rounds used, remaining findings
 - **review_cap_reached** — `true` if 3-round cap hit
 - **accepted_notes** (optional) — low-severity notes intentionally not fixed, with rationale
