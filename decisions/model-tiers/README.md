@@ -16,3 +16,4 @@ date: 2026-10-07
 | 007 | Past the Go allowance both tiers bill OpenCode Zen credit; OpenRouter for Hy4 revisited after December (owner 2026-12-14) | active |
 | 008 | review-code and review-tests run DeepSeek V4.1 Flash at `low` (owner 2026-12-18) | active |
 | 009 | The strongest affordable reviewer gates; a different family adds coverage (owner 2026-12-19) | active |
+| 010 | Go models implement; the fallback route is DeepSeek implementing and Sol reviewing; integrators run Sol; Astra is for design (owner 2026-12-20) | active |
