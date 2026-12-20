@@ -37,7 +37,7 @@ needs:
 
 [TL4](../reviews/tooling.md#tl4--what-answers-a-waiting-question-across-dm-rooms) (owner 2026-12-19) rules out searching both rooms. Keep the reference on the item. The reader resolves the answer from the registry, so it no longer blocks work. The example uses the [backlog draft](work-backlog-draft.md#chat-delivery-and-routing), not a dispatch decision.
 
-The header requires all four fields. The body points to the section explaining the work.
+The header requires all four fields. For a staged item, add [the landing ids](#stage-declarations-and-waits-proposal). The body points to the section explaining the work.
 
 - `purpose` is `feature`, `ops`, `{bug: <record>}` or `{refactor: <target>}`. Links in prose do not classify work. The [reference cases](#what-does-a-purpose-identify) test the distinction.
 - `features` is a nonempty list of distinct feature references for **every** purpose. Shared work has one file and one completion. Inheriting urgency from downstream work adds no membership.
@@ -75,6 +75,26 @@ A heading is not a landing id. In tfd WO-424, stage 5 spans the swap (`7f62a11d2
 
 A wait can gate a particular landing. At tfd `5e186b07f`, W594-Q4 is open under WO-594 but gates WO-596 stage B (`work-orders/WO-2026-596-…`, § Stage B). Put the wait on that consumer, not on 594. If a question affects part of a landing, the landing waits, not its independent tasks. WO-424 Q37 held up the guard repairs, not the swap or the other pins (Q35 supersession and Q37, 2026-12-12).
 
+### Stage declarations and waits (proposal)
+
+Use one `stages` list of local landing ids and one exhaustive `needs` list on the item. Use distinct, nonblank strings for stage ids. Quote numbers. Reserve `/` to separate the item from a stage. List order carries no dependencies. Omit `stages` for an unstaged item. Otherwise list at least one stage.
+
+A need names an item, stage or question. An optional `stage` on that need names the **consumer** within this item. Without it the need applies to every stage. Reject unknown fields, undeclared stages and repeated prerequisites for the same consumer, including overlap between common and local needs. Two stages may need the same thing independently.
+
+Example fragment for `tfd:call-marks`, not runnable: [the traced waits](work-backlog-draft.md#call-marks-source-check) cover two stages, not the full order.
+
+```yaml
+stages: ['A', 'B']
+needs:
+  - {stage: 'A', item: 'tfd:binding-numbers'}
+  - {stage: 'B', item: 'tfd:call-marks/A'}
+  - {stage: 'B', question: 'tfd:docs/reviews/owner-review-wo-2026-594.md#W594-Q4'}
+```
+
+Check cycles between exact targets. A whole staged prerequisite requires every landing. A stage requires its own needs and the common ones. If B needs A, that is not a self-cycle. If B needs its own whole item, it is. Two items can depend on each other’s stages without a cycle: X/A unlocks Y, then Y unlocks X/B. Checking the item cards instead would reject that plan.
+
+Keep claims and external gates on the item for the replay. Show waits separately for each unfinished stage, including during a claim. Count progress by item, not by stage. The replay does not choose an order for dispatch.
+
 ## What changes at dispatch and landing?
 
 The order names its item once, for example `item: agent-chat:dm-split-conflict`. It owns the working todo list and the stage breakdown. A proposed `family: go` or `family: gpt` in order metadata records the dispatch choice, not planned work ([dynamic lanes](../../work-orders/WO-dynamic-lanes.md), point 2a). An implementer cannot change planned fields in a landing.
@@ -101,7 +121,7 @@ The [migration cases](work-backlog-draft.md#dispatch-evidence) show why a worker
 - Priority labels and their order.
 - The bug reference grammar, including several symptoms fixed together. How to pin issue history and severity, handle reopened issues and apply the age rules to tooling.
 - How to identify a refactor target across repeated closures and register edits, including targets outside the register. Reconcile the checkpoint growth row with the WO-076 snapshot before using it: the row calls the November strike open, the snapshot calls it spent.
-- How to encode stage ids and stage-specific needs on the item and validate them without duplicating the order’s item assignments.
+- Confirm the [stage syntax](#stage-declarations-and-waits-proposal) before accepting files. Check that the order’s stage assignments cover exactly those ids, without copying assignments into the plan.
 - Where to persist attempts, external gates and evidence that question linkage is complete across repos. A missing edge is not a declaration that a question blocks nothing.
 - How to publish a consistent graph from pinned repo tips without exposing partial updates in asks. Keep question details and discussion on the existing authenticated room path. Do not package private sample data with the page.
 
@@ -120,9 +140,9 @@ The map is not deployed. Planning milestones in pi-config:
 
 **Offline preview done (agent-chat `8e547ec`).** See agent-chat `docs/design/work-map.md` § Offline preview for the build and `work-orders/records/WO-2026-123-map-view.md` for browser checks. The renderer reads synthetic facts and the asks question store. It makes no scheduling recommendations.
 
-**Host the sample on asks** ([owner 2026-12-20](../../decisions/sessions/011-tooling-operations.md#hosted-work-map-preview)). Keep Questions as the default. Offer Work map in the same signed-in page. Mark the data as fictional and open sample questions read-only. Keep that store separate from the live list, sync and sends. Deploy the tested page through infra’s Caddy pin. No chatd change. Verify signed-out isolation and the signed-in layout on phone and desktop before handing it over. Switch the data source at integration, not the navigation.
+**Host the sample on asks** ([owner 2026-12-20](../../decisions/sessions/011-tooling-operations.md#hosted-work-map-preview)). Keep Questions as the default. Offer Work map in the same signed-in page. Mark the data as fictional and open sample questions read-only. Keep that store separate from the live list, sync and sends. Fix sign-out first (agent-chat #63, WO-125). Deploy the tested page through infra’s Caddy pin. No chatd change. Verify signed-out isolation and the signed-in layout on phone and desktop before handing it over. Switch the data source at integration, not the navigation.
 
-**In parallel: stage waits.** The preview can depend on a stage, but only an item can own a wait. For the call-marks replay, B needs both A and a question under another order. A must not inherit B’s wait. Extend the shared projection in agent-chat `apps/asks-page/map-data.js` for this distinction rather than deriving readiness again in the reader.
+**Stage replay done (agent-chat `2713f17`).** The synthetic replay models the [call-marks example](work-backlog-draft.md#call-marks-source-check). B needs both A and an answer. Either can arrive first. A does not wait for that answer. Reuse the graph in agent-chat `docs/design/work-map.md` § Landing graph. The [linked replay](work-backlog-draft.md#linked-question-replay-proposal) still needs pinned registry inputs.
 
 1. **Settle the file contract.** Use the [chat and scheduling sample](work-backlog-draft.md). [With Charlie and Jerry](../../decisions/sessions/011-tooling-operations.md#work-map-inventory), reconcile tfd drafts and plan sections with bug intake and the refactor register. Replay the [purpose cases](#what-does-a-purpose-identify). Keep the author’s feature assignments separate from inherited urgency. Verify the question migration against file-qualified references.
 2. **Read and validate facts.** One graph reader checks pinned tips, references, cycles, attempts and stage landings. Before moving live data, replay the [attempt sequence](#what-proves-that-work-started-or-finished) and [seat handoffs](work-backlog-draft.md#seat-inventory) in fixture repos. Missing facts must not make an item ready.
@@ -139,5 +159,7 @@ python3 -B scripts/ruling_trace.py 'R137\b|R141\b|R146\b|bug (age|share|backlog)
 python3 scripts/ruling_trace.py 'plan/items|plan/features|item file|work scheduling|R137\b|R145\b|R14\b|R13\b|feature priority'
 python3 scripts/ruling_trace.py 'stage 5 before stage 4|stage 4 cannot land before stage 5|chunk 1 stage 4'
 python3 scripts/ruling_trace.py 'W594-Q4|parameter capture carries'
+python3 -B scripts/ruling_trace.py 'WO-2026-596|596.{0,12}Stage|W594-Q[146]|stage[- ]specific|stage [AB].{0,22}596' --limit 35
+python3 -B scripts/ruling_trace.py 'stage.*seal|stage.*review table|landing.*last stage|one .*landed.*per landing|R145\b|FS17\b' --limit 45
 python3 scripts/ruling_trace.py 'per-stage item|stage landing|review budget|review cap|stage 4 cannot land before stage 5|W594-Q4|guard should assert'
 ```
