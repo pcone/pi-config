@@ -79,6 +79,14 @@ import {
 	type RunningSubagent,
 } from "./index.ts";
 
+/** A final message's text parts, joined with newlines: the text its report checks read. */
+function reportTextOf(content: any[]): string {
+	return content
+		.filter((c: any) => c.type === "text")
+		.map((c: any) => c.text)
+		.join("\n");
+}
+
 /**
  * The child's attribution, composed from the dispatcher's identity before anything
  * starts (WO-spend-why). A missing work-order source or dispatcher identity throws here.
@@ -610,6 +618,7 @@ export async function spawnSubagent(
 				const hasText = msg.content.some((c: any) => c.type === "text");
 				debugLog("msg_end: tc=" + hasToolCalls + " txt=" + hasText + " resolve=" + !!rs.resolveOnStop);
 				if (!hasToolCalls && hasText) {
+					const reportText = reportTextOf(msg.content);
 					// Reviewer invocation guard: if this child has
 				// `reviewParentRequirements` non-empty (i.e. it is itself an
 				// implementer with a gate), check whether every required
@@ -682,10 +691,6 @@ export async function spawnSubagent(
 					// no refused report is ever delivered, and the review-status gate
 					// (which only sees delivered reports) cannot count one as such.
 					if (rs.ownerAsksRequired && !rs.killedExplicitly && !rs.stoppedExplicitly) {
-						const reportText = (msg.content as any[])
-							.filter((c: any) => c.type === "text")
-							.map((c: any) => c.text)
-							.join("\n");
 						const verdict = validateOwnerAsks(reportText);
 						if (!verdict.ok) {
 							try {

@@ -5,10 +5,15 @@
  * registry row ids — and the refusal reaches the live reporter as a steer, so
  * the report is never delivered.
  *
- * The child binary is a stand-in that emits one text-only assistant
- * `message_end` (the report) and echoes everything it receives on stdin to
- * `<cwd>/stdin-echo.txt`, so both halves of the ruling are observable: the
- * parent's decision (delivered vs not) and the rejection text the reporter got.
+ * The child binary is a scripted stand-in with controlled I/O. The test drives
+ * it over its RPC stdin and observes it by events, never by polling or timers:
+ *   - `{type:"standin_emit", parts}` makes it emit one assistant message_end
+ *     whose text parts are `parts`;
+ *   - every steer the parent sends it is echoed back as a `standin_received`
+ *     line on stdout, which the test queues as an outcome;
+ *   - delivery to the parent is the `sendUserMessage` event.
+ * Each case's stand-in derives its pi session id from its own cwd, so reviewer
+ * trackers never collide across cases.
  *
  * Run: bun test tests/subagent-owner-asks-gate.test.ts
  */
@@ -16,7 +21,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import subagentFactory, {
 	_testRunning,
 	_testSetLiveSessionCtx,
@@ -30,49 +35,54 @@ import { testPi } from "./helpers/fake-pi.ts";
 
 type RunningSubagent = NonNullable<ReturnType<typeof resolveRunningSession>>;
 
-/** The stand-in child: emit `standin-report.txt` as one assistant message_end,
- *  and re-emit whenever the file changes (the reissue path). It also answers the
- *  harness's `get_state` request, so tests can exercise the reviewer gate (which
- *  needs the child's pi session id to find its reviewer-spawn tracker). */
+/** The stand-in child. Its pi session id is `standin-<its cwd basename>`, so the
+ *  tracker the harness reads for it is unique to the case. */
 const STANDIN_SOURCE = `
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync } from "node:fs";
+import { basename } from "node:path";
 
-/** The key the harness will look its reviewer tracker up by. */
-const PI_SESSION_ID = "standin-owner-asks";
+const PI_SESSION_ID = "standin-" + basename(process.cwd());
 
-process.stdin.setEncoding("utf8");
-process.stdin.on("data", (d) => {
-	try { appendFileSync("stdin-echo.txt", d); } catch { /* */ }
-	for (const line of String(d).split("\\n")) {
-		if (!line.trim()) continue;
-		let msg;
-		try { msg = JSON.parse(line); } catch { continue; }
-		if (msg && msg.type === "get_state") {
-			process.stdout.write(JSON.stringify({
-				type: "response", id: msg.id, success: true,
-				data: { sessionId: PI_SESSION_ID, sessionFile: "/tmp/" + PI_SESSION_ID + ".jsonl" },
-			}) + "\\n");
-		}
-	}
-});
-process.stdin.on("end", () => process.exit(0));
-const emit = (text) => {
-	const event = {
+const out = (obj) => process.stdout.write(JSON.stringify(obj) + "\\n");
+const emit = (parts) => {
+	out({
 		type: "message_end",
 		message: {
 			role: "assistant",
-			content: [{ type: "text", text }],
+			content: parts.map((text) => ({ type: "text", text })),
 			usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost: { total: 0 } },
 		},
-	};
-	process.stdout.write(JSON.stringify(event) + "\\n");
+	});
 };
-let last = null;
-setInterval(() => {
-	let report = "";
-	try { report = readFileSync("standin-report.txt", "utf8"); } catch { /* no report */ }
-	if (report.length > 0 && report !== last) { last = report; emit(report); }
-}, 200);
+
+let pending = "";
+const handle = (msg) => {
+	if (msg.type === "get_state") {
+		out({
+			type: "response", id: msg.id, success: true,
+			data: { sessionId: PI_SESSION_ID, sessionFile: "/tmp/" + PI_SESSION_ID + ".jsonl" },
+		});
+	} else if (msg.type === "standin_emit") {
+		emit(msg.parts);
+	} else if (msg.type === "prompt" && msg.streamingBehavior === "steer") {
+		out({ type: "standin_received", message: msg.message });
+	}
+};
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", (d) => {
+	try { appendFileSync("stdin-echo.txt", d); } catch { /* */ }
+	pending += String(d);
+	let nl;
+	while ((nl = pending.indexOf("\\n")) >= 0) {
+		const line = pending.slice(0, nl);
+		pending = pending.slice(nl + 1);
+		if (!line.trim()) continue;
+		let msg;
+		try { msg = JSON.parse(line); } catch { continue; }
+		handle(msg);
+	}
+});
+process.stdin.on("end", () => process.exit(0));
 setInterval(() => {}, 1 << 30);
 `;
 
@@ -85,7 +95,6 @@ let agentDirBefore: string | undefined;
 function agentFile(name: string, body: string): string {
 	return `---\nname: ${name}\ndescription: test fixture\n---\n\n${body}\n`;
 }
-
 
 // The harness injects PI_SUBAGENT_* into every subagent, and the gate reads them
 // (an inherited allowlist refuses the fixture spawns) — so the suite scrubs them
@@ -131,36 +140,89 @@ afterAll(() => {
 	rmSync(fixtureRoot, { recursive: true, force: true });
 });
 
-function createPiStub() {
+/** What the parent did with a case's report, in the order it happened. */
+type Outcome = { kind: "delivered"; text: string } | { kind: "steer"; message: string };
+
+class OutcomeQueue {
+	private items: Outcome[] = [];
+	private waiters: Array<(o: Outcome) => void> = [];
+	push(o: Outcome): void {
+		const waiter = this.waiters.shift();
+		if (waiter) waiter(o);
+		else this.items.push(o);
+	}
+	next(): Promise<Outcome> {
+		const o = this.items.shift();
+		if (o) return Promise.resolve(o);
+		return new Promise((resolve) => this.waiters.push(resolve));
+	}
+}
+
+function createPiStub(delivered: string[], outcomes: OutcomeQueue) {
 	const tools = new Map<string, any>();
-	const delivered: string[] = [];
 	const pi: any = testPi({
 		events: { emit: () => {} },
 		registerTool: (def: any) => tools.set(def.name, def),
 		registerCommand: () => {},
 		on: () => {},
-		sendUserMessage: (text: string) => delivered.push(text),
+		sendUserMessage: (text: string) => {
+			delivered.push(text);
+			outcomes.push({ kind: "delivered", text });
+		},
 		ui: { setStatus: () => {}, notify: () => {}, setWidget: () => {} },
 	});
-	return { pi, tools, delivered };
+	return { pi, tools };
 }
 
 interface Child {
 	sid: string;
 	cwd: string;
+	trackerKey: string;
 	rs: RunningSubagent;
 	tools: Map<string, any>;
 	ctx: any;
 	delivered: string[];
+	outcomes: OutcomeQueue;
+	/** Send the stand-in an emit instruction: one message_end with these text parts. */
+	emit(parts: string[]): void;
 }
 
 const children: Child[] = [];
 
-async function spawnWithReport(report: string, extra: Record<string, unknown> = {}): Promise<Child> {
-	const cwd = mkdtempSync(join(tmpdir(), "pi-owner-asks-case-"));
-	writeFileSync(join(cwd, "standin-report.txt"), report);
+function trackerPath(trackerKey: string): string {
+	return `/tmp/pi-subagent-${trackerKey}.reviewers.json`;
+}
 
-	const { pi, tools, delivered } = createPiStub();
+function reviewerTracker(kinds: string[]): string {
+	return JSON.stringify({
+		parentSessionId: "standin",
+		updatedAt: Date.now(),
+		spawns: kinds.map((reviewerKind, i) => ({
+			reviewerKind,
+			childSessionId: `reviewer-${i}`,
+			childAgentName: reviewerKind,
+			spawnedAt: Date.now(),
+		})),
+		reviewRounds: 1,
+		reviewCapReached: false,
+	});
+}
+
+/** Spawn a case. `report` is one text part, or the parts of one message_end.
+ *  `trackerKinds` writes the reviewer tracker the child's harness would write,
+ *  before the spawn, so the gate reads it on the first final message. */
+async function spawnWithReport(
+	report: string | string[],
+	extra: Record<string, unknown> = {},
+	trackerKinds?: string[],
+): Promise<Child> {
+	const cwd = mkdtempSync(join(tmpdir(), "pi-owner-asks-case-"));
+	const trackerKey = `standin-${basename(cwd)}`;
+	if (trackerKinds) writeFileSync(trackerPath(trackerKey), reviewerTracker(trackerKinds));
+
+	const delivered: string[] = [];
+	const outcomes = new OutcomeQueue();
+	const { pi, tools } = createPiStub(delivered, outcomes);
 	subagentFactory(pi);
 	const ctx: any = {
 		cwd,
@@ -185,19 +247,45 @@ async function spawnWithReport(report: string, extra: Record<string, unknown> = 
 	const sid = match[1];
 	const rs = resolveRunningSession(sid);
 	if (!rs) throw new Error(`no in-memory record for ${sid}`);
-	const child: Child = { sid, cwd, rs, tools, ctx, delivered };
+
+	const emit = (parts: string[]) => {
+		rs.stdin?.write(JSON.stringify({ type: "standin_emit", parts }) + "\n");
+	};
+	const child: Child = { sid, cwd, trackerKey, rs, tools, ctx, delivered, outcomes, emit };
+
+	// The stand-in's marker lines are the only stdout events the test reads; the
+	// parent reads the same stream for its own events and ignores these.
+	let stdoutBuffer = "";
+	rs.proc?.stdout?.on("data", (data: Buffer) => {
+		stdoutBuffer += data.toString();
+		const lines = stdoutBuffer.split("\n");
+		stdoutBuffer = lines.pop() || "";
+		for (const line of lines) {
+			if (!line.includes('"standin_received"')) continue;
+			const event = JSON.parse(line);
+			outcomes.push({ kind: "steer", message: event.message });
+		}
+	});
+
 	children.push(child);
+	emit(typeof report === "string" ? [report] : report);
 	return child;
 }
 
-/** Wait until `check` is truthy; returns whether it became so. */
-async function waitFor(check: () => boolean, ms = 10_000): Promise<boolean> {
-	const deadline = Date.now() + ms;
-	while (Date.now() < deadline) {
-		if (check()) return true;
-		await new Promise((r) => setTimeout(r, 25));
+/** The parent's next decision for a case: a steer or the delivery. Fails on any
+ *  other outcome, so a row names the decision it expects. */
+async function nextSteer(child: Child, prefix: string): Promise<string> {
+	const o = await child.outcomes.next();
+	if (o.kind !== "steer" || !o.message.includes(prefix)) {
+		throw new Error(`expected a steer containing ${prefix}, got ${JSON.stringify(o)}`);
 	}
-	return check();
+	return o.message;
+}
+
+async function nextDelivery(child: Child): Promise<string> {
+	const o = await child.outcomes.next();
+	if (o.kind !== "delivered") throw new Error(`expected delivery, got ${JSON.stringify(o)}`);
+	return o.text;
 }
 
 function stdinEcho(child: Child): string {
@@ -208,8 +296,11 @@ function stdinEcho(child: Child): string {
 	}
 }
 
-async function waitUntilUntracked(sid: string, ms = 10_000): Promise<boolean> {
-	return waitFor(() => !resolveRunningSession(sid), ms);
+/** Resolves when the child process has exited (or already has). */
+function processExited(rs: RunningSubagent | undefined): Promise<void> {
+	const proc = rs?.proc;
+	if (!proc || proc.exitCode !== null || proc.signalCode !== null) return Promise.resolve();
+	return new Promise((resolve) => proc.once("close", () => resolve()));
 }
 
 /** Bun's default hook timeout. */
@@ -246,13 +337,13 @@ afterEach(async () => {
 					try { rs.proc?.kill("SIGKILL"); } catch { /* already gone */ }
 				}
 			});
-			await timed(`waitUntilUntracked[${i}]`, () => waitUntilUntracked(child.sid, 5_000));
+			await timed(`processExited[${i}]`, () => processExited(rs));
 			await timed(`unlink[${i}]`, async () => {
 				for (const f of [
 					metaPath(child.sid),
 					`/tmp/pi-subagent-${child.sid}.log`,
 					`/tmp/pi-subagent-${child.sid}.sock`,
-					"/tmp/pi-subagent-standin-owner-asks.reviewers.json",
+					trackerPath(child.trackerKey),
 				]) {
 					try { if (existsSync(f)) unlinkSync(f); } catch { /* best-effort */ }
 				}
@@ -275,9 +366,9 @@ describe("owner_asks is accepted when well-formed", () => {
 	it("accepts `none` and delivers the report", async () => {
 		const child = await spawnWithReport(`**status:** complete\n\n**owner_asks:** none\n${CONFORMING_TAIL}`);
 
-		expect(await waitFor(() => child.delivered.length > 0)).toBe(true);
-		expect(child.delivered.join("\n")).toContain("**status:** complete");
-		expect(child.delivered.join("\n")).not.toContain("owner-asks");
+		const delivered = await nextDelivery(child);
+		expect(delivered).toContain("**status:** complete");
+		expect(delivered).not.toContain("owner-asks");
 	}, 20_000);
 
 	it("accepts a single well-formed row id (the owner-asks key shape)", async () => {
@@ -285,7 +376,7 @@ describe("owner_asks is accepted when well-formed", () => {
 			`**status:** complete\n\n**owner_asks:** emitir-transport.md#E2\n${CONFORMING_TAIL}`,
 		);
 
-		expect(await waitFor(() => child.delivered.length > 0)).toBe(true);
+		await nextDelivery(child);
 	});
 
 	it("accepts a multi-ask report (comma-separated and space-separated ids)", async () => {
@@ -294,7 +385,7 @@ describe("owner_asks is accepted when well-formed", () => {
 			"emitir-transport.md#E2 array-conversion.md#A1a",
 		]) {
 			const child = await spawnWithReport(`**status:** complete\n\n**owner_asks:** ${value}\n${CONFORMING_TAIL}`);
-			expect(await waitFor(() => child.delivered.length > 0)).toBe(true);
+			await nextDelivery(child);
 		}
 	}, 30_000);
 
@@ -303,15 +394,36 @@ describe("owner_asks is accepted when well-formed", () => {
 			`**status:** complete\n\n**owner_asks:** **emitir-transport.md#E2** \`array-conversion.md#A1a\`.\n${CONFORMING_TAIL}`,
 		);
 
-		expect(await waitFor(() => child.delivered.length > 0)).toBe(true);
-		expect(child.delivered.join("\n")).not.toContain("owner-asks");
+		const delivered = await nextDelivery(child);
+		expect(delivered).not.toContain("owner-asks");
 	}, 20_000);
 
 	it("leaves agents whose schema does not declare owner_asks ungated", async () => {
 		const child = await spawnWithReport("Findings: nothing to report.", { agent: "scout-code" });
 
-		expect(await waitFor(() => child.delivered.length > 0)).toBe(true);
-		expect(child.delivered.join("\n")).not.toContain("[owner-asks]");
+		const delivered = await nextDelivery(child);
+		expect(delivered).not.toContain("[owner-asks]");
+	}, 20_000);
+
+	// Characterizes the owner-asks text projection at the RPC boundary with the
+	// reviewer gate off (`implement` has no required reviewers): parts join with
+	// "\n", so a split at a line break is the same report, and a split inside a
+	// token is not.
+	it("joins split text parts with a newline before the owner-asks check", async () => {
+		const child = await spawnWithReport([
+			"**status:** complete\n\n**owner_asks:** none",
+			`\n**files_modified:** none\n\n**tests:** none\n`,
+		]);
+
+		const delivered = await nextDelivery(child);
+		expect(delivered).toContain("**owner_asks:** none\n\n**files_modified:** none");
+	}, 20_000);
+
+	it("refuses a split inside the `none` token (the join does not restore it)", async () => {
+		const child = await spawnWithReport(["**status:** complete\n\n**owner_asks:** no", `ne\n${CONFORMING_TAIL}`]);
+
+		expect(await nextSteer(child, "[owner-asks]")).toContain("[owner-asks]");
+		expect(child.delivered).toEqual([]);
 	}, 20_000);
 });
 
@@ -321,8 +433,9 @@ describe("a non-conforming report is refused and never delivered", () => {
 			`**status:** blocked\n\n**owner_asks:** should we merge the transport branch?\n${CONFORMING_TAIL}`,
 		);
 
-		expect(await waitFor(() => stdinEcho(child).includes("[owner-asks]"))).toBe(true);
+		await nextSteer(child, "[owner-asks]");
 		const echo = stdinEcho(child);
+		expect(echo).toContain("[owner-asks]");
 		expect(echo).toContain("Report refused");
 		expect(echo).toContain("owner_asks");
 		expect(echo).toContain("free text");
@@ -337,7 +450,7 @@ describe("a non-conforming report is refused and never delivered", () => {
 	it("refuses a report with no owner_asks line at all", async () => {
 		const child = await spawnWithReport(`**status:** complete\n\n**files_modified:** none\n`);
 
-		expect(await waitFor(() => stdinEcho(child).includes("[owner-asks]"))).toBe(true);
+		await nextSteer(child, "[owner-asks]");
 		expect(stdinEcho(child)).toContain("line missing");
 		expect(child.delivered).toEqual([]);
 	}, 20_000);
@@ -345,7 +458,7 @@ describe("a non-conforming report is refused and never delivered", () => {
 	it("refuses an empty owner_asks value", async () => {
 		const child = await spawnWithReport(`**status:** complete\n\n**owner_asks:**\n${CONFORMING_TAIL}`);
 
-		expect(await waitFor(() => stdinEcho(child).includes("[owner-asks]"))).toBe(true);
+		await nextSteer(child, "[owner-asks]");
 		expect(stdinEcho(child)).toContain("empty");
 		expect(child.delivered).toEqual([]);
 	}, 20_000);
@@ -355,91 +468,63 @@ describe("a non-conforming report is refused and never delivered", () => {
 			`**status:** complete\n\n**owner_asks:** none, emitir-transport.md#E2\n${CONFORMING_TAIL}`,
 		);
 
-		expect(await waitFor(() => stdinEcho(child).includes("[owner-asks]"))).toBe(true);
+		await nextSteer(child, "[owner-asks]");
 		expect(stdinEcho(child)).toContain("mixes");
 		expect(child.delivered).toEqual([]);
 	}, 20_000);
 
 	it("a conforming reissue after a refusal is delivered", async () => {
 		const child = await spawnWithReport(`**status:** complete\n\n**owner_asks:** tell the owner\n${CONFORMING_TAIL}`);
-		expect(await waitFor(() => stdinEcho(child).includes("[owner-asks]"))).toBe(true);
+		await nextSteer(child, "[owner-asks]");
 		expect(child.delivered).toEqual([]);
 
 		// The reporter reissues with the ask registered as a row.
-		writeFileSync(
-			join(child.cwd, "standin-report.txt"),
-			`**status:** complete\n\n**owner_asks:** emitir-transport.md#E2\n${CONFORMING_TAIL}`,
-		);
+		child.emit([`**status:** complete\n\n**owner_asks:** emitir-transport.md#E2\n${CONFORMING_TAIL}`]);
 
-		expect(await waitFor(() => child.delivered.length > 0)).toBe(true);
+		await nextDelivery(child);
 	}, 25_000);
 });
 
 describe("under the reviewer flow (requires_parent_reviewers)", () => {
-	// The tracker the child's own harness writes per spawned reviewer; the
-	// review gate reads it by the child's pi session id (the stand-in's).
-	const TRACKER = "/tmp/pi-subagent-standin-owner-asks.reviewers.json";
-
-	function reviewerTracker(kinds: string[]): string {
-		return JSON.stringify({
-			parentSessionId: "standin-owner-asks",
-			updatedAt: Date.now(),
-			spawns: kinds.map((reviewerKind, i) => ({
-				reviewerKind,
-				childSessionId: `reviewer-${i}`,
-				childAgentName: reviewerKind,
-				spawnedAt: Date.now(),
-			})),
-			reviewRounds: 1,
-			reviewCapReached: false,
-		});
-	}
-
 	it("a refused report is neither delivered nor counted, and a conforming reissue is", async () => {
-		try { unlinkSync(TRACKER); } catch { /* none from an earlier run */ }
-
 		const freeText = `**status:** complete\n\n**owner_asks:** should we merge the transport branch?\n${CONFORMING_TAIL}`;
 		const child = await spawnWithReport(freeText, { agent: "gated-implement", review_policy: "required" });
 
 		// 1. The reviewer gate is live (the child answered get_state, so the
 		//    harness can read its tracker) and fires first: still no delivery.
-		expect(await waitFor(() => stdinEcho(child).includes("[review-gate]"))).toBe(true);
+		await nextSteer(child, "[review-gate]");
 		expect(child.delivered).toEqual([]);
 		expect(child.rs.isDone).toBe(false);
 
 		// The child runs both reviewers (the tracker is what the gate reads).
-		writeFileSync(TRACKER, reviewerTracker(["implementation", "tests"]));
+		writeFileSync(trackerPath(child.trackerKey), reviewerTracker(["implementation", "tests"]));
 
 		// 2. Reviewers satisfied → the R4 gate reaches the same report and
 		//    refuses it. Refused is not delivered, and not countable as such.
-		writeFileSync(join(child.cwd, "standin-report.txt"), `${freeText}\n`);
-		expect(await waitFor(() => stdinEcho(child).includes("[owner-asks] Report refused"))).toBe(true);
+		child.emit([`${freeText}\n`]);
+		await nextSteer(child, "[owner-asks] Report refused");
 		expect(child.delivered).toEqual([]);
 		expect(child.rs.isDone).toBe(false);
 
 		// 3. The conforming reissue passes both gates and is delivered.
-		writeFileSync(
-			join(child.cwd, "standin-report.txt"),
-			`**status:** complete\n\n**owner_asks:** emitir-transport.md#E2\n${CONFORMING_TAIL}\n`,
-		);
-		expect(await waitFor(() => child.delivered.length > 0)).toBe(true);
-		expect(child.delivered.join("\n")).toContain("emitir-transport.md#E2");
+		child.emit([`**status:** complete\n\n**owner_asks:** emitir-transport.md#E2\n${CONFORMING_TAIL}\n`]);
+		const delivered = await nextDelivery(child);
+		expect(delivered).toContain("emitir-transport.md#E2");
 	}, 40_000);
 
 	it("a plan-review spawn does not satisfy an implementation requirement", async () => {
 		// WO-2026-074 Q-074-a: a `reviewer_kind: plan` spawn records itself in the
 		// tracker like any other reviewer kind (`index.ts:4006`), and the gate compares
 		// tokens exactly (`index.ts:2374`) — so a plan entry leaves both post-
-		// implementation requirements missing. Written before the spawn because the
-		// stand-in's pi session id (hence the tracker key) is fixed.
-		writeFileSync(TRACKER, reviewerTracker(["plan"]));
+		// implementation requirements missing. The tracker is written before the spawn.
 		const child = await spawnWithReport(
 			`**status:** complete\n\n**owner_asks:** none\n${CONFORMING_TAIL}`,
 			{ agent: "gated-implement", review_policy: "required" },
+			["plan"],
 		);
 
-		expect(await waitFor(() => stdinEcho(child).includes("[review-gate]"))).toBe(true);
-		expect(stdinEcho(child)).toContain("Missing: implementation, tests");
+		const steer = await nextSteer(child, "[review-gate]");
+		expect(steer).toContain("Missing: implementation, tests");
 		expect(child.delivered).toEqual([]);
 		expect(child.rs.isDone).toBe(false);
 	}, 40_000);
