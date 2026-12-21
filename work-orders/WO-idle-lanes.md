@@ -2,6 +2,17 @@
 
 Slug-only until dispatch (`rules/work-order-numbering.md`). Status: **plan**, 2026-12-09, against pi-config `ce04686` and agent-chat `fb71687`. Line numbers are at those tips; call sites are also named by role. Reworked 2026-12-09 after plan review (REJECT_AND_REWORK, targeted). Stages 0, 1 and 4 wait on nothing. Stage 2 waits on the owner's answer to sign-off item 2. Stage 3's item 3 is signed (owner 2026-12-11, SL6). Stage 5 waits on Q1. Q2 blocks nothing.
 
+## Idle alarm replan (2026-12-21)
+
+The owner superseded stage 5's spend exclusion after it landed. Pause the two-hour clock for the lane's model set even when no request is in flight. The threshold and report-only action stay. See [sessions/007](../decisions/sessions/007-idle-lanes.md) and agent-chat `docs/design/chat.md` § Idle lanes. The stage list below records the original plan; stage 6 retains its separate follow-ups.
+
+**Producer census.** At pi-config `e1dd0fe` and agent-chat `1255cfa`, `rg -n 'touchEpisode\(|endEpisode\(|releaseSettledAt\(|persistAnchor\(|writeLift\(|clearLift\(' extensions ../agent-chat-mira/apps --glob '*.ts'` finds one caller each for the held-request tick, end marker, idle settle and anchor persistence, and one CLI caller each for lift and clear. The held-request callbacks cannot see a hold without a request. Anchor history records readings, not admission intervals; overwritten lifts cannot be replayed from it. `LANES` lists seat names, not model sets. The Go gate evaluates request classes; the Claude status snapshot and GPT cap do not produce hold intervals.
+
+**Reworked stages, not ready for dispatch.**
+
+1. Plan the authority for a lane's model set and for its hold transitions. Use the admission policy as the source, not a second set of thresholds in chatd. Resolve the relationship to model routing, the request classes for the lane's models, release spread, and the start of reliable history before assigning implementation. Do not treat a cap, stale observation or a missing record as a hold.
+2. Give the idle feeder the elapsed quiet time outside the applicable hold intervals. Preserve time already accrued before a hold and do not double-count overlapping pauses. Verify with the injected nudge clock: idle before a hold, a hold without requests that begins and ends between scans, unrelated model holds, restarts, threshold boundary, and no repeat mail for an already reported idle episode. Contrast both the old episode reset and a check that only suppresses mail while the gate is held.
+
 ## Rulings carried
 
 - **Goal** (owner 2026-12-09, `$BDidE5N-7Ea3xjS97iuSrI7fDmuVpHv80mdgqGLvS4U`: "Agree", to the proposal to plan these fixes as one pi-config/agent-chat work order). The proposal: hold signal, item-scoped waits, an idle-lane detector, and the kill rule.

@@ -23,6 +23,8 @@ Carried by `work-orders/WO-idle-lanes.md`. Stages 1 and 2 landed. The detector l
 - A hold is not a wait. Held requests wait in the gate; `spend-pace status` says `held now`.
 - chatd, in agent-chat, detects an idle lane seat and mails the repo's integrator once per idle episode (`IDLE_LANE_AFTER_MS`, 2 h by SL3).
 
+**Amendment (owner 2026-12-21, `$yus-5tGrEaNd365iynCzzRQIOY95Q83zE9Pip9fNhjs`).** “Yeah pause the clock during spend hold, but make sure you track the right spend hold for that lanes model set”. This applies even if the lane has no request in flight. See agent-chat `docs/design/chat.md` § Idle lanes, recorded at `c20a361`. The two-hour threshold and report-only action stay.
+
 **Why.** In the 2026-12-08 incident the tfd pi lanes sat idle about 22 h. One seat recorded the hold as a manual `other` wait that nothing cleared. Another recorded a lane-wide `owner` wait while its next item was unblocked, which `sessions/006` already says an owner question must not do. The Claude integrator wakes only on mail, and nothing reported an idle seat.
 
 **Rejected: a derived hold wait.** A `spend-pace` wait source that reports a `hold` wait while the gate is held. `kickoffPending` is snapshotted at `session_start` and injected at the first agent start, so a reload during a hold would re-park the seat after the hold ended: the incident again. A held dispatch already waits in the gate.
