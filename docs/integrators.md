@@ -9,7 +9,7 @@ date: 2026-12-14
 
 rokusho was named vps-setup until 2026-12-14.
 
-The tooling repos (agent-chat, pi-config, infra) have two integrator seats, `rokusho` (Claude) and `mira` (pi, GPT-6.3 Astra). They are peers with the same standing, rights and rules: edit, push, dispatch (owner 2026-12-14, `work-orders/WO-mira-seat.md`). This page is how either one works. Global rules are in `APPEND_SYSTEM.md` and `APPEND_ORCHESTRATE.md`; this page adds only what is specific to integrating the tooling repos.
+The tooling repos (agent-chat, pi-config, infra) have two integrator seats, `rokusho` (Claude) and `mira` (pi, GPT Sol at medium). They are peers with the same standing, rights and rules: edit, push, dispatch (owner 2026-12-14, `work-orders/WO-mira-seat.md`). This page is how either one works. Global rules are in `APPEND_SYSTEM.md` and `APPEND_ORCHESTRATE.md`; this page adds only what is specific to integrating the tooling repos.
 
 ## Lanes
 

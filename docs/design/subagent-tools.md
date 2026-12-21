@@ -27,7 +27,7 @@ Spawns a child in the background.
 
 After three unsuccessful rounds, stop. Send the integrator the branch tip, what changed, the findings the reviewers kept raising and what remains open. Exhaustion is a handoff, not approval. The [handoff order](../../work-orders/WO-review-exhaustion-handoff.md) carries automated enforcement.
 
-**Restart.** The GPT integrator replans. Go work restarts with a revised brief and fresh budget on the fallback route: DeepSeek V4.1 Flash implements, Astra reviews ([model-tiers/010](../../decisions/model-tiers/010-gpt-for-design-sol-reviews-and-integrates.md)). If GPT is held, the work waits. If the restart exhausts review, replan or ask the owner. Claude seats give second opinions and help plan; they do not take over implementation ([059, amended 2026-12-19](../../decisions/subagents/059-review-exhaustion-is-a-finished-state.md)).
+**Restart.** The GPT integrator replans. Go work restarts with a revised brief and fresh budget on the fallback route: DeepSeek V4.1 Flash implements; an Opus worker reviews, run by a Claude seat that relays its findings ([model-tiers/010](../../decisions/model-tiers/010-gpt-for-design-sol-reviews-and-integrates.md)). If GPT is held, the work waits. If the restart exhausts review, replan or ask the owner. Claude seats give second opinions and help plan; they do not take over implementation ([059, amended 2026-12-19](../../decisions/subagents/059-review-exhaustion-is-a-finished-state.md)).
 
 ## The other tools
 
