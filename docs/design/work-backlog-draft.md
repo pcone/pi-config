@@ -83,9 +83,13 @@ Sources: [dynamic lanes](../../work-orders/WO-dynamic-lanes.md) points 1–7 and
 | P:lane-pilot | ops | Lanes | P:lane-launcher | Mira and Jerry select then-ready single-stage work. Do not reserve an order. |
 | P:lane-children | feature | Lanes | ? | [SL13](../reviews/spend-and-lanes.md#sl13) needs both a live process identity from chatd and disk adoption. Split at the repo boundary. |
 | P:retire-fixed-lanes | ops | Lanes | P:lane-pilot, P:lane-children | Agree the boundary for new work, drain each seat, confirm each stop with the owner. |
+| P:review-stop-report | bug #92 | Reviews | [] | Deliver a stop report without the missing-reviewer prompt. Separate from approval and budget counting. |
 | P:review-verdict | bug #85 | Reviews | [] | Share the report reader. A reviewer launch is not a delivered verdict. |
 | P:review-report-lines | feature | Reviews | P:review-verdict | Check contradictory reports with that reader. |
-| P:review-handoff | feature | Reviews, Dispatch | P:review-verdict, ? | Settle the round unit and durable order and replan identities. |
+| P:review-handoff | feature | Reviews, Dispatch | P:review-stop-report, P:review-verdict, ? | Settle the round unit and durable order and replan identities. |
+| P:claude-review-cap | feature | Reviews | P:review-handoff, ? | Confirm the boundary with [round-cap stage 2](../../work-orders/WO-review-round-cap.md). |
+
+**First conversion candidate: Reviews.** All proposed items are in pi-config. Confirm the membership and direct waits with the cap replan, including whether enforcement depends on the contradictory-report check and whether Claude enforcement is a separate item. The issue pins are not landings. Do not publish this slice until the reader validates the full inventory.
 
 The sign-out, index and audit restarts share [fallback prerequisites](subagent-tools.md#review-completion-and-handoff). None depends on another. The owner put chat first, so do not encode a fictional dependency to force that order. Do not make the evidence run depend on a new lane launcher whose limits it informs.
 

@@ -40,7 +40,7 @@ Use [regular Go workers](../../decisions/model-tiers/010-gpt-for-design-sol-revi
 | Muse Ember 1.1 trial (owner 2026-12-18) | ready | reviewer arm rejected (2 of 11 clear catches); implementer arm next, with GPT Sol and Luna as further arms (owner 2026-12-18) | `docs/investigations/muse-ember-trial-2026-12.md` |
 | Claude Max: downgrade or keep at renewal, from Claude use after the switch | blocked | needs a week of post-switch Claude use; ChatGPT Pro 100 bought 2026-12-18 | `docs/integrators.md` |
 | Retire the private work map | blocked | Wait for a usable map with all data, verify phone and desktop access, then confirm removal with rokusho | `work-orders/WO-work-scheduling.md` point 7 |
-| Review exhaustion handoff | ready | Separate delivered verdicts (#85) from the per-order review budget. Stop prompting on blocked reports (#92) | `work-orders/WO-review-exhaustion-handoff.md` |
+| Review exhaustion handoff | planning | Rokusho dispatched the #92 stop-report fix (WO-2026-117). #85 and the per-order cap are in planning. Pause Mira's pi dispatch until enforcement lands | `work-orders/WO-review-exhaustion-handoff.md` |
 | Reject contradictory review reports | blocked | Needs the report reader shared with #85 | `work-orders/WO-review-report-lines.md` |
 | Experiment retro: row 10 | blocked | Charlie's landing | `work-orders/WO-experiment-retro.md` |
 | Experiment retro: row 12 | done | | [Bun profile](../investigations/bun-profile-2026-12.md) |

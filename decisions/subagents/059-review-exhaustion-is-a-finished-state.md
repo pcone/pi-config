@@ -38,10 +38,14 @@ Each round answered the previous round's paperwork. The dispatcher stepped in on
 - `$w0QoN-x7kBMDHiqaFCKeTjqJUXbh6mR3I5Za1MdWvf8`: "Yes please", to "fix the harness to count rounds per order instead of per implementer session, and build the handoff order". The cap counts rounds per work order, so a fresh implementer on the same order does not restart it.
 - `$C2U3A2jsxdE2DcB5KfpsyVJJAirPEtb4t1Yutd2DQA0`: "Slight tweak - you finishing the implementation yourself or with Claude workers is also an option when we come back from review exhaustion like that, if it seems like the pi implementer is just not strong enough to do it correctly". Item 3 gains a third option.
 
-**What holds now (2026-12-19 amendment below).** At the cap, counted per work order, the GPT integrator replans or asks the owner. Go work restarts on GPT with a revised brief and a fresh budget. Claude does not take over.
+**What holds now.** At the cap, counted per work order, the GPT integrator replans or asks the owner. Go work restarts with a revised brief, a fresh budget and a DeepSeek implementer. While Astra reviews are held, a Claude seat relays the Opus review. Claude does not take over exhausted Go implementation.
 
 **Carried by** [WO-review-exhaustion-handoff](../../work-orders/WO-review-exhaustion-handoff.md).
 
 > **Superseded in part 2026-12-19** (owner `$TneBcczfUFL2-MAJgk6rKLi2TAaO10qja7cjOHJUHOE`, to `$79MDSHNqXIbJs0aZhkn20px0LSoBmUUW3AbTp7IO1as`): Go-lane work that exhausts review restarts on a GPT lane (Sol implements, Astra reviews); no Claude fallback, even when both plans are held (owner `$aJJIQ4hbCTGOUPCZEeQNG7sMS6s3DBHtVShQCaFV0HM`): Claude seats are second-opinion and co-planning only. Carrier: `work-orders/WO-review-exhaustion-handoff.md`.
 >
 > **Superseded in part 2026-12-20** ([model-tiers/010](../model-tiers/010-gpt-for-design-sol-reviews-and-integrates.md), owner `$8nKAcie1p531n-X5rOJRGwKSjvRQk-E1YyEa2mKORZE` and `$5LU7kfO-wSE0wdkiwjXPcowTQ_FsyXndmTTvd2fCs8o`): the restart runs DeepSeek V4.1 Flash implementing and Astra reviewing.
+>
+> **Superseded in part 2026-12-21** ([model-tiers/010, ruling 8](../model-tiers/010-gpt-for-design-sol-reviews-and-integrates.md), owner `$Uy7SyEC8bhLM0qGUyMEhF_NSDFm_Lt4o9wGxkjnExqQ`): while Astra reviews are held, a Claude seat runs an Opus reviewer and relays the findings.
+>
+> The [2026-12-22 tooling dispatch ruling](../../work-orders/WO-review-exhaustion-handoff.md#ruling) lets Rokusho build the enforcement with Claude workers before Mira resumes pi dispatch. It governs implementation of this mechanism, not the post-cap restart route.
