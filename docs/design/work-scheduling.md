@@ -131,7 +131,9 @@ The [migration cases](work-backlog-draft.md#dispatch-evidence) show why a worker
 
 **Display by purpose.** Keep bugs, ops and refactors separate from the feature graph unless a recorded dependency connects them to the work in view. Feature membership alone does not create a dependency. Use the same stored graph for every view ([owner 2026-12-22](../../decisions/sessions/011-tooling-operations.md#work-map-display)).
 
-**First conversion slice (proposal).** Reconcile the inventory with repo authors while settling the file contract. Start with one pinned, author-confirmed pi-config slice and validate it offline through the shared reader and the existing map projection. Expand after that slice passes. A draft with unknown direct needs is not ready to convert; do not translate `?` into an empty list or invent a landing for prior work. Keep conversion, the authenticated feed and production cutover distinct.
+**Convert a whole feature at a time** ([owner 2026-12-22](../../decisions/sessions/011-tooling-operations.md#work-map-conversion-in-feature-chunks)). The page can show a partial backlog, but a published feature includes all its confirmed items. Reconcile the inventory with repo authors while settling the file contract. Start with one pinned pi-config feature and validate it offline through the shared reader and existing projection.
+
+**Publication plan.** Identify the published scope. Resolve cross-feature dependencies before publishing a slice whose readiness depends on them. An unknown need is not an empty list, and past work needs real landing evidence. Keep the previous complete snapshot if a refresh fails. The partial rollout does not retire the private artifact.
 
 **tfd inventory.** Charlie reconciles the draft census with Jerry and records the verified scope and open decisions in tfd `docs/plans/work-map-draft.md`. This pass creates no item files and does not block the first pi-config slice.
 
