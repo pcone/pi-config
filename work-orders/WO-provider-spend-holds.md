@@ -1,6 +1,6 @@
 # WO: every provider gets the same tiered hold, from its own remaining use
 
-Slug-only until dispatch (`rules/work-order-numbering.md`). Status: **plan**, 2026-12-22. Two owner points are open (below). Carrier: rokusho (charlie handed it over at the owner's request, 2026-12-22, `$hC7sHdAmxztwhXTkdTeVKMaE6y2833evNJoyYCvCwbE`). Design home: `docs/design/spend-pace.md`.
+Slug-only until dispatch (`rules/work-order-numbering.md`). Status: **plan**, 2026-12-22. Owner points settled 2026-12-22. Carrier: rokusho (charlie handed it over at the owner's request, 2026-12-22, `$hC7sHdAmxztwhXTkdTeVKMaE6y2833evNJoyYCvCwbE`). Design home: `docs/design/spend-pace.md`.
 
 ## Ruling
 
@@ -21,27 +21,23 @@ This supersedes the open question on `spend-pace.md` line 79 (pi-config#90). Thi
 | `openai` | estimate from list-price spend, with no allowance | none |
 | Claude | real 5h/7d (`used_percentage`) | none; only the prompt line's `claude workers paused` at 80% of 5h |
 
-## Open owner points
+## Owner answers (2026-12-22, `$beZ0ZMK49z5SEinO7KQtcvQpr85B-bCtXZ0LOrtx5Xc`)
 
-Both were sent to the owner 2026-12-22, each with a recommendation:
-1. **Claude's tiers:**
-   - (recommended) the same 80/90/97, against whichever of the 5h and 7d windows is fuller;
-   - or limits he sets.
-2. **GPT's reading:**
-   - (recommended) Codex's own reported used-% per window, if a probe confirms it exposes one;
-   - or keep the spend estimate, which needs an allowance from him.
+- **Reply wording:** "probably don't say 'other providers are fine' because they might not be, 'this doesn't affect other providers' might be more appropriate?". A held request's reply names the provider and says "this doesn't affect other providers".
+- **Tiers:** "agree on the same tiers for everything". Claude uses subagent/seat/owner at 0.80/0.90/0.97, against whichever of the 5h and 7d windows is fuller.
+- **GPT reading:** "I believe the *codex specific* api has a call to get usage numbers, we aren't logged in to that in pi at the moment but we could auth just for the usage api - actual model use should remain through pi though". GPT reads used-% from the Codex usage API, under a login used only for that call. Model calls stay on pi's existing `openai` route. The login is interactive, and the owner runs it once. The `openai` spend estimate and its calibration go once the reading works.
 
 ## Mechanism (to pin at the spike)
 
-- **Readings:** one table of plans, each with its reading source (`METERED_PLANS`). Claude reads the statusline JSON's `rate_limits`, which `lean.ts` already reads. GPT reads whatever point 2 settles.
+- **Readings:** one table of plans, each with its reading source (`METERED_PLANS`). Claude reads the statusline JSON's `rate_limits`, which `lean.ts` already reads. GPT reads the Codex usage API (owner answers above).
 - **Gate:** `gateFor` is per plan. A request to provider P consults only P's plan.
-- **pi enforcement:** `before_provider_request` holds requests to any plan's provider, not only `opencode-go`. The hold's status text names the provider and states that other providers continue.
+- **pi enforcement:** `before_provider_request` holds requests to any plan's provider, not only `opencode-go`. The hold's status text names the provider and says "this doesn't affect other providers".
 - **Claude Code enforcement:**
   - a `PreToolUse` hook on `Agent` refuses a Claude worker spawn over the subagent tier;
   - a `UserPromptSubmit` hook refuses a seat turn over the seat tier;
   - an owner-typed turn gets the owner tier.
 
-  Each reply names Claude, and says pi seats and other providers are unaffected. The `claude workers paused` prompt-line clause goes; the hook is its one source.
+  Each reply names Claude and says "this doesn't affect other providers". The `claude workers paused` prompt-line clause goes; the hook is its one source.
 - **Lean:** the routing hint (`pace lean: …`) stays advisory, and reads the same per-plan pace.
 
 ## Preparatory refactor
@@ -53,7 +49,7 @@ To pin at the spike: lift `gateFor` and `admit` off their `opencode-go`-only wir
 Write these at the spike, each red under its mutation:
 - per-provider isolation: a held Claude does not hold an `openai` request;
 - the class tiers for each plan;
-- the reply text names the provider, and says others continue;
+- the reply text names the provider and says "this doesn't affect other providers";
 - the Claude Code hook refuses a worker spawn at the subagent tier and not below it.
 
 No real timers.
