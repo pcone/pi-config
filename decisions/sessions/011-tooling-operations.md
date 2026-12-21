@@ -58,3 +58,9 @@ Mira asked “Should I take the whole operations role, including infra and backu
 **Owner 2026-12-22** (DM to Mira `$xDocUk8MAtVtqHlvvyBpVSW4xdO8kxyHJOmSbH0f5kc`): “I think we should keep bug/op/refactor separate from feature when displaying, unless there's a dependency relationship - that way the core feature graph remains clearly readable even when there's many bugs raised?”
 
 **Recorder’s reading.** Separate by purpose in the view, not in the stored work graph. Keep recorded dependency paths visible. Shared feature membership alone is not a dependency.
+
+## Work map conversion in feature chunks
+
+**Owner 2026-12-22** (DM to Mira `$8uzedapL46ZKfV74Y9I1iGTYuWAMfr8pekgWzX2iSgM`): “feel free to do a chunked approach - I think as long as you land a whole feature worth of items at a time it's fine for the page to show partial data”.
+
+**Recorder’s reading.** A validated feature can join the page before the whole backlog is converted. This changes when real data can appear, not the full-data condition for retiring the private artifact.
