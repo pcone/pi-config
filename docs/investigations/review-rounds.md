@@ -12,6 +12,20 @@ The handoff order ([WO-review-exhaustion-handoff](../../work-orders/WO-review-ex
 
 This page tests candidate units against past runs and proposes the rest. Nothing on it is an owner ruling.
 
+## Status: returned at round 3 (Mira, 2026-12-22)
+
+Mira reviewed three rounds of this page and returned it at round 3 (`$t9c-qLt-EbI8rgkLBQArHs8b53Y1ApTbm_wT-gVY24g`). It gets no fourth worker round: the next step is a replan. What stands:
+- **Kept:** the three replay pins (`scripts/test_review_rounds_history.py`) and the remote-ref probe under § Ledger.
+- **Q2 is settled by the integrator:** inherit the checked identity, and declare it only for a direct-seat launch. No duplicate path and no session key. Changing whether an orderless reviewer is admitted still needs owner authority, and ad-hoc review is preserved until that boundary is settled.
+- **Q6 blocks neither #92 (WO-2026-117) nor the pi enforcement.** #85 is the next evidence boundary.
+
+What is open:
+- **Committed vs delivered.** § Admission and the failure model charges a rejection once its ledger write commits, even if no recipient sees it. § Definitions counts a *delivered* rejection. These disagree. #85 cannot give approval credit for a verdict that is committed but undelivered, so the budget charge and the approval credit are carried separately. The replan puts two traces side by side, and shows whether each should exhaust, before the owner is asked to choose the round rule (Q5):
+  1. The parent dies after the rejection commits and before delivery.
+  2. Three re-reviews of the same finding end with unresolved notes and no rejection.
+- **Replay defect, not fixed:** `ledger_reduce(history_events([{'t':T,'end':T,'verdict':'reject'}]))` raises `KeyError(0)`, because an outcome with the same timestamp sorts before its own admit.
+- The one matching historical count (WO-2026-553) is weak evidence, as § Verdicts says.
+
 ## Governing rulings
 
 The newest ruling wins.
@@ -250,7 +264,7 @@ The fallback route's reviews run in a Claude seat at a lane's request (ruling 8)
   - (b) Remote refs on the order's remote; the probe above shows creation through pre-push, compare-and-swap and the offline failure.
   - (c) chatd.
   - **Recommend (b).**
-- **Q2. Order identity (integrator).**
+- **Q2. Order identity (integrator): settled, see § Status.**
   - (a) Inheritance, with direct-seat declaration.
   - (b) `workOrderPath` on every gated reviewer.
   - **Recommend (a).**
