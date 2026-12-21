@@ -127,6 +127,14 @@ The [migration cases](work-backlog-draft.md#dispatch-evidence) show why a worker
 
 ## Work map delivery plan (draft)
 
+**v1 priority (owner 2026-12-22).** Convert the real backlog before map filters. Chain highlighting and the project tree follow v1. Agent-chat `WO-work-map-filters-hover` and `WO-work-map-tree` record the ruling.
+
+**Display by purpose.** Keep bugs, ops and refactors separate from the feature graph unless a recorded dependency connects them to the work in view. Feature membership alone does not create a dependency. Use the same stored graph for every view ([owner 2026-12-22](../../decisions/sessions/011-tooling-operations.md#work-map-display)).
+
+**First conversion slice (proposal).** Reconcile the inventory with repo authors while settling the file contract. Start with one pinned, author-confirmed pi-config slice and validate it offline through the shared reader and the existing map projection. Expand after that slice passes. A draft with unknown direct needs is not ready to convert; do not translate `?` into an empty list or invent a landing for prior work. Keep conversion, the authenticated feed and production cutover distinct.
+
+**tfd inventory.** Charlie reconciles the draft census with Jerry and records the verified scope and open decisions in tfd `docs/plans/work-map-draft.md`. This pass creates no item files and does not block the first pi-config slice.
+
 Planning milestones in pi-config:
 
 - `19e7c21` settled deployment. `c627ec6` transferred operations.

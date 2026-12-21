@@ -52,3 +52,9 @@ Mira asked “Should I take the whole operations role, including infra and backu
 **Owner 2026-12-20 UTC** (DM to Mira `$F3-ul14QqNUiAO666sPDcKltdkWW6R5ku6veLQDGGeo`): “can you host it on the asks page, as it would be when it's done - fine that it's still got fake data for now”.
 
 **Recorder’s reading.** This supersedes waiting for all data before showing the map on asks (timing above, 2026-12-18). Host the [fictional preview](../../docs/design/work-scheduling.md#work-map-delivery-plan-draft) in the signed-in page. Keep the full-data check before retiring the private artifact.
+
+## Work map display
+
+**Owner 2026-12-22** (DM to Mira `$xDocUk8MAtVtqHlvvyBpVSW4xdO8kxyHJOmSbH0f5kc`): “I think we should keep bug/op/refactor separate from feature when displaying, unless there's a dependency relationship - that way the core feature graph remains clearly readable even when there's many bugs raised?”
+
+**Recorder’s reading.** Separate by purpose in the view, not in the stored work graph. Keep recorded dependency paths visible. Shared feature membership alone is not a dependency.
