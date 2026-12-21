@@ -10,253 +10,271 @@ The handoff order ([WO-review-exhaustion-handoff](../../work-orders/WO-review-ex
 - which identities key the count;
 - where admission refuses a fourth round.
 
-This page settles the unit on past data and proposes the rest. Nothing on it is an owner ruling.
+This page tests candidate units against past runs and proposes the rest. Nothing on it is an owner ruling.
 
 ## Governing rulings
 
 The newest ruling wins.
 
-- **004 § Review loop cap**, implement.md:445: stop "after 3 unsuccessful rounds (same or equivalent finding still flagged, or a new critical/high issue)".
-- **006** (2026-07-18):
-  - re-reviews use `subagent_resume` (006:135-147);
-  - the report keeps per-reviewer `rounds` and `rounds_total` (006:116-131).
-- **Q-074-b** (owner 2026-11-05; 004:259, 006:170): a plan review spends no round.
+- **004 § Review loop cap**, implement.md:445: stop "after 3 unsuccessful rounds".
+- **006** (2026-07-18): re-reviews use `subagent_resume` (006:135-147), and the report has per-reviewer `rounds` (006:116-131).
+- **018** (2026-08-10): the review gate keys on whoever spawned the reviewers. Orchestrator-owned rework is rejected.
+- **Q-074-b** (owner 2026-11-05): plan reviews spend no round.
 - **059** (owner 2026-12-12): exhaustion is a finished state, and the dispatcher replans with a fresh budget.
-- **059 note** (owner 2026-12-18): count per work order. A fresh implementer does not restart the count.
-- **R145** (tfd, 2026-12-15, as read at handoff:43): a stage is not a fresh order.
-- **059 amendments** (owner 2026-12-19 and 12-20), with **model-tiers/010 ruling 8** (2026-12-21): no Claude takeover. On the fallback route, an Opus worker run by a Claude seat reviews.
-- **WO-review-round-cap** (owner 2026-12-21): a hard stop in pi, plus a Claude Code hook keyed on the order.
-- **Owner 2026-12-21** (`$EHPLfepz9HEBmbiBkM4cwO6UaohEcY86XukERC-rH5I`, to rokusho, on agent-chat WO-2026-125 stage A): "four rounds? shouldn't there have been a replan at 3?" That stage ran three review rounds, and each ended in a rejection:
-  - rounds 1 and 2 ran both reviewers;
-  - round 3 re-ran only the tests reviewer.
-- **Owner 2026-12-22** (handoff:13): schedule the handoff order next. It changes no semantics.
+- **059 note** (owner 2026-12-18): count per work order, across implementers.
+- **R145** (tfd, 2026-12-15, at handoff:43): a stage is not a fresh order.
+- **model-tiers/010 ruling 8** (2026-12-21): on the fallback route, an Opus worker run by a Claude seat reviews.
+- **WO-review-round-cap** (owner 2026-12-21): a hard stop in pi, then a Claude Code hook.
+- **Owner 2026-12-21** (`$EHPLfepz9HEBmbiBkM4cwO6UaohEcY86XukERC-rH5I`, on agent-chat WO-2026-125 stage A): "four rounds? shouldn't there have been a replan at 3?"
 
 ## Expect
 
-The rule below was stated before the comparison run. A unit matches the intent on a history when it refuses the first run after the third rejecting round, the owner's "replan at 3" and 004's "3 unsuccessful rounds".
-- If per-kind or per-cycle matches on every history with verdicts, adopt it.
-- Otherwise adopt the rejection-bounded round defined below, and record how far each candidate departs.
+**Hypothesis H.** The owner's "round" is the rejection-bounded round that the proposed ledger's reducer computes (`ledger_reduce` in the script):
+- a run takes the round open when it is admitted;
+- a delivered rejection closes the round of the run that delivered it;
+- the next admission after a close opens the following round.
+
+**Test**, stated before this run. Several orders have a round count cited in a ruling or record. On those orders, H predicts that the ledger reducer reproduces the cited count and per-kind and tip rounds do not.
+- If it reproduces every count that the data can check, recommend it.
+- If it reproduces some, keep it as the recommendation and report the misses.
+- If it reproduces none, take the unit question to the owner with no recommendation.
+
+The cited counts:
+- WO-2026-553, "code-review round 18" (059);
+- WO-2026-591, "round 12" (handoff:15);
+- WO-2026-613, "round 8" (handoff:13);
+- WO-2026-424, "approved over 25 rounds" (059);
+- WO-2026-125 stage A, three rejected rounds, then a fourth (owner, above).
+
+**Candidates.** Each counts a reviewer run (a harness launch of `review-code(-deep)` or `review-tests(-deep)`, fresh or resumed). The refusal point is the first run whose round would be 4.
+- **Per-kind:** 1 + the earlier verdict-bearing runs of the same kind.
+- **Tip:** the ordinal of the first distinct commit the run's task names.
+- **Ledger:** H.
+
+Overlap clusters of runs are not evidence of rework cycles, so they are not a candidate.
 
 ## Data
 
-- **Source:** pi session files under `~/.pi/agent/sessions`, `*.jsonl*` including rotated `.history*`, on the shared Debian box.
-- **Runs:** every `subagent` or `subagent_resume` launch of `review-code(-deep)` or `review-tests(-deep)` that the harness started.
-- **Verdicts:** read from the reviewer's own session file.
-- **Window:** 2026-11-08 to 2026-12-21.
-- **Size:** 1,111 runs on 96 order ids. 324 runs (29%) name no `WO-YYYY-NNN` in their task. 171 runs carry no parseable verdict.
-- **Over cap:** 35 orders exceed 3 under some unit.
+- **Source:** pi session files under `~/.pi/agent/sessions`, live and rotated `.historyN` files, on the shared Debian box.
+- **Window:** runs launched 2026-11-08 to 2026-12-21, read at 2026-12-21T23:55Z.
+- **Size:**
+  - 1,110 runs on 107 `(repo, order)` keys;
+  - 324 runs (29%) name no `WO-YYYY-NNN`;
+  - 182 have no labelled verdict;
+  - 309 name no commit;
+  - 334 were launched by a seat session rather than a subagent.
+- **Verdict:** the last labelled verdict ("Verdict:", "Round-2 verdict:", a Verdict heading) in the reviewer's final message before its next launch. A verdict token in prose does not count.
+- **Replan boundaries** come from the order records:
+  - tfd `origin/hamster` at `b12e1e3da`;
+  - agent-chat `origin/main` at `eeccac6`;
+  - pi-config and pi-memory have no records.
 
-A second source is the subagent meta files in `/tmp`, kept since the last reboot (oldest 2026-12-12). Of 424 reviewer metas there, 231 have `workOrder: null`. tfd lanes spawn reviewers from the lane seat with no `workOrderPath`. The order records in `work-orders/records/` keep one entry per reviewer session per implementer close (`records.ts:296-358`), so they cannot count resumed runs. They were not used.
+  A dispatch whose `wo_blob` differs from the previous one starts a segment. 60 of the 107 orders have a record, and 13 of those show a blob change. Whether a blob change is a replan or an edit, the record does not say. For the 47 orders without a record, the boundaries are unknown (`#?`).
 
 ## Method
 
 ```sh
-python3 -B scripts/review_rounds_history.py ~/.pi/agent/sessions > history.tsv
+python3 -B scripts/review_rounds_history.py \
+  --records tfd=$HOME/Developer/tfd-charlie@b12e1e3da \
+  --records agent-chat=$HOME/Developer/agent-chat@eeccac6 [--split]
+python3 -m pytest -q scripts/test_review_rounds_history.py
 ```
 
-The script groups runs by `(repo, WO id)` and orders them by launch time. It counts each history under three units:
-- **Per-kind:** a run's round is 1 + the earlier verdict-bearing runs of its kind. The first run whose round would be 4 is refused. This was this spike's first proposal.
-- **Cycle:** runs whose spans overlap form one cycle. A run that starts after every run of the cycle has ended opens the next one. The first run of cycle 4 is refused.
-- **Rejection-bounded round:** a run opens the next round when a rejection ended after the current round began and before the run started. The first run of round 4 is refused.
+Without `--split`, each order is one history. With `--split`, the script cuts histories at blob changes. The history replay calls `ledger_reduce`, the same function the ledger proposal below specifies.
+
+The test rows pin three defects in the first version, `1031333`. Each was red there, and each goes red alone when its fix is mutated back:
+
+| Row | Red at `1031333` | Mutation that turns it red |
+|---|---|---|
+| Same id in two repos stays two histories | a 4-run `tfd:WO-2026-099` row | key without the repo |
+| Concurrent rejections close one round | `assert 3 == 2` | close the open round instead of the run's own |
+| Only the final verdict line counts | `assert 'reject' == 'approve'` | take any verdict token in the window |
 
 ## Result
 
-| Unit | Matches the intent | Stops early | Stops late |
-|---|---|---|---|
-| Per-kind | 14 of 35 | 12 | 9 (by up to 4 runs) |
-| Cycle | 6 of 35 | 24 | 5 (by up to 5 runs) |
+**H against the cited counts.**
 
-**Per-kind does not match the intent.**
-- It stops early on 8 of the 13 histories that never launched a run after a third rejection. An approval re-run, or a verdict restated for the record seal (WO-2026-614: 6 resumes, 1 rejection), spends a kind's round.
-- It stops late on 9 of the 22 histories that did. When kinds alternate, each kind stays under 3: WO-2026-517 ran 4 more runs past its third rejection.
-
-**Cycle is worse.** Sequential re-launches, and runs without a verdict, each open a cycle. It stops early on all 13 histories that never launched a run after a third rejection.
-
-22 of the 35 histories launched a run after a third rejection. Across all 35, the rejection-bounded round would have cut 324 of 587 runs.
-
-**Rounds hold few runs.** Under the rejection-bounded unit, 247 of 328 rounds held one or two runs. Seven held 7 or more. The largest, WO-2026-518's first round, has 14 runs; that order has 12 runs without a verdict.
-
-<details><summary>Per-order comparison (offsets in runs against the rejection-bounded stop)</summary>
-
-| Order | Runs | No verdict | Rounds reached (rejection-bounded) | Per-kind stop | Cycle stop |
+| Order | Cited | Ledger | Per-kind | Tip | Check |
 |---|---|---|---|---|---|
-| WO-2026-094 | 4 | 4 | 1 | match | early 1 |
-| WO-2026-092 | 7 | 7 | 1 | match | early 4 |
-| tfd:WO-2026-543 | 6 | 2 | 2 | match | early 2 |
-| tfd:WO-2026-518 | 22 | 12 | 5 | early 1 | early 14 |
-| tfd:WO-2026-424 | 126 | 15 | 49 | match | early 4 |
-| tfd:WO-2026-550 | 15 | 4 | 7 | late 1 | early 5 |
-| tfd:WO-2026-552 | 10 | 0 | 4 | match | match |
-| tfd:WO-2026-555 | 19 | 7 | 8 | late 1 | early 6 |
-| tfd:WO-2026-553 | 42 | 6 | 18 | match | match |
-| tfd:WO-2026-556 | 35 | 8 | 11 | match | early 2 |
-| WO-2026-560 | 4 | 1 | 3 | match | early 1 |
-| tfd:WO-2026-517 | 16 | 8 | 5 | late 4 | early 4 |
-| agent-chat:WO-2026-114 | 7 | 0 | 3 | early 1 | early 1 |
-| pi-config:WO-2026-115 | 10 | 0 | 6 | late 2 | late 2 |
-| tfd:WO-2026-548 | 35 | 9 | 10 | match | late 5 |
-| tfd:WO-2026-573 | 9 | 0 | 3 | early 4 | early 6 |
-| tfd:WO-2026-578 | 8 | 1 | 4 | match | late 1 |
-| tfd:WO-2026-576 | 8 | 2 | 4 | late 2 | match |
-| tfd:WO-2026-592 | 11 | 4 | 3 | early 3 | early 5 |
-| tfd:WO-2026-603 | 11 | 2 | 5 | late 1 | late 1 |
-| tfd:WO-2026-601 | 7 | 0 | 2 | early 2 | early 2 |
-| tfd:WO-2026-604 | 23 | 2 | 8 | early 6 | early 6 |
-| tfd:WO-2026-454 | 7 | 0 | 3 | early 2 | early 2 |
-| tfd:WO-2026-606 | 11 | 3 | 4 | early 2 | early 4 |
-| tfd:WO-2026-591 | 21 | 9 | 7 | late 1 | early 8 |
-| tfd:WO-2026-375 | 6 | 0 | 3 | match | early 2 |
-| tfd:WO-2026-607 | 16 | 7 | 4 | late 1 | early 2 |
-| tfd:WO-2026-610 | 4 | 0 | 1 | early 1 | early 1 |
-| WO-2026-614 | 8 | 0 | 2 | early 2 | early 4 |
-| tfd:WO-2026-469 | 4 | 0 | 3 | early 1 | early 1 |
-| pi-memory:WO-2026-004 | 24 | 4 | 9 | early 2 | early 6 |
-| pi-memory:WO-2026-005 | 15 | 0 | 8 | match | match |
-| pi-memory:WO-2026-008 | 11 | 0 | 6 | match | late 1 |
-| pi-memory:WO-2026-007 | 16 | 2 | 8 | late 1 | match |
-| tfd:WO-2026-622 | 9 | 1 | 5 | match | match |
+| WO-2026-553 | 18 | **18** | 19 | 19 | ledger only |
+| WO-2026-591 | 12 | 7 | 7 | 6 | none (9 of its 21 runs have no verdict; no record at the pinned ref) |
+| WO-2026-125 A | 3, then a 4th | 3 | 3 for tests | 3 | all agree (a Claude seat ran it; not in pi data) |
+| WO-2026-613 | 8 | — | — | — | unknown: 1 run in pi data |
+| WO-2026-424 | 25 over one stage | 47 whole | 56 | 53 | unknown: no stage boundary in the data |
+
+H reproduces one of two checkable counts. Neither other unit reproduces either.
+
+**Stop points against the ledger reducer**, over histories past 3 on some unit:
+
+| | Same | Earlier | Later |
+|---|---|---|---|
+| Per-kind, whole orders (29) | 16 | 9 | 4 |
+| Per-kind, split at blob changes (35) | 17 | 14 | 4 |
+| Tip, whole orders (29) | 11 | 10 | 8 |
+| Tip, split at blob changes (35) | 12 | 13 | 10 |
+
+Per-kind stops earlier when approval or restatement re-runs spend a kind's count. It stops later when kinds alternate. Tip coverage is partial: 309 runs name no commit.
+
+**Re-runs no rejection paid for** (Q4). Under the ledger reducer, 145 groups ran the same kind two or more times within one round:
+
+| Group length | 2 | 3 | 4 | 5 | 6 | 7 |
+|---|---|---|---|---|---|---|
+| Groups | 106 | 26 | 7 | 2 | 2 | 2 |
+
+The 209 extra runs re-ran a run that had:
+- no verdict, 108;
+- an approval, 99;
+- a rejection still in flight, 2.
+
+<details><summary>Per-order counts, whole orders past 3 on some unit</summary>
+
+| Order | Runs | No verdict | Rejections | Per-kind | Tip | No tip | Ledger |
+|---|---|---|---|---|---|---|---|
+| pi-config:WO-2026-092 | 7 | 7 | 0 | 0 | 4 | 0 | 1 |
+| tfd:WO-2026-518 | 22 | 12 | 4 | 6 | 13 | 1 | 5 |
+| tfd:WO-2026-424 | 126 | 17 | 62 | 56 | 53 | 34 | 47 |
+| tfd:WO-2026-550 | 15 | 4 | 9 | 6 | 9 | 0 | 5 |
+| tfd:WO-2026-552 | 10 | 0 | 7 | 5 | 5 | 0 | 4 |
+| tfd:WO-2026-555 | 19 | 8 | 8 | 6 | 9 | 2 | 8 |
+| tfd:WO-2026-556 | 31 | 8 | 13 | 12 | 12 | 4 | 9 |
+| tfd:WO-2026-553 | 42 | 7 | 23 | 19 | 19 | 8 | 18 |
+| tfd:WO-2026-517 | 16 | 8 | 6 | 4 | 6 | 3 | 4 |
+| tfd:WO-2026-548 | 35 | 10 | 14 | 16 | 17 | 5 | 12 |
+| tfd:WO-2026-576 | 8 | 2 | 5 | 3 | 5 | 1 | 4 |
+| tfd:WO-2026-578 | 8 | 1 | 4 | 4 | 4 | 0 | 4 |
+| tfd:WO-2026-580 | 6 | 4 | 2 | 1 | 4 | 0 | 2 |
+| tfd:WO-2026-592 | 10 | 3 | 3 | 5 | 3 | 4 | 3 |
+| tfd:WO-2026-601 | 7 | 0 | 2 | 5 | 3 | 1 | 2 |
+| tfd:WO-2026-603 | 11 | 2 | 5 | 5 | 6 | 0 | 4 |
+| tfd:WO-2026-604 | 19 | 2 | 8 | 9 | 2 | 13 | 7 |
+| tfd:WO-2026-454 | 7 | 0 | 2 | 5 | 3 | 1 | 3 |
+| tfd:WO-2026-606 | 11 | 4 | 4 | 4 | 5 | 1 | 4 |
+| tfd:WO-2026-469 | 4 | 0 | 2 | 4 | 0 | 4 | 3 |
+| tfd:WO-2026-610 | 4 | 0 | 0 | 4 | 0 | 4 | 1 |
+| tfd:WO-2026-607 | 16 | 7 | 4 | 5 | 5 | 7 | 4 |
+| tfd:WO-2026-591 | 21 | 9 | 12 | 7 | 6 | 8 | 7 |
+| tfd:WO-2026-614 | 8 | 0 | 1 | 4 | 3 | 3 | 2 |
+| pi-memory:WO-2026-004 | 24 | 4 | 13 | 10 | 3 | 18 | 9 |
+| pi-memory:WO-2026-005 | 14 | 0 | 11 | 7 | 1 | 12 | 7 |
+| tfd:WO-2026-622 | 9 | 1 | 7 | 5 | 3 | 4 | 5 |
+| ?:WO-2026-007 | 9 | 0 | 6 | 5 | 0 | 9 | 5 |
+| pi-memory:WO-2026-008 | 11 | 0 | 7 | 6 | 0 | 11 | 6 |
 
 </details>
 
 ## Limits
 
-- **The rejection-bounded unit matches by construction.** It is the intent's wording turned into a rule. The data measures how far the other two depart from it; it does not test it.
-- **Delivery is approximated.** A run counts as delivered when the reviewer's last message before its next launch carries a verdict. Reviewers aborted with their parent (#85) can count as delivered here.
-- **The verdict pattern is loose.** It accepts the non-canonical `APPROVE` and `APPROVE_WITH_NOTES`, and it does not separate approvals with notes from clean approvals.
-- **Repo labels are guessed.** The repo comes from the caller's cwd. Runs resumed without a recorded spawn fold into the first order with that id, and ids collide across repos (`pi-config` and `agent-chat` both have a WO-2026-114). Rows without a repo prefix are unresolved.
-- **The source misses two kinds of run.** Opencode lanes and Claude seats leave no pi session file, so their runs are not counted. Runs whose task names no order id (29%) are dropped.
+- **Two cited counts checked.** Only two are checkable, and one matches. That is a weak test.
+- **Cited counts are lane labels.** handoff:44 shows record labels disagree with entry counts.
+- **Delivery is approximated** by the reviewer's last message before its next launch. A reviewer aborted with its parent (#85) can count as delivered.
+- **The verdict reader is heuristic.** Final messages that carry a verdict token but no label (12 or fewer in an audit) count as having no verdict.
+- **Missing sources.** Opencode lanes and Claude seats leave no pi session file.
+- **Repo unknown.** `?:` keys are seats whose cwd names no repo; they are not merged into any repo's history.
+- **Replan boundaries** are blob changes where a record exists, and unknown elsewhere.
 
 ## Proposal for the handoff order (not a ruling)
 
 ### Definitions
 
-- **Reviewer run:** one launch of a requirement-kind reviewer, fresh or resumed. Both launches go through `spawnSubagent` (`rg -c 'await spawnSubagent\(' extensions/subagent-async/index.ts` gives 2). Recovery (`recovery.ts:654`) re-attaches a run; it starts none.
-- **Delivered verdict:** the run's report reaches its parent through the close funnel (`sleep-guard.ts:384`, or recovery's `deliverResult`), and #85's shared reader parses one valid verdict from it (subagent-tools.md:24; WO-review-report-lines:29,36). These are not delivered:
-  - a launch;
-  - a crash, a kill or a timeout;
-  - an abort when the parent exits;
-  - an empty delivery slot;
-  - a refused report;
-  - a verdict that exists only in the session log.
-- **Round:** rejection-bounded. A run belongs to the round that is open when it is admitted. A delivered rejection closes that round, and the next admitted run opens the following one. Admission refuses a run once three rounds have closed on a rejection.
-  - A parallel pair is one round.
-  - Targeted re-review is a round only after a rejection.
-  - Approval at round 3 is `complete`, not exhausted.
+- **Reviewer run:** one launch of a requirement-kind reviewer, fresh or resumed. Both launch paths go through `spawnSubagent` (2 call sites in `index.ts`).
+- **Delivered verdict:** the run's report reaches its parent through the close funnel, and #85's reader parses one labelled verdict from it.
+- **Round:** H, if the owner adopts it (Q5).
 
-### Charge and approval, per case
+### Order identity: inheritance against repeating `workOrderPath`
 
-The budget is charged only by a delivered rejection. Approval is #85's per-kind gate, and the budget never reads it.
+- **Inheritance.** The dispatch declares the order once, with `workOrderPath`. Decision 058's tree check verifies it, and the implementer's reviewers inherit it through `WorkOrderSource` "inherit" (`spend-attribution.ts:93-109`). This matches 018 and 004: reviewers belong to the implementer that spawned them.
+  - A seat that spawns reviewers itself has nothing to inherit. That was 334 of 1,110 runs, 206 of them in tfd lanes. Such a spawn declares `workOrderPath`, and the same tree check verifies it.
+  - A declared order that disagrees with an inherited one is refused.
+- **Repeating `workOrderPath` on every gated reviewer spawn.** Each call becomes a producer that the implementer can get wrong. It would be checked against the inherited value anyway.
 
-| Case | Charges a round | Can approve |
+**Recommend inheritance**, with an explicit declaration only where nothing is inherited. A spawn with neither is refused. There is no session-key fallback.
+
+What can land before family-route's open choices (`WO-order-family-route.md`:35-37):
+- widen `WorkOrderSource` from the file stem to `{repo id, order id}`;
+- add the direct-seat declaration.
+
+Family-route then adds blob and family to the same binding.
+
+**Repo id:** host plus `owner/repo` from the mainline remote's URL, normalized across https and scp forms (`github.com/pcone/pi-config`). It is not the remote alias. `bin/heavy_slot.py:_repo_name` (a basename with a directory fallback) and agent-chat `registry/unrecorded.ts:originUrl` (a raw URL) are neighbours that could share the helper.
+
+### Ledger
+
+One event chain per order: `admit{run_id, kind, replan, round, parent}`, `outcome{run_id, verdict | cause}` and `replan{n}`. `run_id` is the reviewer session id plus its launch ordinal. The round in `admit` and the closing in `outcome` follow `ledger_reduce`; the replay and the ledger share it.
+
+**Q1 probe on remote refs.** On 2026-12-22, on `pcone/pi-config`, through the installed `bin/pre-push`:
+- **Create:** a non-force push of a commit to `refs/review-rounds-probe/7c6216025fe7` was admitted by the hook. It printed only its non-blocking owner-answer advisory, and the push took 1.9 s.
+- **Race:** two non-force pushes from the same old value ran in parallel. One won (`53e1571..1b1ad4b`). The other was rejected by the server: `cannot lock ref '…': is at 1b1ad4b… but expected 53e1571…`. That is compare-and-swap in `receive-pack`'s ref transaction.
+- **Stale lease:** `--force-with-lease=<ref>:<old>` was rejected client-side as `stale info`.
+- **Offline:** an unreachable remote fails with rc 128 (`Failed to connect`). Admission refuses with that text.
+- **Cleanup:** the ref was deleted (`- [deleted]`). `git ls-remote origin 'refs/review-rounds-probe/*'` returns 0 lines.
+
+An old replan's admission, or a concurrent one, loses that check. On retry it reads the newer `replan`, or the third close, and is refused.
+
+### Admission and the failure model
+
+**Admission** is `admitReviewRun` at the entry of `spawnSubagent`, before the process starts. It refuses:
+- a run with no order key;
+- a binding that disagrees with a resumed reviewer's persisted order or replan;
+- a replan older than the chain's latest;
+- a fourth round;
+- a live same-kind reservation.
+
+It appends `admit` before the launch. A failed write refuses the launch; this is kept from d15fbe8. `releaseReviewerSpawn` is dropped.
+
+**Write the outcome before delivery.** The close path appends `outcome` beside `closeWorkRecord`, before `deliverCloseResult` (`spawn.ts:825-858`). Recovery's direct `deliverResult` (`recovery.ts:654`) goes through the same step.
+
+| Window | What durably holds the rejection | Charged |
 |---|---|---|
-| Verdict delivered: rejection | closes the run's round | no |
-| Verdict delivered: approval | no | yes, under #85 |
-| Approval with unresolved notes | no | not until the notes are resolved (implement.md:411-413); the follow-up re-run stays in the same round |
-| Crash before the outcome is written | no | no |
-| Live reservation (admitted, no outcome, owner alive) | no | no; same-kind admission waits |
-| Stale reservation (owner dead, decision 027 liveness) | no; written `lost` at the next admission | no |
-| Duplicate replay of an outcome with the same run id and payload | no-op | no-op |
-| Replay with the same run id and a different payload | refused, named as a conflict | no |
-| A verdict from an old replan delivered after the replan | charges the old replan only (the run's admit record names it) | no |
+| Reviewer wrote its final message, close not yet handled | only its session file | no; not delivered |
+| `outcome` write failed | nothing in the ledger. The parent is told "verdict not recorded: <error>" and gets no verdict | no; not delivered, so nothing vanishes. A stale reservation later becomes `lost` |
+| `outcome` written, parent dies before delivery | the ledger | yes, at most one undelivered rejection. `subagent_review_status` shows it to the next implementer |
+| `outcome` written, delivery dropped (empty slot) | the ledger | yes, as above |
+| Delivered | the ledger, from the moment of the write | yes |
 
-A free re-run never closes a round, so rounds with no rejection are not bounded by this budget; WO-2026-518 had 14 runs in one round. See Q4.
+A rejection therefore cannot be delivered without being recorded. The ledger write is the point where it becomes durable.
 
-### Identities
+### Claude Code stage 2
 
-**Order key = `<repo id>:<WO-YYYY-NNN>`.**
-- The repo id is the canonical URL of the remote that holds the repo's mainline (today `origin` in every checkout): the host plus `owner/repo`, with scheme, user and `.git` removed, so the https and scp forms agree. For example, `github.com/pcone/tfd`.
-- A remote alias, a directory name (`pi-config-mira`) or a basename does not serve. Two neighbours do not meet this:
-  - `bin/heavy_slot.py:_repo_name` takes a basename and falls back to the directory;
-  - agent-chat `registry/unrecorded.ts:originUrl` compares raw URLs.
-  Each could share one helper.
-- Orders are numbered at dispatch (`rules/work-order-numbering.md` §1), so a reviewed order has a number.
+The pi stop works alone. Go-route rounds are all pi runs.
 
-**Replan key.** The dispatcher writes it in the replan commit. Its form is Q3. The order blob was rejected as a replan key: implementers edit the order's todo list (WO-work-scheduling.md:63), and the order forbids inferring a replan (handoff:49).
-
-**Binding producer.** Today `PI_SPEND_WORK_ORDER` carries only the order's file stem through `WorkOrderSource` (`spend-attribution.ts:93-109`), and resume reads it back from meta (`index.ts:2068`). Family-route (`WO-order-family-route.md`:51) plans one binding of repo, order, blob and family on that carrier. Its location, model-authority and conflict choices are unanswered owner choices (:35-37). What can land now without them:
-- widen the same `WorkOrderSource` carrier from the stem to `{repo id, order id}`;
-- have the order's lane or implementer pass `workOrderPath` on every gated reviewer spawn (accepted at `index.ts:1724`, where it opens no record).
-
-Family-route later adds the blob and family to the same binding. Neither order builds a second producer.
-
-### Ledger and admission
-
-**The ledger** is one event chain per order. It holds `admit{run_id, kind, replan, round, parent}`, `outcome{run_id, verdict | cause}` and `replan{n, by}`. `run_id` is the reviewer session id plus its launch ordinal. Where the chain lives is Q1.
-
-**On a remote ref** (Q1 option b), the chain is a commit chain under `refs/review-rounds/<WO id>` on the order's own remote.
-- An append is a non-force push whose update carries the old object id. `receive-pack` applies each update in a ref transaction that checks the ref still holds that id, which gives compare-and-swap. `--force-with-lease=<ref>:<oid>` states the expected value explicitly.
-- A loser re-fetches, re-reads and retries. An old replan's run, or a concurrent admission that read the chain before a `replan` or a third rejection, fails that check. On retry it sees the newer event and is refused.
-- Offline, the fetch or push fails and admission refuses, naming the remote error.
-- Cost: about 25 runs a day over this window, each one fetch and one push.
-- The pre-push hook (`bin/pre-push`:200) runs on these pushes. Verify it accepts a ref outside `refs/heads` before building.
-- WO-wo-number-claim plans the same create-or-advance-a-remote-ref step (owner 2026-12-03, its option a). Share one helper.
-
-**Admission** is one `admitReviewRun(binding, kind, runId)` at the entry of `spawnSubagent`, before the process starts. It covers both launch paths by structure. It:
-- skips `plan`;
-- refuses with no order key;
-- refuses when the binding disagrees with a resumed reviewer's persisted order or replan;
-- refuses when the binding's replan is older than the chain's latest;
-- refuses when three rounds closed on a rejection;
-- refuses when a live same-kind reservation exists;
-- otherwise appends `admit`.
-
-The exhaustion text stays `review exhausted: 3 rounds used; replan (059)`.
-
-From `rokusho/review-round-cap` d15fbe8:
-- **Kept:** reserving before the launch, and refusing on a failed write.
-- **Dropped:** `releaseReviewerSpawn`, whose failed write is logged and ignored. Write a `not-started` outcome instead.
-- **Dropped:** the per-parent memory and its per-kind count.
-
-The close path writes `outcome`. A failed `outcome` write leaves the run live until its owner dies, which fails closed.
-
-### Claude Code
-
-The pi stop works alone. Go-route rounds are all pi runs, so the pi count never needs Claude data.
-
-Claude runs only on the fallback route (ruling 8), which is a fresh replan. Until stage 2 lands, the manual gate (subagent-tools.md:26-28) counts those runs.
-
-Stage 2 then calls the same admission through a CLI entry:
-- on `PreToolUse` for `Agent`;
-- on `PreToolUse` for `SendMessage` to a reviewer agent, which is Claude's resume;
-- the outcome comes from the reviewer's final message at `SubagentStop`. The seat's relay to the lane is a second hop that this budget does not count.
-
-### Order against #85 and #92
-
-1. **#92** (Mira's draft) lets stop reports deliver, which the exhaustion report needs.
-2. **#85 + report-lines** give the delivered outcome per run. This settles Before dispatch bullets 1 and 3: the delivery boundary and interrupted delivery.
-3. **This order** adds the ledger, the identities, admission and `review_exhausted` (bullet 2). It depends on Q1 to Q3.
-4. **Round-cap stage 2** comes last.
+The fallback route's reviews run in a Claude seat at a lane's request (ruling 8). Until stage 2 lands, the manual gate (subagent-tools.md:26-28) counts them. Traced:
+1. The lane asks the seat by chat.
+2. The seat calls `Agent`. `SendMessage` to a reviewer agent is the resume.
+3. A `PreToolUse` hook on both tools calls the same admission CLI. A refusal is a deny whose reason goes to the seat's model. The seat starts every review on this route, so the session that would start the next review receives the refusal. The lane learns of it only through the seat's chat reply, which is the relay.
+4. The outcome is written from `SubagentStop`. Unverified: that it runs before the seat sees the result.
 
 ## Open questions
 
 - **Q1. Where the ledger lives (owner).**
-  - (a) A local file under `~/.pi/agent/`, one per machine.
-  - (b) Remote refs on the order's remote, as above.
+  - (a) A local file per machine.
+  - (b) Remote refs on the order's remote; the probe above shows creation through pre-push, compare-and-swap and the offline failure.
   - (c) chatd.
-  - **Recommend (b).** It is the owner's mechanism for number claims, it works from tfd-box, and it fails closed offline.
-- **Q2. A gated review with no order key (integrator; owner if it is new surface).** 29% of runs named no order.
-  - (a) Refuse admission, so `workOrderPath` is required on gated reviewer spawns.
-  - (b) Key on the parent session, which is a fallback.
+  - **Recommend (b).**
+- **Q2. Order identity (integrator).**
+  - (a) Inheritance, with direct-seat declaration.
+  - (b) `workOrderPath` on every gated reviewer.
   - **Recommend (a).**
 - **Q3. Replan key form (owner; new order metadata).**
-  - (a) A `replan:` integer in the order header, beside family-route's proposed `family:`.
+  - (a) A `replan:` header integer that the dispatcher writes.
   - (b) A dispatcher-only `replan` ledger event.
-  - (c) A new order number per replan.
-  - **Recommend (a).** The revised brief and the fresh budget land in one commit. (c) lets a lane that writes orders reset its own budget.
-- **Q4. Free re-runs within a round (owner; it shapes the cap).** Rounds with no rejection are unbounded; one history held 14 runs in a round.
-  - (a) Leave them to turn caps and the silence kill.
-  - (b) Also cap same-kind runs per round.
-  - **Recommend (a)** until a measurement shows paperwork loops without rejections.
-- **Q5. The round unit (owner; it sets the cap's meaning).**
-  - (a) Rejection-bounded.
+  - (c) A new order number.
+  - **Recommend (a).** The blob is rejected: 13 recorded orders change blob, and the record cannot say which changes were replans.
+- **Q4. Re-runs without a rejection (owner).** 145 groups, at most 7 runs long. 108 of the extra runs followed a run with no verdict, and 99 followed an approval.
+  - (a) No second bound.
+  - (b) Cap same-kind runs per round.
+  - **Recommend (a)** until #85 records outcomes. The no-verdict re-runs are mostly the #85 abort class.
+- **Q5. The round unit (owner).**
+  - (a) Ledger, H.
   - (b) Per-kind.
-  - (c) Cycle.
-  - **Recommend (a)** on the result above.
+  - (c) Tip.
+  - **Recommend (a), with weak support:** it reproduces one of two checkable cited counts, and the others reproduce none.
+- **Q6. Claude ordering (integrator).** Does `SubagentStop` run before the seat sees the result? It needs a probe before stage 2 is built.
 
 ## Verdicts
 
-- adopted: the rejection-bounded round as the proposed unit. It is the only unit that stops at the third rejecting round. Per-kind matched 14 of 35 histories and cycle 6 of 35. Revisit: an owner ruling that counts approval or paperwork re-runs as rounds.
-- rejected: per-kind rounds (the highest per-kind run count). It stops early on 8 of 13 loops that never ran past a third rejection, and late by up to 4 runs when kinds alternate. Revisit: a reviewer roster with one kind.
-- rejected: time-overlap cycles. Crash re-launches and serial re-runs each open a cycle, so it stops early on all 13 loops that never ran past a third rejection. Revisit: none.
-- rejected: the order blob as the replan key. Implementers edit the order's working fields, so a blob change is not a replan. Revisit: orders whose working data moves out of the order file.
-- inconclusive: whether rounds need a second bound on runs without a rejection (Q4). This data does not separate approvals with notes or restatements from crash re-launches. Revisit: once #85 records outcomes per run.
+- inconclusive: H, the rejection-bounded round from `ledger_reduce`. It reproduced WO-2026-553's cited 18 and missed WO-2026-591's 12; two other cited counts are not in the data. Revisit: once opencode and Claude runs are recorded, recheck WO-2026-591 and WO-2026-613.
+- rejected: per-kind rounds. They reproduce neither checkable count (553: 19), and they stop earlier than the ledger on 9 of 29 orders and later on 4. Revisit: a one-kind reviewer roster.
+- rejected: tip rounds as the budget unit. They reproduce neither count, and 309 runs name no commit. Revisit: if review tasks must name their tip.
+- rejected: overlap clusters as rework cycles. Runs that overlap in time need not belong to one fix cycle. Revisit: none.
+- rejected: the order blob as the replan key. The 13 blob changes are not marked as replans. Revisit: orders whose working data leaves the order file.
+- inconclusive: a second bound on re-runs within a round (Q4). Revisit: once #85 records outcomes per run.
