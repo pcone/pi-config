@@ -65,7 +65,7 @@ Bias to control: a DeepSeek reviewer judging a DeepSeek implementer shares its b
 
 **Gate** (2026-12-18; [`gate-1218/score.md`](../data/model-trial/gate-1218/score.md)): of 11 known defects, `high` and `low` each caught 4 clearly; counting partial catches, `high` 6, `low` 4. `low` used 63% of `high`'s output tokens and 59% of its cost. `high` hit the 1,800 s harness cap on cases 7 and 10 and left no report. Neither level raised a HIGH on the two controls. The page does not define partial or timeout scoring, so the gate rule is met under one reading and not the other.
 
-**Stress set:** 5 of 18 cases run, then paused for the pace hold: the harness's runs were classed `owner` and pushed the day over its allowance (filed to `#bug-triage-tools`). Resumes after the 2026-12-18 21:19 UTC reset.
+**Stress set** (scored 2026-12-21 by an Opus worker, blind to level until its table was written; owner `$lN7hJgY96rfxH5XYt6AYYPacO9dsq_wOcHWWiBbZ64U`; [`stress-1218/score.md`](../data/model-trial/stress-1218/score.md), key `blind-key.tsv`): 45 reports, 13 of 18 cases. Cases 14–18 timed out with no report during a pace hold; 08 code, 10 code and 13 tests ran at `low` only. Over the 21 paired case-kinds, `low` caught 30 of 35 known findings and `high` 27; counting only catches rated HIGH or above, `low` 24 and `high` 25. Per pair: `high` better 5, `low` better 5, no difference 11. `high` caught a confirmed HIGH that `low` missed in 01 code-2, 02 tests, 04 tests, 07 code and 13 code, and in the mixed 03 code and 10 tests; the reverse held in 01 code, 03 tests, 06 code, 07 tests and 09, and the same two mixed cases. Each level raised one false alarm.
 
 ## Limits
 
@@ -74,3 +74,4 @@ n=10 and n=6 separate only large differences. Self-reported stop-reports are rea
 ## Verdicts
 
 - Reviewer level `low` for review-code and review-tests: **adopted** (owner 2026-12-18, [model-tiers/008](../../decisions/model-tiers/008-review-seats-on-low.md)) on the gate result, ahead of the stress set, which stays the check.
+- Stress set, 2026-12-21: **inconclusive** between levels. Each level missed HIGHs the other caught, in as many cases (5 each, 11 ties), so it shows different misses, not an advantage. Per [008](../../decisions/model-tiers/008-review-seats-on-low.md) § Revisit the cases go to the owner. Revisit: cases 14–18 rerun.
