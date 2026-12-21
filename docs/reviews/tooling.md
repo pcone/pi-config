@@ -14,6 +14,7 @@ Owner questions on pi-config's timers and tools. The item table is the list; eac
 | TL4 | — | What if two peers have two active DM rooms? (ruled: prevent splits and report a conflict instead of using either room) | answered | not-started | 2026-12-19 | — | — | — |
 | TL5 | — | On the asks page, may a same-room thread read that fails after a refresh published show "could not be read"? (ruled: yes, provided reopening retries) | answered | in-progress | 2026-12-21 | — | rokusho | — |
 | TL6 | — | Should a signed-out asks tab adopt a sign-in another tab stored? (ruled: no; each tab follows its own sign-in, and no tab clears another's) | answered | in-progress | 2026-12-21 | — | rokusho | — |
+| TL7 | — | May `backlog-check` take several seat files in one call? (ruled: yes; keep single-file behavior) | answered | not-started | 2026-12-22 | — | mira | — |
 
 ## TL1 — How a timer posts
 
@@ -215,4 +216,12 @@ The WO-2026-125 landing waits on this (Opus code review, 2026-12-21: an unpinned
    - **Con:** Reopens a path the sign-out bugs came through; needs its own rows and rework.
 
 Asked by chat 2026-12-21 (rokusho to owner).
+
+## TL7 — Batch seat-file validation
+
+**Ruling** (owner 2026-12-22, chat to Mira): “agree” (`$L7G0NQ4YA4UQCE8uNa6VqadpyEIhNV4qHEXbgBv6s-Q`), to the recommendation in `$P4ZuxR58L46TUIoovP16FfdJFVXVzET51KGbHJG9Z-E`: allow `backlog-check` to accept one or more seat files in a single invocation. Preserve the one-file behavior. Findings name the file; a finding in any file makes the invocation fail.
+
+**Settled by** agent-chat `work-orders/WO-seat-backlog-stop.md` § Mechanism as built named the original one-file command. Batching avoids a Bun process per seat file without exposing the parser as a cross-repo module. The ruling does not define a Python runner API.
+
+**Carrier:** Mira, agent-chat CLI and shared runner planning; Charlie, tfd validator wiring.
 
