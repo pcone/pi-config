@@ -24,6 +24,8 @@ Restart target, owner 2026-12-19 (`$TneBcczfUFL2-MAJgk6rKLi2TAaO10qja7cjOHJUHOE`
 - The orchestrator rule in 006 and `agents/implement.md`: a lane does not re-dispatch past the cap. It mails the report to the dispatcher by chat.
 - The dispatcher's side: the re-plan brief, and how it starts the fresh budget on the per-order count.
 
+Input (2026-12-21): branch `rokusho/review-round-cap` in `~/Developer/wt/pi-config-round-cap`, from [WO-review-round-cap](WO-review-round-cap.md) stage 1, which is folded here. Its reservation records before the spawn and fails closed on a write error. Its per-implementer, spawn-count key is not accepted.
+
 ## Preparatory refactor
 
 Handle [#92](https://github.com/pcone/pi-config/issues/92) independently of approval. Agent-chat WO-125, 2026-12-20: replacement implementer `cc5e2d8a` resumed both reviewers from `c9294984`. Both rejected `ed11ce7` on round three. The replacement’s tracker was empty. After the blocked report, the gate sent 46 missing-reviewer prompts before the turn cap ended the process. Pin a replacement parent returning blocked after both rejections, as well as a stop before review. Neither can authorize `complete`.

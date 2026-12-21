@@ -1,6 +1,8 @@
 # WO-review-round-cap — a fourth review round is refused, not just discouraged
 
-Status: **approved** (owner 2026-12-21). Carrier: rokusho.
+Status: **approved** (owner 2026-12-21). Carrier: rokusho (stage 2 only).
+
+> **Stage 1 folded into [WO-review-exhaustion-handoff](WO-review-exhaustion-handoff.md) (2026-12-21, Mira as its carrier, `$IYEBhWx0FX6yM-f1ApU03n7yIjzx7qtgKOV13Zw88GU`).** Stage 1 as written keyed the count per implementer, against [059](../decisions/subagents/059-review-exhaustion-is-a-finished-state.md)'s 2026-12-18 note (one budget per work order across implementers). It also missed reviews re-run through `subagent_resume`, which [006](../decisions/subagents/006-review-loop-control.md) requires. Branch `rokusho/review-round-cap` (unpushed) is input to that order for its fail-closed reservation, not an accepted mechanism.
 
 ## Ruling
 
@@ -35,7 +37,7 @@ It followed WO-2026-125 (agent-chat), where a Claude seat ran a fourth review ro
 - A `PreToolUse` hook on `Agent` counts review dispatches per work order. A review dispatch is a prompt that names `agents/review-code.md` or `agents/review-tests.md`, and its work order is the `WO-…` id the prompt names.
 - The hook blocks a fourth dispatch of one kind for one order and stage, with the same message.
 - Registering the hook needs an entry in `~/.claude/settings.json`. Only the owner edits that file, so this stage ships the script plus the exact entry for him to add.
-- The recorder's reading (rokusho) of "stage": the stage is the `stage:` token the prompt states, and a prompt with none counts as one stage per order.
+- The budget is per work order and resets only at the dispatcher's re-plan, the same boundary WO-review-exhaustion-handoff pins. A prompt token never resets it. Round semantics are reconciled with that order before this stage dispatches.
 
 ## Prohibitions
 
