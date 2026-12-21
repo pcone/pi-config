@@ -120,18 +120,12 @@ describe("registry_check.py", () => {
 
 	// An open row's block is checked by the core (`blocks.open_block_errors`); one row per code.
 	const OPEN_BLOCK = "\n### A1 — the ask\n\n";
-	const TWO_OPTIONS = "- **Yes** (recommended): keep it.\n- **No**: drop it.\n";
 
-	// A block in the full shape for a two-way ask (agent-chat:docs/design/registry.md § Item shape).
-	const WHOLE_BLOCK = "**Question**: Should model routes cap retries?\nNot asking: which cap value.\n" +
-		"**Terms**: none\n" +
-		"**Settled by**: `decisions/model-tiers/005-shared-allowance-not-buckets.md`\n**Example**: `cap = 3`\n" +
-		"**Options**\n" + TWO_OPTIONS + "\n**Reversibility**: two-way — one config key\n" +
-		"**Confidence**: medium — a guess\n**Unblocks**: the 429 work\n" +
-		"**Fresh read**: 2026-12-04 claude-haiku-5-5: Choose whether model routes cap retries, and how many.\n";
+	// An ask is plain text: the core checks only that an open row has one (agent-chat:docs/design/registry.md § Item shape).
+	const PLAIN_BLOCK = "Should model routes cap retries? The 429 work waits on it.\n\n1. Cap at 3 (recommended): one config key.\n2. No cap.\n";
 
-	it("passes an open row whose block has two options, one recommended", () => {
-		const root = fixture({ link: "live", reviews: { "x.md": review([OPEN_ROW]) + OPEN_BLOCK + WHOLE_BLOCK } });
+	it("passes an open row whose block is plain text", () => {
+		const root = fixture({ link: "live", reviews: { "x.md": review([OPEN_ROW]) + OPEN_BLOCK + PLAIN_BLOCK } });
 		const r = script(root, "registry_check.py");
 		expect({ status: r.status, out: r.stdout }).toEqual({ status: 0, out: "" });
 	});
@@ -143,18 +137,11 @@ describe("registry_check.py", () => {
 		expect(r.stdout).toContain("docs/reviews/x.md: A1: an open item needs a block under its own heading");
 	});
 
-	it("reports an open row whose block has fewer than two options (OPEN_WITHOUT_OPTIONS)", () => {
-		const root = fixture({ link: "live", reviews: { "x.md": review([OPEN_ROW]) + OPEN_BLOCK + "- **Yes** (recommended)\n" } });
+	it("reports an open row whose block is blank (OPEN_WITHOUT_BLOCK)", () => {
+		const root = fixture({ link: "live", reviews: { "x.md": review([OPEN_ROW]) + OPEN_BLOCK + "   \n" } });
 		const r = script(root, "registry_check.py");
 		expect(r.status).toBe(1);
-		expect(r.stdout).toContain("docs/reviews/x.md: A1: an open item's block needs at least two options");
-	});
-
-	it("reports an open row whose options do not name exactly one recommended (OPTIONS_RECOMMENDED)", () => {
-		const root = fixture({ link: "live", reviews: { "x.md": review([OPEN_ROW]) + OPEN_BLOCK + "- **Yes**: a\n- **No**: b\n" } });
-		const r = script(root, "registry_check.py");
-		expect(r.status).toBe(1);
-		expect(r.stdout).toContain("docs/reviews/x.md: A1: exactly one option must be marked `(recommended)`");
+		expect(r.stdout).toContain("docs/reviews/x.md: A1: an open item needs a block under its own heading");
 	});
 });
 
