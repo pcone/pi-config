@@ -17,3 +17,4 @@ date: 2026-10-07
 | 008 | review-code and review-tests run DeepSeek V4.1 Flash at `low` (owner 2026-12-18) | active |
 | 009 | The strongest affordable reviewer gates; a different family adds coverage (owner 2026-12-19) | active |
 | 010 | Go models implement; integrators run Sol; Astra reviews the fallback route (DeepSeek implements) and risky merges, and does design (owner 2026-12-20) | active |
+| 011 | Global default thinking level is `medium`; DeepSeek rounds it up to `high` (owner 2026-12-21) | active |

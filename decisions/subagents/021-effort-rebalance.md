@@ -59,3 +59,5 @@ No config uses `:low` today (verified: zero `:low` matches in `agents/`, `extens
 > 2026-11-07: *"yeah lets put all the seats on high"*, on a V4.1 Flash effort study (3,738 jobs) whose
 > `:high` and `:max` results it could not separate, and on `:max` producing more runaways. This
 > decision's fleet-wide ban on `low` for reasoning seats, and scouts/compaction at `:low`, stand.
+
+> **Superseded in part 2026-12-21** ([model-tiers/011](../model-tiers/011-default-thinking-medium.md), owner `$V3XIxLQPXtf58jjpTVUplRRncX-3Aq6kKIG5nH6dQqY`): `defaultThinkingLevel` is `medium`.
