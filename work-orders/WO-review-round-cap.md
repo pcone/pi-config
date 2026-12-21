@@ -35,7 +35,7 @@ It followed WO-2026-125 (agent-chat), where a Claude seat ran a fourth review ro
 
 **Stage 2 (Claude Code).**
 - A `PreToolUse` hook on `Agent` counts review dispatches per work order. A review dispatch is a prompt that names `agents/review-code.md` or `agents/review-tests.md`, and its work order is the `WO-…` id the prompt names.
-- The hook blocks a fourth dispatch of one kind for one order and stage, with the same message.
+- The hook blocks a fourth review round for one order's budget, with the same message.
 - Registering the hook needs an entry in `~/.claude/settings.json`. Only the owner edits that file, so this stage ships the script plus the exact entry for him to add.
 - The budget is per work order and resets only at the dispatcher's re-plan, the same boundary WO-review-exhaustion-handoff pins. A prompt token never resets it. Round semantics are reconciled with that order before this stage dispatches.
 
