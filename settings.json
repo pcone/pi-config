@@ -24,7 +24,7 @@
     "extensions/session-trim.ts",
     "~/.pi/local-extensions/session-icon.ts"
   ],
-  "defaultThinkingLevel": "medium",
+  "defaultThinkingLevel": "low",
   "hideThinkingBlock": true,
   "httpIdleTimeoutMs": 0,
   "shellCommandPrefix": "shopt -s expand_aliases",

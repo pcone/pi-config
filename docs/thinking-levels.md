@@ -16,7 +16,7 @@ articles, vendor API docs (Z.ai, Moonshot, OpenAI, Xiaomi). Research date:
 ## How levels reach the fleet
 
 - Pi thinking levels: `off, minimal, low, medium, high, xhigh, max`
-  (`settings.json` → `defaultThinkingLevel: "medium"`, [model-tiers/011](../decisions/model-tiers/011-default-thinking-medium.md)). A model without `medium` rounds up: DeepSeek V4.1 Flash on opencode-go runs `high`.
+  (`settings.json` → `defaultThinkingLevel: "low"`, [model-tiers/011](../decisions/model-tiers/011-default-thinking-medium.md)). It reaches only new sessions and one-off runs: a seat resumes its session (`pi --session <id>`) with the level stored there, set once by `/thinking`, and an agent file pins its own.
 - Subagents are spawned with `--model` but **no `--thinking` flag**
   (`extensions/subagent-async/index.ts` → `buildSubagentArgs`), so every
   subagent inherits the session default (`max`) unless the agent frontmatter's
