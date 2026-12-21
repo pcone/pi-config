@@ -12,6 +12,8 @@ Owner questions on pi-config's timers and tools. The item table is the list; eac
 | TL2 | — | Should Mira take the whole operations role, including infra and backups? (ruled: yes; move the private work map to asks) | answered | in-progress | 2026-12-18 | — | — | — |
 | TL3 | — | Which DM room should Mira and rokusho keep after the rename? (ruled: archive the old history to OVH and keep only the newer room active) | answered | landed | 2026-12-19 | — | — | — |
 | TL4 | — | What if two peers have two active DM rooms? (ruled: prevent splits and report a conflict instead of using either room) | answered | not-started | 2026-12-19 | — | — | — |
+| TL5 | — | On the asks page, may a same-room thread read that fails after a refresh published show "could not be read"? (ruled: yes, provided reopening retries) | answered | in-progress | 2026-12-21 | — | rokusho | — |
+| TL6 | — | Should a signed-out asks tab adopt a sign-in another tab stored? (ruled: no; each tab follows its own sign-in, and no tab clears another's) | answered | in-progress | 2026-12-21 | — | rokusho | — |
 
 ## TL1 — How a timer posts
 
@@ -167,3 +169,50 @@ The waiting-question fix (agent-chat #44) waits on this.
 **Fresh read**: 2026-12-19 claude-haiku-5-5: When an answer arrives in the pair's other room, must its timestamp be strictly later than the question's, or may it match the question's exact millisecond?
 
 **Unblocks**: conflict handling (agent-chat #44), not a cross-room wait.
+
+## TL5 — A same-room late read failure after a refresh
+
+**Now holds**: A same-room thread read that fails after a refresh published shows "could not be read" on the new page, and reopening retries.
+
+**Ruling** (owner 2026-12-21, chat to rokusho): "agree" (`$WKC8xd5UujpYCxsj4fR4oMFqUoAKkzGP0y5aiqNxzxo`), to option 1 below.
+
+**Original question (superseded)** On the asks page, a thread read begins, then a refresh of the same room publishes a new load, then the old read fails. May the new page show "could not be read"?
+
+Agent-chat WO-2026-125 (asks sign-out, #63) waits on this only for one characterization row (`tests/asks-page-operations.test.ts`, same-room late failure). The row pins "shows" until a ruling.
+
+**Settled by** restart plan step 5 (agent-chat `work-orders/records/WO-2026-125-asks-signout.md`): a same-room successful read counts on the new page. Nothing covers a failure.
+
+**Options**
+
+1. **Show it (recommended),** provided reopening retries. One rule: a same-room result counts either way.
+   - **Pro:** A real failure stays visible.
+   - **Con:** The error describes a read the new load did not start.
+2. **Drop it.** The new page starts clean.
+   - **Pro:** Every visible error belongs to the current load.
+   - **Con:** A real failure goes unseen until reopen.
+
+Asked by chat 2026-12-21 (rokusho to owner).
+
+## TL6 — Cross-tab sign-in on the asks page
+
+**Now holds**: Each asks tab follows only its own sign-in. A tab that finds another login in storage signs out and leaves that login in place; a signed-out tab does not adopt it.
+
+**Ruling** (owner 2026-12-21, chat to rokusho): "agree" (`$hhosieLQv-XtZFQuGvXxOfws-mTe3-Hw9TOawSEnMnM`), to option 1 below.
+
+**Original question (superseded)** Before WO-2026-125, a signed-out asks tab adopted a sign-in another tab stored, the next time it became visible; a signed-in tab switched to a replacement login it found in storage. Stage B drops both: a tab follows only its own sign-in, and when it finds another login in storage it signs out and leaves that login in place. Keep the change, or restore adoption?
+
+The WO-2026-125 landing waits on this (Opus code review, 2026-12-21: an unpinned behaviour change, so a departure).
+
+**Settled by** the order's "No cross-tab protocol" (agent-chat `work-orders/WO-2026-125-asks-signout.md`, branch `rokusho/asks-signout`) forbids new machinery but does not rule this behaviour. `docs/design/chat.md` is silent.
+
+**Options**
+
+1. **Each tab follows its own sign-in (recommended).** Sign in again in that tab.
+   - **Pro:** One owner per session; fits "no cross-tab protocol"; retiring never clears another tab's login.
+   - **Con:** One extra sign-in after signing in elsewhere.
+2. **Restore adoption.** A signed-out tab picks up the stored login when shown.
+   - **Pro:** Convenience.
+   - **Con:** Reopens a path the sign-out bugs came through; needs its own rows and rework.
+
+Asked by chat 2026-12-21 (rokusho to owner).
+
