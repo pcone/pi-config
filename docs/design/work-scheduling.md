@@ -127,7 +127,7 @@ The [migration cases](work-backlog-draft.md#dispatch-evidence) show why a worker
 
 ## Work map delivery plan (draft)
 
-The map is not deployed. Planning milestones in pi-config:
+Planning milestones in pi-config:
 
 - `19e7c21` settled deployment. `c627ec6` transferred operations.
 - `bb5fe10` proposed the files. `b5952bf` mapped question migration gates and separated spend reporting from the proposed launch requirement.
@@ -140,9 +140,9 @@ The map is not deployed. Planning milestones in pi-config:
 
 **Offline preview done (agent-chat `8e547ec`).** See agent-chat `docs/design/work-map.md` § Offline preview for the build and `work-orders/records/WO-2026-123-map-view.md` for browser checks. The renderer reads synthetic facts and the asks question store. It makes no scheduling recommendations.
 
-**Host the sample on asks** ([owner 2026-12-20](../../decisions/sessions/011-tooling-operations.md#hosted-work-map-preview)). Keep Questions as the default. Offer Work map in the same signed-in page. Mark the data as fictional and open sample questions read-only. Keep that store separate from the live list, sync and sends. Fix sign-out first (agent-chat #63, WO-125). Deploy the tested page through infra’s Caddy pin. No chatd change. Verify signed-out isolation and the signed-in layout on phone and desktop before handing it over. Switch the data source at integration, not the navigation.
+**Sample host landed (agent-chat `1a65e47`).** The [owner’s fictional preview](../../decisions/sessions/011-tooling-operations.md#hosted-work-map-preview) keeps Questions as the default and gives the signed-in page a separate read-only sample. The sign-out fix landed at `f532f6f`. Agent-chat `work-orders/records/WO-2026-126-asks-map-host.md` records the browser checks. Switch the data source at integration, not the navigation.
 
-**Hosting blocked.** Both reviewers rejected the sign-out fix at `ed11ce7`. Agent-chat `work-orders/records/WO-2026-125-asks-signout.md` records the probes and required refactor. Resume the plan with [worker routing and admission](work-backlog-draft.md#lanes-and-review-handoff), then the sign-out restart. Do not build on the rejected branch.
+**Deployment pending confirmation.** Infra `4a27f4f` pins agent-chat `1255cfa`, which contains the sample and plain asks. A pin is not a deploy. Rokusho owns the reader-first rollout: deploy and verify the page, then restart chatd with separate approval. Keep the private artifact until the full-data cutover.
 
 **Stage replay done (agent-chat `2713f17`).** The synthetic replay models the [call-marks example](work-backlog-draft.md#call-marks-source-check). B needs both A and an answer. Either can arrive first. A does not wait for that answer. Reuse the graph in agent-chat `docs/design/work-map.md` § Landing graph.
 

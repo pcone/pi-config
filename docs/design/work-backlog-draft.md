@@ -59,7 +59,7 @@ Sources: [delivery plan](work-scheduling.md#work-map-delivery-plan-draft), [sche
 | A:work-map-view | feature | Map | [] | Landed in agent-chat `8e547ec` (WO-123). Synthetic facts only. |
 | A:map-stages | feature | Map | A:work-map-view | Landed in agent-chat `2713f17` (WO-124). Replay stage waits with fictional events. |
 | A:map-question-replay | ops | Map, Questions | A:map-stages | [Replay a committed question](#linked-question-replay-proposal) locally. No hosting or feed. |
-| A:work-map-host | feature | Map | A:map-stages, A:asks-signout | [Host the fictional sample](work-scheduling.md#work-map-delivery-plan-draft) on asks. Keep real questions and sample data separate. |
+| A:work-map-host | feature | Map | A:map-stages, A:asks-signout | Landed in agent-chat `1a65e47`. See [rollout status](work-scheduling.md#work-map-delivery-plan-draft). |
 | A:work-map-integration | feature | Map | A:work-map-host, A:work-map-feed, ? | Replace the sample with authenticated updates. Verify a detail change advances sync before relying on live question links. |
 | A:work-map-cutover | ops | Map | A:work-map-integration, P:backlog-files, ? | All repos' data, restart approval, tested infra pin and authenticated access checks before retiring the artifact. |
 | P:maintenance-shares | feature | Scheduling | ? | Replay bug and proactive refactor trends separately. Check [filing, severity and closure evidence](work-scheduling.md#what-does-a-purpose-identify) before setting policy inputs. |
@@ -95,38 +95,24 @@ At agent-chat `d8c1705` and pi-config `47d3829`, the asks room and answer check 
 
 ### Registry and page
 
-The shared registry already supplies placement, weight, reversibility and confidence in `--detail` (agent-chat `docs/design/registry.md` § Detail view). The room's `dev.pi.ask_detail` omits those structured fields (`apps/chatd/asks.ts`, `detailContent`). Carry them through once. Do not parse the displayed Markdown again.
+An ask is plain text. Agent-chat `1255cfa` and pi-config `b71a49b` landed stage 1 (owner 2026-12-21; agent-chat `docs/design/registry.md` § Detail view and `work-orders/WO-2026-127-plain-asks.md`). The page renders the block once and sends a typed reply. See [rollout status](work-scheduling.md#work-map-delivery-plan-draft). Expiry and guidance cleanup remain with Rokusho.
 
 | Item | Purpose | Features | Needs | Scope or gate |
 |---|---|---|---|---|
 | A:question-rows | feature | Questions | ? | `WO-question-rows`: settle how to mark chat and terminal questions and count the asking session's turns in both harnesses. Report missing rows on start and push. Include agent-chat's own registry. |
-| A:question-wording | feature | Questions | ? | `WO-question-wording` (2026-12-16): check the writing record and both fresh reads. At dispatch the owner chooses whether to rewrite open tfd rows or name dated exceptions. |
-| P:question-explain | feature | Questions | ? | Split the pi-config change from `WO-question-wording`: include owner questions in the `explain` skill trigger. |
+| A:plain-asks | feature | Questions | [] | Stage 1 landed. Rokusho owns rollout, expiry and residual guidance cleanup. |
 | P:question-block-checks | feature | Questions | ? | Agent-chat `docs/TODO.md`: check `Current`, duplicate headings, hidden rows and open asks in closed reviews. Settle host conventions. Reuse the parser's trailing rows. Duplicate row ids are not duplicate headings. |
-| A:question-terms | feature | Questions | ? | `WO-ask-format` F4d: require each asker's rewrite and clean dry runs on both host mainlines. Enforce invariant 17 and carry Terms in the typed block and detail. |
-| A:shared-terms | feature | Questions | A:question-terms, ? | F5: settle how to share a definition used in three or more asks. [SL3–SL5](../reviews/spend-and-lanes.md#sl3) repeat “lane”; all three are answered. |
-| A:question-detail | feature | Questions | ? | Carry the structured fields through the room. Check parent links across the file move. Deferred and answered rows lack the open row's required fields. |
-| A:question-groups | feature | Questions | A:question-detail, ? | Show parent and child questions together and display reversibility. The page's priority groups are not parent links. |
-| A:quick-answers | feature | Questions | A:question-detail, ? | Derive quick and FYI controls from weight, not extra question states (owner 2026-12-03). |
-| A:confidence-view | feature | Questions | A:question-detail, ? | Sort by confidence. Check preselection against the marked choice and confidence level. Keep submission explicit. |
-| A:confidence-calibration | feature | Questions | ? | Compare confirmed picks with recommendations by asker and level. Settle attribution, edits and free-text answers before counting. |
 | A:dialog-routing | feature | Questions, Delivery | ? | `WO-chat-questions` (015/53, owner 2026-12-01): owner probes P1/P6 for input tracking, P2/P3 for routing, P4 for duplicate notices and P5 for installation. Keep the Claude path. |
 | P:dialog-instructions | feature | Questions | A:dialog-routing, ? | Wait for restart approval, owner installation and live checks L1–L7. Do not change pi's chat rule. |
 
-For the wording gate, the tfd trace at `6e84d4e4e` returned no hits: `python3 scripts/ruling_trace.py 'WO-question-wording|grandfather.{0,50}open (tfd )?rows|two fresh reads|question.{0,15}writing (pass|record)|item cell alone'`. Keep the choice in the order, not a guessed question reference.
-
-The Terms dry run is separate from the wording gate (`tests/registry/terms.test.ts`). The owner chose local Terms first (2026-12-04) and restricted them to work-internal words (2026-12-11). A backtick alone does not require an entry.
-
-**Confidence.** The owner chose coarse levels with a basis and calibration against answers (`WO-ask-format`, 2026-12-03). The recorder proposed preselection on `high`. The page selects the marked option regardless of level (`apps/asks-page/app.js`). Test a disputed recommendation: the asker's pick stays marked but confidence cannot exceed `medium` (owner 2026-12-11). Light and FYI asks have no confidence.
-
-**Calibration.** An answered row can lack both structured confidence and an asker. A thread reply alone does not establish a pick. “Ask about it” requests discussion. A qualified answer needs confirmation (`WO-owner-asks-routing`, owner 2026-12-03).
+The plain-ask ruling supersedes the structured wording checks and the proposed Terms, weight, option and confidence UI. Keep the separate question identity, links and thread checks.
 
 ### Room and completion checks
 
 | Item | Purpose | Features | Needs | Scope or gate |
 |---|---|---|---|---|
 | A:question-digest | feature | Questions | ? | Batch non-blocking notifications, not blocking ones (`WO-chat-rooms`, B, owner 2026-11-30). Settle the period with the owner. |
-| A:asks-signout | bug #63 | Questions | P:order-family-route, P:family-admission | Agent-chat WO-125 failed review. Refactor smoke helpers and thread history before fixing sign-out. See agent-chat `work-orders/records/WO-2026-125-asks-signout.md`. |
+| A:asks-signout | bug #63 | Questions | [] | Fixed in agent-chat `f532f6f` (WO-125). |
 | A:question-evidence | ops | Questions | A:map-question-replay | Reuse the local registry and room fixtures. Compare controlled writes with observed delivery before selecting a repair. |
 | A:question-retry | bug #58, #59 | Questions | A:question-evidence, ? | Recover the accepted post even if the row changed or disappeared. |
 | A:question-edit | bug #60 | Questions | A:question-evidence, ? | A revert restores the visible text. An unchanged retry preserves the answer and does not repeat the edit. |
