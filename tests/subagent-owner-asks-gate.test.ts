@@ -530,6 +530,151 @@ describe("under the reviewer flow (requires_parent_reviewers)", () => {
 	}, 40_000);
 });
 
+// WO-2026-117 (#92): a stop report is a finished state, so the reviewer gate
+// does not prompt for reviewers. Ported from 791f8cc, 9aa522f and the order's case table.
+describe("a stop report under the reviewer flow (WO-2026-117)", () => {
+	const REFACTOR_FIRST = "**REFACTOR FIRST:** required before code; no implementation to review.";
+	const stopReport = (statusEvidence: string) =>
+		`**Completion Report**\n\n${statusEvidence}\n\n**owner_asks:** none\n\n${REFACTOR_FIRST}`;
+
+	// 791f8cc: partial, then blocked, each its own run.
+	for (const status of ["partial", "blocked"]) {
+		it(`a ${status} stop report before reviewers is delivered without the review-gate prompt`, async () => {
+			const child = await spawnWithReport(stopReport(`**status:** ${status}`), {
+				agent: "gated-implement",
+				review_policy: "required",
+			});
+
+			const delivered = await nextDelivery(child);
+			expect(stdinEcho(child)).not.toContain("[review-gate]");
+			expect(delivered).toContain(`**status:** ${status}`);
+			expect(delivered).toContain("REFACTOR FIRST");
+		}, 20_000);
+	}
+
+	// 9aa522f: a replacement implementer; its reviewers are recorded under the
+	// original parent, so its own tracker is absent. The tracker is inert setup.
+	it("a replacement implementer whose reviewers live under the original parent is not re-prompted", async () => {
+		const stamp = `${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+		const originalKey = `original-parent-${stamp}`;
+		const originalTracker = `/tmp/pi-subagent-${originalKey}.reviewers.json`;
+		const now = Date.now();
+		writeFileSync(originalTracker, JSON.stringify({
+			parentSessionId: originalKey,
+			updatedAt: now,
+			spawns: [
+				{ reviewerKind: "implementation", childSessionId: "reviewer-code", childAgentName: "review-code", spawnedAt: now },
+				{ reviewerKind: "tests", childSessionId: "reviewer-tests", childAgentName: "review-tests", spawnedAt: now },
+			],
+			reviewRounds: 2,
+			reviewCapReached: false,
+		}, null, 2));
+		try {
+			const stop = `**Completion Report**\n\n**status:** blocked — review exhausted (round 3 of 3)\n\n**owner_asks:** none\n\n**notes_for_orchestrator:** review loop did not converge; both original reviewers resumed and rejected.`;
+			const child = await spawnWithReport(stop, { agent: "gated-implement", review_policy: "required" });
+
+			const delivered = await nextDelivery(child);
+			expect(stdinEcho(child)).not.toContain("[review-gate]");
+			expect(delivered).toContain("**status:** blocked — review exhausted (round 3 of 3)");
+		} finally {
+			try { unlinkSync(originalTracker); } catch { /* best-effort */ }
+		}
+	}, 20_000);
+
+	// Premise control: the same blocked report from an ungated agent is delivered.
+	it("a blocked stop report from an agent without required reviewers is delivered", async () => {
+		const child = await spawnWithReport(stopReport("**status:** blocked"), { review_policy: "skip" });
+
+		const delivered = await nextDelivery(child);
+		expect(stdinEcho(child)).not.toContain("[review-gate]");
+		expect(delivered).toContain("**status:** blocked");
+	}, 20_000);
+
+	it("a complete report with no reviewer entries is steered to the review gate and not delivered", async () => {
+		const child = await spawnWithReport(stopReport("**status:** complete"), {
+			agent: "gated-implement",
+			review_policy: "required",
+		});
+
+		expect(await nextSteer(child, "[review-gate]")).toContain("Missing: implementation, tests");
+		expect(child.delivered).toEqual([]);
+		expect(child.rs.isDone).toBe(false);
+	}, 20_000);
+
+	// Status evidence that does not declare a stop: each row varies only the status
+	// lines, and each keeps the missing-reviewer steer and no delivery.
+	const nonStatusEvidence: Array<[string, string]> = [
+		["missing", ""],
+		["empty", "**status:**"],
+		["unknown", "**status:** done"],
+		["non-token prefix", "**status:** blockedness"],
+		["duplicate", "**status:** partial\n\n**status:** blocked"],
+		["conflicting", "**status:** partial\n\n**status:** complete"],
+		["quoted", "> **status:** partial"],
+		["fenced", "```\n**status:** partial\n```"],
+	];
+	for (const [label, evidence] of nonStatusEvidence) {
+		it(`a report whose status is ${label} keeps the review-gate steer`, async () => {
+			const child = await spawnWithReport(stopReport(evidence), {
+				agent: "gated-implement",
+				review_policy: "required",
+			});
+
+			expect(await nextSteer(child, "[review-gate]")).toContain("Missing: implementation, tests");
+			expect(child.delivered).toEqual([]);
+			expect(child.rs.isDone).toBe(false);
+		}, 20_000);
+	}
+
+	it("a valid stop with free-text owner_asks is refused by owner-asks alone, then the reissue is delivered", async () => {
+		const child = await spawnWithReport(
+			`**Completion Report**\n\n**status:** partial\n\n**owner_asks:** should we merge?\n\n${REFACTOR_FIRST}`,
+			{ agent: "gated-implement", review_policy: "required" },
+		);
+
+		// The first decision is the owner-asks steer: the stop never reached the review gate.
+		expect(await nextSteer(child, "[owner-asks]")).toContain("Report refused");
+		expect(child.delivered).toEqual([]);
+		expect(child.rs.isDone).toBe(false);
+
+		child.emit([stopReport("**status:** partial")]);
+		const delivered = await nextDelivery(child);
+		expect(delivered).toContain("**status:** partial");
+	}, 20_000);
+
+	it("a stop split at one line break is delivered as the unsplit stop report", async () => {
+		const child = await spawnWithReport(
+			["**Completion Report**\n\n**status:** partial", `\n**owner_asks:** none\n\n${REFACTOR_FIRST}`],
+			{ agent: "gated-implement", review_policy: "required" },
+		);
+
+		const delivered = await nextDelivery(child);
+		expect(stdinEcho(child)).not.toContain("[review-gate]");
+		expect(delivered).toContain("**status:** partial\n\n**owner_asks:** none");
+	}, 20_000);
+
+	it("a stop split inside the blocked token is not a stop: review-gate steer, no delivery", async () => {
+		const child = await spawnWithReport(
+			["**Completion Report**\n\n**status:** blo", `cked\n\n**owner_asks:** none\n\n${REFACTOR_FIRST}`],
+			{ agent: "gated-implement", review_policy: "required" },
+		);
+
+		expect(await nextSteer(child, "[review-gate]")).toContain("Missing: implementation, tests");
+		expect(child.delivered).toEqual([]);
+		expect(child.rs.isDone).toBe(false);
+	}, 20_000);
+
+	it("a report with no status still hits the review gate", async () => {
+		const child = await spawnWithReport("**owner_asks:** none\n\nI stopped before code.\n", {
+			agent: "gated-implement",
+			review_policy: "required",
+		});
+
+		expect(await nextSteer(child, "[review-gate]")).toContain("[review-gate]");
+		expect(child.delivered).toEqual([]);
+	}, 20_000);
+});
+
 // ── Gate scope ─────────────────────────────────────────────────────────────
 
 describe("reportDeclaresOwnerAsks — which prompts declare the field", () => {

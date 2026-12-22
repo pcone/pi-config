@@ -26,6 +26,7 @@ import {
 import { validateOwnerAsks } from "../lib/owner-row.ts";
 import type { AgentConfig } from "./agents.ts";
 import { closeWorkRecord } from "./records.ts";
+import { readImplementerStopReport } from "./report-reader.ts";
 import {
 	reportDeclaresOwnerAsks,
 } from "./recovery.ts";
@@ -639,8 +640,11 @@ export async function spawnSubagent(
 				// would lose model state for the corrective path. The soft
 				// prompt is a polite nudge; the orchestrator's mechanical
 				// `subagent_review_status` check is the actual gate.
+				// A declared stop (partial or blocked) is a finished state, not a finished
+				// implementation, so it owes no reviewers (WO-2026-117). Owner-asks still checks it.
 				const required = rs.reviewParentRequirements;
-				if (required && required.length > 0 && !rs.stoppedExplicitly && !rs.turnNudged) {
+				const isStop = readImplementerStopReport(reportText).kind === "stop";
+				if (required && required.length > 0 && !isStop && !rs.stoppedExplicitly && !rs.turnNudged) {
 					// The child's harness writes its reviewer-spawn tracker file
 					// keyed by its own pi session ID (obtained via
 					// getParentTrackerKey inside the child process). We read
