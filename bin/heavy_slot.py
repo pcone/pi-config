@@ -104,6 +104,38 @@ def _pid_dead(pid):
         return False
 
 
+def _waiters_dir():
+    return os.path.join(_slot_dir(), "waiters")
+
+
+def _waiter_path(pid):
+    return os.path.join(_waiters_dir(), f"wait-{pid}.lock")
+
+
+def _waiter_order_path():
+    return os.path.join(_slot_dir(), "waiter-order.lock")
+
+
+@contextlib.contextmanager
+def _waiter_order_lock():
+    """Serialize waiter registration against widen()/start-share token takes.
+
+    Gives any waiter that has completed registration strict priority over running jobs
+    attempting to widen or take extra start tokens. Unlocks explicitly before closing so
+    a child forked during the critical section cannot keep the lock held after exit.
+    """
+    os.makedirs(_slot_dir(), exist_ok=True)
+    fd = os.open(_waiter_order_path(), os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+    finally:
+        os.close(fd)
+
+
 LEGACY_USAGE = "usage.jsonl"
 RETIRING_PREFIX = "usage.jsonl.retiring-"
 
@@ -401,21 +433,21 @@ def job_kind(argv, cwd):
 # --- running jobs and their dead holders (WO-heavy-sharing § Mechanism 2, 7) ----------------
 
 
-def _flock_dead(path):
-    """The fd holding path's lock when its holder is dead; None while held or when the file is gone."""
-    try:
-        fd = os.open(path, os.O_RDWR)
-    except FileNotFoundError:
-        return None
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
+def _probe_lock(path):
+    """Inspect a holder lock file: `("dead", fd)` when unlocked and still at path, `("held", None)` when locked, or `("gone", None)` when absent."""
+    while True:
+        try:
+            fd = os.open(path, os.O_RDWR)
+        except FileNotFoundError:
+            return "gone", None
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            os.close(fd)
+            return "held", None
+        if _is_path(fd, path):
+            return "dead", fd
         os.close(fd)
-        return None
-    if not _is_path(fd, path):
-        os.close(fd)
-        return None
-    return fd
 
 
 def _is_path(fd, path):
@@ -505,8 +537,8 @@ def _live_jobs(own):
             # so a live writer between open and flock is never touched.
             if _pid_dead(tmp_pid):
                 tmp_path = os.path.join(_jobs_dir(), name)
-                tmp_fd = _flock_dead(tmp_path)
-                if tmp_fd is not None:
+                tmp_state, tmp_fd = _probe_lock(tmp_path)
+                if tmp_state == "dead":
                     try:
                         if _pid_dead(tmp_pid):
                             os.unlink(tmp_path)
@@ -517,9 +549,11 @@ def _live_jobs(own):
         if match is None:
             continue
         path = os.path.join(_jobs_dir(), name)
-        fd = _flock_dead(path)
-        if fd is not None:
+        state, fd = _probe_lock(path)
+        if state == "dead":
             dead.append((int(match[1]), path, fd))
+            continue
+        if state == "gone":
             continue
         try:
             info = _read_info(path)
@@ -616,27 +650,93 @@ def _take_token(cores):
     return None
 
 
+def _register_waiter(pid):
+    """Hold an exclusive flock on `waiters/wait-<pid>.lock` while waiting for admission.
+
+    The kernel releases the lock when the waiter dies, so dead waiter files are reaped by `_live_waiters()`.
+    """
+    os.makedirs(_waiters_dir(), exist_ok=True)
+    path = _waiter_path(pid)
+    while True:
+        fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        if _is_path(fd, path):
+            return fd
+        os.close(fd)
+
+
+def _unregister_waiter(pid, fd):
+    try:
+        os.unlink(_waiter_path(pid))
+    finally:
+        os.close(fd)
+
+
+def _live_waiters():
+    """Count jobs currently waiting in `_acquire()`, removing dead waiter files."""
+    wdir = _waiters_dir()
+    count = 0
+    for name in sorted(os.listdir(wdir)):
+        if re.fullmatch(r"wait-(\d+)\.lock", name) is None:
+            continue
+        path = os.path.join(wdir, name)
+        state, fd = _probe_lock(path)
+        if state == "dead":
+            try:
+                os.unlink(path)
+            finally:
+                os.close(fd)
+            continue
+        if state == "held":
+            count += 1
+    return count
+
+
 def _acquire(cores, own, report_every):
     """The first token, waiting and reporting until one is free.
 
     The first wait line prints at the first refusal (owner ruling 2026-12-15, #75), then one every report_every seconds.
+    While waiting, holds a lock under `waiters/` so running jobs can cooperatively yield down to fair share.
     """
     _live_jobs(own)  # reaps what dead jobs left before this one waits on their cores
-    waited_from = time.time()
-    last_report = None
-    while True:
-        token = _take_token(cores)
-        if token is not None:
-            return token
-        now = time.time()
-        if last_report is None or now - last_report >= report_every:
-            print(_holder_line(cores, now, own, int(now - waited_from)), file=sys.stderr, flush=True)
-            last_report = now
-        time.sleep(POLL_SECONDS)
+    token = _take_token(cores)
+    if token is not None:
+        return token
+    pid = os.getpid()
+    with _waiter_order_lock():
+        waiter_fd = _register_waiter(pid)
+    try:
+        waited_from = time.time()
+        last_report = None
+        while True:
+            token = _take_token(cores)
+            if token is not None:
+                return token
+            now = time.time()
+            if last_report is None or now - last_report >= report_every:
+                print(_holder_line(cores, now, own, int(now - waited_from)), file=sys.stderr, flush=True)
+                last_report = now
+            time.sleep(POLL_SECONDS)
+    finally:
+        _unregister_waiter(pid, waiter_fd)
 
 
 def _share(cores, running):
     return max(1, cores // running)
+
+
+def _fair_target(cores, running, waiters):
+    """Target token count per running job for cooperative sharing.
+
+    With waiters present, uses floor(cores / demanding) so a waiter is never starved even
+    when cores % demanding != 0 (e.g. 4 jobs x 2 cores + 1 waiter on 8 cores). With no
+    waiters, uses ceil(cores / running) so uneven divides (e.g. 3 jobs on 8 cores -> 3/3/2)
+    converge within +/-1 without leaving cores idle or oscillating.
+    """
+    demanding = max(1, running + waiters)
+    if waiters > 0:
+        return max(1, cores // demanding)
+    return max(1, (cores + demanding - 1) // demanding)
 
 
 class _Job:
@@ -709,16 +809,44 @@ def _share_env(job):
 
 
 def widen():
-    """Take one more free core token when the job holds fewer than its share; whether it did."""
+    """Take one more free core token when the job holds fewer than its share; whether it did.
+
+    Checks `_live_waiters()` and acquires a token under `_waiter_order_lock()`, giving registered
+    waiters strict priority over widening.
+    """
     job = _current_job("widen")
     with job.lock:
-        share = _share(job.cores, len(_live_jobs(job.own)))
+        running = max(1, len(_live_jobs(job.own)))
+        share = _fair_target(job.cores, running, 0)
         if len(job.tokens) >= share:
             return False
-        token = _take_token(job.cores)
-        if token is None:
-            return False
+        with _waiter_order_lock():
+            if _live_waiters() > 0:
+                return False
+            token = _take_token(job.cores)
+            if token is None:
+                return False
         job.add(token)
+        os.environ.update(_share_env(job))
+        return True
+
+
+def yield_one():
+    """Cooperatively return one core token when this job holds more than its fair share; whether it did.
+
+    Never releases the job's last core token. Updates child concurrency env vars when a token is returned.
+    """
+    job = _current_job("yield_one")
+    with job.lock:
+        if len(job.tokens) < 2:
+            return False
+        running = max(1, len(_live_jobs(job.own)))
+        waiters = _live_waiters()
+        target = _fair_target(job.cores, running, waiters)
+        if len(job.tokens) <= target:
+            return False
+        _, fd = job.tokens.pop()
+        os.close(fd)
         os.environ.update(_share_env(job))
         return True
 
@@ -779,6 +907,7 @@ def slot(command, *, report_every=60):
         return
     start = time.time()
     os.makedirs(_jobs_dir(), exist_ok=True)
+    os.makedirs(_waiters_dir(), exist_ok=True)
     cores = _core_count()
     cgroup = _job_cgroup()  # refuses before waiting
     cwd = os.getcwd()
@@ -798,7 +927,11 @@ def slot(command, *, report_every=60):
         job.lock_fd = job_lock
         running = len(_live_jobs(cgroup))  # counts this job: its lock is held
         for _ in range(_share(cores, running) - 1):
-            token = _take_token(cores)
+            with _waiter_order_lock():
+                if _live_waiters() > 0:
+                    token = None
+                else:
+                    token = _take_token(cores)
             if token is None:
                 break
             job.add(token)

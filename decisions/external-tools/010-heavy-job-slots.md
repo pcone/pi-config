@@ -108,3 +108,15 @@ The owner (`$SaThD6W_Enpa1a7lDtlOSAoWTcNxMRahWKzJKsBQSc8`): "A".
 2026-12-10: each slot holder appends a usage line to `~/.cache/heavy-slots/usage.jsonl` on release, to measure heavy-job use before any sharing design (`work-orders/WO-heavy-usage-log.md`, owner 2026-12-10).
 
 2026-12-12: stage 1 of `work-orders/WO-heavy-sharing.md` landed: core tokens replace the slot locks (`HEAVY_CORES`, `core-<i>.lock`), a job takes its fair share at start, `widen()` and `narrow()` move it, a job's kind (`job_kind`) and process memory (`anon_peak_bytes`) are logged, and a new job's admission kills the scope a dead job left. `bin/cargo` starts the sccache server in its own user unit so no scope holds it. The memory gate (stage 4) waits for the log's data.
+
+## Cooperative yielding between running jobs (owner, 2026-12-22, at tfd-agy's terminal)
+
+**Ruling (owner, 2026-12-22, at tfd-agy's terminal):** "yeah we should add cooperative yielding to the heavy slot system - other jobs can ask for cores, and they should be taken from existing jobs with the aim to end up with an even split between running heavy jobs", and on the `waiters/` + `yield_one()` + `worker_pool.py` design: "also agree on the heavy slot design".
+
+**Superseded in part:** the fixed-hold rule where a job that took all `HEAVY_CORES` on a quiet box kept them until exit (and `WO-heavy-sharing.md` § Prohibitions on not shrinking for share). Running jobs are still never killed or paused.
+
+**Recorder's reading:**
+- Waiting jobs hold an exclusive `flock` under `~/.cache/heavy-slots/waiters/wait-<pid>.lock` while blocked in `_acquire()`; dead waiter locks are reaped on probe.
+- A shared ordering lock (`~/.cache/heavy-slots/waiter-order.lock`) serializes waiter registration against `widen()` and `slot()`'s extra-start-token loop, giving any registered waiter strict priority over running jobs widening or grabbing extra start tokens. Waiters are not FIFO-ordered against each other or against a newcomer's initial fast-path probe in `_acquire()` (keeping the 2026-11-05 no-queue-daemon ruling).
+- Cooperative runners call `yield_one()` between units of work to return excess core tokens (never releasing the last token) toward `_fair_target`: `floor(cores / demanding)` while waiters are registered so no waiter starves on uneven divides, and `ceil(cores / running)` once admitted so uneven divides converge within ±1 without idle cores or oscillation.
+- Scope, measured wait/throughput evidence from `~/.cache/heavy-slots/usage-2026-12.jsonl`, and `pi-config`↔`tfd` landing-order compatibility live in `work-orders/WO-heavy-sharing.md` § Cooperative yielding.

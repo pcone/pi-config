@@ -21,9 +21,9 @@ All of it lives in `bin/heavy_slot.py`. `slot()` stays the one entry point every
 1. **Core tokens.** `HEAVY_CORES` (the box sets 8 in `~/.zshenv`; no default: unset refuses the run, owner ruling 2026-12-15, #58) names how many `core-<i>.lock` files exist under `~/.cache/heavy-slots/`. A token is held by an exclusive `flock`, so the kernel frees it when its holder dies. The `slot-<i>` locks are removed, and `slot()` stops reading `HEAVY_SLOTS` (tfd's runner still reads it until stage 3).
 2. **Running jobs.** Each job holds `job-<pid>.lock` under `jobs/` for its life, with its info (pid, kind, command, cwd, start, scope cgroup path). The running count is the number of those locks held (`LOCK_NB` probe). A file whose lock is free is a dead job's: the probe removes it. `_register()` stages the locked, populated record in `.tmp-job-<pid>.lock` and publishes it with `os.replace()` (waiting out any prober holding a dead `job-<pid>.lock` of the same pid), so `_live_jobs()` never sees an unlocked or empty new record (#96); `_live_jobs()` sweeps `.tmp-job-<pid>.lock` only after confirming its pid is dead (`ESRCH`) and unlocked, so live stages are untouched. `_read_info()` keeps accepting a live empty record for rollout compatibility until every checkout that can admit jobs has `pi-config` #96 or #97 and all running processes that loaded pre-#96 `heavy_slot.py` have exited; `WO-heavy-sharing.md` § Stage 4 is the carrier to remove that compatibility arm once drained. A record that is empty after its holder died, does not parse, or lacks a field fails hard, naming the file (owner ruling 2026-12-15, #67).
 3. **Admission.** `slot()` waits for a free core token, printing the longest holder at its first refusal and every 60 s after, each line with the waiter's seconds waited (#75, owner ruling 2026-12-15). Stage 4 adds the memory condition.
-4. **Fair share.** A job's share is `max(1, HEAVY_CORES // running jobs)`, recomputed on each request.
-   - **At start**, `slot()` takes up to its share from the free tokens (at least the one it was admitted with). It exports `HEAVY_CORES_HELD=<n>` and sets `CARGO_BUILD_JOBS` and `RUST_TEST_THREADS` to `n` for the job, replacing the fixed 4s in `~/.zshenv`.
-   - **Widening** (for runners that can): `widen()` takes one more free token when the job holds fewer than its share, returning whether it did. `narrow()` returns one. tfd's runner calls them per worker (stage 3). Each also sets `HEAVY_CORES_HELD`, `CARGO_BUILD_JOBS` and `RUST_TEST_THREADS` to the count it holds, so a child spawned after either sees the new share (owner ruling 2026-12-15, Matrix `$sfhKTBV6Avr_7Amz0iNRBXnUrE-xLRoreIK0lfl0E7o`, #76). No production caller exists before stage 3; the test drives `widen()` and `narrow()` directly.
+4. **Fair share.** At start, a job's share is `max(1, HEAVY_CORES // running jobs)` (recomputed on each request); once running with no waiters registered, `widen()` uses `ceil(HEAVY_CORES / running jobs)` so uneven divides leave no cores idle (§ Cooperative yielding).
+   - **At start**, `slot()` takes up to its share from the free tokens (at least the one it was admitted with), stopping at 1 if another job is registered in `waiters/`. It exports `HEAVY_CORES_HELD=<n>` and sets `CARGO_BUILD_JOBS` and `RUST_TEST_THREADS` to `n` for the job, replacing the fixed 4s in `~/.zshenv`.
+   - **Widening** (for runners that can): `widen()` takes one more free token when no waiter is registered and the job holds fewer than `ceil(HEAVY_CORES / running jobs)`, returning whether it did. `narrow()` returns one. tfd's runner calls them per worker (stage 3). Each also sets `HEAVY_CORES_HELD`, `CARGO_BUILD_JOBS` and `RUST_TEST_THREADS` to the count it holds, so a child spawned after either sees the new share (owner ruling 2026-12-15, Matrix `$sfhKTBV6Avr_7Amz0iNRBXnUrE-xLRoreIK0lfl0E7o`, #76). No production caller exists before stage 3; the test drives `widen()` and `narrow()` directly.
    - A job that cannot widen keeps its start tokens until it ends. A newcomer meanwhile waits for a free token: cargo cannot shrink mid-build. The log's p90 hold is 172 s.
    - **Counting window.** A job holds its first token from admission until its record (Mechanism 2) is written. Until then other jobs do not count it in `running`, so they compute a share that is too large and can take more than their share. The window is the `flock` wait in `_register` plus the record write. Accepted (owner ruling 2026-12-15, Matrix `$9SXQonppBWsy7rq3d6muF5L4nAQKx3I-JZSnqF1VWok`, #62).
 5. **Job kind.** One function, `job_kind(argv, cwd)`, names the kind, for example `tfd: run_tests.py`, `tfd: cargo clippy` or `agent-chat: bun test`. A kind is the repo plus the program plus its subcommand. The repo comes from the git toplevel's `origin` URL, so every worktree of a repo shares it. Paths, test names and `--target-dir` values are dropped. The rule's table of which arguments count lives in the function, with a row per known program; an unknown program's kind is its basename. 1,869 logged commands collapse to the kinds this yields. The implementer reports the count at the tip.
@@ -73,11 +73,31 @@ Until stage 4, the job count is bounded only by the 8 tokens, and `heavy.slice`'
 ## Prohibitions
 
 - No daemon, queue or priorities (decision 010, rejected).
-- Never stop or throttle a running job for memory or for share. The gate only delays a start.
+- Never kill or pause a running job for memory or for share. Cooperative runners may retire workers between units of work via `yield_one()` to converge toward an even split when other jobs run or wait (decision 010 § Cooperative yielding, owner 2026-12-22).
 - No second entry point: `bin/heavy`, `bin/test`, `bin/cargo` and tfd keep calling `slot()`.
 - No second kind rule: the log and the gate both call `job_kind`.
 - No fallback where Linux cgroup files are unreadable (Mechanism 9).
 - Never reap a scope whose job lock is held.
+
+## Cooperative yielding (owner 2026-12-22)
+
+### Evidence (`~/.cache/heavy-slots/usage-2026-12.jsonl`, 12,950 stage-1 jobs, 2026-12-11 to 2026-12-22)
+
+- 5,576 of 12,950 jobs (43.1%) waited ≥ 1 s (median 54.1 s, p90 310.6 s, max 1,610.3 s); 3,500 waited ≥ 30 s and 2,646 waited ≥ 60 s.
+- 3,023 of 5,576 waits ≥ 1 s (54.2%) overlapped a job that started holding all 8 cores.
+- 652 `tfd: run_tests.py` jobs started holding all 8 cores and held ≥ 60 s, using a median 2.87 and p90 3.90 effective cores over wall time; 1,053 waits ≥ 1 s overlapped those all-8-core runs (median wait 199.9 s, p90 531.8 s, max 1,610.3 s).
+
+### Ordered scope and concurrency rule
+
+1. **Waiter locks (`waiters/wait-<pid>.lock`).** `_acquire()` takes an exclusive `flock` on `wait-<pid>.lock` after its initial non-blocking probe fails, and unlinks/closes it on admission or exit. `_live_waiters()` counts held locks and reaps dead files.
+2. **Strict waiter priority over widening and extra start tokens (`waiter-order.lock`).** `_waiter_order_lock()` serializes `_acquire()`'s waiter registration against `widen()`'s `{_live_waiters() == 0; _take_token()}` check-and-take and against `slot()`'s extra-start-token loop. Once a waiter finishes registration, no running job can widen or take extra start tokens ahead of it. Waiters are not FIFO-ordered against each other or against a newcomer's initial fast-path probe in `_acquire()`.
+3. **Cooperative release (`yield_one()`).** Returns one core token (updating `HEAVY_CORES_HELD`, `CARGO_BUILD_JOBS`, `RUST_TEST_THREADS`) when held tokens exceed `_fair_target(cores, running, waiters)`: `floor(cores / (running + waiters))` when `waiters > 0`, and `ceil(cores / running)` when `waiters == 0`. Never releases the job's last token; raises outside `slot()`.
+
+### Cross-repo compatibility (`pi-config` ↔ `tfd`)
+
+- **`pi-config` lands before `tfd`:** old `tfd` calls `slot()`, `widen()`, and `narrow()` only. `widen()` refuses while waiters are registered and widens up to `ceil(cores / running)` when uncontested (avoiding idle cores on uneven divides); `slot()` leaves extra tokens for registered waiters. Existing `tfd` tests (`tests/test_heavy_slot_harness.py`) and `pi-config` stage-1 rows stay green.
+- **`tfd` lands before `pi-config`:** `tfd` resolves `getattr(lib, "yield_one", None)` and runs pre-yield widen/narrow behavior until `pi-config` provides `yield_one()`.
+- **Dynamic pool behavior:** `tfd`'s `tests/worker_pool.py` (carried by `tfd` `WO-2026-611`) reserves worker/token counts under its pool lock before calling `yield_one()`, restores on `False`, and aborts remaining rows on exception or non-`bool` return.
 
 ## Preparatory refactor
 
