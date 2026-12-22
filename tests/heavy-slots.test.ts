@@ -1162,12 +1162,12 @@ describe("process memory and reaping (WO-heavy-sharing § Mechanism 6, 7)", () =
 				"def coordinated_flock(fd, flags):",
 				"    if flags == fcntl.LOCK_EX and not opened.is_set():",
 				"        opened.set()",
-				"        proceed.wait(5)",
+				"        assert proceed.wait(5), 'timed out waiting for probe thread'",
 				"    return real_flock(fd, flags)",
 				"fcntl.flock = coordinated_flock",
 				"result = []",
 				"def probe():",
-				"    opened.wait(5)",
+				"    assert opened.wait(5), 'timed out waiting for _register open'",
 				"    try:",
 				"        result.append(('ok', len(h._live_jobs(None))))",
 				"    except Exception as e:",
@@ -1179,7 +1179,9 @@ describe("process memory and reaping (WO-heavy-sharing § Mechanism 6, 7)", () =
 				'info = {"pid": os.getpid(), "kind": "k", "command": ["c"], "cwd": "/", "entered": 1.0, "start": 1.0, "cgroup": None}',
 				"fd = h._register(info)",
 				"t.join(5)",
+				"assert not t.is_alive(), 'probe thread did not finish'",
 				"fcntl.flock = real_flock",
+				"assert os.path.exists(h._job_path(os.getpid())), 'published live record vanished'",
 				"os.close(fd)",
 				"print(result, flush=True)",
 			].join("\n");
@@ -1219,6 +1221,7 @@ describe("process memory and reaping (WO-heavy-sharing § Mechanism 6, 7)", () =
 				"os.unlink(path)",
 				"os.close(old_fd)",
 				"t.join(5)",
+				"assert not t.is_alive(), 'register thread did not finish'",
 				"fcntl.flock = real_flock",
 				"assert len(done) == 1",
 				"try:",
@@ -1233,6 +1236,106 @@ describe("process memory and reaping (WO-heavy-sharing § Mechanism 6, 7)", () =
 			const r = await py(code, { HEAVY_CORES: "1" });
 			expect(r.status).toBe(0);
 			expect(r.out.trim()).toBe("same-pid-prober-ok");
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"an exception after _register() publishes leaves no unlocked job record behind (#96)",
+		async () => {
+			const code = [
+				"import json, os",
+				"os.makedirs(h._jobs_dir(), exist_ok=True)",
+				"pid = os.getpid()",
+				"path = h._job_path(pid)",
+				'open(path, "w").write("old")',
+				'info = {"pid": pid, "kind": "k", "command": ["c"], "cwd": "/", "entered": 1.0, "start": 1.0, "cgroup": "/sys/fs/cgroup/heavy.slice/fake"}',
+				"real_close = os.close",
+				"real_replace = os.replace",
+				"replaced = [False]",
+				"interrupted = [False]",
+				"def spy_replace(src, dst):",
+				"    res = real_replace(src, dst)",
+				"    replaced[0] = True",
+				"    return res",
+				"def interrupt_after_publish(fd):",
+				"    real_close(fd)",
+				"    if replaced[0] and not interrupted[0]:",
+				"        interrupted[0] = True",
+				"        raise KeyboardInterrupt()",
+				"os.replace = spy_replace",
+				"os.close = interrupt_after_publish",
+				"try:",
+				"    try:",
+				"        h._register(info)",
+				"        raise AssertionError('expected KeyboardInterrupt')",
+				"    except KeyboardInterrupt:",
+				"        pass",
+				"finally:",
+				"    os.replace = real_replace",
+				"    os.close = real_close",
+				"assert not os.path.exists(path), 'published job file remained after post-publish interrupt'",
+				"assert not [f for f in os.listdir(h._jobs_dir()) if f.startswith('.tmp-')]",
+				"assert h._live_jobs(None) == []",
+				'print("post-publish-ok")',
+			].join("\n");
+			const r = await py(code, { HEAVY_CORES: "1" });
+			expect(r.status).toBe(0);
+			expect(r.out.trim()).toBe("post-publish-ok");
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"_live_jobs() reclaims a killed writer's staging file while leaving a live writer's unlocked staging file untouched (#96)",
+		async () => {
+			// 1. Live unlocked stage: a live PID's .tmp-job-<pid>.lock (between open and flock) must survive _live_jobs().
+			const liveCode = [
+				"import os",
+				"os.makedirs(h._jobs_dir(), exist_ok=True)",
+				"tmp = h._tmp_job_path(os.getpid())",
+				"fd = os.open(tmp, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o644)",
+				"try:",
+				"    assert h._live_jobs(None) == []",
+				"    assert os.path.exists(tmp), 'live unlocked staging file was swept'",
+				"finally:",
+				"    os.unlink(tmp)",
+				"    os.close(fd)",
+				'print("live-stage-ok")',
+			].join("\n");
+			const liveRes = await py(liveCode, { HEAVY_CORES: "1" });
+			expect(liveRes.status).toBe(0);
+			expect(liveRes.out.trim()).toBe("live-stage-ok");
+
+			// 2. Killed staging writer (after open, and after flock+write): _live_jobs() reclaims .tmp-job-<pid>.lock immediately.
+			for (const stage of ["open", "write"] as const) {
+				const body = [
+					`import fcntl, os, sys`,
+					`sys.path.insert(0, ${JSON.stringify(BIN)})`,
+					`import heavy_slot as h`,
+					`os.makedirs(h._jobs_dir(), exist_ok=True)`,
+					`tmp = h._tmp_job_path(os.getpid())`,
+					`fd = os.open(tmp, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o644)`,
+					...(stage === "write" ? [`fcntl.flock(fd, fcntl.LOCK_EX)`, `os.write(fd, b'{"partial":true}')`] : []),
+					`print(tmp, flush=True)`,
+					`sys.stdin.readline()`,
+				].join("\n");
+				const proc = Bun.spawn(["python3", "-I", "-c", body], {
+					env: hermeticEnv({ HEAVY_CORES: "1" }),
+					stdin: "pipe",
+					stdout: "pipe",
+					stderr: "pipe",
+				});
+				const tmpPath = await readFirstLine(proc.stdout);
+				expect(existsSync(tmpPath)).toBe(true);
+				process.kill(proc.pid, "SIGKILL");
+				await proc.exited;
+
+				const sweep = await py("assert h._live_jobs(None) == []\nprint('swept')", { HEAVY_CORES: "1" });
+				expect(sweep.status).toBe(0);
+				expect(sweep.out.trim()).toBe("swept");
+				expect(existsSync(tmpPath)).toBe(false);
+			}
 		},
 		TIMEOUT,
 	);
@@ -1275,6 +1378,7 @@ describe("process memory and reaping (WO-heavy-sharing § Mechanism 6, 7)", () =
 				'    print("raised", e, flush=True)',
 				"os.write = real_write",
 				"print(open(path).read() == old, flush=True)",
+				"assert not [f for f in os.listdir(h._jobs_dir()) if f.startswith('.tmp-')]",
 			].join("\n");
 			const r = await py(code, { HEAVY_CORES: "1" });
 			expect(r.status).toBe(0);
@@ -1297,6 +1401,7 @@ describe("process memory and reaping (WO-heavy-sharing § Mechanism 6, 7)", () =
 				"    h._register(info)",
 				"except RuntimeError as e:",
 				'    print("raised", str(e).split(":")[0], path in str(e), flush=True)',
+				"assert not [f for f in os.listdir(h._jobs_dir()) if f.startswith('.tmp-')]",
 			].join("\n");
 			const r = await py(code, { HEAVY_CORES: "1" });
 			expect(r.status).toBe(0);
