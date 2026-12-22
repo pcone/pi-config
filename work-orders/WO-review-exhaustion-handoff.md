@@ -48,6 +48,17 @@ At pi-config `1efcd2e`, `rg -n 'recordReviewerSpawn\(|readPersistedSpawns\(|clos
 
 ## Before dispatch
 
+**Settled (owner 2026-12-22), from the rows in pi-config `docs/reviews/tooling.md`:**
+- **The unit, [TL8](../docs/reviews/tooling.md#tl8--review-cap-round-rule).** A rejection spends a round. Fixing the notes on an approving verdict needs no further review and spends no round. Landing with a blocking finding is still not allowed, and #85's two-approval gate is unchanged.
+- **Where the count lives, [TL9](../docs/reviews/tooling.md#tl9--review-cap-record-and-findings-location).** Round records go on git refs on the order's remote. Reviewer findings stay on the machine that produced them.
+- **The replan, [TL10](../docs/reviews/tooling.md#tl10--review-cap-replan-activation).** One dispatcher-written ledger event `replan{n, brief}`, written by compare-and-swap, starts the fresh budget. Admission refuses a review that does not cite it.
+- **Order identity.** This was the integrator's call (Mira 2026-12-22): reviewers inherit the checked identity, and only a direct-seat launch declares it. There is no session-key fallback.
+- **Still open:** how a rejection that was committed but never delivered counts. See [review-rounds.md § Status](../docs/investigations/review-rounds.md).
+
+Evidence and probes: [docs/investigations/review-rounds.md](../docs/investigations/review-rounds.md).
+
+The original list:
+
 - Settle the unit. [006](../decisions/subagents/006-review-loop-control.md#harness-changes) counts fresh post-implementation spawns; [the implementer](../agents/implement.md#per-reviewer-re-review-targeting) reuses reviewer sessions across fixes. Counting spawns alone can miss repeated rejection on resume. Counting every reviewer run separately can split a required pair. Plan reviews stay outside the budget (Q-074-b, owner 2026-11-05).
 - Specify the durable order identity across clones, the dispatcher’s replan identity, and idempotent replay after a restart. Distinguish a gated dispatch without an order from a plan review and an explicit skip. Do not infer a replan from a different session or branch.
 - Pin approval on the last allowed review separately from exhaustion with findings still open. Cover replacement implementers, targeted re-review, interrupted delivery, separate stage landings and both model families. Keep a held GPT restart pending.
