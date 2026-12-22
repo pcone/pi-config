@@ -9,12 +9,14 @@ import {
 	chmodSync,
 	closeSync,
 	ftruncateSync,
+	mkdirSync,
 	mkdtempSync,
 	openSync,
 	readFileSync,
 	readdirSync,
 	rmSync,
 	statSync,
+	symlinkSync,
 	truncateSync,
 	writeFileSync,
 	writeSync,
@@ -289,7 +291,7 @@ describe("link-trim-archives", () => {
 	it("S9 entries whose parent no file holds are counted for their session", () => {
 		const s = once();
 		appendFileSync(s.file, jsonl([msg("orphan", "nowhere"), msg("orphan2", "nowhere")]));
-		expect(command([], s.dir).text).toContain("entries whose parent is in no file: 2");
+		expect(command([], s.dir).text).toContain("entries that follow one missing from every file: 2");
 	});
 
 	it("S10 an archive one line shorter than its marker states is refused", () => {
@@ -481,7 +483,9 @@ describe("link-trim-archives", () => {
 		expect(text).toContain(
 			`last entry before the cut at ${cut.slice(0, 10)} ${cut.slice(11, 16)}; before: reply, after: your message`,
 		);
-		expect(text).toContain("Trimmed sessions that will not have their whole history after the write: 1 of 1.");
+		expect(text).toContain(
+			"Trimmed sessions that already lack part of their history today, which no write can mend: 1 of 1. The write loses nothing.",
+		);
 		expect(text).toContain(
 			"If you agree, run with `--write`: 1 line is added and no existing byte changes (the files' modification times do). `--undo` takes it out again.",
 		);
@@ -493,6 +497,8 @@ describe("link-trim-archives", () => {
 		expect(dry).toContain("2 lines are added");
 		expect(dry).toContain("Archives found: 2, in 1 session.");
 		const good = command(["--write"], s.dir).text;
+		expect(good).toContain("Trim archive links: write run.");
+		expect(good).toContain("which no write can mend: 0 of 1. The write lost nothing.");
 		expect(good).toContain("Added one line to: 2.");
 		expect(good).toContain("Writes that failed: 0.");
 		expect(good).not.toContain("If you agree");
@@ -500,13 +506,25 @@ describe("link-trim-archives", () => {
 		const bad = once();
 		const plan = planSession(disk, bad.file);
 		writeLinks({ ...disk, write: () => 0 }, plan);
-		const text = report([plan], bad.dir, true);
+		const text = report([plan], [], bad.dir, true);
 		expect(text).toContain("Added one line to: 0.");
 		expect(text).toContain("Writes that failed: 1.");
 		expect(text).toContain("Refused and left as they are: 0.");
-		expect(text).toContain("The others, where an archive was refused or its write failed: 1.");
+		expect(text).toContain("Others where an archive was refused or its write failed, so its history stays unlinked: 1.");
 		expect(text).toContain("write failed: short write; cut back to the original");
-		expect(text).toContain("Trimmed sessions that do not have their whole history: 1 of 1.");
+	});
+
+	it("S16 a write prints the dry run's counts before it changes anything", () => {
+		const s = twice();
+		const counts = (text: string) => text.slice(text.indexOf("Summary"), text.indexOf("  The script does not guess"));
+		const dry = command([], s.dir).text;
+		const before = snapshot(s.dir);
+		const printed: { text: string; files: string[] }[] = [];
+		main(["--write", "--root", s.dir], disk, (text) => printed.push({ text, files: snapshot(s.dir) }));
+		expect(printed[0]!.text).toContain("about to write");
+		expect(counts(printed[0]!.text)).toBe(counts(dry));
+		expect(printed[0]!.files).toEqual(before);
+		expect(printed.at(-1)!.files).not.toEqual(before);
 	});
 
 	it("S16 a session that was not read whole has no counts printed", () => {
@@ -515,25 +533,25 @@ describe("link-trim-archives", () => {
 		expect(command([], s.dir).text).not.toContain("places where the history branches");
 	});
 
-	const whole = (text: string) => text.match(/after the write: (\d+ of \d+)\./)?.[1];
-	/** [sessions no write can mend, sessions left short by a refusal] */
-	const whyShort = (text: string) =>
-		[/No write can mend these [^:]*: (\d+)\./, /the script refused an archive: (\d+)\./].map((line) => Number(text.match(line)?.[1]));
+	/** [sessions already lacking history, others left unlinked, trimmed sessions] */
+	const short = (text: string) => {
+		const [, lack, of] = text.match(/which no write can mend: (\d+) of (\d+)\./) ?? [];
+		const others = text.match(/so its history stays unlinked: (\d+)\./)?.[1] ?? 0;
+		return [Number(lack), Number(others), Number(of)];
+	};
 
 	it.each([
 		// An entry on an abandoned branch is nobody's history.
-		["an entry off the chain has no parent in any file", "0 of 1", [0, 0], (s: ReturnType<typeof once>) => writeFileSync(s.file, jsonl([{ ...msg("u2", null, "user") }, msg("stray", "nowhere", "user"), msg("a2", "u2"), { ...marker(1, s.dropped), parentId: "a2" }]))],
-		["the chain meets a parent no file holds", "1 of 1", [1, 0], (s: ReturnType<typeof once>) => writeFileSync(s.file, jsonl([{ ...msg("u2", null, "user") }, msg("y", "nowhere", "user"), msg("a2", "y"), { ...marker(1, s.dropped), parentId: "a2" }]))],
-		["an archive is refused", "1 of 1", [0, 1], (s: ReturnType<typeof once>) => appendFileSync(s.h(1), "{torn\n")],
-		["every archive has gone", "1 of 1", [1, 0], (s: ReturnType<typeof once>) => rmSync(s.h(1))],
-		["an archive is refused and a trim's archive is missing", "1 of 1", [1, 0], (s: ReturnType<typeof once>) => appendFileSync(s.file, jsonl([marker(2, [msg("gone", "a2")])]))],
-		["nothing is missing", "0 of 1", [0, 0], () => {}],
-	])("S19 counts the sessions that will not be whole: %s", (_name, count, short, damage) => {
+		["an entry off the chain has no parent in any file", [0, 0, 1], (s: ReturnType<typeof once>) => writeFileSync(s.file, jsonl([{ ...msg("u2", null, "user") }, msg("stray", "nowhere", "user"), msg("a2", "u2"), { ...marker(1, s.dropped), parentId: "a2" }]))],
+		["the chain meets a parent no file holds", [1, 0, 1], (s: ReturnType<typeof once>) => writeFileSync(s.file, jsonl([{ ...msg("u2", null, "user") }, msg("y", "nowhere", "user"), msg("a2", "y"), { ...marker(1, s.dropped), parentId: "a2" }]))],
+		["an archive is refused", [0, 1, 1], (s: ReturnType<typeof once>) => appendFileSync(s.h(1), "{torn\n")],
+		["every archive has gone", [1, 0, 1], (s: ReturnType<typeof once>) => rmSync(s.h(1))],
+		["an archive is refused and a trim's archive is missing", [1, 0, 1], (s: ReturnType<typeof once>) => appendFileSync(s.file, jsonl([marker(2, [msg("gone", "a2")])]))],
+		["nothing is missing", [0, 0, 1], () => {}],
+	])("S19 counts the sessions that will not be whole: %s", (_name, counts, damage) => {
 		const s = once();
 		damage(s);
-		const { text } = command([], s.dir);
-		expect(whole(text)).toBe(count);
-		expect(whyShort(text)).toEqual(short);
+		expect(short(command([], s.dir).text)).toEqual(counts);
 	});
 
 	it("S19 the chain is followed through the links into the archives", () => {
@@ -542,7 +560,7 @@ describe("link-trim-archives", () => {
 		const s = session([dropped], [{ ...msg("u2", null, "user") }, { ...marker(1, dropped), parentId: "u2" }]);
 		const link = { type: "custom", customType: "session-trim-link", id: "trim-link:u2", parentId: "a1", data: { child: "u2", parent: "a1", source: "trim" } };
 		appendFileSync(s.h(1), `${JSON.stringify(link)}\n`);
-		expect(whole(command([], s.dir).text)).toBe("1 of 1");
+		expect(short(command([], s.dir).text)).toEqual([1, 0, 1]);
 	});
 
 	it("S19 names the sessions that say a trim ran and have no archive", () => {
@@ -557,7 +575,7 @@ describe("link-trim-archives", () => {
 		const one = [msg("u1", null, "user"), msg("x", "lost", "user"), msg("y", "x"), msg("a1", "u1")];
 		const u2 = msg("u2", "y", "user");
 		const s = session([one], [{ ...u2, parentId: null }, marker(1, one)]);
-		expect(why(planSession(disk, s.file))[0]).toContain("leaves out entries past a parent that is in no file");
+		expect(why(planSession(disk, s.file))[0]).toContain("leaves entries out, because an earlier one is missing from every file");
 		// A later archive that shows the link needs no guess.
 		const followed = msg("u2", "a1", "user");
 		const two = [...one, followed, msg("a2", "u2")];
@@ -565,19 +583,101 @@ describe("link-trim-archives", () => {
 		expect(why(planSession(disk, shown.file))[0]).toBe("confirmed");
 	});
 
-	it("S18 a guess on a chain that ends at a lost parent is added, and counted as one that can lose turns", () => {
+	it("S18 a guess on a chain that ends at a lost parent is added, and named as one that can lose turns", () => {
 		// u1, then x(its parent lost) and y: the chain from y stops there, where the reader stops too.
 		const one = [msg("u1", null, "user"), msg("x", "lost", "user"), msg("y", "x")];
-		const u2 = msg("u2", "y", "user");
+		// A reply follows the cut, which alone would read as very likely right.
+		const u2 = msg("u2", "y");
 		const s = session([one], [{ ...u2, parentId: null }, { ...marker(1, one), parentId: "u2" }]);
 		expect(why(planSession(disk, s.file))).toEqual(["inferred"]);
 		const { text } = command([], s.dir);
-		expect(text).toContain("where a wrong one can also leave out real turns: 1.");
-		expect(whyShort(text)).toEqual([1, 0]);
+		expect(text).toContain("Followed by a reply, so very likely right: 0.");
+		expect(text).toContain("Worth a look: 1.");
+		expect(text).toContain("Of these, a wrong one could also leave real messages out of memory: 1.");
+		expect(text).toContain("history1  inferred, and a wrong link could leave real messages out; before: reply");
+		expect(text).toMatch(/real messages from before the cut can be left out of it:\n {4}s\.jsonl\.history1\n/);
+		expect(text).not.toContain("the replies you rewound away from stay in memory:");
+		expect(short(text)).toEqual([1, 0, 1]);
 		// With nothing but the segment past the lost parent, there is nothing else for a wrong link to leave out.
 		const only = one.slice(1);
 		const alone = session([only], [{ ...u2, parentId: null }, marker(1, only)]);
-		expect(command([], alone.dir).text).not.toContain("can also leave out");
+		const quiet = command([], alone.dir).text;
+		expect(quiet).not.toContain("real messages out");
+		expect(quiet).toContain("Followed by a reply, so very likely right: 1.");
+	});
+
+	it("S6 a repeat that states no parent for the child refuses", () => {
+		const one = [msg("u1", null, "user"), msg("a1", "u1")];
+		const two = [...one, msg("u2", null, "user"), msg("a2", "u2")];
+		const s = session([one, two], [msg("u3", null, "user"), marker(1, one), marker(2, two)]);
+		expect(why(planSession(disk, s.file))[0]).toBe("history2 shows another parent for the next entry");
+	});
+
+	it("S12 an appended line the disk does not confirm is cut off", () => {
+		const s = once();
+		const before = readFileSync(s.h(1));
+		let calls = 0;
+		const io: Io = {
+			...disk,
+			sync(fd) {
+				if (calls++ === 0) throw new Error("I/O error");
+				disk.sync(fd);
+			},
+		};
+		const plan = planSession(disk, s.file);
+		writeLinks(io, plan);
+		expect(why(plan)).toEqual(["I/O error; cut back to the original"]);
+		expect(readFileSync(s.h(1)).equals(before)).toBe(true);
+	});
+
+	it("S25 a first trim that lands during the write run is written before it is counted", () => {
+		const dropped = [msg("u1", null, "user"), msg("a1", "u1")];
+		const s = session([], [...dropped, msg("u2", "a1", "user")]);
+		let trimmed = false;
+		const io: Io = {
+			...disk,
+			*chunks(path) {
+				if (!trimmed) {
+					trimmed = true;
+					writeFileSync(s.h(1), jsonl(dropped));
+					writeFileSync(s.file, jsonl([msg("u2", null, "user"), marker(1, dropped)]));
+				}
+				yield* disk.chunks(path);
+			},
+		};
+		const { text } = command(["--write"], s.dir, io);
+		expect(text).toContain("Added one line to: 1.");
+		expect(last(s.h(1)).data.child).toBe("u2");
+	});
+
+	it("S21 a folder that may not be read is named, and the rest goes on", () => {
+		const s = once();
+		const shut = join(s.dir, "shut");
+		mkdirSync(shut);
+		chmodSync(shut, 0);
+		try {
+			for (const args of [[], ["--write"]]) {
+				const { status, text } = command(args, s.dir);
+				expect(status).toBe(1);
+				expect(text).toContain("Folders that could not be listed, so their sessions were not looked at: 1.");
+				expect(text).toContain("shut: the folder cannot be listed (no permission)");
+			}
+			expect(last(s.h(1)).customType).toBe("session-trim-link");
+			const { status, text } = command(["--undo"], s.dir);
+			expect(status).toBe(1);
+			expect(text).toContain("from 1 archive.");
+			expect(text).toContain(`${shut} cannot be listed (no permission); left as it is`);
+		} finally {
+			chmodSync(shut, 0o700);
+		}
+	});
+
+	it("S21 a linked folder is searched too", () => {
+		const s = once();
+		const root = mkdtempSync(join(tmpdir(), "link-trim-root-"));
+		made.push(root);
+		symlinkSync(s.dir, join(root, "linked"));
+		expect(command([], root).text).toContain("To get one line added: 1.");
 	});
 
 	/** A trimmed session whose one archive has gone, so only its note says a trim ran. */
@@ -636,7 +736,7 @@ describe("link-trim-archives", () => {
 		damage(s);
 		const { status, text } = command([], s.dir);
 		expect(status).toBe(1);
-		expect(text).toContain(`s.jsonl: it cannot be read (${problem})`);
+		expect(text).toContain(`s.jsonl: it cannot be read (${problem}); run again`);
 	});
 
 	it("S20 a later trim that shows an added line to be wrong is reported", () => {
@@ -717,7 +817,8 @@ describe("link-trim-archives", () => {
 		const io: Io = {
 			...disk,
 			list(dir) {
-				if (calls++ === at) throw new Error("gone");
+				// The dry pass before the write lists each of the two sessions twice.
+				if (calls++ === 4 + at) throw new Error("gone");
 				return disk.list(dir);
 			},
 		};
