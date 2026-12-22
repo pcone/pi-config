@@ -53,7 +53,8 @@ At pi-config `1efcd2e`, `rg -n 'recordReviewerSpawn\(|readPersistedSpawns\(|clos
 - **Where the count lives, [TL9](../docs/reviews/tooling.md#tl9--review-cap-record-and-findings-location).** Round records go on git refs on the order's remote. Reviewer findings stay on the machine that produced them.
 - **The replan, [TL10](../docs/reviews/tooling.md#tl10--review-cap-replan-activation).** One dispatcher-written ledger event `replan{n, brief}`, written by compare-and-swap, starts the fresh budget. Admission refuses a review that does not cite it.
 - **Order identity.** This was the integrator's call (Mira 2026-12-22): reviewers inherit the checked identity, and only a direct-seat launch declares it. There is no session-key fallback.
-- **Still open:** how a rejection that was committed but never delivered counts. See [review-rounds.md § Status](../docs/investigations/review-rounds.md).
+- **When a rejection spends, [TL11](../docs/reviews/tooling.md#tl11--when-a-rejection-spends-a-round).** Once its outcome is committed and its findings are recoverable on the producing machine. A failed live delivery does not refund it.
+- **Before dispatch:** #85 and its shared report reader land green (Mira). Ad-hoc review without an order stays admitted. If enforcement would narrow it, name the callers and ask the owner first.
 
 Evidence and probes: [docs/investigations/review-rounds.md](../docs/investigations/review-rounds.md).
 

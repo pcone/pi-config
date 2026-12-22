@@ -17,7 +17,7 @@ This page tests candidate units against past runs and proposes the rest. Nothing
 - **Q5 is answered by [TL8](../reviews/tooling.md#tl8--review-cap-round-rule).** A rejection spends a round, and an approval with notes does not. This supersedes § Replan's qualifying-round proposal (d). Below, the case table's "approve with an open HIGH" row stays under the existing rules: no landing with a blocking finding.
 - **Q1 is answered by [TL9](../reviews/tooling.md#tl9--review-cap-record-and-findings-location):** records go on remote refs, and findings stay machine-local.
 - **Q3 is answered by [TL10](../reviews/tooling.md#tl10--review-cap-replan-activation):** one ledger event activates the replan.
-- **Still open:** whether a rejection that was committed but never delivered spends a round. TL8 does not decide it.
+- **When a rejection spends, [TL11](../reviews/tooling.md#tl11--when-a-rejection-spends-a-round):** once committed and recoverable. Failed delivery does not refund it.
 
 ## Status: returned at round 3 (Mira, 2026-12-22)
 
