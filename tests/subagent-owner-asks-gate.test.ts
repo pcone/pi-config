@@ -32,6 +32,8 @@ import subagentFactory, {
 import { scrubSubagentEnv } from "./helpers/subagent-env.ts";
 import { STANDIN_EPILOGUE } from "./helpers/standin-epilogue.ts";
 import { testPi } from "./helpers/fake-pi.ts";
+import { untracked } from "./helpers/subagent-lifecycle.ts";
+import { EventBox } from "./helpers/waits.ts";
 
 type RunningSubagent = NonNullable<ReturnType<typeof resolveRunningSession>>;
 
@@ -143,22 +145,22 @@ afterAll(() => {
 /** What the parent did with a case's report, in the order it happened. */
 type Outcome = { kind: "delivered"; text: string } | { kind: "steer"; message: string };
 
-class OutcomeQueue {
-	private items: Outcome[] = [];
-	private waiters: Array<(o: Outcome) => void> = [];
-	push(o: Outcome): void {
-		const waiter = this.waiters.shift();
-		if (waiter) waiter(o);
-		else this.items.push(o);
-	}
-	next(): Promise<Outcome> {
-		const o = this.items.shift();
-		if (o) return Promise.resolve(o);
-		return new Promise((resolve) => this.waiters.push(resolve));
-	}
+/** `EventBox` keeps every item and `next` returns the first match, so a row reads the outcomes in order by
+ *  taking the first one it has not taken. One reader per case: two concurrent `takeOutcome`s would both
+ *  resolve with the same item. */
+type Outcomes = { box: EventBox<Outcome>; taken: Set<Outcome> };
+
+function outcomesOf(): Outcomes {
+	return { box: new EventBox<Outcome>(), taken: new Set() };
 }
 
-function createPiStub(delivered: string[], outcomes: OutcomeQueue) {
+async function takeOutcome(outcomes: Outcomes): Promise<Outcome> {
+	const o = await outcomes.box.next((item) => !outcomes.taken.has(item));
+	outcomes.taken.add(o);
+	return o;
+}
+
+function createPiStub(delivered: string[], outcomes: Outcomes) {
 	const tools = new Map<string, any>();
 	const pi: any = testPi({
 		events: { emit: () => {} },
@@ -167,7 +169,7 @@ function createPiStub(delivered: string[], outcomes: OutcomeQueue) {
 		on: () => {},
 		sendUserMessage: (text: string) => {
 			delivered.push(text);
-			outcomes.push({ kind: "delivered", text });
+			outcomes.box.add({ kind: "delivered", text });
 		},
 		ui: { setStatus: () => {}, notify: () => {}, setWidget: () => {} },
 	});
@@ -182,7 +184,7 @@ interface Child {
 	tools: Map<string, any>;
 	ctx: any;
 	delivered: string[];
-	outcomes: OutcomeQueue;
+	outcomes: Outcomes;
 	/** Send the stand-in an emit instruction: one message_end with these text parts. */
 	emit(parts: string[]): void;
 }
@@ -224,7 +226,7 @@ async function spawnWithReport(
 	if (trackerKinds) writeFileSync(trackerPath(trackerKey), reviewerTracker(trackerKinds));
 
 	const delivered: string[] = [];
-	const outcomes = new OutcomeQueue();
+	const outcomes = outcomesOf();
 	const { pi, tools } = createPiStub(delivered, outcomes);
 	subagentFactory(pi);
 	const ctx: any = {
@@ -266,7 +268,7 @@ async function spawnWithReport(
 		for (const line of lines) {
 			if (!line.includes('"standin_received"')) continue;
 			const event = JSON.parse(line);
-			outcomes.push({ kind: "steer", message: event.message });
+			outcomes.box.add({ kind: "steer", message: event.message });
 		}
 	});
 
@@ -278,7 +280,7 @@ async function spawnWithReport(
 /** The parent's next decision for a case: a steer or the delivery. Fails on any
  *  other outcome, so a row names the decision it expects. */
 async function nextSteer(child: Child, prefix: string): Promise<string> {
-	const o = await child.outcomes.next();
+	const o = await takeOutcome(child.outcomes);
 	if (o.kind !== "steer" || !o.message.includes(prefix)) {
 		throw new Error(`expected a steer containing ${prefix}, got ${JSON.stringify(o)}`);
 	}
@@ -286,7 +288,7 @@ async function nextSteer(child: Child, prefix: string): Promise<string> {
 }
 
 async function nextDelivery(child: Child): Promise<string> {
-	const o = await child.outcomes.next();
+	const o = await takeOutcome(child.outcomes);
 	if (o.kind !== "delivered") throw new Error(`expected delivery, got ${JSON.stringify(o)}`);
 	return o.text;
 }
@@ -297,13 +299,6 @@ function stdinEcho(child: Child): string {
 	} catch {
 		return "";
 	}
-}
-
-/** Resolves when the child process has exited (or already has). */
-function processExited(rs: RunningSubagent | undefined): Promise<void> {
-	const proc = rs?.proc;
-	if (!proc || proc.exitCode !== null || proc.signalCode !== null) return Promise.resolve();
-	return new Promise((resolve) => proc.once("close", () => resolve()));
 }
 
 /** Bun's default hook timeout. */
@@ -340,7 +335,7 @@ afterEach(async () => {
 					try { rs.proc?.kill("SIGKILL"); } catch { /* already gone */ }
 				}
 			});
-			await timed(`processExited[${i}]`, () => processExited(rs));
+			await timed(`untracked[${i}]`, () => untracked(child.sid));
 			await timed(`unlink[${i}]`, async () => {
 				for (const f of [
 					metaPath(child.sid),
