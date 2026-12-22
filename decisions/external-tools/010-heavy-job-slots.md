@@ -109,6 +109,8 @@ The owner (`$SaThD6W_Enpa1a7lDtlOSAoWTcNxMRahWKzJKsBQSc8`): "A".
 
 2026-12-12: stage 1 of `work-orders/WO-heavy-sharing.md` landed: core tokens replace the slot locks (`HEAVY_CORES`, `core-<i>.lock`), a job takes its fair share at start, `widen()` and `narrow()` move it, a job's kind (`job_kind`) and process memory (`anon_peak_bytes`) are logged, and a new job's admission kills the scope a dead job left. `bin/cargo` starts the sccache server in its own user unit so no scope holds it. The memory gate (stage 4) waits for the log's data.
 
-## Cooperative yielding between running jobs (owner, 2026-12-22, agy session 40ab558b)
+## Cooperative yielding between running jobs (owner, 2026-12-22, at tfd-agy's terminal)
+
+**Ruling (owner, 2026-12-22, at tfd-agy's terminal):** "yeah we should add cooperative yielding to the heavy slot system - other jobs can ask for cores, and they should be taken from existing jobs with the aim to end up with an even split between running heavy jobs", and on the `waiters/` + `yield_one()` + `worker_pool.py` design: "also agree on the heavy slot design".
 
 **Superseded in part:** the fixed-hold behaviour where a job that took all `HEAVY_CORES` on a quiet box kept them until completion (and `WO-heavy-sharing.md` § Prohibitions on not shrinking for share). Running jobs are still never killed or paused, but waiters now hold an exclusive `flock` under `~/.cache/heavy-slots/waiters/wait-<pid>.lock` while blocked in `_acquire()`, and cooperative runners call `yield_one()` between units of work to return excess core tokens down to fair share (`floor(cores / demanding)` while waiters exist so no waiter starves; `ceil(cores / running)` once admitted so uneven divides converge within ±1 without idle cores or oscillation). `widen()` refuses while waiters are present so freed tokens go to waiting jobs first.
