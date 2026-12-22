@@ -18,6 +18,7 @@ Owner questions on pi-config's timers and tools. The item table is the list; eac
 | TL8 | — | Which review rounds count toward the cap of three: qualifying rounds or rejection-only rounds? (recommended: qualifying rounds) (ruled: an approval with notes does not count; the implementer fixes the notes without another review) | answered | not-started | 2026-12-22 | — | rokusho | — |
 | TL9 | — | Where do review-cap records live (git refs on the order's remote, or a local file per machine), and do reviewer findings stay machine-local or get pushed with them? (recommended: git refs; findings machine-local) (ruled: git refs on the order's remote; findings machine-local) | answered | not-started | 2026-12-22 | — | rokusho | — |
 | TL10 | — | What starts a replanned order's fresh round budget: one ledger event, or an atomic publish of the order file and the record together? (recommended: one ledger event) (ruled: one ledger event) | answered | not-started | 2026-12-22 | — | rokusho | — |
+| TL11 | later | When does a rejection use up a review round: once it is recorded, or once the implementer receives it? (recommended: once recorded) | open | not-started | — | — | rokusho | — |
 
 ## TL1 — How a timer posts
 
@@ -289,3 +290,15 @@ Example: the dispatcher writes replan 2; a reviewer started from the replan-1 br
 Evidence: pi-config docs/investigations/review-rounds.md § Replan (The replan key).
 
 Carrier: rokusho, pi-config `work-orders/WO-review-exhaustion-handoff.md`. Reviewed by Mira before sending (2026-12-22).
+
+## TL11 — When a rejection spends a round
+
+**When does a rejection use up a review round: once it's recorded, or once the implementer receives it?**
+Your answers settled what kind of verdict spends a round. Undecided: when it spends it. Between those two moments, the implementer can die. The review-cap build waits on this.
+Example: round 2's reviewer rejects, and the rejection is recorded with its findings on that machine. The implementer crashes before reading it, and a replacement is started.
+- **When recorded** (recommended): round 2 is spent. The replacement reads the saved findings, or waits for access to them if it runs on another machine (your earlier answer keeps findings local). Why: a crash can't refund a round, so crash loops still reach the cap.
+- **When received**: round 2 is not spent until someone reads it. Meanwhile no new review may start that could skip that rejection. Cost: a crash before delivery leaves the order stuck until the findings are read.
+- **Something else**
+A reviewer report the harness refused as malformed, or text left only in a session log, never spends a round. Approval rules are unchanged. Past data doesn't show how often this happens.
+
+Carrier: rokusho, pi-config `work-orders/WO-review-exhaustion-handoff.md`. Fork framed by Mira (2026-12-22); TL8 settles which verdicts spend a round, this settles when.
