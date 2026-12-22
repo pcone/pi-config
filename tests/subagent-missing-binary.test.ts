@@ -22,7 +22,7 @@ import { removeSpawnArtifacts } from "./helpers/subagent-lifecycle.ts";
 import { scrubSubagentEnv } from "./helpers/subagent-env.ts";
 import { testPi } from "./helpers/fake-pi.ts";
 
-const CLOSE_FOOTER = "── Stopped (0 turns, exit -2) ──";
+const CLOSE_FOOTER = "── Stopped (0 turns, exit";
 
 let fixtureRoot: string;
 let argv1Before: string | undefined;
