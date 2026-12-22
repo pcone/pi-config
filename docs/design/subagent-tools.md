@@ -23,6 +23,8 @@ Spawns a child in the background.
 
 **Rule.** A gated implementation needs delivered, approving verdicts from both required reviewers. A launch, a missing report, a timeout or a rejection does not authorize completion. Resolve notes under [the implementer's verdict rules](../../agents/implement.md#verdict-handling). A plan review satisfies neither requirement and spends no review budget.
 
+**Stop report.** A recognized stop needs no reviewers, so the review gate does not prompt for them. A stop is one top-level `**status:**` line under a top-level `**Completion Report**` line, with the value `partial` or `blocked`, optionally followed by ` — <suffix>`. A missing, duplicate, unknown or quoted or fenced status keeps the gate. Owner-asks still checks a stop. Delivering a stop records the stop; it is not approval and authorizes no landing. Tracker reads, delivery and verdicts are unchanged here ([#85](https://github.com/pcone/pi-config/issues/85)).
+
 **Manual gate.** Check the reports themselves. `subagent_review_status` reports spawns, not delivery ([#85](https://github.com/pcone/pi-config/issues/85)). Count review rounds on the work order, across implementers. A different implementer is not a fresh budget.
 
 After three unsuccessful rounds, stop. Send the integrator the branch tip, what changed, the findings the reviewers kept raising and what remains open. Exhaustion is a handoff, not approval. The [handoff order](../../work-orders/WO-review-exhaustion-handoff.md) carries automated enforcement.

@@ -26,6 +26,7 @@ import {
 import { validateOwnerAsks } from "../lib/owner-row.ts";
 import type { AgentConfig } from "./agents.ts";
 import { closeWorkRecord } from "./records.ts";
+import { readImplementerStopReport } from "./report-reader.ts";
 import {
 	reportDeclaresOwnerAsks,
 } from "./recovery.ts";
@@ -78,6 +79,14 @@ import {
 	updateMetaJson,
 	type RunningSubagent,
 } from "./index.ts";
+
+/** A final message's text parts, joined with newlines: the text its report checks read. */
+function reportTextOf(content: any[]): string {
+	return content
+		.filter((c: any) => c.type === "text")
+		.map((c: any) => c.text)
+		.join("\n");
+}
 
 /**
  * The child's attribution, composed from the dispatcher's identity before anything
@@ -610,6 +619,7 @@ export async function spawnSubagent(
 				const hasText = msg.content.some((c: any) => c.type === "text");
 				debugLog("msg_end: tc=" + hasToolCalls + " txt=" + hasText + " resolve=" + !!rs.resolveOnStop);
 				if (!hasToolCalls && hasText) {
+					const reportText = reportTextOf(msg.content);
 					// Reviewer invocation guard: if this child has
 				// `reviewParentRequirements` non-empty (i.e. it is itself an
 				// implementer with a gate), check whether every required
@@ -630,8 +640,11 @@ export async function spawnSubagent(
 				// would lose model state for the corrective path. The soft
 				// prompt is a polite nudge; the orchestrator's mechanical
 				// `subagent_review_status` check is the actual gate.
+				// A declared stop (partial or blocked) is a finished state, not a finished
+				// implementation, so it owes no reviewers (WO-2026-117). Owner-asks still checks it.
 				const required = rs.reviewParentRequirements;
-				if (required && required.length > 0 && !rs.stoppedExplicitly && !rs.turnNudged) {
+				const isStop = readImplementerStopReport(reportText).kind === "stop";
+				if (required && required.length > 0 && !isStop && !rs.stoppedExplicitly && !rs.turnNudged) {
 					// The child's harness writes its reviewer-spawn tracker file
 					// keyed by its own pi session ID (obtained via
 					// getParentTrackerKey inside the child process). We read
@@ -682,10 +695,6 @@ export async function spawnSubagent(
 					// no refused report is ever delivered, and the review-status gate
 					// (which only sees delivered reports) cannot count one as such.
 					if (rs.ownerAsksRequired && !rs.killedExplicitly && !rs.stoppedExplicitly) {
-						const reportText = (msg.content as any[])
-							.filter((c: any) => c.type === "text")
-							.map((c: any) => c.text)
-							.join("\n");
 						const verdict = validateOwnerAsks(reportText);
 						if (!verdict.ok) {
 							try {
