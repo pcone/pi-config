@@ -79,6 +79,26 @@ Until stage 4, the job count is bounded only by the 8 tokens, and `heavy.slice`'
 - No fallback where Linux cgroup files are unreadable (Mechanism 9).
 - Never reap a scope whose job lock is held.
 
+## Cooperative yielding (owner 2026-12-22)
+
+### Evidence (`~/.cache/heavy-slots/usage-2026-12.jsonl`, 12,950 stage-1 jobs, 2026-12-11 to 2026-12-22)
+
+- 5,576 of 12,950 jobs (43.1%) waited ≥ 1 s (median 54.1 s, p90 310.6 s, max 1,610.3 s); 3,500 waited ≥ 30 s and 2,646 waited ≥ 60 s.
+- 3,023 of 5,576 waits ≥ 1 s (54.2%) overlapped a job that started holding all 8 cores.
+- 652 `tfd: run_tests.py` jobs started holding all 8 cores and held ≥ 60 s, using a median 2.87 and p90 3.90 effective cores over wall time; 1,053 waits ≥ 1 s overlapped those all-8-core runs (median wait 199.9 s, p90 531.8 s, max 1,610.3 s).
+
+### Ordered scope and concurrency rule
+
+1. **Waiter locks (`waiters/wait-<pid>.lock`).** `_acquire()` takes an exclusive `flock` on `wait-<pid>.lock` after its initial non-blocking probe fails, and unlinks/closes it on admission or exit. `_live_waiters()` counts held locks and reaps dead files.
+2. **Strict waiter priority over widening and extra start tokens (`waiter-order.lock`).** `_waiter_order_lock()` serializes `_acquire()`'s waiter registration against `widen()`'s `{_live_waiters() == 0; _take_token()}` check-and-take and against `slot()`'s extra-start-token loop. Once a waiter finishes registration, no running job can widen or take extra start tokens ahead of it. Concurrent waiters are not FIFO-ordered against each other.
+3. **Cooperative release (`yield_one()`).** Returns one core token (updating `HEAVY_CORES_HELD`, `CARGO_BUILD_JOBS`, `RUST_TEST_THREADS`) when held tokens exceed `_fair_target(cores, running, waiters)`: `floor(cores / (running + waiters))` when `waiters > 0`, and `ceil(cores / running)` when `waiters == 0`. Never releases the job's last token; raises outside `slot()`.
+
+### Cross-repo compatibility (`pi-config` ↔ `tfd`)
+
+- **`pi-config` lands before `tfd`:** old `tfd` calls `slot()`, `widen()`, and `narrow()` only. `widen()` refuses while waiters are registered and widens up to `ceil(cores / running)` when uncontested (avoiding idle cores on uneven divides); `slot()` leaves extra tokens for registered waiters. Existing `tfd` tests (`tests/test_heavy_slot_harness.py`) and `pi-config` stage-1 rows stay green.
+- **`tfd` lands before `pi-config`:** `tfd` resolves `getattr(lib, "yield_one", None)` and runs pre-yield widen/narrow behavior until `pi-config` provides `yield_one()`.
+- **Dynamic pool behavior:** `tfd`'s `tests/worker_pool.py` (carried by `tfd` `WO-2026-611`) reserves worker/token counts under its pool lock before calling `yield_one()`, restores on `False`, and aborts remaining rows on exception or non-`bool` return.
+
 ## Preparatory refactor
 
 `none`. `slot()` is the one producer of a held slot (`rg -n 'def slot|slot\(' bin/` and tfd's `_heavy_slot`). Tokens replace slot locks inside `_acquire`, behind `tests/heavy-slots.test.ts`'s existing rows. Those rows pass unchanged except the ones naming `slots`/`slot`, rewritten for tokens in the same commit.

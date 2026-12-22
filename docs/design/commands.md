@@ -12,12 +12,13 @@ On Linux the command gets `PR_SET_PDEATHSIG`, so SIGKILL of `bin/heavy` kills it
 
 **Tokens.** `HEAVY_CORES` has no default: unset refuses the run, naming the variable (owner ruling 2026-12-15, #58). It sets how many exclusive `flock` files `core-<i>.lock` live under `~/.cache/heavy-slots/`. `bin/setup` creates them; a take never creates one, so a missing file refuses the run, naming the path and the fix (owner ruling 2026-12-15, #65). Rerun `bin/setup` after `HEAVY_CORES` grows.
 
-- A job waits for one free token, then takes up to its fair share, `HEAVY_CORES` ÷ running jobs (at least 1).
+- A job waits for one free token, then takes up to its fair share, `HEAVY_CORES` ÷ running jobs (at least 1), stopping at 1 if another job is registered in `waiters/`.
 - It exports the share as `HEAVY_CORES_HELD`, `CARGO_BUILD_JOBS` and `RUST_TEST_THREADS`.
 - `HEAVY_SLOT_HELD` marks a nested call. Its value must be a token index below `HEAVY_CORES`; any other value refuses the run (owner ruling 2026-12-15, #63).
 - A running job's `jobs/job-<pid>.lock` counts it. Dead jobs' scopes are reaped by the next job that starts (`README.md` § heavy.slice).
+- A blocked waiter holds `waiters/wait-<pid>.lock`; `waiter-order.lock` serializes waiter registration against `widen()` and extra start tokens so registered waiters have strict priority over widening (decision `external-tools/010` § Cooperative yielding).
 
-**Module.** `bin/heavy_slot.py` is the same `slot()` and slice step as an importable module. `widen()` and `narrow()` serve a runner that adds and returns tokens. `job_kind(argv, cwd)` names a job by its repo, program and subcommand.
+**Module.** `bin/heavy_slot.py` is the same `slot()` and slice step as an importable module. `widen()`, `yield_one()`, and `narrow()` serve a runner that adds, cooperatively yields toward fair share, and returns tokens. `job_kind(argv, cwd)` names a job by its repo, program and subcommand.
 
 **Usage log.** Each job appends a line to `~/.cache/heavy-slots/usage-YYYY-MM.jsonl`, the UTC month of the write. Readers take the month files newest first. The pre-monthly `usage.jsonl` moves to the month of its last line on first use:
 

@@ -112,6 +112,26 @@ def _waiter_path(pid):
     return os.path.join(_waiters_dir(), f"wait-{pid}.lock")
 
 
+def _waiter_order_path():
+    return os.path.join(_slot_dir(), "waiter-order.lock")
+
+
+@contextlib.contextmanager
+def _waiter_order_lock():
+    """Serialize waiter registration against widen()/start-share token takes.
+
+    Gives any waiter that has completed registration strict priority over running jobs
+    attempting to widen or take extra start tokens.
+    """
+    os.makedirs(_slot_dir(), exist_ok=True)
+    fd = os.open(_waiter_order_path(), os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
 LEGACY_USAGE = "usage.jsonl"
 RETIRING_PREFIX = "usage.jsonl.retiring-"
 
@@ -684,7 +704,8 @@ def _acquire(cores, own, report_every):
     if token is not None:
         return token
     pid = os.getpid()
-    waiter_fd = _register_waiter(pid)
+    with _waiter_order_lock():
+        waiter_fd = _register_waiter(pid)
     try:
         waited_from = time.time()
         last_report = None
@@ -791,19 +812,21 @@ def _share_env(job):
 def widen():
     """Take one more free core token when the job holds fewer than its share; whether it did.
 
-    Refuses while another job is waiting in `_acquire()` so waiters always receive newly freed cores first.
+    Checks `_live_waiters()` and acquires a token under `_waiter_order_lock()`, giving registered
+    waiters strict priority over widening.
     """
     job = _current_job("widen")
     with job.lock:
-        if _live_waiters() > 0:
-            return False
         running = max(1, len(_live_jobs(job.own)))
         share = _fair_target(job.cores, running, 0)
         if len(job.tokens) >= share:
             return False
-        token = _take_token(job.cores)
-        if token is None:
-            return False
+        with _waiter_order_lock():
+            if _live_waiters() > 0:
+                return False
+            token = _take_token(job.cores)
+            if token is None:
+                return False
         job.add(token)
         os.environ.update(_share_env(job))
         return True
@@ -904,7 +927,11 @@ def slot(command, *, report_every=60):
         job.lock_fd = job_lock
         running = len(_live_jobs(cgroup))  # counts this job: its lock is held
         for _ in range(_share(cores, running) - 1):
-            token = _take_token(cores)
+            with _waiter_order_lock():
+                if _live_waiters() > 0:
+                    token = None
+                else:
+                    token = _take_token(cores)
             if token is None:
                 break
             job.add(token)
