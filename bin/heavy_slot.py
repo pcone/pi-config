@@ -89,6 +89,21 @@ def _job_path(pid):
     return os.path.join(_jobs_dir(), f"job-{pid}.lock")
 
 
+def _tmp_job_path(pid):
+    return os.path.join(_jobs_dir(), f".tmp-job-{pid}.lock")
+
+
+def _pid_dead(pid):
+    """True when no process with `pid` exists (ESRCH). PermissionError means it is alive under another uid."""
+    try:
+        os.kill(pid, 0)
+        return False
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        return False
+
+
 LEGACY_USAGE = "usage.jsonl"
 RETIRING_PREFIX = "usage.jsonl.retiring-"
 
@@ -419,7 +434,12 @@ def _bad_record(path, problem):
 
 
 def _read_info(path):
-    """The job's info dict, or None while its live holder has locked the file but not yet written it.
+    """The job's info dict, or None while a live holder's record is empty.
+
+    `_register()` stages and populates records before publishing, so new writers never expose an
+    empty `job-<pid>.lock`; the empty-live-record `None` return stays explicitly for rollout
+    compatibility while older writers drain (removal condition & carrier: `WO-heavy-sharing.md`
+    § Mechanism 2 / Stage 4, after pi-config #97 lands and pre-#96 processes exit).
 
     Owner ruling 2026-12-15 (Matrix `$9SXQonppBWsy7rq3d6muF5L4nAQKx3I-JZSnqF1VWok`): a record that
     does not parse or lacks a field fails hard, naming the file. A dead holder's empty record does too (_live_jobs).
@@ -478,6 +498,21 @@ def _live_jobs(own):
     """The running jobs' info (each with its `pid`), after removing dead jobs' files and reaping their scopes."""
     live, dead = [], []
     for name in sorted(os.listdir(_jobs_dir())):
+        tmp_match = re.fullmatch(r"\.tmp-job-(\d+)\.lock", name)
+        if tmp_match is not None:
+            tmp_pid = int(tmp_match[1])
+            # Reclaim a killed writer's staging file only when its PID is dead (ESRCH) and its lock is free,
+            # so a live writer between open and flock is never touched.
+            if _pid_dead(tmp_pid):
+                tmp_path = os.path.join(_jobs_dir(), name)
+                tmp_fd = _flock_dead(tmp_path)
+                if tmp_fd is not None:
+                    try:
+                        if _pid_dead(tmp_pid):
+                            os.unlink(tmp_path)
+                    finally:
+                        os.close(tmp_fd)
+            continue
         match = re.fullmatch(r"job-(\d+)\.lock", name)
         if match is None:
             continue
@@ -505,22 +540,44 @@ def _live_jobs(own):
 
 
 def _register(info):
-    """Take this job's lock and write its info; returns the fd. The lock lives as long as the job."""
-    path = _job_path(info["pid"])
-    while True:
-        fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
-        fcntl.flock(fd, fcntl.LOCK_EX)  # waits out a prober holding a dead job's file of the same pid
-        if _is_path(fd, path):
-            break
-        os.close(fd)
-    # One write of the whole record, then trim what a dead job of this pid left past it. Truncating
-    # first would leave an empty record for a prober to find if this job died between the two.
+    """Take this job's lock and write its info; returns the fd. The lock lives as long as the job.
+
+    Stages the locked, populated record in `.tmp-job-<pid>.lock` before publishing it at
+    `job-<pid>.lock` via `os.replace`, so `_live_jobs()` never sees an unlocked or empty job
+    record (#96). If a leftover `job-<pid>.lock` exists, waits out any prober holding it before
+    replacing it (#67).
+    """
+    pid = info["pid"]
+    path = _job_path(pid)
+    tmp = _tmp_job_path(pid)
     data = json.dumps(info).encode()
-    if os.write(fd, data) != len(data):
-        os.close(fd)
-        raise RuntimeError(f"heavy: job record {path} was not written whole; remove the file to let admissions continue")
-    os.ftruncate(fd, len(data))
-    return fd
+    try:
+        os.unlink(tmp)  # reclaim any leftover from a killed earlier process of this same PID before O_EXCL
+    except FileNotFoundError:
+        pass
+    fd = os.open(tmp, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        if os.write(fd, data) != len(data):
+            raise RuntimeError(f"heavy: job record {path} was not written whole")
+        try:
+            old = os.open(path, os.O_RDWR)
+        except FileNotFoundError:
+            old = None
+        try:
+            if old is not None:
+                fcntl.flock(old, fcntl.LOCK_EX)  # waits out a prober holding a dead job's file of the same pid
+            os.replace(tmp, path)
+        finally:
+            if old is not None:
+                os.close(old)
+        return fd
+    except BaseException:
+        try:
+            os.unlink(path if _is_path(fd, path) else tmp)
+        finally:
+            os.close(fd)
+        raise
 
 
 def _holder_line(cores, now, own, waited):
