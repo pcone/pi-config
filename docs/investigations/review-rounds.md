@@ -322,20 +322,19 @@ Decision 059 does not turn open findings into debt, so an open HIGH cannot land 
 
 ## Open questions
 
-- **Q1. Where the ledger lives (owner).**
-  - (a) A local file per machine.
-  - (b) Remote refs on the order's remote; the probe above shows creation through pre-push, compare-and-swap and the offline failure.
-  - (c) chatd.
-  - **Recommend (b).**
+- **Q1. Where findings live (owner).** Admission metadata goes on remote refs on the order's remote. The probe shows creation through pre-push, compare-and-swap, and the offline failure. Local files and chatd were rejected for admission, because neither is shared and atomic. The open choice is the findings (§ Replan, What leaves the machine).
+  - (a) Machine-local. A replacement on another machine learns only that a rejection exists.
+  - (b) Pushed with the metadata. This publishes text that may quote private code, and in practice keeps it for good.
+  - **Recommend (a):** admission never reads findings, and publishing them is a choice that cannot be undone.
 - **Q2. Order identity (integrator): settled, see § Status.**
   - (a) Inheritance, with direct-seat declaration.
   - (b) `workOrderPath` on every gated reviewer.
   - **Recommend (a).**
-- **Q3. Replan key form (owner; new order metadata).**
-  - (a) A `replan:` header integer that the dispatcher writes.
-  - (b) A dispatcher-only `replan` ledger event.
+- **Q3. What activates a replan's budget (owner; new order metadata).** A header field alone is not atomic (§ Replan, The replan key).
+  - (a) A dispatcher ledger event `replan{n, brief}`, as one CAS write. The header may restate `n`.
+  - (b) One atomic step that updates the order's branch and the ledger ref together. It is not probed.
   - (c) A new order number.
-  - **Recommend (a).** The blob is rejected: 13 recorded orders change blob, and the record cannot say which changes were replans.
+  - **No recommendation until (b) is probed.** The blob alone is rejected as the key: 13 recorded orders change blob, and the record cannot say which changes were replans.
 - **Q4. Re-runs without a rejection (owner).** 145 groups, at most 7 runs long. 108 of the extra runs followed a run with no verdict, and 99 followed an approval.
   - (a) No second bound.
   - (b) Cap same-kind runs per round.
