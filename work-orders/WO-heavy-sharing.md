@@ -73,7 +73,7 @@ Until stage 4, the job count is bounded only by the 8 tokens, and `heavy.slice`'
 ## Prohibitions
 
 - No daemon, queue or priorities (decision 010, rejected).
-- Never stop or throttle a running job for memory or for share. The gate only delays a start.
+- Never kill or pause a running job for memory or for share. Cooperative runners may retire workers between units of work via `yield_one()` to converge toward an even split when other jobs run or wait (decision 010 § Cooperative yielding, owner 2026-12-22).
 - No second entry point: `bin/heavy`, `bin/test`, `bin/cargo` and tfd keep calling `slot()`.
 - No second kind rule: the log and the gate both call `job_kind`.
 - No fallback where Linux cgroup files are unreadable (Mechanism 9).
