@@ -27,6 +27,13 @@ This supersedes the open question on `spend-pace.md` line 79 (pi-config#90). Thi
 - **Tiers:** "agree on the same tiers for everything". Claude uses subagent/seat/owner at 0.80/0.90/0.97, against whichever of the 5h and 7d windows is fuller.
 - **GPT reading:** "I believe the *codex specific* api has a call to get usage numbers, we aren't logged in to that in pi at the moment but we could auth just for the usage api - actual model use should remain through pi though". GPT reads used-% from the Codex usage API, under a login used only for that call. Model calls stay on pi's existing `openai` route. The login is interactive, and the owner runs it once. The `openai` spend estimate and its calibration go once the reading works.
 
+## Additions: the sweep splits by spend pace (owner 2026-12-22, relayed by charlie)
+
+tfd's review sweep sends each group of landings to GPT, Claude or Gemini, whichever has room (tfd `docs/fable-sweeps.md` § Providers; tfd `decisions/agent-orchestration/004-periodic-fable-sweep.md`). That needs three more things from spend pace:
+- **A real GPT reading.** The estimate is stale (`openai 7d: ~876%, calibrated 196h ago`). The Codex usage call (§ Owner answers) replaces the calibrated estimate; it needs an owner-run Codex login. Until then, a recalibration needs a reading from the owner.
+- **A Gemini reading** of the Antigravity quota, 5h and weekly. It follows the agy chat bridge (agent-chat branch `agy/mcp-bridge`). Gemini stays out of the hold's scope until a reading exists. This supersedes "out of scope for now" for the reading only.
+- **Sweep due across providers.** `docs/design/spend-pace.md` § Sweep due reads Claude only, so a sweep waits for Claude even when GPT or Gemini has room. It becomes due when any provider in the table has room, using the same per-plan readings as the gate.
+
 ## Mechanism (to pin at the spike)
 
 - **Readings:** one table of plans, each with its reading source (`METERED_PLANS`). Claude reads the statusline JSON's `rate_limits`, which `lean.ts` already reads. GPT reads the Codex usage API (owner answers above).
