@@ -285,6 +285,7 @@ So a round can be charged by a committed rejection and still be credited only by
 | Both approve | Low notes, accepted under the existing rules | Qualifies. Complete. |
 | Both approve | One open HIGH, neither resolved nor validly accepted | Not qualifying. Exhausted: replan. |
 | Both approve, clean | none | Qualifies. Complete. |
+| Tests rejected in round 2; round 3 re-runs only tests (a targeted 006 re-review), which approves; code's round-2 approval stands | none open | Qualifies. Complete. Two required verdicts do not mean two fresh launches each round: a verdict from an earlier round still counts until the code it reviewed changes. |
 
 Decision 059 does not turn open findings into debt, so an open HIGH cannot land by being recorded.
 
@@ -304,18 +305,20 @@ Decision 059 does not turn open findings into debt, so an open HIGH cannot land 
 
 | Payload | Contents | Readers | Retention |
 |---|---|---|---|
-| Ledger metadata | order key, replan, run id, kind, round, outcome verdict or cause, timestamps | admission (every machine that reviews the order); the handoff report | the order's life, plus a replan's history |
-| Full reports | the reviewer's final text: findings, code excerpts, paths | the responsible parent, for recovery; never admission | until the order lands or is replanned |
+| Admission metadata | order key, replan, run id, kind, round, outcome verdict or cause, timestamps | admission, on every machine that reviews the order | the order's life, plus a replan's history |
+| Recovery metadata | which run's outcome a replacement must act on, and where its findings live | the responsible parent or its replacement | until the order lands or is replanned |
+| Findings | the reviewer's final text: findings, code excerpts, paths | the responsible parent, for recovery; never admission | as long as the copy exists |
 
-- **Admission needs only the metadata.** Remote refs, shown by the CAS probe, can carry the metadata.
-- **The probe proves transport, not authority to publish reports.** Reports may quote code and paths from a private repo. Pushing them to a shared remote is a publication choice, and it belongs to the owner.
-- **Options for reports:** keep them machine-local, next to the session that produced them (recovery works only on that machine); or push them with the metadata.
+- **Admission needs only the admission metadata.** Remote refs can carry it, as the CAS probe shows.
+- **The probe proves transport, not authority to publish findings.** Findings may quote private code and paths. Pushing them to a shared remote is a publication choice, and it belongs to the owner.
+- **Local findings are unavailable to a replacement on another machine.** The recovery metadata can still say that a rejection exists and where it lives, but the replacement cannot read it.
+- **Expiring a ref does not delete the findings.** Git history and every fetched copy keep them. Findings pushed once are, in practice, kept for good.
 
 ### The replan key (input to Q3, drafted separately)
 
-- **A header field** (`replan: <n>` in the order, written by the dispatcher). The new budget activates when the commit that raises `n` is the checked brief (decision 058's tree check). An admission whose checked blob carries an older `n` is refused. The atomic step is the order commit plus the ledger's first `admit` for the new `n`. Before that admit, a stale admission can still race on the ledger. The ledger's CAS refuses it once the new `n`'s first admit lands.
-- **A ledger event** (`replan{n, brief: <blob>}`, written by the dispatcher). It names the checked brief's blob. One CAS write activates the budget, and every later admission must cite that blob. It needs no change to the order file, but the replan is invisible in the repo.
-- Q3 compares these two, and is drafted as its own question.
+**A header field alone is not atomic.** Under decision 058, a stale checkout can pass its own tree check. The ledger can accept that checkout's admission after the header commit and before the first admission under the new `n`. So a header field cannot enforce the replan boundary by itself. The options:
+- **Activate only at a shared ledger event.** The dispatcher writes `replan{n, brief: <blob>}` with one CAS write. Every later admission must cite that `n` and blob, and anything else is refused. The order's header may state `replan: n` for readers, but enforcement reads the ledger.
+- **An actual atomic activation**, if one exists: one CAS operation that covers both the header commit and the ledger. A ref transaction updating the order's branch and the ledger ref together would be one. It is not probed yet.
 
 ## Open questions
 
