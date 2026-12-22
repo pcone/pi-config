@@ -81,6 +81,8 @@ Until stage 4, the job count is bounded only by the 8 tokens, and `heavy.slice`'
 
 ## Cooperative yielding (owner 2026-12-22)
 
+The pi-config producer landed at `68b1062`. The full pi-config suite and the full tfd suite at `065724a` passed against that exact producer, including `tests/test_heavy_slot_harness.py`. The tfd runner's use of `yield_one()` lands separately through tfd WO-2026-611.
+
 ### Evidence (`~/.cache/heavy-slots/usage-2026-12.jsonl`, 12,950 stage-1 jobs, 2026-12-11 to 2026-12-22)
 
 - 5,576 of 12,950 jobs (43.1%) waited ≥ 1 s (median 54.1 s, p90 310.6 s, max 1,610.3 s); 3,500 waited ≥ 30 s and 2,646 waited ≥ 60 s.

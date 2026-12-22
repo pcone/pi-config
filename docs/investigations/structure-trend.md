@@ -1589,3 +1589,9 @@ strike.
 **Growth.** At `4aff1d4`, `spawn.ts` grew 893 → 902 lines and `tests/subagent-owner-asks-gate.test.ts` 469 → 782. The new reader is 55 lines. Share the controlled report fixture before adding another delivery suite. Keep `spawnSubagent` as the extraction candidate (§ 2026-11-26 growth follow-up).
 
 **Unification.** `git grep -n 'readImplementerStopReport(' 4aff1d4 -- extensions` gives one definition and one call. `git grep -n 'validateOwnerAsks(' 4aff1d4 -- extensions/subagent-async` gives one call on the same ordered report text. No new strike.
+
+## Snapshot 2026-12-22 — cooperative heavy-slot yielding
+
+**Growth.** At `68b1062`, `bin/heavy_slot.py` grew 938 → 1,071 lines; `tests/heavy-slots.test.ts` grew 1,591 → 2,287. Flag the lock lifecycle fixtures for extraction: waiter registration, process barriers and lock probes can move together before adding more lifecycle rows.
+
+**Unification.** `git grep -n '_probe_lock(' 68b1062 -- bin/heavy_slot.py` gives one definition and three callers: live jobs, staging files and waiters. `_flock_dead` has no matches in that file at the landed tip. `git grep -n 'with _waiter_order_lock()' 68b1062 -- bin/heavy_slot.py` gives three callers: waiter registration, widening and extra start tokens.
