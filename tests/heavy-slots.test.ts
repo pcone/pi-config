@@ -1151,6 +1151,47 @@ describe("process memory and reaping (WO-heavy-sharing § Mechanism 6, 7)", () =
 	);
 
 	it(
+		"a starting job is not probed as an empty dead record between open and flock",
+		async () => {
+			const code = [
+				"import fcntl, os, threading",
+				"os.makedirs(h._jobs_dir(), exist_ok=True)",
+				"opened = threading.Event()",
+				"proceed = threading.Event()",
+				"real_flock = fcntl.flock",
+				"def coordinated_flock(fd, flags):",
+				"    if flags == fcntl.LOCK_EX and not opened.is_set():",
+				"        opened.set()",
+				"        proceed.wait(5)",
+				"    return real_flock(fd, flags)",
+				"fcntl.flock = coordinated_flock",
+				"result = []",
+				"def probe():",
+				"    opened.wait(5)",
+				"    try:",
+				"        result.append(('ok', len(h._live_jobs(None))))",
+				"    except Exception as e:",
+				"        result.append(('err', str(e)))",
+				"    finally:",
+				"        proceed.set()",
+				"t = threading.Thread(target=probe)",
+				"t.start()",
+				'info = {"pid": os.getpid(), "kind": "k", "command": ["c"], "cwd": "/", "entered": 1.0, "start": 1.0, "cgroup": None}',
+				"fd = h._register(info)",
+				"t.join(5)",
+				"fcntl.flock = real_flock",
+				"os.close(fd)",
+				"print(result, flush=True)",
+			].join("\n");
+			const r = await py(code, { HEAVY_CORES: "1" });
+			expect(r.status).toBe(0);
+			expect(r.out).not.toContain("is empty");
+			expect(r.out).toContain("('ok'");
+		},
+		TIMEOUT,
+	);
+
+	it(
 		"a job record written over a longer leftover holds exactly the new record (#67)",
 		async () => {
 			const code = [
