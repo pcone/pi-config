@@ -1,6 +1,6 @@
 # WO: every provider gets the same tiered hold, from its own remaining use
 
-Slug-only until dispatch (`rules/work-order-numbering.md`). Status: **plan**, 2026-12-22. Owner points settled 2026-12-22. Carrier: rokusho (charlie handed it over at the owner's request, 2026-12-22, `$hC7sHdAmxztwhXTkdTeVKMaE6y2833evNJoyYCvCwbE`). Design home: `docs/design/spend-pace.md`.
+Slug-only until dispatch (`rules/work-order-numbering.md`). Status: **plan**, 2026-12-22. Owner points settled 2026-12-22. Carrier: tfd-agy, at the owner's request (2026-12-22, `$nAOtGj9ynL-FYgfU0pLZ54Rtn4XndID-uZuyYgYkMMY`); Mira gates. Earlier carriers: charlie, then rokusho (`$hC7sHdAmxztwhXTkdTeVKMaE6y2833evNJoyYCvCwbE`). Design home: `docs/design/spend-pace.md`.
 
 ## Ruling
 
