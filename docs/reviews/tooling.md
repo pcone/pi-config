@@ -15,6 +15,9 @@ Owner questions on pi-config's timers and tools. The item table is the list; eac
 | TL5 | — | On the asks page, may a same-room thread read that fails after a refresh published show "could not be read"? (ruled: yes, provided reopening retries) | answered | in-progress | 2026-12-21 | — | rokusho | — |
 | TL6 | — | Should a signed-out asks tab adopt a sign-in another tab stored? (ruled: no; each tab follows its own sign-in, and no tab clears another's) | answered | in-progress | 2026-12-21 | — | rokusho | — |
 | TL7 | — | May `backlog-check` take several seat files in one call? (ruled: yes; keep single-file behavior) | answered | not-started | 2026-12-22 | — | mira | — |
+| TL8 | later | Which review rounds count toward the cap of three: qualifying rounds or rejection-only rounds? (recommended: qualifying rounds) | open | not-started | — | — | rokusho | — |
+| TL9 | later | Where do review-cap records live (git refs on the order's remote, or a local file per machine), and do reviewer findings stay machine-local or get pushed with them? (recommended: git refs; findings machine-local) | open | not-started | — | — | rokusho | — |
+| TL10 | later | What starts a replanned order's fresh round budget: one ledger event, or an atomic publish of the order file and the record together? (recommended: one ledger event) | open | not-started | — | — | rokusho | — |
 
 ## TL1 — How a timer posts
 
@@ -225,3 +228,44 @@ Asked by chat 2026-12-21 (rokusho to owner).
 
 **Carrier:** Mira, agent-chat CLI and shared runner planning; Charlie, tfd validator wiring.
 
+## TL8 — Review-cap round rule
+
+**Which review rounds count toward the cap of three?**
+The cap sends a work order back to its dispatcher for a replan after three rounds that did not pass (decision 059). Undecided: whether a round passes when both reviewers approve but a note is still open when the work is sent back. The review-cap build waits on this.
+Your "four rounds? shouldn't there have been a replan at 3?" covered rounds that rejected. It does not settle this case.
+- **Qualifying rounds** (recommended): a round passes only when both required verdicts approve and every note is resolved or validly accepted, as a low note can be under decision 004. Cost: an approval sent back over an open note spends a round. Why: 059 does not turn open findings into debt, so an open note left uncounted could loop forever.
+- **Rejection-only rounds**: only a rejection spends a round. Cost: approvals sent back over the same open note never reach the cap.
+- **Something else**
+Example, round 3: both approve with a HIGH still open, so qualifying rounds replan. Or only tests re-ran and approved, code's round-2 approval stands and no notes remain blocking: complete.
+The qualifying rule hasn't been measured; the rejection-only replay was inconclusive.
+Evidence: pi-config docs/investigations/review-rounds.md § Replan.
+
+Carrier: rokusho, pi-config `work-orders/WO-review-exhaustion-handoff.md`. Reviewed by Mira before sending (2026-12-22).
+
+## TL9 — Review-cap record and findings location
+
+**Where do review-cap records live, and may reviewer findings leave the machine?**
+The cap keeps a small record per review (order, round, verdict) that every machine checks before starting a review. It can also keep the findings text, so a replacement can act on a rejection whose first recipient died. Two separate choices are undecided, and the review-cap build waits on both.
+Where the small records live:
+- **Git refs on the order's remote** (recommended): a probe showed a racing push is refused, so two machines cannot both take the last round. Cost: one push per review; offline review is refused.
+- **A local file per machine**: Cost: each machine counts alone, so the cap can be passed by switching machines.
+- **Something else**
+Where findings live:
+- **Machine-local** (recommended): Cost: after a handoff to another machine, the replacement waits for an authorized relay or access rather than proceeding without the rejection.
+- **Pushed with the records**: Cost: text that may quote private code is published, and removing the ref cannot recall fetched copies.
+- **Something else**
+Evidence: pi-config docs/investigations/review-rounds.md § Replan (What leaves the machine) and § Ledger.
+
+Carrier: rokusho, pi-config `work-orders/WO-review-exhaustion-handoff.md`. Reviewed by Mira before sending (2026-12-22).
+
+## TL10 — Review-cap replan activation
+
+**What starts a replanned order's fresh round budget?**
+After three rounds that did not pass, the dispatcher replans the order and it gets a fresh budget (decision 059). The admission check must then refuse reviews still working from the old brief. A replan number in the order file can't do that alone: a stale checkout still passes its own tree check (decision 058). Undecided: what activates the new budget. The admission check waits on this.
+- **One ledger event** (recommended): the dispatcher writes "replan n, brief X" to the shared record in one compare-and-swap write. That event gates admission: any review not citing n and X is refused. The order file can still record the replan for readers. Why: it works with what we have already probed.
+- **One atomic publish of the order file and the record together**: viable, pending a probe that it can be done atomically.
+- **Something else**
+Example: the dispatcher writes replan 2; a reviewer started from the replan-1 brief is refused.
+Evidence: pi-config docs/investigations/review-rounds.md § Replan (The replan key).
+
+Carrier: rokusho, pi-config `work-orders/WO-review-exhaustion-handoff.md`. Reviewed by Mira before sending (2026-12-22).
