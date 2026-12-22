@@ -28,7 +28,8 @@ export function readImplementerStopReport(text: string): ImplementerStopReport {
 	let headingBeforeStatus = false;
 	const statuses: string[] = [];
 
-	for (const raw of text.split("\n")) {
+	// CRLF and bare CR end a line too; one normalization here keeps every pattern LF-only.
+	for (const raw of text.replace(/\r\n?/g, "\n").split("\n")) {
 		if (fence) {
 			const close = FENCE_CLOSE.exec(raw);
 			if (close && close[1][0] === fence.char && close[1].length >= fence.length) fence = undefined;

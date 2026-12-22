@@ -668,6 +668,31 @@ describe("a stop report under the reviewer flow (WO-2026-117)", () => {
 		expect(delivered).toContain("**status:** blocked");
 	}, 20_000);
 
+	// The fence closer ends in CR. Line endings are normalized at the reader's entry,
+	// so the closer closes the fence and the second status is a second top-level field.
+	it("a CRLF report whose fence closer ends in CR keeps the review-gate steer", async () => {
+		const child = await spawnWithReport(
+			"**Completion Report**\r\n\r\n**status:** partial\r\n```\r\nx\r\n```\r\n**status:** complete\r\n",
+			{ agent: "gated-implement", review_policy: "required" },
+		);
+
+		expect(await nextSteer(child, "[review-gate]")).toContain("Missing: implementation, tests");
+		expect(child.delivered).toEqual([]);
+		expect(child.rs.isDone).toBe(false);
+	}, 20_000);
+
+	// A fence closer carries nothing after its backticks, so "``` x" is content.
+	it("a fence line with text after its backticks does not close the fence", async () => {
+		const child = await spawnWithReport(
+			"**Completion Report**\n\n```\n``` x\n**status:** partial\n```\n\n**owner_asks:** none\n\n" + REFACTOR_FIRST,
+			{ agent: "gated-implement", review_policy: "required" },
+		);
+
+		expect(await nextSteer(child, "[review-gate]")).toContain("Missing: implementation, tests");
+		expect(child.delivered).toEqual([]);
+		expect(child.rs.isDone).toBe(false);
+	}, 20_000);
+
 	// Status evidence that does not declare a stop: each row varies only the status
 	// lines, and each keeps the missing-reviewer steer and no delivery.
 	const nonStatusEvidence: Array<[string, string]> = [
