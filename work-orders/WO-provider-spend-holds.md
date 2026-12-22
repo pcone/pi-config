@@ -34,6 +34,8 @@ tfd's review sweep sends each group of landings to GPT, Claude or Gemini, whiche
 - **A Gemini reading** of the Antigravity quota, 5h and weekly. It follows the agy chat bridge (agent-chat branch `agy/mcp-bridge`). Gemini stays out of the hold's scope until a reading exists. This supersedes "out of scope for now" for the reading only.
 - **Sweep due across providers.** `docs/design/spend-pace.md` § Sweep due reads Claude only, so a sweep waits for Claude even when GPT or Gemini has room. It becomes due when any provider in the table has room, using the same per-plan readings as the gate.
 
+**Codex sign-in is for usage only** (owner 2026-12-22, at rokusho's terminal): "just signed in to codex in pi - make sure to only use that for usage fetching, actual model calls should still go through the standard gpt login". pi's `auth.json` holds it as the separate provider `openai-codex`. Every GPT model in `models.json` names `openai`, and nothing in pi-config or pi's settings routes a model call to `openai-codex` (checked 2026-12-22). The usage reader reads that sign-in and never sends a model request with it.
+
 ## Mechanism (to pin at the spike)
 
 - **Readings:** one table of plans, each with its reading source (`METERED_PLANS`). Claude reads the statusline JSON's `rate_limits`, which `lean.ts` already reads. GPT reads the Codex usage API (owner answers above).
