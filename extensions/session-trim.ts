@@ -23,7 +23,7 @@
  * boundary, because `getUsageCostBreakdown` and `computeCacheWaste` scan entries.
  */
 
-import { existsSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { Text } from "@earendil-works/pi-tui";
 import type {
@@ -32,6 +32,7 @@ import type {
 	SessionEntry,
 	SessionHeader,
 } from "@earendil-works/pi-coding-agent";
+import { replaceFile } from "./lib/spend-pace/files.ts";
 
 /** Trim once the live file passes this; below it a load costs <25 MB. */
 export const TRIM_THRESHOLD_BYTES = 8 * 1024 * 1024;
@@ -183,9 +184,7 @@ export function writeTrim(
 	const trimmed = [header, ...plan.carried, ...plan.kept]
 		.map((entry) => `${JSON.stringify(entry)}\n`)
 		.join("");
-	const tmp = `${sessionFile}.trim-${process.pid}`;
-	writeFileSync(tmp, trimmed);
-	renameSync(tmp, sessionFile);
+	replaceFile(sessionFile, trimmed);
 	return {
 		sessionFile,
 		archiveFile,
