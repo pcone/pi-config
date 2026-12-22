@@ -1,6 +1,6 @@
 # Route implementation and both reviews from one dispatch choice
 
-Draft, 2026-12-19. **Not dispatchable.** This is the worker part of [dynamic lanes, point 2a](WO-dynamic-lanes.md#points-to-settle-before-dispatch). It does not start lanes. Resolve the choices below before numbering the order.
+**Superseded draft; do not dispatch.** The [2026-12-22 owner ruling](WO-dynamic-lanes.md#replan-lane-placement-and-pickup) removes lane placement from the work order. Keep the original proposal below as design history. Replan worker selection at dispatch and pickup across lanes. Preserve the checked order, reviewer and spend gates without introducing an order `family:` field.
 
 ### Metadata
 

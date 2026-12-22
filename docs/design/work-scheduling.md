@@ -97,7 +97,9 @@ Keep claims and external gates on the item for the replay. Show waits separately
 
 ## What changes at dispatch and landing?
 
-The order names its item once, for example `item: agent-chat:dm-split-conflict`. It owns the working todo list and the stage breakdown. A proposed `family: go` or `family: gpt` in order metadata records the dispatch choice, not planned work ([dynamic lanes](../../work-orders/WO-dynamic-lanes.md), point 2a). An implementer cannot change planned fields in a landing.
+The order names its item once, for example `item: agent-chat:dm-split-conflict`. It owns the working todo list and stage breakdown, not the lane or worker route. Select the route at dispatch. An implementer cannot change planned fields in a landing.
+
+Another lane can pick up the same order after a handoff or by reading the session history ([owner 2026-12-22](../../work-orders/WO-dynamic-lanes.md#replan-lane-placement-and-pickup)). History gives the successor context; it does not itself transfer the claim or reset the review budget. The pickup protocol is part of the lifecycle replan.
 
 An unstaged landing carries `Item: agent-chat:dm-split-conflict`. For staged work each landing names its stage, e.g. `Item: agent-chat:dm-split-conflict/2`. Match each stage trailer to the landing record and its reviewed item set. The item closes when all required stages have landed. One order per item still applies. If the plan needs separate orders, split the item before dispatch.
 

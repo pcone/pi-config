@@ -29,7 +29,7 @@ Sources: agent-chat `work-orders/WO-dm-room-continuity.md` §§ Mira and rokusho
 | A:wait-registration | bug #54 | Delivery | ? | Distinguish a repeated hello from rollback with an attached wait. |
 | A:wait-settlement | bug #50 | Delivery | ? | Resolve registration end, rendering and check-in races. Confirm the split with registration and scan cleanup. |
 | A:wait-print | bug #56 | Delivery | ? | Distinguish an acknowledged reply from one never queued. Test the same DM in both cases. |
-| A:direct-index | refactor `m.direct` | DM continuity | P:order-family-route, P:family-admission | Verify the fallback route. Restart WO-119, not its rejected tip. |
+| A:direct-index | refactor `m.direct` | DM continuity | P:attempt-routing, P:family-admission | Verify the fallback route. Restart WO-119, not its rejected tip. |
 | A:direct-invite | bug #47 | DM continuity | A:direct-index | Serialize a send with an invite still joining. |
 | A:dm-split-conflict | bug #44 | DM continuity, Delivery | A:direct-index, A:wait-scan-release, A:wait-settlement, `{question: 'pi-config:docs/reviews/tooling.md#TL4'}` | Seed the split without a rename. Report it without picking a room. Settle the error paths. |
 | A:dm-handover | bug #43 | DM continuity | A:direct-invite, ? | Reuse the pair lookup. Settle where the conflict check lands. Include mirror recipient #48 in the handover tests. |
@@ -73,12 +73,12 @@ Sources: [dynamic lanes](../../work-orders/WO-dynamic-lanes.md) points 1–7 and
 
 | Item | Purpose | Features | Needs | Scope or gate |
 |---|---|---|---|---|
-| P:order-family-route | feature | Dispatch, Lanes | [] | Settle field location, model authority and conflicts. Route both reviewers with the implementer. |
+| P:attempt-routing | feature | Dispatch, Lanes | [] | Select the worker route at dispatch without a route in the order. Settle model authority and conflicts. |
 | P:family-admission | feature | Dispatch, Lanes | [] | Check Go and GPT separately. The fallback needs both. |
-| P:lane-attempt-evidence | ops | Lanes | P:order-family-route, P:family-admission | Verified fallback route. Restart WO-115, not a second experiment. Discard the rejected associations. |
+| P:lane-attempt-evidence | ops | Lanes | P:attempt-routing, P:family-admission | Verified fallback route. Restart WO-115, not a second experiment. Discard the rejected associations. |
 | P:lane-capacity-replay | ops | Lanes | P:lane-attempt-evidence, ? | Need outcomes as well as matched attempts. |
 | P:seat-routing | refactor `triage-seats` | Dispatch, Lanes | [] | Separate the work recipient from Claude alert coverage. Check [answer handoff](#room-and-completion-checks) as well as Stop. |
-| P:lane-lifetime | feature | Lanes | P:attempt-records, ? | Settle name reuse and crash recovery. A disconnect is not a stop. |
+| P:lane-lifetime | feature | Lanes | P:attempt-records, ? | Settle name reuse, crash recovery and pickup by another lane. A disconnect is not a stop. |
 | P:lane-launcher | feature | Lanes | P:lane-lifetime, P:lane-capacity-replay, P:seat-routing | Owner authority for launch and limits. Prove hand-back and stale releases on fixtures. |
 | P:lane-pilot | ops | Lanes | P:lane-launcher | Mira and Jerry select then-ready single-stage work. Do not reserve an order. |
 | P:lane-children | feature | Lanes | ? | [SL13](../reviews/spend-and-lanes.md#sl13) needs both a live process identity from chatd and disk adoption. Split at the repo boundary. |

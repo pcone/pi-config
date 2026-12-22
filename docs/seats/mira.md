@@ -46,8 +46,8 @@ Use [regular Go workers](../../decisions/model-tiers/010-gpt-for-design-sol-revi
 | Review exhaustion handoff | blocked | Needs #85 and the shared verdict reader. Rokusho dispatches Claude workers; Mira's pi dispatch waits for enforcement | `work-orders/WO-review-exhaustion-handoff.md` |
 | Experiment retro: row 10 | blocked | Charlie's landing | `work-orders/WO-experiment-retro.md` |
 | Experiment retro: row 12 | done | | [Bun profile](../investigations/bun-profile-2026-12.md) |
-| Route implementation and reviews together | blocked | Settle model authority and placement for sign-out, chat index, tfd and the audit. Await Opus for the owner brief | [Worker routing draft](../../work-orders/WO-order-family-route.md) |
-| Dynamic lanes | ready | Plan start and stop signals, routing and lifecycle | `work-orders/WO-dynamic-lanes.md` |
+| Select the worker route at dispatch | replan | The order no longer pins a lane or route. Settle model authority and admission for the launch | [Lane placement replan](../../work-orders/WO-dynamic-lanes.md#replan-lane-placement-and-pickup) |
+| Dynamic lanes | planning | Specify claim and context transfer by handoff or session history. Start and stop signals and capacity remain open | `work-orders/WO-dynamic-lanes.md` |
 | Dispatch cost evidence | blocked | Integration rejected the time-based match after three rounds. Needs fallback routing | [Audit restart](../../work-orders/WO-dynamic-lanes.md#audit-restart-point-3) |
 | Daily Astra sweep, pre-merge review, GPT restarts and dispatch | ready | Plan pi-only changes with Jerry; retain Claude mechanisms | `work-orders/WO-drop-claude-workarounds.md` |
 | Reconcile missing OpenAI usage from 2026-12-16 09:46:08 UTC | blocked | Needs verified metadata: Jerry's rows overlap the proposed replay | [Recovery plan](../investigations/openai-ledger-gap-2026-12.md#recovery-plan) |
