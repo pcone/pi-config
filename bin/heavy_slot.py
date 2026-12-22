@@ -419,20 +419,20 @@ def job_kind(argv, cwd):
 
 
 def _probe_lock(path):
-    """Inspect a holder lock file: `("dead", fd)` when unlocked and still at path, `("held", None)` when locked, or `("gone", None)` when unlinked/replaced."""
-    try:
-        fd = os.open(path, os.O_RDWR)
-    except FileNotFoundError:
-        return "gone", None
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
+    """Inspect a holder lock file: `("dead", fd)` when unlocked and still at path, `("held", None)` when locked, or `("gone", None)` when absent."""
+    while True:
+        try:
+            fd = os.open(path, os.O_RDWR)
+        except FileNotFoundError:
+            return "gone", None
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            os.close(fd)
+            return "held", None
+        if _is_path(fd, path):
+            return "dead", fd
         os.close(fd)
-        return "held", None
-    if not _is_path(fd, path):
-        os.close(fd)
-        return "gone", None
-    return "dead", fd
 
 
 def _is_path(fd, path):

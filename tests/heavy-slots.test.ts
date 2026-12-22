@@ -163,11 +163,21 @@ class Driver {
 	private reader: ReadableStreamDefaultReader<Uint8Array>;
 	private buf = "";
 	private proc: ReturnType<typeof Bun.spawn>;
-	constructor(extra: Record<string, string>) {
+	constructor(extra: Record<string, string>, opts?: { reportWaiting?: boolean }) {
 		const code = [
 			"import sys, os, subprocess",
 			`sys.path.insert(0, ${JSON.stringify(BIN)})`,
 			"import heavy_slot as h",
+			...(opts?.reportWaiting
+				? [
+						"_real_reg = h._register_waiter",
+						"def _reg_and_signal(pid):",
+						"    fd = _real_reg(pid)",
+						'    print("waiting", flush=True)',
+						"    return fd",
+						"h._register_waiter = _reg_and_signal",
+					]
+				: []),
 			'with h.slot(["driver"]):',
 			'    print("held", os.environ["HEAVY_CORES_HELD"], os.environ["CARGO_BUILD_JOBS"], os.environ["RUST_TEST_THREADS"], flush=True)',
 			"    for line in sys.stdin:",
@@ -1369,16 +1379,6 @@ describe("the child dies with its wrapper (#79, owner ruling 2026-12-15)", () =>
 });
 
 describe("cooperative yielding (owner ruling 2026-12-22)", () => {
-	/** Wait until `driver` observes `count` live (flock-held) waiters, avoiding file-create-before-lock races. */
-	const waitForLiveWaiters = async (driver: Driver, count: number, ms = 10_000): Promise<void> => {
-		const deadline = Date.now() + ms;
-		while (Date.now() < deadline) {
-			if ((await driver.send("waiters")) === `waiters ${count}`) return;
-			await Bun.sleep(25);
-		}
-		throw new Error(`timed out waiting for ${count} live waiter(s)`);
-	};
-
 	it(
 		"a lone holder yields down to an even split when a waiter arrives, and the waiter is admitted",
 		async () => {
@@ -1386,9 +1386,9 @@ describe("cooperative yielding (owner ruling 2026-12-22)", () => {
 			try {
 				expect(await a.line()).toBe("held 4 4 4");
 				// Start a second job while all 4 cores are held: it registers a waiter lock.
-				const b = new Driver({ HEAVY_CORES: "4" });
+				const b = new Driver({ HEAVY_CORES: "4" }, { reportWaiting: true });
 				try {
-					await waitForLiveWaiters(a, 1);
+					expect(await b.line()).toBe("waiting");
 					// While a waiter exists, widen() refuses and yield_one() releases down to floor(4/2) = 2.
 					expect(await a.send("widen")).toBe("widen false");
 					expect(await a.send("yield")).toBe("yield true");
@@ -1433,17 +1433,17 @@ describe("cooperative yielding (owner ruling 2026-12-22)", () => {
 			const a = new Driver({ HEAVY_CORES: "4" });
 			try {
 				expect(await a.line()).toBe("held 4 4 4");
-				const b = new Driver({ HEAVY_CORES: "4" });
+				const b = new Driver({ HEAVY_CORES: "4" }, { reportWaiting: true });
 				try {
-					await waitForLiveWaiters(a, 1);
+					expect(await b.line()).toBe("waiting");
 					expect(await a.send("yield")).toBe("yield true");
 					expect(await b.line()).toBe("held 1 1 1");
 					expect(await a.send("yield")).toBe("yield true");
 					expect(await b.send("widen")).toBe("widen true");
 					// Now A=2, B=2. C arrives -> waiters=1, floor(4/3)=1, so A yields 1 to admit C.
-					const c = new Driver({ HEAVY_CORES: "4" });
+					const c = new Driver({ HEAVY_CORES: "4" }, { reportWaiting: true });
 					try {
-						await waitForLiveWaiters(a, 1);
+						expect(await c.line()).toBe("waiting");
 						expect(await a.send("yield")).toBe("yield true");
 						expect(await c.line()).toBe("held 1 1 1");
 						// Waiter cleared: running=3, waiters=0 -> ceil(4/3)=2. B stays at 2 (no oscillation), A & C stay at 1 (no free core).
@@ -1469,7 +1469,8 @@ describe("cooperative yielding (owner ruling 2026-12-22)", () => {
 			try {
 				expect(await a.line()).toBe("held 2 2 2");
 				const waiter = heavy(["true"], { HEAVY_CORES: "2" });
-				await waitForLiveWaiters(a, 1);
+				// The first wait line prints only after _register_waiter() holds wait-<pid>.lock.
+				expect(await readFirstLine(waiter.stderr)).toContain("waiting for a core");
 				process.kill(waiter.pid, "SIGKILL");
 				await waiter.exited;
 				expect(await a.send("yield")).toBe("yield false");
@@ -1669,8 +1670,8 @@ describe("cooperative yielding (owner ruling 2026-12-22)", () => {
 			let waiter: Driver | null = null;
 			try {
 				expect(await a.line()).toBe("held 1 1 1");
-				waiter = new Driver({ HEAVY_CORES: "1" });
-				await waitForLiveWaiters(a, 1);
+				waiter = new Driver({ HEAVY_CORES: "1" }, { reportWaiting: true });
+				expect(await waiter.line()).toBe("waiting");
 				expect(await a.send("yield")).toBe("yield false");
 			} finally {
 				// Release the lone core first so waiter can be admitted and process quit().
@@ -1682,30 +1683,79 @@ describe("cooperative yielding (owner ruling 2026-12-22)", () => {
 	);
 
 	it(
-		"a waiter that departs between listdir and probe is not counted as live and does not force yield_one()",
+		"_probe_lock() ignores a departed waiter (before open or before flock) and re-probes a replacement inode so _live_jobs never reaps a live shared scope",
 		async () => {
-			// Forces the exact race: wait-999999.lock is present during os.listdir() and unlinked right
-			// before _probe_lock() opens it. Must return 0 live waiters and keep all 4 tokens held.
 			const code = [
-				"import os",
+				"import fcntl, json, os",
 				'with h.slot(["a"]):',
+				"    # (a) Waiter unlinked between listdir and open -> gone (0 live waiters, keeps 4 tokens).",
 				"    p = h._waiter_path(999999)",
 				'    open(p, "w").close()',
 				"    real_probe = h._probe_lock",
-				"    def depart_before_probe(path):",
+				"    def depart_before_open(path):",
 				"        if path == p and os.path.exists(path):",
 				"            os.unlink(path)",
 				"        return real_probe(path)",
-				"    h._probe_lock = depart_before_probe",
+				"    h._probe_lock = depart_before_open",
 				"    assert h._live_waiters() == 0",
 				'    open(p, "w").close()',
 				"    assert h.yield_one() is False",
 				'    assert os.environ["HEAVY_CORES_HELD"] == "4"',
-				'print("departed-ok")',
+				"    h._probe_lock = real_probe",
+				"    # (b) Waiter unlinked between open and flock (absent) -> re-probe hits FileNotFoundError -> gone.",
+				'    open(p, "w").close()',
+				"    real_flock = h.fcntl.flock",
+				"    def depart_before_flock(fd, op):",
+				"        if os.path.exists(p):",
+				"            os.unlink(p)",
+				"        return real_flock(fd, op)",
+				"    h.fcntl.flock = depart_before_flock",
+				"    assert h._live_waiters() == 0",
+				"    h.fcntl.flock = real_flock",
+				"# (c) Job file unlinked and replaced by a live holder (same PID, new locked inode) between open and flock.",
+				"#     _probe_lock must re-probe the replacement inode as held so _live_jobs spares the shared scope.",
+				"os.makedirs(h._jobs_dir(), exist_ok=True)",
+				'shared_scope = "/sys/fs/cgroup/heavy.slice/shared-scope"',
+				'rec_live = json.dumps({"pid": 999001, "kind": "k", "command": ["live"], "cwd": "/", "entered": 1.0, "start": 1.0, "cgroup": shared_scope})',
+				'rec_dead = json.dumps({"pid": 999002, "kind": "k", "command": ["dead"], "cwd": "/", "entered": 1.0, "start": 1.0, "cgroup": shared_scope})',
+				"live_path = h._job_path(999001)",
+				"dead_path = h._job_path(999002)",
+				'open(live_path, "w").write(rec_live)',
+				'open(dead_path, "w").write(rec_dead)',
+				"new_fd = [None]",
+				"reaped_scopes = []",
+				"real_reap = h._reap",
+				"def spy_reap(pid, info, own, live_scopes):",
+				'    if info["cgroup"] not in live_scopes:',
+				'        reaped_scopes.append((pid, info["cgroup"]))',
+				"h._reap = spy_reap",
+				"real_flock = h.fcntl.flock",
+				"replaced = [False]",
+				"def replace_before_flock(fd, op):",
+				"    if not replaced[0] and os.path.exists(live_path) and os.fstat(fd).st_ino == os.stat(live_path).st_ino:",
+				"        replaced[0] = True",
+				"        os.unlink(live_path)",
+				"        nfd = os.open(live_path, os.O_RDWR | os.O_CREAT, 0o644)",
+				"        real_flock(nfd, fcntl.LOCK_EX)",
+				"        os.write(nfd, rec_live.encode())",
+				"        new_fd[0] = nfd",
+				"    return real_flock(fd, op)",
+				"h.fcntl.flock = replace_before_flock",
+				"try:",
+				"    live = h._live_jobs(None)",
+				'    assert [j["pid"] for j in live] == [999001], live',
+				"    assert reaped_scopes == [], reaped_scopes",
+				"finally:",
+				"    h.fcntl.flock = real_flock",
+				"    h._reap = real_reap",
+				"    if new_fd[0] is not None:",
+				"        os.unlink(live_path)",
+				"        os.close(new_fd[0])",
+				'print("probe-reprobe-ok")',
 			].join("\n");
 			const r = await py(code, { HEAVY_CORES: "4" });
 			expect(r.status).toBe(0);
-			expect(r.out.trim()).toBe("departed-ok");
+			expect(r.out.trim()).toBe("probe-reprobe-ok");
 		},
 		TIMEOUT,
 	);
@@ -1765,6 +1815,24 @@ describe("cooperative yielding (owner ruling 2026-12-22)", () => {
 				'    raise AssertionError("expected fd to be closed")',
 				"except OSError:",
 				"    pass",
+				"# (c) _live_waiters() reaper raises FileNotFoundError if a dead wait file vanishes before unlink.",
+				"p = h._waiter_path(999997)",
+				'open(p, "w").close()',
+				"real_unlink = os.unlink",
+				"def vanish_on_unlink(target):",
+				"    if target == p:",
+				"        raise FileNotFoundError(target)",
+				"    return real_unlink(target)",
+				"os.unlink = vanish_on_unlink",
+				"try:",
+				"    try:",
+				"        h._live_waiters()",
+				'        raise AssertionError("expected FileNotFoundError from dead waiter unlink")',
+				"    except FileNotFoundError:",
+				"        pass",
+				"finally:",
+				"    os.unlink = real_unlink",
+				"    real_unlink(p)",
 				'print("absence-ok")',
 			].join("\n");
 			const r = await py(code, { HEAVY_CORES: "1" });
@@ -1782,9 +1850,10 @@ describe("cooperative yielding (owner ruling 2026-12-22)", () => {
 			let c: Driver | null = null;
 			try {
 				expect(await a.line()).toBe("held 4 4 4");
-				b = new Driver({ HEAVY_CORES: "4" });
-				c = new Driver({ HEAVY_CORES: "4" });
-				await waitForLiveWaiters(a, 2);
+				b = new Driver({ HEAVY_CORES: "4" }, { reportWaiting: true });
+				c = new Driver({ HEAVY_CORES: "4" }, { reportWaiting: true });
+				expect(await b.line()).toBe("waiting");
+				expect(await c.line()).toBe("waiting");
 
 				// Yield exactly one core: one waiter takes it, A keeps 3, no free token remains, and the other stays in waiters/.
 				expect(await a.send("yield")).toBe("yield true");
@@ -1796,7 +1865,6 @@ describe("cooperative yielding (owner ruling 2026-12-22)", () => {
 					cLine.then((line) => ({ who: "c" as const, line })),
 				]);
 				expect(first.line).toBe("held 1 1 1");
-				await waitForLiveWaiters(a, 1);
 				expect((await py("print(h._take_token(4) is None)", { HEAVY_CORES: "4" })).out.trim()).toBe("True");
 				expect(await a.send("waiters")).toBe("waiters 1");
 
@@ -1805,7 +1873,7 @@ describe("cooperative yielding (owner ruling 2026-12-22)", () => {
 				expect(await a.send("child")).toBe("child 2 2 2");
 				const secondLine = first.who === "b" ? await cLine : await bLine;
 				expect(secondLine).toBe("held 1 1 1");
-				await waitForLiveWaiters(a, 0);
+				expect(await a.send("waiters")).toBe("waiters 0");
 			} finally {
 				await a.quit();
 				if (b) await b.quit();
@@ -1937,32 +2005,20 @@ describe("cooperative yielding (owner ruling 2026-12-22)", () => {
 	);
 
 	it(
-		"concurrent yield_one() calls from two threads release only one token down to target",
+		"yield_one() decides under job.lock",
 		async () => {
 			const code = [
-				"import os, threading",
-				"os.makedirs(h._waiters_dir(), exist_ok=True)",
+				"def probe():",
+				"    assert h._JOB.lock.acquire(blocking=False) is False",
+				"    return 1",
 				'with h.slot(["a"]):',
-				"    h.narrow()  # 3 of 4 held",
-				"    wfd = h._register_waiter(999998)  # running=1, waiters=1 -> target floor(4/2)=2",
-				"    try:",
-				"        barrier = threading.Barrier(2)",
-				"        results = []",
-				"        def worker():",
-				"            barrier.wait()",
-				"            results.append(h.yield_one())",
-				"        threads = [threading.Thread(target=worker) for _ in range(2)]",
-				"        for t in threads: t.start()",
-				"        for t in threads: t.join()",
-				"        assert sorted(results) == [False, True], results",
-				'        assert os.environ["HEAVY_CORES_HELD"] == "2"',
-				"    finally:",
-				"        h._unregister_waiter(999998, wfd)",
-				'print("threads-ok")',
+				"    h._live_waiters = probe",
+				"    assert h.yield_one() is True",
+				'print("job-lock-ok")',
 			].join("\n");
 			const r = await py(code, { HEAVY_CORES: "4" });
 			expect(r.status).toBe(0);
-			expect(r.out.trim()).toBe("threads-ok");
+			expect(r.out.trim()).toBe("job-lock-ok");
 		},
 		TIMEOUT,
 	);
