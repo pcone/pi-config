@@ -49,12 +49,3 @@ export async function untracked(sid: string): Promise<void> {
 	await closed(rs.proc);
 	if (resolveRunningSession(sid)) throw new Error(`${sid} is still tracked after its child closed`);
 }
-
-export async function waitUntilUntracked(sid: string, ms = 10_000): Promise<boolean> {
-    const deadline = Date.now() + ms;
-    while (Date.now() < deadline) {
-        if (!resolveRunningSession(sid)) return true;
-        await new Promise((r) => setTimeout(r, 25));
-    }
-    return !resolveRunningSession(sid);
-}

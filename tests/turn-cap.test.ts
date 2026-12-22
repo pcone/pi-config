@@ -59,7 +59,7 @@ import subagentFactory, {
 	type CommitRunner,
 } from "../extensions/subagent-async/index.ts";
 import { childEnv, scrubSubagentEnv } from "./helpers/subagent-env.ts";
-import { removeSpawnArtifacts, waitUntilUntracked } from "./helpers/subagent-lifecycle.ts";
+import { removeSpawnArtifacts, untracked } from "./helpers/subagent-lifecycle.ts";
 import { isolateSubagentWorktrees } from "./helpers/subagent-wt-root.ts";
 import { LIVE } from "./helpers/live.ts";
 import { testPi } from "./helpers/fake-pi.ts";
@@ -855,7 +855,7 @@ describe("a resume carries the cap and the turn count over", () => {
 				// Artifact hygiene only: `running.delete` fires before the close
 				// handler's commit steps and delivery, so this is not a wait on
 				// delivery. W11 is the row that waits on delivery itself.
-				await waitUntilUntracked(sid, 30_000);
+				await untracked(sid);
 			} finally {
 				process.argv[1] = realPi!;
 			}
@@ -1162,7 +1162,7 @@ describe("E3b: a real isolated spawn publishes what the observation resolves", (
 				} catch {
 					// already gone
 				}
-				await waitUntilUntracked(sid, 10_000);
+				await untracked(sid);
 			}
 			process.argv[1] = realPi!;
 		}
@@ -1228,7 +1228,7 @@ describe("real dispatch: the cap arm", () => {
 		expect(String(res.content[0].text)).toContain("turn_cap: 1 | turns_used: 0");
 
 		expect(await waitFor(() => readLog(sid).includes("[turn-cap] wind-down injected"), 90_000)).toBe(true);
-		expect(await waitUntilUntracked(sid, 300_000)).toBe(true);
+		await untracked(sid);
 
 		const log = readLog(sid);
 		expect(log.split("\n").filter((l) => l.includes("[turn-cap] wind-down injected"))).toHaveLength(1);
@@ -1317,7 +1317,7 @@ describe("real dispatch: the cap arm", () => {
 		const sid = sidOf(first);
 		trackLive(sid, sid);
 		expect(await waitFor(() => readLog(sid).includes("[turn-cap] wind-down injected"), 180_000)).toBe(true);
-		expect(await waitUntilUntracked(sid, 300_000)).toBe(true);
+		await untracked(sid);
 		const recorded = readMetaJson(sid)?.turnsUsed;
 		expect(typeof recorded).toBe("number");
 
@@ -1335,7 +1335,7 @@ describe("real dispatch: the cap arm", () => {
 		expect(
 			await waitFor(() => readLog(sid).split("[turn-cap] wind-down injected").length > 2, 240_000),
 		).toBe(true);
-		expect(await waitUntilUntracked(sid, 180_000)).toBe(true);
+		await untracked(sid);
 		expect(sent.filter((m) => m.includes("turn_cap_reached: true")).length).toBeGreaterThanOrEqual(2);
 		cleanupOnPass();
 	}, 1_200_000);

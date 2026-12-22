@@ -36,7 +36,7 @@ import subagentFactory, { metaPath, readPersistedSpawns, resolveRunningSession }
 import { _loadAgentsFromDir } from "../extensions/subagent-async/agents.ts";
 import { childEnv, scrubSubagentEnv } from "./helpers/subagent-env.ts";
 import { WO_RECORD_STUB } from "./helpers/wo-record-stub.ts";
-import { waitUntilUntracked } from "./helpers/subagent-lifecycle.ts";
+import { untracked } from "./helpers/subagent-lifecycle.ts";
 import { STANDIN_EPILOGUE } from "./helpers/standin-epilogue.ts";
 import { testPi } from "./helpers/fake-pi.ts";
 
@@ -90,7 +90,7 @@ afterEach(async () => {
 			if (rs.silenceTimer) clearTimeout(rs.silenceTimer);
 			try { rs.proc?.kill("SIGKILL"); } catch { /* already gone */ }
 		}
-		await waitUntilUntracked(child.sid);
+		await untracked(child.sid);
 		for (const f of [metaPath(child.sid), `/tmp/pi-subagent-${child.sid}.log`, `/tmp/pi-subagent-${child.sid}.sock`]) {
 			try { fs.rmSync(f, { force: true }); } catch { /* best-effort */ }
 		}
