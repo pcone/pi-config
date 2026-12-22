@@ -5,8 +5,8 @@
  *
  * A stop is one top-level `**status:**` field, after a top-level
  * `**Completion Report**` line, whose value is `partial` or `blocked`, optionally
- * followed by ` — <suffix>`. Lines inside a fenced block or a blockquote are not
- * top level.
+ * followed by ` — <suffix>`. Fenced code is not top level. Fences and fields follow
+ * CommonMark: a fence line and a field line may be indented up to three spaces.
  */
 
 export type ImplementerStopReport =
@@ -17,24 +17,33 @@ const NOT_A_STOP: ImplementerStopReport = { kind: "not-a-stop" };
 const HEADING = "**Completion Report**";
 const STATUS_PREFIX = "**status:**";
 const STOP_VALUE = /^(partial|blocked)(?: — .+)?$/;
+/** A fence opener: up to three spaces, then three or more backticks or tildes. */
+const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/;
+/** A closer uses the opener's character, at least its length, and nothing else on the line. */
+const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
 
 export function readImplementerStopReport(text: string): ImplementerStopReport {
-	let inFence = false;
+	let fence: { char: string; length: number } | undefined;
 	let sawHeading = false;
-	const statuses: string[] = [];
 	let headingBeforeStatus = false;
+	const statuses: string[] = [];
 
-	for (const line of text.split("\n")) {
-		if (/^(```|~~~)/.test(line)) {
-			inFence = !inFence;
+	for (const raw of text.split("\n")) {
+		if (fence) {
+			const close = FENCE_CLOSE.exec(raw);
+			if (close && close[1][0] === fence.char && close[1].length >= fence.length) fence = undefined;
 			continue;
 		}
-		if (inFence || line.startsWith(">")) continue;
-		const trimmed = line.trimEnd();
-		if (trimmed === HEADING) sawHeading = true;
-		if (trimmed.startsWith(STATUS_PREFIX)) {
+		const open = FENCE_OPEN.exec(raw);
+		if (open) {
+			fence = { char: open[1][0], length: open[1].length };
+			continue;
+		}
+		const line = raw.replace(/^ {0,3}/, "").trimEnd();
+		if (line === HEADING) sawHeading = true;
+		if (line.startsWith(STATUS_PREFIX)) {
 			if (statuses.length === 0) headingBeforeStatus = sawHeading;
-			statuses.push(trimmed.slice(STATUS_PREFIX.length).trim());
+			statuses.push(line.slice(STATUS_PREFIX.length).trim());
 		}
 	}
 
