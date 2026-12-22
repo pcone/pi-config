@@ -898,5 +898,10 @@ export async function spawnSubagent(
 	// silent for `silenceTimeoutMs` (no-op when disabled).
 	armSilenceTimer(rs);
 
+	// Register before returning: the close/error handlers may run before the
+	// caller's await resumes (a missing binary with no pre-spawn await), and
+	// must delete this record rather than a caller re-adding it afterwards.
+	running.set(sessionId, rs);
+
 	return rs;
 }
