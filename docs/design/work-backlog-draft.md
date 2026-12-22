@@ -99,12 +99,12 @@ At agent-chat `d8c1705` and pi-config `47d3829`, the asks room and answer check 
 
 ### Registry and page
 
-An ask is plain text. Agent-chat `1255cfa` and pi-config `b71a49b` landed stage 1 (owner 2026-12-21; agent-chat `docs/design/registry.md` § Detail view and `work-orders/WO-2026-127-plain-asks.md`). The page renders the block once and sends a typed reply. See [rollout status](work-scheduling.md#work-map-delivery-plan-draft). Expiry and guidance cleanup remain with Rokusho.
+An ask is plain text. Agent-chat `1255cfa` and pi-config `b71a49b` landed stage 1 (owner 2026-12-21; agent-chat `docs/design/registry.md` § Detail view). Agent-chat `a4b0d56` landed stage 1b, clickable options read from the block (owner 2026-12-22, agent-chat `work-orders/WO-2026-127-plain-asks.md`). The checker warning is unbuilt pending [TL12](../reviews/tooling.md#tl12--asks-page-checker-warning). See [rollout status](work-scheduling.md#work-map-delivery-plan-draft). Expiry and guidance cleanup remain with Rokusho.
 
 | Item | Purpose | Features | Needs | Scope or gate |
 |---|---|---|---|---|
 | A:question-rows | feature | Questions | ? | `WO-question-rows`: settle how to mark chat and terminal questions and count the asking session's turns in both harnesses. Report missing rows on start and push. Include agent-chat's own registry. |
-| A:plain-asks | feature | Questions | [] | Stage 1 landed. Rokusho owns rollout, expiry and residual guidance cleanup. |
+| A:plain-asks | feature | Questions | [] | Stage 1b landed at agent-chat `a4b0d56`. Rokusho owns rollout, expiry and residual guidance cleanup. |
 | P:question-block-checks | feature | Questions | ? | Agent-chat `docs/TODO.md`: check `Current`, duplicate headings, hidden rows and open asks in closed reviews. Settle host conventions. Reuse the parser's trailing rows. Duplicate row ids are not duplicate headings. |
 | A:dialog-routing | feature | Questions, Delivery | ? | `WO-chat-questions` (015/53, owner 2026-12-01): owner probes P1/P6 for input tracking, P2/P3 for routing, P4 for duplicate notices and P5 for installation. Keep the Claude path. |
 | P:dialog-instructions | feature | Questions | A:dialog-routing, ? | Wait for restart approval, owner installation and live checks L1–L7. Do not change pi's chat rule. |

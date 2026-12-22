@@ -152,7 +152,7 @@ Planning milestones in pi-config:
 
 **Sample host landed (agent-chat `1a65e47`).** The [owner’s fictional preview](../../decisions/sessions/011-tooling-operations.md#hosted-work-map-preview) keeps Questions as the default and gives the signed-in page a separate read-only sample. The sign-out fix landed at `f532f6f`. Agent-chat `work-orders/records/WO-2026-126-asks-map-host.md` records the browser checks. Switch the data source at integration, not the navigation.
 
-**Deployment pending confirmation.** Infra `4a27f4f` pins agent-chat `1255cfa`, which contains the sample and plain asks. A pin is not a deploy. Rokusho owns the reader-first rollout: deploy and verify the page, then restart chatd with separate approval. Keep the private artifact until the full-data cutover.
+**Deployment pending confirmation.** Infra `8ff06c8` pins agent-chat `a4b0d56`, which contains the sample, plain asks and clickable options. A pin is not a deploy. Scott has been asked to deploy the page through Caddy. Rokusho owns verification and the reader-first rollout; restarting chatd needs separate approval. Keep the private artifact until the full-data cutover.
 
 **Stage replay done (agent-chat `2713f17`).** The synthetic replay models the [call-marks example](work-backlog-draft.md#call-marks-source-check). B needs both A and an answer. Either can arrive first. A does not wait for that answer. Reuse the graph in agent-chat `docs/design/work-map.md` § Landing graph.
 
