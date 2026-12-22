@@ -7,7 +7,7 @@
  * the object comparison catches it.
  */
 import { describe, it, expect } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
@@ -21,6 +21,7 @@ import sessionTrim, {
 	planTrim,
 	restartHint,
 	treeNavigationBlocked,
+	TRIM_LINK,
 	TRIM_MARKER,
 	writeTrim,
 } from "../extensions/session-trim";
@@ -217,7 +218,7 @@ describe("writeTrim", () => {
 			const first = trimOnce()!;
 			expect(first.archiveFile).toBe(`${file}.history1`);
 			const archived = readFileSync(first.archiveFile, "utf8").trim().split("\n").map((l) => JSON.parse(l));
-			expect(archived.map((entry) => entry.id)).toEqual(["mc1", "tl1", "si1", "u1", "lb1", "a1"]);
+			expect(archived.map((entry) => entry.id)).toEqual(["mc1", "tl1", "si1", "u1", "lb1", "a1", "trim-link:u2"]);
 
 			// Second pass has nothing left to cut; a re-archive would reuse entry ids.
 			expect(trimOnce()).toBeNull();
@@ -244,6 +245,72 @@ describe("writeTrim", () => {
 				"cp1",
 				"u3",
 			]);
+		});
+	});
+});
+
+describe("the archive's link record", () => {
+	const trim = (file: string) => {
+		const manager = SessionManager.open(file);
+		const plan = planTrim(manager.getEntries(), manager.buildContextEntries())!;
+		return writeTrim(file, manager.getHeader() as SessionHeader, plan);
+	};
+	const lines = (file: string) => readFileSync(file, "utf8").split("\n").slice(0, -1);
+
+	it("W1 ends the archive with the first kept entry's original parent", () => {
+		withDir((dir) => {
+			const report = trim(writeSession(dir, { compaction: true }));
+			const archived = lines(report.archiveFile);
+			expect(JSON.parse(archived.at(-1)!)).toEqual({
+				type: "custom",
+				customType: TRIM_LINK,
+				id: "trim-link:u2",
+				parentId: "a1",
+				timestamp: expect.any(String),
+				data: { child: "u2", parent: "a1", source: "trim" },
+			});
+			expect(archived.filter((line) => line.includes(TRIM_LINK))).toHaveLength(1);
+			// The marker's counts are of the dropped lines, not the record.
+			expect(report.droppedEntries).toBe(archived.length - 1);
+			expect(report.droppedBytes).toBe(archived.slice(0, -1).reduce((n, line) => n + line.length + 1, 0));
+		});
+	});
+
+	it("W2 records parent null when the first kept entry had none", () => {
+		withDir((dir) => {
+			const file = writeSession(dir, { compaction: true, state: false });
+			// `/tree` to the first message: the retained tail starts a second root.
+			writeFileSync(file, readFileSync(file, "utf8").replace(`"id":"u2","parentId":"a1"`, `"id":"u2","parentId":null`));
+			const report = trim(file);
+			expect(JSON.parse(lines(report.archiveFile).at(-1)!).data).toEqual({ child: "u2", parent: null, source: "trim" });
+		});
+	});
+
+	it("W3 numbers past the highest archive, not into a gap", () => {
+		withDir((dir) => {
+			const file = writeSession(dir, { compaction: true });
+			writeFileSync(`${file}.history2`, "");
+			expect(nextArchivePath(file)).toBe(`${file}.history3`);
+		});
+	});
+
+	it("W4 ignores a stray temp file beside the archives", () => {
+		withDir((dir) => {
+			const file = writeSession(dir, { compaction: true });
+			writeFileSync(`${file}.history1.4242.tmp`, "");
+			expect(nextArchivePath(file)).toBe(`${file}.history1`);
+		});
+	});
+
+	it("W5 has the linked archive on disk before the live file is rewritten", () => {
+		withDir((dir) => {
+			const file = writeSession(dir, { compaction: true });
+			const whole = readFileSync(file, "utf8");
+			// A directory at the temp name fails the live rewrite.
+			mkdirSync(`${file}.${process.pid}.tmp`);
+			expect(() => trim(file)).toThrow(/EISDIR/);
+			expect(readFileSync(file, "utf8")).toBe(whole);
+			expect(JSON.parse(lines(`${file}.history1`).at(-1)!).data.parent).toBe("a1");
 		});
 	});
 });

@@ -100,3 +100,34 @@ Turns a session named for a triage seat (`bug-triage-tfd`, `bug-triage-tools`; `
 - The peer runs in its own clone (one clone per session) and bisects, checks out commits and builds freely. Trivial fixes clear the review gate, then merge to the mainline and push to `origin`.
 - Reporters hand off to the triage room for the bug's repo (`APPEND_SYSTEM.md`). The peer files a `gh issue` and a failing pin. It pings back only if the finding affects the caller's in-flight work, and hands back if the bug reproduces only on the caller's branch.
 - Launch: `pi --name bug-triage-tfd` (or `bug-triage-tools`) in a second terminal, then `/pin <seat>`.
+
+### `extensions/session-trim.ts`
+
+Moves a session's pre-compaction prefix into `<session>.history<N>` beside it, on `/trim` and after a compaction once the file passes 8 MB. Ruling and reasons: `decisions/sessions/001-pre-compaction-archive.md`. Test: `tests/session-trim.test.ts`.
+
+**Archive format.** One JSON entry per line, the dropped entries in file order, then one link record:
+
+```json
+{"type":"custom","customType":"session-trim-link","id":"trim-link:<child>","parentId":"<id on the line above>","timestamp":"<ISO 8601>","data":{"child":"<first kept entry>","parent":"<its parentId before the cut>","source":"trim"}}
+```
+
+- The cut overwrites the first kept entry's `parentId`, so `data.parent` is the only copy of it.
+- `data.parent` is `null` when that entry had no parent. A `null` parent is a root; an archive with no record has lost the link.
+- `source` is `trim`, or `backfill` for a record the migration script added. A backfill record also has `data.confirmed`.
+- The `session-trim` marker's `droppedEntries` and `droppedBytes` count the dropped lines, not the record.
+- `<N>` is one past the highest number beside the session, so number order is time order for the archives this writer numbers. `trimLink` is the one builder of the record.
+
+**Write order.** (1) publish the archive whole, linking its temp name into place; (2) replace the live file; (3) append the marker. A crash between 1 and 2 leaves the live file whole. A filesystem without hard links fails every trim at step 1.
+
+**Archives without a record.** `scripts/link-trim-archives.ts` adds the line to archives written before session-trim recorded it. With no flag it is a dry run; `--write` prints the dry run's summary and then appends; `--undo` cuts the added lines off again; `--root` defaults to `~/.pi/agent/sessions`. The person approving the dry run's output decides whether `--write` runs. Test: `tests/link-trim-archives.test.ts`.
+
+- The child of an archive is the first entry in a later file that no archive up to it holds. Its parent is the archive's last entry.
+- The link is **confirmed** when a later archive repeats this one and then the child under that parent. Otherwise it is **inferred**, and the script adds it only when the history up to the cut has one start, no parent two entries name, and a chain from the last entry that holds every entry or ends at a parent that is in no file. A wrong inferred link on a chain that holds every entry keeps rewound replies and loses no turn.
+- The limit: where the chain ends at a parent that is in no file, a wrong link can also leave out another segment of the history. That session reads as incomplete. The dry run marks each such link and lists it for a look.
+- It refuses an archive when a later file shows another parent for the child, when it cannot tie the archive to one trim marker by name, entry count and length, or when the trim is out of order with its neighbours' or followed by a missing archive.
+- A refused archive has no record, so a reader takes nothing from it or from the archives before it.
+- It appends to the existing file and keeps the inode, mode and existing bytes; the modification time changes. It writes nothing when any archive of the session has changed since it was read, and cuts a failed append back off. If a file cannot be cut back, or the disk does not confirm the cut, it stops writing.
+- `--undo` checks only the file it cuts: what it removes depends on that file alone, while an added link depends on the newer archives too. It names a file it cannot undo, a half-written added line among them, and goes on.
+- A dry run reports an added link that a later trim shows to be wrong.
+- A process that has not reloaded since session-trim began writing records still writes archives without one. Run the script again for those. The exception: an old writer takes the first free number, so after a deletion it can number a newer trim below an older one, and the script refuses that archive on every run.
+- Do not run two at once: one can cut off the other's line.

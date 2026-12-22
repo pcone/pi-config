@@ -5,7 +5,8 @@
  * append-only, so a 24 h session reaches ~100 MB of history the model never sees
  * again (docs/investigations/pi-memory-2026-10.md). `/trim` rewrites the live file
  * down to the header, the retained tail of the latest compaction and everything
- * after it, and moves the prefix to `<session>.history<N>`.
+ * after it, and moves the prefix to `<session>.history<N>`. The archive's last
+ * line records the parent the cut erases (docs/design/extensions.md).
  *
  *   /trim   trim the current session now
  *
@@ -23,7 +24,7 @@
  * boundary, because `getUsageCostBreakdown` and `computeCacheWaste` scan entries.
  */
 
-import { existsSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { Text } from "@earendil-works/pi-tui";
 import type {
@@ -32,6 +33,7 @@ import type {
 	SessionEntry,
 	SessionHeader,
 } from "@earendil-works/pi-coding-agent";
+import { publishNew, replaceFile } from "./lib/spend-pace/files.ts";
 
 /** Trim once the live file passes this; below it a load costs <25 MB. */
 export const TRIM_THRESHOLD_BYTES = 8 * 1024 * 1024;
@@ -57,6 +59,8 @@ export function restartHint(droppedBytes: number): string | undefined {
 /** Marker entry recording what a trim moved out, so a later process can cite the archive. */
 export const REPAIR_MARKER = "tool-loadout-repair";
 export const TRIM_MARKER = "session-trim";
+/** The record that ends an archive. A reader tells a root (`parent: null`) from no record. */
+export const TRIM_LINK = "session-trim-link";
 
 export interface TrimPlan {
 	/** First kept entry in file order. */
@@ -66,6 +70,21 @@ export interface TrimPlan {
 	/** Dropped state re-rooted at the head of the kept chain (model, thinking, name). */
 	carried: SessionEntry[];
 	droppedBytes: number;
+	/** The parent `keepFrom` had before the cut re-linked it. */
+	keptParent: string | null;
+}
+
+/** The one builder of the link record. `after` is the archive's last entry, so the line hangs off the chain. */
+export function trimLink(
+	child: string,
+	parent: string | null,
+	after: string,
+	timestamp: string,
+	source: "trim" | "backfill",
+	confirmed?: boolean,
+) {
+	const data = { child, parent, source, ...(confirmed === undefined ? {} : { confirmed }) };
+	return { type: "custom", customType: TRIM_LINK, id: `trim-link:${child}`, parentId: after, timestamp, data };
 }
 
 export interface TrimReport {
@@ -145,6 +164,7 @@ export function planTrim(
 
 	return {
 		keepFrom: kept[0].id,
+		keptParent: body[cut].parentId,
 		dropped,
 		kept,
 		carried,
@@ -155,11 +175,12 @@ export function planTrim(
 /** `<session>.history1`, `.history2`, … — never `.jsonl`, which `SessionManager.list()` would pick up. */
 export function nextArchivePath(sessionFile: string): string {
 	const dir = dirname(sessionFile);
-	const base = basename(sessionFile);
-	for (let n = 1; ; n++) {
-		const candidate = join(dir, `${base}.history${n}`);
-		if (!existsSync(candidate)) return candidate;
-	}
+	const prefix = `${basename(sessionFile)}.history`;
+	// Past the highest, never into a gap: the numbers order the archives by time.
+	const taken = readdirSync(dir)
+		.filter((name) => name.startsWith(prefix) && /^\d+$/.test(name.slice(prefix.length)))
+		.map((name) => Number(name.slice(prefix.length)));
+	return join(dir, `${prefix}${Math.max(0, ...taken) + 1}`);
 }
 
 /**
@@ -177,15 +198,20 @@ export function writeTrim(
 ): TrimReport {
 	const bytesBefore = statSync(sessionFile).size;
 	const archiveFile = nextArchivePath(sessionFile);
-	writeFileSync(archiveFile, plan.dropped.map((entry) => `${JSON.stringify(entry)}\n`).join(""), {
-		flag: "wx",
-	});
+	// Before the rewrite, which erases the link.
+	const link = trimLink(
+		plan.keepFrom,
+		plan.keptParent,
+		plan.dropped[plan.dropped.length - 1].id,
+		new Date().toISOString(),
+		"trim",
+	);
+	const archived = [...plan.dropped, link].map((entry) => `${JSON.stringify(entry)}\n`).join("");
+	if (!publishNew(archiveFile, archived)) throw new Error(`session-trim: ${archiveFile} already exists`);
 	const trimmed = [header, ...plan.carried, ...plan.kept]
 		.map((entry) => `${JSON.stringify(entry)}\n`)
 		.join("");
-	const tmp = `${sessionFile}.trim-${process.pid}`;
-	writeFileSync(tmp, trimmed);
-	renameSync(tmp, sessionFile);
+	replaceFile(sessionFile, trimmed);
 	return {
 		sessionFile,
 		archiveFile,

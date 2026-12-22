@@ -43,7 +43,7 @@ The install runs on Linux (tfd-box, Debian 13) as well as macOS: nothing in it n
 | `themes/` | `catppuccin-macchiato.json`. |
 | `bin/` | Scripts. [Commands](#commands). |
 | `systemd/` | User units and the `heavy.slice` definition. `bin/setup` installs them from the main checkout only (`$SYSTEMD_USER_DIR` redirects the write and enables nothing). |
-| `scripts/` | `agent_chat.py` (the edge to agent-chat's `registry/`; [agent-chat](#agent-chat)), `reviews_status.py` (the owner-ask list over `docs/reviews/`: `--plain`, `--all`, `--unanswered`, `--ref`), `registry_check.py` (checks every `docs/reviews/*.md` item table against the registry's row rules; exits 1 on any error). |
+| `scripts/` | `agent_chat.py` (the edge to agent-chat's `registry/`; [agent-chat](#agent-chat)), `reviews_status.py` (the owner-ask list over `docs/reviews/`: `--plain`, `--all`, `--unanswered`, `--ref`), `registry_check.py` (checks every `docs/reviews/*.md` item table against the registry's row rules; exits 1 on any error), `link-trim-archives.ts` (adds the trim link to old session archives; [session-trim](docs/design/extensions.md#extensionssession-trimts)). |
 | `docs/` | `design/` (one doc per mechanism), `reviews/` (owner questions kept as rows, `model-routes.md`; its `README.md` holds the commands and its own empty item table), `investigations/`, `seats/`. |
 | `decisions/<area>/` | Decision records. |
 | `work-orders/`, `tests/` | Work orders and the bun test suite. |

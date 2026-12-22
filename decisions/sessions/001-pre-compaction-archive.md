@@ -21,6 +21,13 @@ While history is stranded in a live process, a footer status says `restart frees
 (N = 3× the trimmed JSON, the measured parse cost), and clears on the next
 `session_start` because a resume or fork swaps in a fresh `SessionManager`.
 
+> **Added 2026-12-22 (owner, `$VNZGlBGB-DWzX_NdlzjhIOlMRf86-Pj0jHShk4NsVX4`;
+> `pi-memory:docs/reviews/owner-questions.md` MEM37, A).** The archive ends in a
+> record of the parent the first kept entry had, written before the live file is
+> replaced: the rewrite is the only copy of it otherwise, and a reader of the
+> archives cannot tell a kept chain from an abandoned one without it. The record:
+> `docs/design/extensions.md`.
+
 **Why.** A pi process costs ~180 MB before it reads a session, then ~3× the
 session's JSONL bytes, because `SessionManager.fileEntries` keeps every parsed
 entry for the process's life and the file is append-only. Compaction shrinks what
