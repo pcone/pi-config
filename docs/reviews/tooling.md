@@ -21,6 +21,7 @@ Owner questions on pi-config's timers and tools. The item table is the list; eac
 | TL11 | — | When does a rejection use up a review round: once it is recorded, or once the implementer receives it? (recommended: once recorded) (ruled: once recorded) | answered | not-started | 2026-12-22 | — | rokusho | — |
 | TL12 | later | Should the question checker warn the asking session about a list the asks page cannot fully use? (recommended: drop the warning) | open | not-started | — | — | rokusho | — |
 | TL13 | — | May a chat test wait for the clock to reach its next millisecond (at most 1 ms, no timer), so two messages get different server timestamps? (recommended: yes, as one named allowlist entry) (ruled: no; make the time source injectable and fake it in tests) | answered | not-started | 2026-12-23 | — | rokusho | — |
+| TL14 | soon | Should real chatd keep the Matrix server's timestamps, with only tests injecting a fake, or stamp every message from chatd's own clock? (recommended: keep the server's in production; inject only in tests) | open | not-started | — | — | rokusho | — |
 
 ## TL1 — How a timer posts
 
@@ -342,3 +343,16 @@ The fix waits in a loop until the clock shows the next millisecond. That takes a
 - **Something else**
 
 Carrier: rokusho, agent-chat `work-orders/WO-no-real-timers-in-tests.md` stage 2g. The helper waits on branch `timers/stage2f-nextms` (`1a0d878`); the 5 ms sleeps stay until this is answered.
+
+## TL14 — Whose clock stamps real chat messages
+
+**Should real chatd keep the Matrix server's timestamps, with only tests injecting a fake, or stamp every message from chatd's own clock?**
+
+TL13's build (agent-chat branch `chatd/send-ts`, `e41b69d`) makes chatd send its own time with every message, and the server stores it. A probe showed the server (tuwunel v2.1.0, the same version as production) honours that. But chatd runs on the dev box and the server on the VPS, so two clocks now stamp one conversation. Your messages keep the server's stamp; chatd's carry the dev box's. chatd drops a message stamped earlier than the last one it acknowledged in that room (`apps/chatd/daemon.ts:513`). If the dev box's clock runs ahead of the VPS's, a message of yours sent just after a chatd post can be dropped. Thread order and pause checks can misorder in the same window. With synced clocks the gap is milliseconds to tens of milliseconds.
+
+- **Keep server stamps in production; inject only in tests** (recommended). chatd sends a timestamp only when a time source is injected, which only tests do. Real chat behaves exactly as today. Why: it removes the drop risk entirely, and tests still get a fake they step. Cost: the production path is "no timestamp", which the existing rows cover, rather than the injected one.
+- **Always stamp from chatd's clock, with a guard.** Never stamp earlier than the newest stamp chatd has seen in the room plus 1 ms, or correct by the server's clock read from its replies. Cost: a production change with a smaller but non-zero window, plus more code.
+- **Always stamp from chatd's clock, no guard**, as built. Cost: the drop window above.
+- **Something else**
+
+Carrier: rokusho, agent-chat `work-orders/WO-no-real-timers-in-tests.md`, the tick item. Branch `chatd/send-ts` waits on this.
