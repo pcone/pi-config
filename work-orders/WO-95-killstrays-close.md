@@ -20,7 +20,9 @@ Keep the row's intent: `killStrays` does not return while a killed child is stil
 
 - The fake `proc` is an `EventEmitter` with a `kill` that records the signal.
 - A close listener that deletes the entry from `_testRunning` stands in for spawn.ts's handler.
-- The row starts `killStrays()` without awaiting it, and flushes microtasks. It asserts the promise is unresolved and the entry is present, then emits `close`. It then awaits and asserts the entry is gone, with exactly one `SIGKILL`.
+- `close` is what releases `killStrays`. The row starts `killStrays()` without awaiting it and flushes microtasks (a loop of `await Promise.resolve()`, no macrotask or timer). Before `close`, it asserts the promise is unresolved, the entry is present, exactly one `SIGKILL` was sent, and the meta file the row wrote at `metaPath(sid)` still exists.
+- It emits `close`, flushes microtasks only, and asserts the promise has resolved, the entry is gone, and the meta file is unlinked.
+- The fixed 50 ms sleep is a macrotask, so it is still pending at the post-close flush. Unlinking before the close wait fails the pre-close meta-file assertion.
 
 ## Preparatory refactor
 

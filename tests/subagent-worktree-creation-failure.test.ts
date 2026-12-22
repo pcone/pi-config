@@ -30,6 +30,7 @@
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { execFileSync } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -77,15 +78,21 @@ beforeAll(() => {
 });
 
 /** Best-effort teardown of a child a row spawned or a red (mutated) run left
- *  behind. `running` is this process's own map, so it is safe under --parallel. */
+ *  behind. `running` is this process's own map, so it is safe under --parallel.
+ *  Each kill waits for the child's `close`: spawn.ts's close handler deletes the
+ *  entry before any await, so a return here means the entry is gone. */
 async function killStrays(): Promise<void> {
 	for (const sid of Array.from(_testRunning.keys())) {
-		try {
-			resolveRunningSession(sid)?.proc?.kill("SIGKILL");
-		} catch {
-			/* best-effort */
+		const proc = resolveRunningSession(sid)?.proc;
+		if (proc) {
+			const closed = new Promise<void>((resolve) => proc.once("close", () => resolve()));
+			try {
+				proc.kill("SIGKILL");
+			} catch {
+				/* best-effort */
+			}
+			await closed;
 		}
-		await new Promise((r) => setTimeout(r, 50));
 		for (const f of [metaPath(sid), `/tmp/pi-subagent-${sid}.log`, `/tmp/pi-subagent-${sid}.sock`]) {
 			try {
 				if (existsSync(f)) unlinkSync(f);
@@ -310,30 +317,51 @@ describe("C6 — an unusable worktree root is refused as itself, not as a failed
 	});
 });
 
+/** Drain pending promise continuations. Microtasks only: no macrotask or timer runs. */
+async function flushMicrotasks(): Promise<void> {
+	for (let i = 0; i < 10; i++) await Promise.resolve();
+}
+
 describe("C7 — killStrays waits for a killed child's close handler", () => {
 	it("does not return while the killed child is still in _testRunning", async () => {
 		const sid = "subagent-00000000-0000-0000-0000-000000000007";
-		let killCalls = 0;
-		let closeTimer: ReturnType<typeof setTimeout> | undefined;
-		_testRunning.set(sid, {
-			sessionId: sid,
-			proc: {
-				kill: () => {
-					killCalls += 1;
-					// The close handler (spawn.ts:781-828) deletes the entry
-					// asynchronously, after SIGKILL; model one that lands after
-					// the old fixed 50 ms sleep in killStrays.
-					closeTimer = setTimeout(() => _testRunning.delete(sid), 120);
-				},
+		const metaFile = metaPath(sid);
+		const signals: string[] = [];
+		const proc = new EventEmitter();
+		Object.assign(proc, {
+			kill: (sig: string) => {
+				signals.push(sig);
+				return true;
 			},
-		} as any);
+		});
+		// Stands in for spawn.ts's close handler: it deletes the entry on close.
+		proc.on("close", () => _testRunning.delete(sid));
+		_testRunning.set(sid, { sessionId: sid, proc } as any);
+		writeFileSync(metaFile, "{}");
+		let resolved = false;
+		const stray = killStrays().then(() => {
+			resolved = true;
+		});
 		try {
-			await killStrays();
-			expect(killCalls).toBe(1);
+			await flushMicrotasks();
+			expect(signals).toEqual(["SIGKILL"]);
+			expect(resolved).toBe(false);
+			expect(_testRunning.has(sid)).toBe(true);
+			expect(existsSync(metaFile)).toBe(true);
+
+			proc.emit("close", 0);
+			await flushMicrotasks();
+			expect(resolved).toBe(true);
 			expect(_testRunning.has(sid)).toBe(false);
+			expect(existsSync(metaFile)).toBe(false);
+			expect(signals).toEqual(["SIGKILL"]);
 		} finally {
-			if (closeTimer !== undefined) clearTimeout(closeTimer);
+			// Emit close again so a failed row never leaves killStrays pending
+			// for afterEach to wait on.
+			proc.emit("close", 0);
 			_testRunning.delete(sid);
+			rmSync(metaFile, { force: true });
+			await stray;
 		}
 	});
 });
