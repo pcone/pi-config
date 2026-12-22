@@ -259,25 +259,63 @@ The fallback route's reviews run in a Claude seat at a lane's request (ruling 8)
 
 ## Replan: when does a verdict count, and which verdicts open a round? (rokusho, 2026-12-22)
 
-This section replaces the round-3 proposal's two inconsistent definitions with one. It is a proposal for the owner's choice (Q5), not a ruling.
+This section replaces the round-3 proposal's two inconsistent definitions. It is a proposal for the owner's choices (Q5, Q1, Q3), not a ruling. Mira reviewed its first draft (`$Ft43V-MnAPslch7M6iy2A74LI2XAoocnQPckL7dZW18`), and this version takes her changes.
 
-**Two traces, side by side:**
+### Recovery is not approval
 
-| | Trace 1: the parent dies after the rejection commits | Trace 2: three re-reviews of one finding, each "approve with notes" |
+- **Charge.** A rejection charges the round once its outcome is committed to the ledger. A rejection that crashes before the commit charges nothing.
+- **Recovery.** A committed outcome can be replayed to the responsible parent: the implementer, or its replacement on the same order and replan. Replaying it does not count as delivering it.
+- **Approval.** Approval still requires #85's delivered-verdict contract, unchanged. A committed verdict that no parent received gives no approval credit.
+- **Replacing #85's contract** with "committed is enough" would be a separate owner option. This proposal does not take it.
+
+So a round can be charged by a committed rejection and still be credited only by a delivered approval. The two are carried separately, as Mira's round-3 review required.
+
+### When a round closes and the next opens
+
+- **A round qualifies** when both required verdicts (code and tests) qualify, and every note in them is resolved, or accepted under the rules that already allow it (decision 004; `agents/implement.md`'s completion with qualifying notes).
+- **A new round opens** when the dispatcher sends work back after a round that did not qualify.
+- **A re-run after a run with no committed outcome** (an abort, a crash, a kill) stays in the same round and costs nothing. That covers the #85 abort class, 108 of the 209 extra re-runs.
+- **Exhausted:** the third round closes without qualifying.
+
+**Round 3, case by case:**
+
+| Round 3's verdicts | Notes | Result |
 |---|---|---|
-| What happens | Round 2's reviewer rejects. The ledger write commits. The implementer's session dies before the report reaches it, and a replacement implementer is dispatched. | Each round ends `APPROVE_WITH_NOTES`. The dispatcher sends the same note back for rework three times. No run rejects. |
-| "Delivered" rule (§ Definitions) | Not charged. Every crash between commit and delivery refunds a round, so a loop that crashes after each rejection never exhausts. | Never exhausts: no rejection is ever delivered. |
-| "Committed" rule (§ Failure model) | Charged, but the replacement implementer never saw the findings it was charged for. | Never exhausts, as above. |
-| Proposed rule | Charged, and the replacement reads the committed report from the ledger before it starts, so the charge pays for findings someone can act on. | Exhausts at the third rework round. |
+| Code approves, tests rejects | any | Not qualifying. Exhausted: replan. |
+| Both approve | Low notes, accepted under the existing rules | Qualifies. Complete. |
+| Both approve | One open HIGH, neither resolved nor validly accepted | Not qualifying. Exhausted: replan. |
+| Both approve, clean | none | Qualifies. Complete. |
 
-**Proposed definitions:**
-- **Recorded verdict:** a labelled verdict whose report is committed to the ledger. The ledger holds the report, not just the verdict, and a replacement or recovering parent reads it from there. Delivery to a live session becomes transport. The budget charge and #85's approval credit both key on the recorded verdict. #85 still grants approval only on a recorded `APPROVE` or `APPROVE_WITH_NOTES`. A recorded verdict that was never delivered can be read, so it is no longer "committed but unseen".
-- **Round:** a round closes when its reviewers' verdicts are recorded. The next reviewer run opens a new round when the dispatcher sends work back after any recorded verdict that is not a clean `APPROVE`, whether that verdict is a rejection or an approval with notes it chose to act on. A re-run after a run with no recorded verdict (an abort, a crash before commit, a kill) stays in the same round and costs nothing. That covers the #85 abort class, 108 of the 209 extra re-runs.
-- **Exhausted:** the third round closes without a clean `APPROVE`. Approval with notes on round 3 lands as complete, with the notes recorded as debt (059).
+Decision 059 does not turn open findings into debt, so an open HIGH cannot land by being recorded.
 
-**Why this and not rejection-bounded (H):** H never exhausts trace 2. The owner's 2026-12-21 correction ("four rounds? shouldn't there have been a replan at 3?") was about a loop of small fixes, the same shape as trace 2. rokusho's own feedback record holds the same reading: stop at the third round even for a mechanical fix.
+### The two traces
 
-**Not yet measured:** how the proposed rule would have counted the 29 over-cap orders. The replay cannot tell a dispatcher's "act on the notes" from a fresh review today, because 99 re-runs followed an approval with no record of why. Measuring it needs either #85's per-run outcomes or the rework-intent record this rule implies. The owner question says so, and does not cite a number.
+| | Trace 1: the parent dies after a rejection commits | Trace 2: three re-reviews of one finding, each approving with an open note that is neither resolved nor accepted |
+|---|---|---|
+| Charge | The round is charged at commit. | Each round fails to qualify, and the third exhausts. |
+| What the replacement gets | The committed rejection, replayed to it as recovery input. | Not applicable. |
+| Approval credit | None until a later verdict is delivered under #85. | None: no round qualifies. |
+
+**Trace 2 is not the owner's 2026-12-21 case.** His correction ("four rounds? shouldn't there have been a replan at 3?") was about WO-2026-125 stage A, whose rounds were rejections. That correction supports exhausting at three rejecting rounds. It does not decide whether approving rounds with open notes count. The trace above is new, and the owner question asks it on its own.
+
+**Not measured:** how this rule would have counted past orders. 99 re-runs followed an approval, with no record of whether its notes were open. This page cites no number for the rule.
+
+### What leaves the machine (input to Q1)
+
+| Payload | Contents | Readers | Retention |
+|---|---|---|---|
+| Ledger metadata | order key, replan, run id, kind, round, outcome verdict or cause, timestamps | admission (every machine that reviews the order); the handoff report | the order's life, plus a replan's history |
+| Full reports | the reviewer's final text: findings, code excerpts, paths | the responsible parent, for recovery; never admission | until the order lands or is replanned |
+
+- **Admission needs only the metadata.** Remote refs, shown by the CAS probe, can carry the metadata.
+- **The probe proves transport, not authority to publish reports.** Reports may quote code and paths from a private repo. Pushing them to a shared remote is a publication choice, and it belongs to the owner.
+- **Options for reports:** keep them machine-local, next to the session that produced them (recovery works only on that machine); or push them with the metadata.
+
+### The replan key (input to Q3, drafted separately)
+
+- **A header field** (`replan: <n>` in the order, written by the dispatcher). The new budget activates when the commit that raises `n` is the checked brief (decision 058's tree check). An admission whose checked blob carries an older `n` is refused. The atomic step is the order commit plus the ledger's first `admit` for the new `n`. Before that admit, a stale admission can still race on the ledger. The ledger's CAS refuses it once the new `n`'s first admit lands.
+- **A ledger event** (`replan{n, brief: <blob>}`, written by the dispatcher). It names the checked brief's blob. One CAS write activates the budget, and every later admission must cite that blob. It needs no change to the order file, but the replan is invisible in the repo.
+- Q3 compares these two, and is drafted as its own question.
 
 ## Open questions
 
@@ -300,11 +338,11 @@ This section replaces the round-3 proposal's two inconsistent definitions with o
   - (b) Cap same-kind runs per round.
   - **Recommend (a)** until #85 records outcomes. The no-verdict re-runs are mostly the #85 abort class.
 - **Q5. The round unit (owner).**
-  - (d) Recorded-verdict rounds, § Replan. **Recommend (d)** over (a).
+  - (d) Qualifying rounds, § Replan. **Recommend (d)** over (a).
   - (a) Ledger, H.
   - (b) Per-kind.
   - (c) Tip.
-  - The round-3 recommendation was (a), with weak support: it reproduces one of two checkable cited counts. § Replan supersedes it with (d).
+  - The round-3 recommendation was (a), with weak support: it reproduces one of two checkable cited counts. § Replan supersedes it with (d), qualifying rounds.
 - **Q6. Claude ordering (integrator).** Does `SubagentStop` run before the seat sees the result? It needs a probe before stage 2 is built.
 
 ## Verdicts
