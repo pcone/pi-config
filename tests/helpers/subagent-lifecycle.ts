@@ -7,7 +7,7 @@
 import { readFileSync, readdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { metaPath, resolveRunningSession } from "../../extensions/subagent-async/index.ts";
+import { _testRunning, metaPath } from "../../extensions/subagent-async/index.ts";
 
 /** Remove everything a real spawn leaves for a handle: its meta, log, socket and
  *  its child transcript under `~/.pi/agent/sessions`. One mechanism for the
@@ -44,7 +44,8 @@ export function removeSpawnArtifacts(sid: string): void {
  * - A record exists only between `spawnSubagent`'s `running.set` (spawn.ts, after `spawn()` and the handlers, with
  *   no `await` in between) and the first of the `close` handler's `running.delete` (before its first `await`) and
  *   the `error` handler's. `close` is a later event than any code that finds the record, so the listener added here
- *   is in time. A record for a child whose `close` already passed cannot exist.
+ *   is in time. A record outlives its child's `close` only when the extension's `close` listener throws before
+ *   `running.delete`; a caller arriving after that waits until the runner's timeout.
  * - The extension's `close` listener is registered at spawn, so it runs before this one: the footer is logged and
  *   the record deleted when the wait resolves. A record still present then throws.
  * - No record: the child is untracked, whatever its close did, and the wait resolves. A failed spawn (`error`,
@@ -55,10 +56,10 @@ export function removeSpawnArtifacts(sid: string): void {
  * delivered waits on the delivery.
  */
 export async function untracked(sid: string): Promise<void> {
-	const rs = resolveRunningSession(sid);
+	const rs = _testRunning.get(sid);
 	if (!rs) return;
 	if (!rs.proc) throw new Error(`${sid} is tracked without a child process: no close event to wait on`);
 	const proc = rs.proc;
 	await new Promise<void>((resolve) => proc.once("close", () => resolve()));
-	if (resolveRunningSession(sid)) throw new Error(`${sid} is still tracked after its child closed`);
+	if (_testRunning.get(sid)) throw new Error(`${sid} is still tracked after its child closed`);
 }

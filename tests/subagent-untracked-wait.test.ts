@@ -2,7 +2,7 @@
  * `untracked(sid)` waits on the child's `close`, not on a poll. It stands on one
  * ordering: spawn.ts's `close` handler logs the footer and deletes the running
  * record before its first `await`, so a listener added after the spawn sees the
- * record gone. A `close` already past with the record still tracked throws, so a
+ * record gone. A record still tracked once the waited `close` fires throws, so a
  * broken ordering fails the row instead of hanging it. The emitter rows drive
  * the helper with a stand-in child; the last row pins the ordering against a
  * real spawn.
