@@ -83,7 +83,7 @@ Sources: [dynamic lanes](../../work-orders/WO-dynamic-lanes.md) points 1–7 and
 | P:lane-pilot | ops | Lanes | P:lane-launcher | Mira and Jerry select then-ready single-stage work. Do not reserve an order. |
 | P:lane-children | feature | Lanes | ? | [SL13](../reviews/spend-and-lanes.md#sl13) needs both a live process identity from chatd and disk adoption. Split at the repo boundary. |
 | P:retire-fixed-lanes | ops | Lanes | P:lane-pilot, P:lane-children | Agree the boundary for new work, drain each seat, confirm each stop with the owner. |
-| P:review-stop-report | bug #92 | Reviews | [] | Deliver a stop report without the missing-reviewer prompt. Separate from approval and budget counting. |
+| P:review-stop-report | bug #92 | Reviews | [] | Landed at `4aff1d4` (WO-2026-117). No change to approval or budget counting. |
 | P:review-verdict | bug #85 | Reviews | [] | Share the report reader. A reviewer launch is not a delivered verdict. |
 | P:review-report-lines | feature | Reviews | P:review-verdict | Check contradictory reports with that reader. |
 | P:review-handoff | feature | Reviews, Dispatch | P:review-stop-report, P:review-verdict, ? | Settle the round unit and durable order and replan identities. |

@@ -1583,3 +1583,9 @@ strike.
 **Growth.** `tests/work-record-landing.test.ts` 786 → 785 lines (`c810a43` to `882a09c`). No function changed or needs extraction for this fix.
 
 **Unification.** `rg -n 'withFacts' tests/work-record-landing.test.ts` gives one import and two calls. The strict parsing check belongs to agent-chat #45’s import census, not a second scanner here. No strike.
+
+## Snapshot 2026-12-22 — WO-2026-117 (pi-config #92)
+
+**Growth.** At `4aff1d4`, `spawn.ts` grew 893 → 902 lines and `tests/subagent-owner-asks-gate.test.ts` 469 → 782. The new reader is 55 lines. Share the controlled report fixture before adding another delivery suite. Keep `spawnSubagent` as the extraction candidate (§ 2026-11-26 growth follow-up).
+
+**Unification.** `git grep -n 'readImplementerStopReport(' 4aff1d4 -- extensions` gives one definition and one call. `git grep -n 'validateOwnerAsks(' 4aff1d4 -- extensions/subagent-async` gives one call on the same ordered report text. No new strike.
