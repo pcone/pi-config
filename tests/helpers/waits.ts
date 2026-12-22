@@ -32,7 +32,8 @@ function alreadyClosed(proc: Child): boolean {
  * Resolves when `proc` emits `close`: its streams are drained and the extension's own `close` listener, registered
  * at spawn, has run first. Resolves at once for a child whose `close` has already passed (`alreadyClosed`), so a
  * caller's follow-up check runs instead of the wait hanging. A failed spawn emits `error`, then `close`, on node
- * and bun, so `close` alone is the event.
+ * and bun, so `close` alone is the event. A failed spawn leaves `exitCode` and `signalCode` null, so once its
+ * `close` has passed this waits until the runner's timeout.
  */
 export function closed(proc: Child): Promise<void> {
 	if (alreadyClosed(proc)) return Promise.resolve();
