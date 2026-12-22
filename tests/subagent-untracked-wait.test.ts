@@ -67,20 +67,16 @@ describe("untracked, with an emitter for the child", () => {
 		}
 	});
 
-	it("rejects, without waiting, for a child whose close has already passed and whose record is still tracked", async () => {
+	it("late close: a child that has exited with every stream destroyed still gets its close awaited", async () => {
+		// `exitCode` set and the streams destroyed is the state before `close`, not after it: the wait ends at the event.
 		const sid = `subagent-${randomUUID()}`;
-		const proc = Object.assign(new EventEmitter(), { exitCode: 0, signalCode: null });
-		track(sid, proc);
-		try {
-			await expect(untracked(sid)).rejects.toThrow("still tracked after its child closed");
-		} finally {
-			_testRunning.delete(sid);
-		}
-	});
-
-	it("waits for a close that is still pending when the child has exited but a stream is open", async () => {
-		const sid = `subagent-${randomUUID()}`;
-		const proc = Object.assign(new EventEmitter(), { exitCode: 0, signalCode: null, stdout: { destroyed: false } });
+		const proc = Object.assign(new EventEmitter(), {
+			exitCode: 0,
+			signalCode: null,
+			stdin: { destroyed: true },
+			stdout: { destroyed: true },
+			stderr: { destroyed: true },
+		});
 		proc.on("close", () => _testRunning.delete(sid));
 		track(sid, proc);
 		let settled = false;
@@ -90,7 +86,6 @@ describe("untracked, with an emitter for the child", () => {
 		try {
 			await flushMicrotasks();
 			expect(settled).toBe(false);
-			proc.stdout.destroyed = true;
 			proc.emit("close", 0);
 			await waiting;
 			expect(resolveRunningSession(sid)).toBeNull();
@@ -101,7 +96,19 @@ describe("untracked, with an emitter for the child", () => {
 		}
 	});
 
-	it("ends on close, not on the error a failed spawn emits first", async () => {
+	it("failed spawn: error and close both passed before the wait starts, the record is gone, and the wait resolves at once", async () => {
+		const sid = `subagent-${randomUUID()}`;
+		const proc = new EventEmitter();
+		proc.on("error", () => _testRunning.delete(sid)); // spawn.ts's error handler
+		proc.on("close", () => _testRunning.delete(sid));
+		track(sid, proc);
+		proc.emit("error", new Error("spawn ENOENT"));
+		proc.emit("close", -2);
+		await untracked(sid);
+		expect(resolveRunningSession(sid)).toBeNull();
+	});
+
+	it("an error alone does not end the wait: the close does", async () => {
 		const sid = `subagent-${randomUUID()}`;
 		const proc = new EventEmitter();
 		proc.on("error", () => {}); // the extension listens on a real child

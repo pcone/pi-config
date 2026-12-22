@@ -8,7 +8,6 @@ import { readFileSync, readdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { metaPath, resolveRunningSession } from "../../extensions/subagent-async/index.ts";
-import { closed } from "./waits.ts";
 
 /** Remove everything a real spawn leaves for a handle: its meta, log, socket and
  *  its child transcript under `~/.pi/agent/sessions`. One mechanism for the
@@ -38,15 +37,28 @@ export function removeSpawnArtifacts(sid: string): void {
 	}
 }
 
-/** Resolves once the harness no longer tracks `sid`: the child's `close` handler (spawn.ts) logs its footer,
- *  then deletes the running record before its first `await`, and the extension's listener is registered at
- *  spawn, before this one. The record is deleted before the delivery (`deliverCloseResult`, after awaits):
- *  a row that reads what was delivered waits on the delivery. A record still present once `close` has passed
- *  throws, as does a record with no child (a re-attached session, `proc: null`: no `close` to wait on). */
+/**
+ * Resolves once the harness no longer tracks `sid`, after the child's `close`. The one close waiter: it subscribes
+ * to `close` only while the running record exists, and that fixes the order the wait stands on.
+ *
+ * - A record exists only between `spawnSubagent`'s `running.set` (spawn.ts, after `spawn()` and the handlers, with
+ *   no `await` in between) and the first of the `close` handler's `running.delete` (before its first `await`) and
+ *   the `error` handler's. `close` is a later event than any code that finds the record, so the listener added here
+ *   is in time. A record for a child whose `close` already passed cannot exist.
+ * - The extension's `close` listener is registered at spawn, so it runs before this one: the footer is logged and
+ *   the record deleted when the wait resolves. A record still present then throws.
+ * - No record: the child is untracked, whatever its close did, and the wait resolves. A failed spawn (`error`,
+ *   then `close`, on bun and node) reaches that state through the `error` handler.
+ * - A record with no child (a re-attached session, `proc: null`) has no `close` to wait on and throws.
+ *
+ * The record is deleted before the delivery (`deliverCloseResult`, after awaits): a row that reads what was
+ * delivered waits on the delivery.
+ */
 export async function untracked(sid: string): Promise<void> {
 	const rs = resolveRunningSession(sid);
 	if (!rs) return;
 	if (!rs.proc) throw new Error(`${sid} is tracked without a child process: no close event to wait on`);
-	await closed(rs.proc);
+	const proc = rs.proc;
+	await new Promise<void>((resolve) => proc.once("close", () => resolve()));
 	if (resolveRunningSession(sid)) throw new Error(`${sid} is still tracked after its child closed`);
 }

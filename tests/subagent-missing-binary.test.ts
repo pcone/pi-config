@@ -18,7 +18,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import subagentFactory, { _testRunning, resolveRunningSession, writeMetaJson } from "../extensions/subagent-async/index.ts";
-import { removeSpawnArtifacts } from "./helpers/subagent-lifecycle.ts";
+import { removeSpawnArtifacts, untracked } from "./helpers/subagent-lifecycle.ts";
 import { scrubSubagentEnv } from "./helpers/subagent-env.ts";
 import { testPi } from "./helpers/fake-pi.ts";
 
@@ -68,27 +68,6 @@ function logPathFor(sid: string): string {
 	return `/tmp/pi-subagent-${sid}.log`;
 }
 
-function closeFooterSeen(sid: string): boolean {
-	try {
-		return existsSync(logPathFor(sid)) && readFileSync(logPathFor(sid), "utf8").includes(CLOSE_FOOTER);
-	} catch {
-		return false;
-	}
-}
-
-/**
- * Wait for the spawn's close handler without a wall-clock sleep: if its footer
- * is not in the log yet, the still-registered child's `close` event resolves
- * after the handler has deleted the record.
- */
-async function waitForCloseHandler(sid: string): Promise<void> {
-	if (closeFooterSeen(sid)) return;
-	const rs = _testRunning.get(sid);
-	if (rs?.proc) {
-		await new Promise<void>((resolve) => rs.proc.once("close", () => resolve()));
-	}
-}
-
 function toolsAndCtx(): { tools: Map<string, any>; ctx: any } {
 	const tools = new Map<string, any>();
 	const pi: any = testPi({
@@ -123,7 +102,7 @@ describe("missing child binary", () => {
 		expect(sid).toBeTruthy();
 		sidsToClean.push(sid!);
 
-		await waitForCloseHandler(sid!);
+		await untracked(sid!);
 		expect(readFileSync(logPathFor(sid!), "utf8")).toContain(CLOSE_FOOTER);
 		expect(resolveRunningSession(sid!)).toBeNull();
 	}, 30_000);
@@ -156,7 +135,7 @@ describe("missing child binary", () => {
 		expect(res.isError).toBeFalsy();
 		expect(String(res.content[0].text)).toContain("Subagent resumed");
 
-		await waitForCloseHandler(sid);
+		await untracked(sid);
 		expect(readFileSync(logPathFor(sid), "utf8")).toContain(CLOSE_FOOTER);
 		expect(resolveRunningSession(sid)).toBeNull();
 	}, 30_000);
