@@ -121,13 +121,17 @@ def _waiter_order_lock():
     """Serialize waiter registration against widen()/start-share token takes.
 
     Gives any waiter that has completed registration strict priority over running jobs
-    attempting to widen or take extra start tokens.
+    attempting to widen or take extra start tokens. Unlocks explicitly before closing so
+    a child forked during the critical section cannot keep the lock held after exit.
     """
     os.makedirs(_slot_dir(), exist_ok=True)
     fd = os.open(_waiter_order_path(), os.O_RDWR | os.O_CREAT, 0o644)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
-        yield
+        try:
+            yield
+        finally:
+            fcntl.flock(fd, fcntl.LOCK_UN)
     finally:
         os.close(fd)
 
@@ -429,21 +433,21 @@ def job_kind(argv, cwd):
 # --- running jobs and their dead holders (WO-heavy-sharing § Mechanism 2, 7) ----------------
 
 
-def _flock_dead(path):
-    """The fd holding path's lock when its holder is dead; None while held or when the file is gone."""
+def _probe_lock(path):
+    """Inspect a holder lock file: `("dead", fd)` when unlocked and still at path, `("held", None)` when locked, or `("gone", None)` when unlinked/replaced."""
     try:
         fd = os.open(path, os.O_RDWR)
     except FileNotFoundError:
-        return None
+        return "gone", None
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         os.close(fd)
-        return None
+        return "held", None
     if not _is_path(fd, path):
         os.close(fd)
-        return None
-    return fd
+        return "gone", None
+    return "dead", fd
 
 
 def _is_path(fd, path):
@@ -545,9 +549,11 @@ def _live_jobs(own):
         if match is None:
             continue
         path = os.path.join(_jobs_dir(), name)
-        fd = _flock_dead(path)
-        if fd is not None:
+        state, fd = _probe_lock(path)
+        if state == "dead":
             dead.append((int(match[1]), path, fd))
+            continue
+        if state == "gone":
             continue
         try:
             info = _read_info(path)
@@ -662,8 +668,6 @@ def _register_waiter(pid):
 def _unregister_waiter(pid, fd):
     try:
         os.unlink(_waiter_path(pid))
-    except FileNotFoundError:
-        pass
     finally:
         os.close(fd)
 
@@ -671,25 +675,20 @@ def _unregister_waiter(pid, fd):
 def _live_waiters():
     """Count jobs currently waiting in `_acquire()`, removing dead waiter files."""
     wdir = _waiters_dir()
-    try:
-        names = sorted(os.listdir(wdir))
-    except FileNotFoundError:
-        return 0
     count = 0
-    for name in names:
+    for name in sorted(os.listdir(wdir)):
         if re.fullmatch(r"wait-(\d+)\.lock", name) is None:
             continue
         path = os.path.join(wdir, name)
-        fd = _flock_dead(path)
-        if fd is not None:
+        state, fd = _probe_lock(path)
+        if state == "dead":
             try:
                 os.unlink(path)
-            except FileNotFoundError:
-                pass
             finally:
                 os.close(fd)
             continue
-        count += 1
+        if state == "held":
+            count += 1
     return count
 
 
@@ -908,6 +907,7 @@ def slot(command, *, report_every=60):
         return
     start = time.time()
     os.makedirs(_jobs_dir(), exist_ok=True)
+    os.makedirs(_waiters_dir(), exist_ok=True)
     cores = _core_count()
     cgroup = _job_cgroup()  # refuses before waiting
     cwd = os.getcwd()
