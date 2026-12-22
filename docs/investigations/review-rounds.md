@@ -257,6 +257,28 @@ The fallback route's reviews run in a Claude seat at a lane's request (ruling 8)
 3. A `PreToolUse` hook on both tools calls the same admission CLI. A refusal is a deny whose reason goes to the seat's model. The seat starts every review on this route, so the session that would start the next review receives the refusal. The lane learns of it only through the seat's chat reply, which is the relay.
 4. The outcome is written from `SubagentStop`. Unverified: that it runs before the seat sees the result.
 
+## Replan: when does a verdict count, and which verdicts open a round? (rokusho, 2026-12-22)
+
+This section replaces the round-3 proposal's two inconsistent definitions with one. It is a proposal for the owner's choice (Q5), not a ruling.
+
+**Two traces, side by side:**
+
+| | Trace 1: the parent dies after the rejection commits | Trace 2: three re-reviews of one finding, each "approve with notes" |
+|---|---|---|
+| What happens | Round 2's reviewer rejects. The ledger write commits. The implementer's session dies before the report reaches it, and a replacement implementer is dispatched. | Each round ends `APPROVE_WITH_NOTES`. The dispatcher sends the same note back for rework three times. No run rejects. |
+| "Delivered" rule (§ Definitions) | Not charged. Every crash between commit and delivery refunds a round, so a loop that crashes after each rejection never exhausts. | Never exhausts: no rejection is ever delivered. |
+| "Committed" rule (§ Failure model) | Charged, but the replacement implementer never saw the findings it was charged for. | Never exhausts, as above. |
+| Proposed rule | Charged, and the replacement reads the committed report from the ledger before it starts, so the charge pays for findings someone can act on. | Exhausts at the third rework round. |
+
+**Proposed definitions:**
+- **Recorded verdict:** a labelled verdict whose report is committed to the ledger. The ledger holds the report, not just the verdict, and a replacement or recovering parent reads it from there. Delivery to a live session becomes transport. The budget charge and #85's approval credit both key on the recorded verdict. #85 still grants approval only on a recorded `APPROVE` or `APPROVE_WITH_NOTES`. A recorded verdict that was never delivered can be read, so it is no longer "committed but unseen".
+- **Round:** a round closes when its reviewers' verdicts are recorded. The next reviewer run opens a new round when the dispatcher sends work back after any recorded verdict that is not a clean `APPROVE`, whether that verdict is a rejection or an approval with notes it chose to act on. A re-run after a run with no recorded verdict (an abort, a crash before commit, a kill) stays in the same round and costs nothing. That covers the #85 abort class, 108 of the 209 extra re-runs.
+- **Exhausted:** the third round closes without a clean `APPROVE`. Approval with notes on round 3 lands as complete, with the notes recorded as debt (059).
+
+**Why this and not rejection-bounded (H):** H never exhausts trace 2. The owner's 2026-12-21 correction ("four rounds? shouldn't there have been a replan at 3?") was about a loop of small fixes, the same shape as trace 2. rokusho's own feedback record holds the same reading: stop at the third round even for a mechanical fix.
+
+**Not yet measured:** how the proposed rule would have counted the 29 over-cap orders. The replay cannot tell a dispatcher's "act on the notes" from a fresh review today, because 99 re-runs followed an approval with no record of why. Measuring it needs either #85's per-run outcomes or the rework-intent record this rule implies. The owner question says so, and does not cite a number.
+
 ## Open questions
 
 - **Q1. Where the ledger lives (owner).**
@@ -278,10 +300,11 @@ The fallback route's reviews run in a Claude seat at a lane's request (ruling 8)
   - (b) Cap same-kind runs per round.
   - **Recommend (a)** until #85 records outcomes. The no-verdict re-runs are mostly the #85 abort class.
 - **Q5. The round unit (owner).**
+  - (d) Recorded-verdict rounds, § Replan. **Recommend (d)** over (a).
   - (a) Ledger, H.
   - (b) Per-kind.
   - (c) Tip.
-  - **Recommend (a), with weak support:** it reproduces one of two checkable cited counts, and the others reproduce none.
+  - The round-3 recommendation was (a), with weak support: it reproduces one of two checkable cited counts. § Replan supersedes it with (d).
 - **Q6. Claude ordering (integrator).** Does `SubagentStop` run before the seat sees the result? It needs a probe before stage 2 is built.
 
 ## Verdicts
