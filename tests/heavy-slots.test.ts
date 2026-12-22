@@ -1420,28 +1420,31 @@ describe("cooperative yielding (owner ruling 2026-12-22)", () => {
 
 			// Live 4-core uneven test: A holds 2, B holds 2, C waits -> A yields 1 so C starts, then neither A nor B yields below fair share.
 			const a = new Driver({ HEAVY_CORES: "4" });
-			const b = new Driver({ HEAVY_CORES: "4" });
 			try {
 				expect(await a.line()).toBe("held 4 4 4");
-				await waitFor(() => existsSync(join(slotDir, "waiters")) && readdirSync(join(slotDir, "waiters")).some((f) => f.endsWith(".lock")));
-				expect(await a.send("yield")).toBe("yield true");
-				expect(await b.line()).toBe("held 1 1 1");
-				expect(await a.send("yield")).toBe("yield true");
-				expect(await b.send("widen")).toBe("widen true");
-				// Now A=2, B=2. C arrives -> waiters=1, floor(4/3)=1, so A yields 1 to admit C.
-				const c = new Driver({ HEAVY_CORES: "4" });
+				const b = new Driver({ HEAVY_CORES: "4" });
 				try {
-					await waitFor(() => readdirSync(join(slotDir, "waiters")).some((f) => f.endsWith(".lock")));
+					await waitFor(() => existsSync(join(slotDir, "waiters")) && readdirSync(join(slotDir, "waiters")).some((f) => f.endsWith(".lock")));
 					expect(await a.send("yield")).toBe("yield true");
-					expect(await c.line()).toBe("held 1 1 1");
-					// Waiter cleared: running=3, waiters=0 -> ceil(4/3)=2. B stays at 2 (no oscillation), A & C stay at 1 (no free core).
-					expect(await b.send("yield")).toBe("yield false");
-					expect(await a.send("yield")).toBe("yield false");
+					expect(await b.line()).toBe("held 1 1 1");
+					expect(await a.send("yield")).toBe("yield true");
+					expect(await b.send("widen")).toBe("widen true");
+					// Now A=2, B=2. C arrives -> waiters=1, floor(4/3)=1, so A yields 1 to admit C.
+					const c = new Driver({ HEAVY_CORES: "4" });
+					try {
+						await waitFor(() => readdirSync(join(slotDir, "waiters")).some((f) => f.endsWith(".lock")));
+						expect(await a.send("yield")).toBe("yield true");
+						expect(await c.line()).toBe("held 1 1 1");
+						// Waiter cleared: running=3, waiters=0 -> ceil(4/3)=2. B stays at 2 (no oscillation), A & C stay at 1 (no free core).
+						expect(await b.send("yield")).toBe("yield false");
+						expect(await a.send("yield")).toBe("yield false");
+					} finally {
+						await c.quit();
+					}
 				} finally {
-					await c.quit();
+					await b.quit();
 				}
 			} finally {
-				await b.quit();
 				await a.quit();
 			}
 		},
@@ -1462,6 +1465,206 @@ describe("cooperative yielding (owner ruling 2026-12-22)", () => {
 				expect(readdirSync(join(slotDir, "waiters")).filter((f) => f.endsWith(".lock"))).toEqual([]);
 			} finally {
 				await a.quit();
+			}
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"strict waiter priority: waiter-order.lock covers registration, widen(), and start-share takes, and serializes races",
+		async () => {
+			// 1. Lock-scope proof (deterministic, zero sleeps): separate open file descriptions cannot
+			//    LOCK_NB waiter-order.lock while _register_waiter (in _acquire) or _live_waiters/_take_token
+			//    (in widen() and slot()'s extra-start-tokens loop) execute.
+			const lockScopeCode = [
+				"import fcntl, os",
+				"def order_locked():",
+				"    try:",
+				"        fd = os.open(h._waiter_order_path(), os.O_RDWR)",
+				"    except FileNotFoundError:",
+				"        return False",
+				"    try:",
+				"        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)",
+				"        return False",
+				"    except BlockingIOError:",
+				"        return True",
+				"    finally:",
+				"        os.close(fd)",
+				"seen = []",
+				"real_live = h._live_waiters",
+				"real_take = h._take_token",
+				"real_reg = h._register_waiter",
+				"def wrap_live():",
+				"    seen.append(('live', order_locked()))",
+				"    return real_live()",
+				"def wrap_take(cores):",
+				"    seen.append(('take', order_locked()))",
+				"    return real_take(cores)",
+				"def wrap_reg(pid):",
+				"    seen.append(('reg', order_locked()))",
+				"    return real_reg(pid)",
+				"h._live_waiters = wrap_live",
+				"h._take_token = wrap_take",
+				"h._register_waiter = wrap_reg",
+				"# (a) slot() extra-start-token loop + widen() hold waiter-order.lock across live_waiters and take_token.",
+				'with h.slot(["a"]):',
+				"    h.narrow()",
+				"    seen.clear()",
+				"    assert h.widen() is True",
+				"    assert seen == [('live', True), ('take', True)], seen",
+				"# (b) slot() extra-start-token loop holds waiter-order.lock when taking its 2nd token.",
+				"seen.clear()",
+				'with h.slot(["b"]):',
+				"    # First take is _acquire's fast path (outside order lock); 2nd take is the start-share loop.",
+				"    assert ('live', True) in seen and ('take', True) in seen, seen",
+				"# (c) _acquire() holds waiter-order.lock while calling _register_waiter().",
+				"seen.clear()",
+				"held = [real_take(2)[1], real_take(2)[1]]",
+				"def fake_sleep(_s):",
+				"    if held:",
+				"        os.close(held.pop())",
+				"h.time.sleep = fake_sleep",
+				'with h.slot(["c"]):',
+				"    assert ('reg', True) in seen, seen",
+				"for fd in held:",
+				"    os.close(fd)",
+				'print("lock-scope-ok")',
+			].join("\n");
+			const scopeRes = await py(lockScopeCode, { HEAVY_CORES: "2" });
+			expect(scopeRes.status).toBe(0);
+			expect(scopeRes.out.trim()).toBe("lock-scope-ok");
+
+			// 2. End-to-end two-process serialization: A holds 1 of 2 cores (1 free). Helper holds
+			//    waiter-order.lock, A starts widen() and blocks, helper registers wait-<pid>.lock and
+			//    releases waiter-order.lock -> A observes the waiter and leaves the free core alone.
+			const a = new Driver({ HEAVY_CORES: "2" });
+			let helper: ReturnType<typeof Bun.spawn> | null = null;
+			try {
+				expect(await a.line()).toBe("held 2 2 2");
+				expect(await a.send("narrow")).toBe("narrow");
+
+				const helperCode = [
+					`import os, sys`,
+					`sys.path.insert(0, ${JSON.stringify(BIN)})`,
+					`import heavy_slot as h`,
+					`with h._waiter_order_lock():`,
+					`    print("locked", flush=True)`,
+					`    sys.stdin.readline()`,
+					`    wfd = h._register_waiter(os.getpid())`,
+					`print("registered", flush=True)`,
+					`sys.stdin.readline()`,
+					`h._unregister_waiter(os.getpid(), wfd)`,
+				].join("\n");
+				helper = Bun.spawn(["python3", "-I", "-c", helperCode], {
+					env: { ...process.env, HOME: home, HEAVY_CORES: "2" },
+					stdin: "pipe",
+					stdout: "pipe",
+					stderr: "pipe",
+				});
+				const reader = helper.stdout.getReader();
+				const decoder = new TextDecoder();
+				let buf = "";
+				const nextLine = async () => {
+					while (!buf.includes("\n")) {
+						const { value, done } = await reader.read();
+						if (done) throw new Error("helper exited early");
+						buf += decoder.decode(value, { stream: true });
+					}
+					const idx = buf.indexOf("\n");
+					const line = buf.slice(0, idx);
+					buf = buf.slice(idx + 1);
+					return line;
+				};
+
+				expect(await nextLine()).toBe("locked");
+				const widenPromise = a.send("widen");
+				helper.stdin.write("go\n");
+				await helper.stdin.flush();
+				expect(await nextLine()).toBe("registered");
+
+				expect(await widenPromise).toBe("widen false");
+				expect(await a.send("child")).toBe("child 1 1 1");
+
+				const probe = await py('print(h._take_token(2) is not None)', { HEAVY_CORES: "2" });
+				expect(probe.status).toBe(0);
+				expect(probe.out.trim()).toBe("True");
+
+				helper.stdin.write("done\n");
+				await helper.stdin.flush();
+				reader.releaseLock();
+				expect(await helper.exited).toBe(0);
+				helper = null;
+			} finally {
+				if (helper) {
+					helper.kill("SIGKILL");
+					await helper.exited;
+				}
+				await a.quit();
+			}
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"slot() stops at 1 token when another waiter is registered, leaving free cores for the waiter",
+		async () => {
+			const helperCode = [
+				`import os, sys`,
+				`sys.path.insert(0, ${JSON.stringify(BIN)})`,
+				`import heavy_slot as h`,
+				`with h._waiter_order_lock():`,
+				`    wfd = h._register_waiter(os.getpid())`,
+				`print("ready", flush=True)`,
+				`sys.stdin.readline()`,
+				`h._unregister_waiter(os.getpid(), wfd)`,
+			].join("\n");
+			const helper = Bun.spawn(["python3", "-I", "-c", helperCode], {
+				env: { ...process.env, HOME: home, HEAVY_CORES: "4" },
+				stdin: "pipe",
+				stdout: "pipe",
+				stderr: "pipe",
+			});
+			try {
+				expect(await readFirstLine(helper.stdout)).toBe("ready");
+				const a = new Driver({ HEAVY_CORES: "4" });
+				try {
+					expect(await a.line()).toBe("held 1 1 1");
+					helper.stdin.write("done\n");
+					await helper.stdin.flush();
+					expect(await helper.exited).toBe(0);
+					// Once the waiter clears, A can widen.
+					expect(await a.send("widen")).toBe("widen true");
+				} finally {
+					await a.quit();
+				}
+			} finally {
+				if (helper.exitCode === null) {
+					helper.kill("SIGKILL");
+					await helper.exited;
+				}
+			}
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"yield_one() raises outside slot() and never releases the job's last token",
+		async () => {
+			const outside = await py("h.yield_one()");
+			expect(outside.status).not.toBe(0);
+			expect(outside.err).toContain("yield_one() needs a slot()");
+
+			const a = new Driver({ HEAVY_CORES: "1" });
+			let waiter: Driver | null = null;
+			try {
+				expect(await a.line()).toBe("held 1 1 1");
+				waiter = new Driver({ HEAVY_CORES: "1" });
+				await waitFor(() => existsSync(join(slotDir, "waiters")) && readdirSync(join(slotDir, "waiters")).some((f) => f.endsWith(".lock")));
+				expect(await a.send("yield")).toBe("yield false");
+			} finally {
+				// Release the lone core first so waiter can be admitted and process quit().
+				await a.quit();
+				if (waiter) await waiter.quit();
 			}
 		},
 		TIMEOUT,
