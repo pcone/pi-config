@@ -40,8 +40,9 @@ export function removeSpawnArtifacts(sid: string): void {
 
 /** Resolves once the harness no longer tracks `sid`: the child's `close` handler (spawn.ts) logs its footer,
  *  then deletes the running record before its first `await`, and the extension's listener is registered at
- *  spawn, before this one. A record still present after `close` is a broken ordering and throws. A record with
- *  no child (a re-attached session, `proc: null`) has no `close` to wait on and throws. */
+ *  spawn, before this one. The record is deleted before the delivery (`deliverCloseResult`, after awaits):
+ *  a row that reads what was delivered waits on the delivery. A record still present once `close` has passed
+ *  throws, as does a record with no child (a re-attached session, `proc: null`: no `close` to wait on). */
 export async function untracked(sid: string): Promise<void> {
 	const rs = resolveRunningSession(sid);
 	if (!rs) return;

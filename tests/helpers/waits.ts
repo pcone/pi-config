@@ -1,19 +1,40 @@
 /**
  * Waits that resolve on an event, never on a clock. The runner's per-test
- * timeout bounds a hang. Shaped after agent-chat's `tests/helpers/waits.ts`:
- * add its `EventBox` and `TextWatch` here when a stage needs them, not before.
+ * timeout bounds a hang. `EventBox` is agent-chat's own class, imported so the
+ * two repos share one implementation (README: cross-suite duty for imports).
+ * Add `TextWatch` the same way when a stage needs it.
  */
 import type { EventEmitter } from "node:events";
 
-/** Resolves when `proc` emits `close`, or `error` (a failed spawn: no `close` follows). Listeners added after the extension's own run after it, in emit order. */
-export function closed(proc: Pick<EventEmitter, "once" | "off">): Promise<void> {
-	return new Promise((resolve) => {
-		const done = (): void => {
-			proc.off("close", done);
-			proc.off("error", done);
-			resolve();
-		};
-		proc.once("close", done);
-		proc.once("error", done);
-	});
+export { EventBox } from "agent-chat/tests/helpers/waits.ts";
+
+/** The child's streams, as far as a drained-or-not check reads them. */
+type Stdio = { destroyed?: boolean } | null | undefined;
+type Child = Pick<EventEmitter, "once" | "off"> & {
+	exitCode?: number | null;
+	signalCode?: string | null;
+	stdin?: Stdio;
+	stdout?: Stdio;
+	stderr?: Stdio;
+};
+
+/**
+ * Whether `close` has fired or is about to: the child has exited and every
+ * stream it was given is destroyed. A child that exited with a stream still
+ * open has its `close` pending, so a caller waits for it.
+ */
+function alreadyClosed(proc: Child): boolean {
+	const exited = (proc.exitCode ?? null) !== null || (proc.signalCode ?? null) !== null;
+	return exited && [proc.stdin, proc.stdout, proc.stderr].every((s) => !s || s.destroyed === true);
+}
+
+/**
+ * Resolves when `proc` emits `close`: its streams are drained and the extension's own `close` listener, registered
+ * at spawn, has run first. Resolves at once for a child whose `close` has already passed (`alreadyClosed`), so a
+ * caller's follow-up check runs instead of the wait hanging. A failed spawn emits `error`, then `close`, on node
+ * and bun, so `close` alone is the event.
+ */
+export function closed(proc: Child): Promise<void> {
+	if (alreadyClosed(proc)) return Promise.resolve();
+	return new Promise((resolve) => proc.once("close", () => resolve()));
 }

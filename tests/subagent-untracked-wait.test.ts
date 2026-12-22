@@ -2,8 +2,10 @@
  * `untracked(sid)` waits on the child's `close`, not on a poll. It stands on one
  * ordering: spawn.ts's `close` handler logs the footer and deletes the running
  * record before its first `await`, so a listener added after the spawn sees the
- * record gone. Rows 1-4 drive the helper with an emitter for a child; row 5 pins
- * the ordering against a real spawn.
+ * record gone. A `close` already past with the record still tracked throws, so a
+ * broken ordering fails the row instead of hanging it. The emitter rows drive
+ * the helper with a stand-in child; the last row pins the ordering against a
+ * real spawn.
  *
  * Run: bun test tests/subagent-untracked-wait.test.ts
  */
@@ -65,6 +67,64 @@ describe("untracked, with an emitter for the child", () => {
 		}
 	});
 
+	it("rejects, without waiting, for a child whose close has already passed and whose record is still tracked", async () => {
+		const sid = `subagent-${randomUUID()}`;
+		const proc = Object.assign(new EventEmitter(), { exitCode: 0, signalCode: null });
+		track(sid, proc);
+		try {
+			await expect(untracked(sid)).rejects.toThrow("still tracked after its child closed");
+		} finally {
+			_testRunning.delete(sid);
+		}
+	});
+
+	it("waits for a close that is still pending when the child has exited but a stream is open", async () => {
+		const sid = `subagent-${randomUUID()}`;
+		const proc = Object.assign(new EventEmitter(), { exitCode: 0, signalCode: null, stdout: { destroyed: false } });
+		proc.on("close", () => _testRunning.delete(sid));
+		track(sid, proc);
+		let settled = false;
+		const waiting = untracked(sid).then(() => {
+			settled = true;
+		});
+		try {
+			await flushMicrotasks();
+			expect(settled).toBe(false);
+			proc.stdout.destroyed = true;
+			proc.emit("close", 0);
+			await waiting;
+			expect(resolveRunningSession(sid)).toBeNull();
+		} finally {
+			proc.emit("close", 0);
+			_testRunning.delete(sid);
+			await waiting;
+		}
+	});
+
+	it("ends on close, not on the error a failed spawn emits first", async () => {
+		const sid = `subagent-${randomUUID()}`;
+		const proc = new EventEmitter();
+		proc.on("error", () => {}); // the extension listens on a real child
+		proc.on("close", () => _testRunning.delete(sid));
+		track(sid, proc);
+		let settled = false;
+		const waiting = untracked(sid).then(() => {
+			settled = true;
+		});
+		try {
+			proc.emit("error", new Error("spawn ENOENT"));
+			await flushMicrotasks();
+			expect(settled).toBe(false);
+			proc.emit("close", -2);
+			await waiting;
+			expect(resolveRunningSession(sid)).toBeNull();
+		} finally {
+			proc.emit("close", -2);
+			_testRunning.delete(sid);
+			await waiting;
+		}
+	});
+
 	it("rejects when the child closed and the record is still tracked", async () => {
 		const sid = `subagent-${randomUUID()}`;
 		const proc = new EventEmitter();
@@ -99,7 +159,7 @@ describe("untracked, with a real spawn", () => {
 		rmSync(fixtureDir, { recursive: true, force: true });
 	});
 
-	it("5: at the child's close a listener added after the spawn sees the footer logged and the record gone", async () => {
+	it("at the child's close a listener added after the spawn sees the footer logged and the record gone", async () => {
 		const tools = new Map<string, any>();
 		const pi: any = testPi({
 			events: { emit: () => {} },
@@ -132,7 +192,13 @@ describe("untracked, with a real spawn", () => {
 			await untracked(sid);
 			expect(atClose).toEqual({ tracked: false, footer: true });
 		} finally {
-			await untracked(sid);
+			// No second wait: after a close that left the record in place there is nothing to wait for.
+			try {
+				resolveRunningSession(sid)?.proc?.kill("SIGKILL");
+			} catch {
+				// already gone
+			}
+			_testRunning.delete(sid);
 			removeSpawnArtifacts(sid);
 		}
 	});
