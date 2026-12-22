@@ -18,7 +18,7 @@ Owner questions on pi-config's timers and tools. The item table is the list; eac
 | TL8 | — | Which review rounds count toward the cap of three: qualifying rounds or rejection-only rounds? (recommended: qualifying rounds) (ruled: an approval with notes does not count; the implementer fixes the notes without another review) | answered | not-started | 2026-12-22 | — | rokusho | — |
 | TL9 | — | Where do review-cap records live (git refs on the order's remote, or a local file per machine), and do reviewer findings stay machine-local or get pushed with them? (recommended: git refs; findings machine-local) (ruled: git refs on the order's remote; findings machine-local) | answered | not-started | 2026-12-22 | — | rokusho | — |
 | TL10 | — | What starts a replanned order's fresh round budget: one ledger event, or an atomic publish of the order file and the record together? (recommended: one ledger event) (ruled: one ledger event) | answered | not-started | 2026-12-22 | — | rokusho | — |
-| TL11 | later | When does a rejection use up a review round: once it is recorded, or once the implementer receives it? (recommended: once recorded) | open | not-started | — | — | rokusho | — |
+| TL11 | — | When does a rejection use up a review round: once it is recorded, or once the implementer receives it? (recommended: once recorded) (ruled: once recorded) | answered | not-started | 2026-12-22 | — | rokusho | — |
 | TL12 | later | Should the question checker warn the asking session about a list the asks page cannot fully use? (recommended: drop the warning) | open | not-started | — | — | rokusho | — |
 
 ## TL1 — How a timer posts
@@ -293,6 +293,12 @@ Evidence: pi-config docs/investigations/review-rounds.md § Replan (The replan k
 Carrier: rokusho, pi-config `work-orders/WO-review-exhaustion-handoff.md`. Reviewed by Mira before sending (2026-12-22).
 
 ## TL11 — When a rejection spends a round
+
+**Holds now:** a valid rejection spends its round once its outcome is committed and its findings are recoverable on the producing machine. A failed live delivery does not refund it, and a replacement reads the findings or waits for authorized access (TL9).
+
+**Ruling** (owner 2026-12-22, chat to rokusho, `$bp6N7NE_mHM_nGXiNpgeb5hgPqPRNjO9T7V1JW0ldKg`, in the thread of the question): "agree", to the recommendation as sent below.
+
+**Question as sent:**
 
 **When does a rejection use up a review round: once it's recorded, or once the implementer receives it?**
 Your answers settled what kind of verdict spends a round. Undecided: when it spends it. Between those two moments, the implementer can die. The review-cap build waits on this.
