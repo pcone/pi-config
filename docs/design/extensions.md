@@ -100,3 +100,21 @@ Turns a session named for a triage seat (`bug-triage-tfd`, `bug-triage-tools`; `
 - The peer runs in its own clone (one clone per session) and bisects, checks out commits and builds freely. Trivial fixes clear the review gate, then merge to the mainline and push to `origin`.
 - Reporters hand off to the triage room for the bug's repo (`APPEND_SYSTEM.md`). The peer files a `gh issue` and a failing pin. It pings back only if the finding affects the caller's in-flight work, and hands back if the bug reproduces only on the caller's branch.
 - Launch: `pi --name bug-triage-tfd` (or `bug-triage-tools`) in a second terminal, then `/pin <seat>`.
+
+### `extensions/session-trim.ts`
+
+Moves a session's pre-compaction prefix into `<session>.history<N>` beside it, on `/trim` and after a compaction once the file passes 8 MB. Ruling and reasons: `decisions/sessions/001-pre-compaction-archive.md`. Test: `tests/session-trim.test.ts`.
+
+**Archive format.** One JSON entry per line, the dropped entries in file order, then one link record:
+
+```json
+{"type":"custom","customType":"session-trim-link","id":"trim-link:<child>","parentId":"<id on the line above>","timestamp":"<ISO 8601>","data":{"child":"<first kept entry>","parent":"<its parentId before the cut>","source":"trim"}}
+```
+
+- The cut overwrites the first kept entry's `parentId`, so `data.parent` is the only copy of it.
+- `data.parent` is `null` when that entry had no parent. A `null` parent is a root; an archive with no record has lost the link.
+- `source` is `trim`, or `backfill` for a record the migration script added. A backfill record also has `data.confirmed`.
+- The `session-trim` marker's `droppedEntries` and `droppedBytes` count the dropped lines, not the record.
+- `<N>` is one past the highest number beside the session, so number order is time order. `trimLink` is the one builder of the record.
+
+**Write order.** (1) publish the archive whole, linking its temp name into place; (2) replace the live file; (3) append the marker. A crash between 1 and 2 leaves the live file whole. A filesystem without hard links fails every trim at step 1.
