@@ -15,7 +15,7 @@ Owner questions on pi-config's timers and tools. The item table is the list; eac
 | TL5 | — | On the asks page, may a same-room thread read that fails after a refresh published show "could not be read"? (ruled: yes, provided reopening retries) | answered | in-progress | 2026-12-21 | — | rokusho | — |
 | TL6 | — | Should a signed-out asks tab adopt a sign-in another tab stored? (ruled: no; each tab follows its own sign-in, and no tab clears another's) | answered | in-progress | 2026-12-21 | — | rokusho | — |
 | TL7 | — | May `backlog-check` take several seat files in one call? (ruled: yes; keep single-file behavior) | answered | not-started | 2026-12-22 | — | mira | — |
-| TL8 | later | Which review rounds count toward the cap of three: qualifying rounds or rejection-only rounds? (recommended: qualifying rounds) | open | not-started | — | — | rokusho | — |
+| TL8 | — | Which review rounds count toward the cap of three: qualifying rounds or rejection-only rounds? (recommended: qualifying rounds) (ruled: an approval with notes does not count; the implementer fixes the notes without another review) | answered | not-started | 2026-12-22 | — | rokusho | — |
 | TL9 | later | Where do review-cap records live (git refs on the order's remote, or a local file per machine), and do reviewer findings stay machine-local or get pushed with them? (recommended: git refs; findings machine-local) | open | not-started | — | — | rokusho | — |
 | TL10 | later | What starts a replanned order's fresh round budget: one ledger event, or an atomic publish of the order file and the record together? (recommended: one ledger event) | open | not-started | — | — | rokusho | — |
 
@@ -229,6 +229,14 @@ Asked by chat 2026-12-21 (rokusho to owner).
 **Carrier:** Mira, agent-chat CLI and shared runner planning; Charlie, tfd validator wiring.
 
 ## TL8 — Review-cap round rule
+
+**Holds now:** a round that ends in approval with notes does not count toward the cap. The implementer fixes the notes without sending the work for another review.
+
+**Ruling** (owner 2026-12-22, chat to rokusho, `$V11EF5KJLmAXUOhT1xU5wLLMlfoRa3anUcsxWlENFVQ`): "approve with notes is fine - it shouldn't bust the review cap as the implementer is allowed to fix the noted things without submitting for another review"
+
+**Recorder's reading (rokusho):** this rejects the recommended qualifying-rounds rule for approvals with notes. A rejection still spends a round. The ruling does not say whether a note a reviewer marks HIGH inside an approval may be fixed without re-review; decision 004's existing completion rules govern that case.
+
+**Question as sent:**
 
 **Which review rounds count toward the cap of three?**
 The cap sends a work order back to its dispatcher for a replan after three rounds that did not pass (decision 059). Undecided: whether a round passes when both reviewers approve but a note is still open when the work is sent back. The review-cap build waits on this.
