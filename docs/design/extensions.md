@@ -118,3 +118,11 @@ Moves a session's pre-compaction prefix into `<session>.history<N>` beside it, o
 - `<N>` is one past the highest number beside the session, so number order is time order. `trimLink` is the one builder of the record.
 
 **Write order.** (1) publish the archive whole, linking its temp name into place; (2) replace the live file; (3) append the marker. A crash between 1 and 2 leaves the live file whole. A filesystem without hard links fails every trim at step 1.
+
+**Archives without a record.** `scripts/link-trim-archives.ts` adds the line to archives written before session-trim recorded it. With no flag it is a dry run; `--write` appends and `--undo` cuts the added lines off again; `--root` defaults to `~/.pi/agent/sessions`. The person approving the dry run's output decides whether `--write` runs. Test: `tests/link-trim-archives.test.ts`.
+
+- The child of an archive is the first entry in a later file that no archive up to it holds. Its parent is the archive's last entry.
+- The link is **confirmed** when a later archive repeats this one and then the child under that parent. Otherwise it is **inferred**, and the script adds it only when the history up to the cut is one chain: one start and no parent two entries name. A wrong inferred link on such a history keeps rewound replies and loses no turn.
+- It refuses an archive it cannot tie to one trim marker by name, entry count and length, whose trim is out of order with its neighbours' or followed by a missing archive, or whose later copies of the child disagree.
+- It appends to the existing file and keeps the inode, mode and bytes. It writes nothing when any archive of the session has changed since it was read, and cuts a failed append back off. If a file cannot be cut back, it stops writing.
+- Do not run two at once: one can cut off the other's line.
