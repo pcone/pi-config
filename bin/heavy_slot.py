@@ -537,8 +537,8 @@ def _live_jobs(own):
             # so a live writer between open and flock is never touched.
             if _pid_dead(tmp_pid):
                 tmp_path = os.path.join(_jobs_dir(), name)
-                tmp_fd = _flock_dead(tmp_path)
-                if tmp_fd is not None:
+                tmp_state, tmp_fd = _probe_lock(tmp_path)
+                if tmp_state == "dead":
                     try:
                         if _pid_dead(tmp_pid):
                             os.unlink(tmp_path)
