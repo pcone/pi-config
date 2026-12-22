@@ -1380,6 +1380,44 @@ describe("process memory and reaping (WO-heavy-sharing § Mechanism 6, 7)", () =
 				expect(sweep.out.trim()).toBe("swept");
 				expect(existsSync(tmpPath)).toBe(false);
 			}
+
+			// 3. Combined _probe_lock states on a dead-PID stage: "held" (another prober holds its lock) is left
+			//    alone, and "gone" (unlinked between listdir and _probe_lock) is skipped without crashing.
+			const probeStatesCode = [
+				"import fcntl, os, subprocess",
+				"os.makedirs(h._jobs_dir(), exist_ok=True)",
+				'child = subprocess.Popen(["true"])',
+				"child.wait()",
+				"dead_pid = child.pid",
+				"assert h._pid_dead(dead_pid)",
+				"# (a) held: another fd holds LOCK_EX on the dead-PID stage -> _probe_lock returns 'held' -> not unlinked.",
+				"held_tmp = h._tmp_job_path(dead_pid)",
+				"hfd = os.open(held_tmp, os.O_RDWR | os.O_CREAT, 0o644)",
+				"fcntl.flock(hfd, fcntl.LOCK_EX)",
+				"try:",
+				"    assert h._live_jobs(None) == []",
+				"    assert os.path.exists(held_tmp), 'held stage file must not be unlinked'",
+				"finally:",
+				"    os.unlink(held_tmp)",
+				"    os.close(hfd)",
+				"# (b) gone: dead-PID stage unlinked between listdir and _probe_lock -> skipped cleanly.",
+				"gone_tmp = h._tmp_job_path(dead_pid)",
+				'open(gone_tmp, "w").close()',
+				"real_probe = h._probe_lock",
+				"def vanish_before_probe(path):",
+				"    if path == gone_tmp and os.path.exists(path):",
+				"        os.unlink(path)",
+				"    return real_probe(path)",
+				"h._probe_lock = vanish_before_probe",
+				"try:",
+				"    assert h._live_jobs(None) == []",
+				"finally:",
+				"    h._probe_lock = real_probe",
+				'print("probe-states-ok")',
+			].join("\n");
+			const statesRes = await py(probeStatesCode, { HEAVY_CORES: "1" });
+			expect(statesRes.status).toBe(0);
+			expect(statesRes.out.trim()).toBe("probe-states-ok");
 		},
 		TIMEOUT,
 	);
