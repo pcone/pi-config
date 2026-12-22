@@ -19,6 +19,7 @@ Owner questions on pi-config's timers and tools. The item table is the list; eac
 | TL9 | — | Where do review-cap records live (git refs on the order's remote, or a local file per machine), and do reviewer findings stay machine-local or get pushed with them? (recommended: git refs; findings machine-local) (ruled: git refs on the order's remote; findings machine-local) | answered | not-started | 2026-12-22 | — | rokusho | — |
 | TL10 | — | What starts a replanned order's fresh round budget: one ledger event, or an atomic publish of the order file and the record together? (recommended: one ledger event) (ruled: one ledger event) | answered | not-started | 2026-12-22 | — | rokusho | — |
 | TL11 | later | When does a rejection use up a review round: once it is recorded, or once the implementer receives it? (recommended: once recorded) | open | not-started | — | — | rokusho | — |
+| TL12 | later | Should the question checker warn the asking session about a list the asks page cannot fully use? (recommended: drop the warning) | open | not-started | — | — | rokusho | — |
 
 ## TL1 — How a timer posts
 
@@ -302,3 +303,14 @@ Example: round 2's reviewer rejects, and the rejection is recorded with its find
 A reviewer report the harness refused as malformed, or text left only in a session log, never spends a round. Approval rules are unchanged. Past data doesn't show how often this happens.
 
 Carrier: rokusho, pi-config `work-orders/WO-review-exhaustion-handoff.md`. Fork framed by Mira (2026-12-22); TL8 settles which verdicts spend a round, this settles when.
+
+## TL12 — Checker warning for asks-page lists
+
+**Should the question checker warn the asking session about a list the asks page can't fully use?**
+The asks page turns a list into choices when every item opens with a distinct bold label, and pre-selects the one marked (recommended). With no mark, or two, nothing is pre-selected, so one-tap agree is lost. A list with a plain item or a repeated label shows as text, and you answer in the note box. The order has the checker warn the asker about both, but the checker can't use the page's list reader: the checker's core may load only built-in modules, and the reader needs the Markdown library. The rest of the page is built and in review; only this warning waits.
+- **Drop the warning** (recommended): you still see every ask readably. Why: it adds nothing to the core. Cost: the asker learns only from your answer.
+- **Warn from a separate entry point** that loads the core and the reader. Cost: a second checker command every caller must switch to.
+- **Let the core load the Markdown library** as one listed exception. Cost: every tool that loads the core must install it.
+- **Something else**
+
+Carrier: rokusho, agent-chat `work-orders/WO-2026-127-plain-asks.md` stage 1b, Checker bullet. Blocked by `tests/registry/core-imports.test.ts` (agent-chat `docs/design/registry.md`: the core imports only Node builtins and its own modules).
