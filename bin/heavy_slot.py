@@ -438,7 +438,8 @@ def _read_info(path):
 
     `_register()` stages and populates records before publishing, so new writers never expose an
     empty `job-<pid>.lock`; the empty-live-record `None` return stays explicitly for rollout
-    compatibility while still-running older writers (which lock before writing) drain.
+    compatibility while older writers drain (removal condition & carrier: `WO-heavy-sharing.md`
+    § Mechanism 2 / Stage 4, after pi-config #97 lands and pre-#96 processes exit).
 
     Owner ruling 2026-12-15 (Matrix `$9SXQonppBWsy7rq3d6muF5L4nAQKx3I-JZSnqF1VWok`): a record that
     does not parse or lacks a field fails hard, naming the file. A dead holder's empty record does too (_live_jobs).
@@ -555,7 +556,6 @@ def _register(info):
     except FileNotFoundError:
         pass
     fd = os.open(tmp, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o644)
-    published = False
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
         if os.write(fd, data) != len(data):
@@ -568,14 +568,13 @@ def _register(info):
             if old is not None:
                 fcntl.flock(old, fcntl.LOCK_EX)  # waits out a prober holding a dead job's file of the same pid
             os.replace(tmp, path)
-            published = True
         finally:
             if old is not None:
                 os.close(old)
         return fd
     except BaseException:
         try:
-            os.unlink(path if published else tmp)
+            os.unlink(path if _is_path(fd, path) else tmp)
         finally:
             os.close(fd)
         raise

@@ -1241,30 +1241,33 @@ describe("process memory and reaping (WO-heavy-sharing § Mechanism 6, 7)", () =
 	);
 
 	it(
-		"an exception after _register() publishes leaves no unlocked job record behind (#96)",
+		"an interrupt as os.replace() returns unlinks the published job record while the lock is still held and propagates the interrupt (#96)",
 		async () => {
 			const code = [
-				"import json, os",
+				"import fcntl, os",
 				"os.makedirs(h._jobs_dir(), exist_ok=True)",
 				"pid = os.getpid()",
 				"path = h._job_path(pid)",
-				'open(path, "w").write("old")',
 				'info = {"pid": pid, "kind": "k", "command": ["c"], "cwd": "/", "entered": 1.0, "start": 1.0, "cgroup": "/sys/fs/cgroup/heavy.slice/fake"}',
-				"real_close = os.close",
 				"real_replace = os.replace",
-				"replaced = [False]",
-				"interrupted = [False]",
-				"def spy_replace(src, dst):",
-				"    res = real_replace(src, dst)",
-				"    replaced[0] = True",
-				"    return res",
-				"def interrupt_after_publish(fd):",
-				"    real_close(fd)",
-				"    if replaced[0] and not interrupted[0]:",
-				"        interrupted[0] = True",
-				"        raise KeyboardInterrupt()",
-				"os.replace = spy_replace",
-				"os.close = interrupt_after_publish",
+				"real_unlink = os.unlink",
+				"locked_at_unlink = []",
+				"def interrupt_after_replace(src, dst):",
+				"    real_replace(src, dst)",
+				"    raise KeyboardInterrupt()",
+				"def spy_unlink(target):",
+				"    if target == path:",
+				"        probe_fd = os.open(path, os.O_RDWR)",
+				"        try:",
+				"            fcntl.flock(probe_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)",
+				"            locked_at_unlink.append(False)",
+				"        except BlockingIOError:",
+				"            locked_at_unlink.append(True)",
+				"        finally:",
+				"            os.close(probe_fd)",
+				"    return real_unlink(target)",
+				"os.replace = interrupt_after_replace",
+				"os.unlink = spy_unlink",
 				"try:",
 				"    try:",
 				"        h._register(info)",
@@ -1273,8 +1276,9 @@ describe("process memory and reaping (WO-heavy-sharing § Mechanism 6, 7)", () =
 				"        pass",
 				"finally:",
 				"    os.replace = real_replace",
-				"    os.close = real_close",
-				"assert not os.path.exists(path), 'published job file remained after post-publish interrupt'",
+				"    os.unlink = real_unlink",
+				"assert locked_at_unlink == [True], locked_at_unlink",
+				"assert not os.path.exists(path), 'published job file remained after post-replace interrupt'",
 				"assert not [f for f in os.listdir(h._jobs_dir()) if f.startswith('.tmp-')]",
 				"assert h._live_jobs(None) == []",
 				'print("post-publish-ok")',
@@ -1282,6 +1286,34 @@ describe("process memory and reaping (WO-heavy-sharing § Mechanism 6, 7)", () =
 			const r = await py(code, { HEAVY_CORES: "1" });
 			expect(r.status).toBe(0);
 			expect(r.out.trim()).toBe("post-publish-ok");
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"_register() reclaims a stale staging file of its own pid before O_EXCL create (#96)",
+		async () => {
+			const code = [
+				"import json, os",
+				"os.makedirs(h._jobs_dir(), exist_ok=True)",
+				"pid = os.getpid()",
+				"tmp = h._tmp_job_path(pid)",
+				'open(tmp, "w").write("stale-stage")',
+				'info = {"pid": pid, "kind": "k", "command": ["fresh"], "cwd": "/", "entered": 1.0, "start": 1.0, "cgroup": None}',
+				"fd = h._register(info)",
+				"path = h._job_path(pid)",
+				"try:",
+				"    assert os.path.exists(path)",
+				"    assert open(path).read() == json.dumps(info)",
+				"    assert not os.path.exists(tmp)",
+				"finally:",
+				"    os.unlink(path)",
+				"    os.close(fd)",
+				'print("stale-stage-ok")',
+			].join("\n");
+			const r = await py(code, { HEAVY_CORES: "1" });
+			expect(r.status).toBe(0);
+			expect(r.out.trim()).toBe("stale-stage-ok");
 		},
 		TIMEOUT,
 	);
