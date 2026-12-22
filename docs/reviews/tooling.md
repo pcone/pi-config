@@ -20,6 +20,7 @@ Owner questions on pi-config's timers and tools. The item table is the list; eac
 | TL10 | — | What starts a replanned order's fresh round budget: one ledger event, or an atomic publish of the order file and the record together? (recommended: one ledger event) (ruled: one ledger event) | answered | not-started | 2026-12-22 | — | rokusho | — |
 | TL11 | — | When does a rejection use up a review round: once it is recorded, or once the implementer receives it? (recommended: once recorded) (ruled: once recorded) | answered | not-started | 2026-12-22 | — | rokusho | — |
 | TL12 | later | Should the question checker warn the asking session about a list the asks page cannot fully use? (recommended: drop the warning) | open | not-started | — | — | rokusho | — |
+| TL13 | later | May a chat test wait for the clock to reach its next millisecond (at most 1 ms, no timer), so two messages get different server timestamps? (recommended: yes, as one named allowlist entry) | open | not-started | — | — | rokusho | — |
 
 ## TL1 — How a timer posts
 
@@ -320,3 +321,18 @@ The asks page turns a list into choices when every item opens with a distinct bo
 - **Something else**
 
 Carrier: rokusho, agent-chat `work-orders/WO-2026-127-plain-asks.md` stage 1b, Checker bullet. Blocked by `tests/registry/core-imports.test.ts` (agent-chat `docs/design/registry.md`: the core imports only Node builtins and its own modules).
+
+## TL13 — Waiting for the next millisecond in chat tests
+
+**May a chat test wait for the clock to reach its next millisecond, so two messages get different server timestamps?**
+
+The Matrix server stamps each message with the millisecond it arrives. Two thread tests send two messages and check their order, and chatd orders a thread by those stamps. If both arrive in the same millisecond, chatd treats them differently (`discussion.ts:72`, `daemon.ts:959`). Today each test sleeps 5 ms between the two sends. Your no-real-timers rule removes that sleep.
+
+The fix waits in a loop until the clock shows the next millisecond. That takes at most 1 ms, sets no timer, and the time it takes doesn't depend on machine load. It still reads the real clock, and the work order rules out waiting on the clock. That makes it a departure only you can approve.
+
+- **Allow it as one named exception** (recommended): the final check, which fails any test using a real timer, lists this helper with its reason. Why: it keeps both tests exact at the cost of at most 1 ms. Cost: one exception in the rule.
+- **Drop the wait**: the tests send back to back. Cost: a same-millisecond tie could flip the order. The reviewer saw gaps of exactly 1 ms in 3 of 399 sends and no tie.
+- **Let tests set the server timestamp**: chatd would pass its own time to the server with each send, and a test would control that time. Cost: a chatd change, and every real message would carry chatd's clock instead of the server's.
+- **Something else**
+
+Carrier: rokusho, agent-chat `work-orders/WO-no-real-timers-in-tests.md` stage 2g. The helper waits on branch `timers/stage2f-nextms` (`1a0d878`); the 5 ms sleeps stay until this is answered.
