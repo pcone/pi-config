@@ -18,7 +18,9 @@ On Linux the command gets `PR_SET_PDEATHSIG`, so SIGKILL of `bin/heavy` kills it
 - A running job's `jobs/job-<pid>.lock` counts it. Dead jobs' scopes are reaped by the next job that starts (`README.md` § heavy.slice).
 - A blocked waiter holds `waiters/wait-<pid>.lock`; `waiter-order.lock` serializes waiter registration against `widen()` and extra start tokens so registered waiters have strict priority over widening (decision `external-tools/010` § Cooperative yielding).
 
-**Module.** `bin/heavy_slot.py` is the same `slot()` and slice step as an importable module. `widen()`, `yield_one()`, and `narrow()` serve a runner that adds, cooperatively yields toward fair share, and returns tokens. `job_kind(argv, cwd)` names a job by its repo, program and subcommand.
+**Module.** `bin/heavy_slot.py` is the same `slot()` and slice step as an importable module. A runner uses `widen()` to add tokens, `yield_one()` to release one toward fair share, and `narrow()` to return tokens. `job_kind(argv, cwd)` names a job by its repo, program and subcommand.
+
+For tfd at `c540f4395` or later, use pi-config `68b1062` or later, including when setting `HEAVY_SLOT_LIB`. The tfd runner calls `yield_one()` directly.
 
 **Usage log.** Each job appends a line to `~/.cache/heavy-slots/usage-YYYY-MM.jsonl`, the UTC month of the write. Readers take the month files newest first. The pre-monthly `usage.jsonl` moves to the month of its last line on first use:
 

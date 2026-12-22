@@ -81,7 +81,7 @@ Until stage 4, the job count is bounded only by the 8 tokens, and `heavy.slice`'
 
 ## Cooperative yielding (owner 2026-12-22)
 
-The pi-config producer landed at `68b1062`. The full pi-config suite and the full tfd suite at `065724a` passed against that exact producer, including `tests/test_heavy_slot_harness.py`. The tfd runner's use of `yield_one()` lands separately through tfd WO-2026-611.
+The pi-config producer landed at `68b1062`. The full pi-config suite and the full tfd suite at `065724a` passed against that exact producer, including `tests/test_heavy_slot_harness.py`. The tfd consumer landed at `c540f4395` through tfd WO-2026-611 (6,123 passed, 0 failed).
 
 ### Evidence (`~/.cache/heavy-slots/usage-2026-12.jsonl`, 12,950 stage-1 jobs, 2026-12-11 to 2026-12-22)
 
@@ -97,8 +97,8 @@ The pi-config producer landed at `68b1062`. The full pi-config suite and the ful
 
 ### Cross-repo compatibility (`pi-config` ↔ `tfd`)
 
-- **`pi-config` lands before `tfd`:** old `tfd` calls `slot()`, `widen()`, and `narrow()` only. `widen()` refuses while waiters are registered and widens up to `ceil(cores / running)` when uncontested (avoiding idle cores on uneven divides); `slot()` leaves extra tokens for registered waiters. Existing `tfd` tests (`tests/test_heavy_slot_harness.py`) and `pi-config` stage-1 rows stay green.
-- **`tfd` lands before `pi-config`:** `tfd` resolves `getattr(lib, "yield_one", None)` and runs pre-yield widen/narrow behavior until `pi-config` provides `yield_one()`.
+- **Older tfd runners:** they call `slot()`, `widen()` and `narrow()` without yielding. `widen()` refuses while waiters are registered and widens up to `ceil(cores / running)` when uncontested. `slot()` leaves extra tokens for registered waiters.
+- **tfd from `c540f4395`:** the runner calls `yield_one()` directly. Use `heavy_slot.py` from pi-config `68b1062` or later for the default checkout and any `HEAVY_SLOT_LIB` override.
 - **Dynamic pool behavior:** `tfd`'s `tests/worker_pool.py` (carried by `tfd` `WO-2026-611`) reserves worker/token counts under its pool lock before calling `yield_one()`, restores on `False`, and aborts remaining rows on exception or non-`bool` return.
 
 ## Preparatory refactor
