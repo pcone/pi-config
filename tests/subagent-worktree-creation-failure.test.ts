@@ -23,6 +23,10 @@
  *  C6  the same tool with an unusable `PI_SUBAGENT_WT_ROOT` → rejects with
  *      `UnusableWorktreeRootError` rather than answering as a failed creation
  *      (extensions/lib/env-path.ts).
+ *  C7  `killStrays` returns only once the killed child's `close` has fired, so a
+ *      row never starts with the previous row's child still tracked (#95).
+ *  C8  a tracked session with no proc is not killed, but its files are removed.
+ *  C9  a `kill` that throws fails the teardown instead of hanging on `close`.
  *
  * Run: bun test tests/subagent-worktree-creation-failure.test.ts
  * One row: bun test tests/subagent-worktree-creation-failure.test.ts -t 'C4'
@@ -30,6 +34,7 @@
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -77,14 +82,16 @@ beforeAll(() => {
 	process.env.PI_CODING_AGENT_DIR = join(fixtureRoot, "agent");
 });
 
-/** Best-effort teardown of a child a row spawned or a red (mutated) run left
- *  behind. `running` is this process's own map, so it is safe under --parallel.
- *  Each kill waits for the child's `close`: spawn.ts's close handler deletes the
- *  entry before any await, so a return here means the entry is gone. */
+/** Teardown of a child a row spawned or a red (mutated) run left behind.
+ *  bin/test runs files --parallel, which implies --isolate, so `running` holds
+ *  only this file's sessions. Each kill waits for the child's `close`:
+ *  spawn.ts's close handler deletes the entry before any await, so a return
+ *  here means the entry is gone. A failing kill throws. */
 async function killStrays(): Promise<void> {
 	for (const sid of Array.from(_testRunning.keys())) {
 		const proc = resolveRunningSession(sid)?.proc;
-		// A re-attached or recovered session tracks no proc (sleep-guard.ts, `proc: null`); it has nothing to kill.
+		// No proc: a re-attached or recovered session (sleep-guard.ts, `proc: null`),
+		// or an entry that closed while an earlier child was awaited. Nothing to kill.
 		if (proc) {
 			const closed = new Promise<void>((resolve) => proc.once("close", () => resolve()));
 			proc.kill("SIGKILL");
@@ -103,7 +110,14 @@ async function killStrays(): Promise<void> {
 afterEach(killStrays);
 
 afterAll(async () => {
-	await killStrays();
+	try {
+		await killStrays();
+	} finally {
+		restoreFixture();
+	}
+});
+
+function restoreFixture(): void {
 	if (argv1Before !== undefined) process.argv[1] = argv1Before;
 	if (agentDirBefore === undefined) delete process.env.PI_CODING_AGENT_DIR;
 	else process.env.PI_CODING_AGENT_DIR = agentDirBefore;
@@ -111,7 +125,7 @@ afterAll(async () => {
 	for (const dir of tempPaths) rmSync(dir, { recursive: true, force: true });
 	rmSync(fixtureRoot, { recursive: true, force: true });
 	wtRoot.dispose();
-});
+}
 
 // ── Real git fixtures ──────────────────────────────────────────────────────
 
@@ -321,7 +335,7 @@ async function flushMicrotasks(): Promise<void> {
 
 describe("C7 — killStrays waits for a killed child's close handler", () => {
 	it("does not return while the killed child is still in _testRunning", async () => {
-		const sid = "subagent-00000000-0000-0000-0000-000000000007";
+		const sid = `subagent-${randomUUID()}`;
 		const metaFile = metaPath(sid);
 		const signals: string[] = [];
 		const proc = new EventEmitter();
@@ -358,6 +372,48 @@ describe("C7 — killStrays waits for a killed child's close handler", () => {
 			proc.emit("close", 0);
 			_testRunning.delete(sid);
 			rmSync(metaFile, { force: true });
+			await stray;
+		}
+	});
+});
+
+describe("C8 — killStrays removes a proc-less session's files without a kill", () => {
+	it("unlinks the meta file of an entry that tracks no proc", async () => {
+		const sid = `subagent-${randomUUID()}`;
+		const metaFile = metaPath(sid);
+		_testRunning.set(sid, { sessionId: sid, proc: null } as any);
+		writeFileSync(metaFile, "{}");
+		try {
+			await killStrays();
+			expect(existsSync(metaFile)).toBe(false);
+		} finally {
+			_testRunning.delete(sid);
+			rmSync(metaFile, { force: true });
+		}
+	});
+});
+
+describe("C9 — a kill that throws fails the teardown", () => {
+	it("rejects instead of waiting on a close that will not come", async () => {
+		const sid = `subagent-${randomUUID()}`;
+		const proc = new EventEmitter();
+		Object.assign(proc, {
+			kill: () => {
+				throw new Error("kill failed");
+			},
+		});
+		_testRunning.set(sid, { sessionId: sid, proc } as any);
+		let outcome: unknown = "pending";
+		const stray = killStrays().then(
+			() => (outcome = "resolved"),
+			(e: Error) => (outcome = e.message),
+		);
+		try {
+			await flushMicrotasks();
+			expect(outcome).toBe("kill failed");
+		} finally {
+			_testRunning.delete(sid);
+			proc.emit("close", 0);
 			await stray;
 		}
 	});
