@@ -173,6 +173,7 @@ class Driver {
 			"    for line in sys.stdin:",
 			"        cmd = line.strip()",
 			'        if cmd == "widen": print("widen", str(h.widen()).lower(), flush=True)',
+			'        elif cmd == "yield": print("yield", str(h.yield_one()).lower(), flush=True)',
 			'        elif cmd == "narrow": h.narrow(); print("narrow", flush=True)',
 			'        elif cmd == "child": print("child", subprocess.run(["sh", "-c", "echo $HEAVY_CORES_HELD $CARGO_BUILD_JOBS $RUST_TEST_THREADS"], capture_output=True, text=True).stdout.strip(), flush=True)',
 			'        elif cmd == "quit": break',
@@ -1361,6 +1362,107 @@ describe("the child dies with its wrapper (#79, owner ruling 2026-12-15)", () =>
 			);
 			expect(r.status).toBe(0);
 			expect(r.out.trim()).toBe("rc -9 out");
+		},
+		TIMEOUT,
+	);
+});
+
+describe("cooperative yielding (owner ruling 2026-12-22)", () => {
+	it(
+		"a lone holder yields down to an even split when a waiter arrives, and the waiter is admitted",
+		async () => {
+			const a = new Driver({ HEAVY_CORES: "4" });
+			try {
+				expect(await a.line()).toBe("held 4 4 4");
+				// Start a second job while all 4 cores are held: it registers a waiter lock.
+				const b = new Driver({ HEAVY_CORES: "4" });
+				try {
+					await waitFor(() => existsSync(join(slotDir, "waiters")) && readdirSync(join(slotDir, "waiters")).some((f) => f.endsWith(".lock")));
+					// While a waiter exists, widen() refuses and yield_one() releases down to floor(4/2) = 2.
+					expect(await a.send("widen")).toBe("widen false");
+					expect(await a.send("yield")).toBe("yield true");
+					// b wakes and takes the freed core, then a yields one more to reach 2/2.
+					expect(await b.line()).toBe("held 1 1 1");
+					expect(await a.send("yield")).toBe("yield true");
+					expect(await a.send("yield")).toBe("yield false");
+					expect(await a.send("child")).toBe("child 2 2 2");
+					expect(await b.send("widen")).toBe("widen true");
+					expect(await b.send("widen")).toBe("widen false");
+					expect(await b.send("child")).toBe("child 2 2 2");
+				} finally {
+					await b.quit();
+				}
+			} finally {
+				await a.quit();
+			}
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"uneven divides converge to ceil/floor without starving a waiter or oscillating (8 cores: 3/3/2 and 5th waiter)",
+		async () => {
+			// Pure math checks + live 3-job convergence on 4 cores (2/1/1) and 5th-waiter check on 4 cores (2/2 + waiter -> 1/2/1).
+			const r = await py(
+				[
+					"assert h._fair_target(8, 1, 0) == 8",
+					"assert h._fair_target(8, 1, 1) == 4",
+					"assert h._fair_target(8, 2, 0) == 4",
+					"assert h._fair_target(8, 2, 1) == 2",
+					"assert h._fair_target(8, 3, 0) == 3",
+					"assert h._fair_target(8, 4, 1) == 1",
+					"assert h._fair_target(8, 8, 1) == 1",
+					'print("ok")',
+				].join("\n"),
+			);
+			expect(r.status).toBe(0);
+			expect(r.out.trim()).toBe("ok");
+
+			// Live 4-core uneven test: A holds 2, B holds 2, C waits -> A yields 1 so C starts, then neither A nor B yields below fair share.
+			const a = new Driver({ HEAVY_CORES: "4" });
+			const b = new Driver({ HEAVY_CORES: "4" });
+			try {
+				expect(await a.line()).toBe("held 4 4 4");
+				await waitFor(() => existsSync(join(slotDir, "waiters")) && readdirSync(join(slotDir, "waiters")).some((f) => f.endsWith(".lock")));
+				expect(await a.send("yield")).toBe("yield true");
+				expect(await b.line()).toBe("held 1 1 1");
+				expect(await a.send("yield")).toBe("yield true");
+				expect(await b.send("widen")).toBe("widen true");
+				// Now A=2, B=2. C arrives -> waiters=1, floor(4/3)=1, so A yields 1 to admit C.
+				const c = new Driver({ HEAVY_CORES: "4" });
+				try {
+					await waitFor(() => readdirSync(join(slotDir, "waiters")).some((f) => f.endsWith(".lock")));
+					expect(await a.send("yield")).toBe("yield true");
+					expect(await c.line()).toBe("held 1 1 1");
+					// Waiter cleared: running=3, waiters=0 -> ceil(4/3)=2. B stays at 2 (no oscillation), A & C stay at 1 (no free core).
+					expect(await b.send("yield")).toBe("yield false");
+					expect(await a.send("yield")).toBe("yield false");
+				} finally {
+					await c.quit();
+				}
+			} finally {
+				await b.quit();
+				await a.quit();
+			}
+		},
+		TIMEOUT,
+	);
+
+	it(
+		"a dead waiter's lock file is reaped and never forces holders to yield",
+		async () => {
+			const a = new Driver({ HEAVY_CORES: "2" });
+			try {
+				expect(await a.line()).toBe("held 2 2 2");
+				const waiter = heavy(["true"], { HEAVY_CORES: "2" });
+				await waitFor(() => existsSync(join(slotDir, "waiters")) && readdirSync(join(slotDir, "waiters")).some((f) => f.endsWith(".lock")));
+				process.kill(waiter.pid, "SIGKILL");
+				await waiter.exited;
+				expect(await a.send("yield")).toBe("yield false");
+				expect(readdirSync(join(slotDir, "waiters")).filter((f) => f.endsWith(".lock"))).toEqual([]);
+			} finally {
+				await a.quit();
+			}
 		},
 		TIMEOUT,
 	);
