@@ -4,7 +4,7 @@
  * child `bun test` through the fixture's own preload.
  */
 import { afterAll, describe, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -104,12 +104,57 @@ describe("parseCmdline", () => {
 	});
 });
 
-// Real rows: a fixture dir whose preload calls heavyEntry, and whose test prints
-// its slot and cgroup. The child env drops HEAVY_SLOT_HELD so the fixture re-enters, and sets HOME
-// to a temp dir so its core tokens and usage line stay out of the machine-wide ~/.cache/heavy-slots.
 const tmp = mkdtempSync(join(tmpdir(), "heavy-entry-probe-"));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
+function gitIn(cwd: string, ...args: string[]): void {
+	const r = Bun.spawnSync(["git", "-C", cwd, ...args], {
+		env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" },
+	});
+	if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr.toString()}`);
+}
+
+/** A pi-config main checkout and a linked worktree that edits its own bin/heavy. */
+function worktreeFixture(): { main: string; wt: string; log: string } {
+	const root = mkdtempSync(join(tmp, "worktree-"));
+	const main = join(root, "pi-config");
+	const wt = join(root, "pi-config-wt");
+	mkdirSync(join(main, "tests"), { recursive: true });
+	cpSync(join(import.meta.dir, "..", "bin"), join(main, "bin"), { recursive: true });
+	cpSync(join(import.meta.dir, "..", "scripts"), join(main, "scripts"), { recursive: true });
+	cpSync(join(import.meta.dir, "heavy-entry.ts"), join(main, "tests", "heavy-entry.ts"));
+	writeFileSync(join(main, "bin", "heavy"), "#!/bin/sh\nprintf 'MAIN %s\\n' \"$*\" >> \"$HEAVY_LOG\"\nexit 0\n");
+	chmodSync(join(main, "bin", "heavy"), 0o755);
+	writeFileSync(join(main, "tests", ".keep"), "");
+	gitIn(main, "init", "-q");
+	gitIn(main, "add", ".");
+	gitIn(main, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "init");
+	gitIn(main, "worktree", "add", "-q", "--detach", wt, "HEAD");
+	writeFileSync(join(wt, "bin", "heavy"), "#!/bin/sh\nprintf 'WORKTREE %s\\n' \"$*\" >> \"$HEAVY_LOG\"\nexit 0\n");
+	chmodSync(join(wt, "bin", "heavy"), 0o755);
+	return { main, wt, log: join(root, "heavy.log") };
+}
+
+describe("linked worktree suite entry", () => {
+	it("heavyBinPath resolves the main checkout's bin/heavy, not the worktree's", () => {
+		const { main, wt } = worktreeFixture();
+		expect(heavyBinPath(join(wt, "tests"))).toBe(join(main, "bin", "heavy"));
+	});
+
+	it("bin/test in a linked worktree runs the main checkout's bin/heavy", () => {
+		const { main, wt, log } = worktreeFixture();
+		const env: Record<string, string | undefined> = { ...process.env, HEAVY_LOG: log };
+		delete env[ENV_HELD];
+		const r = Bun.spawnSync([join(wt, "bin", "test"), "tests/anything.test.ts"], { cwd: wt, env, stdio: ["ignore", "pipe", "pipe"] });
+		expect(r.exitCode).toBe(0);
+		expect(readFileSync(log, "utf8")).toContain(`MAIN -- bun test --parallel=3 tests/anything.test.ts`);
+		expect(readFileSync(log, "utf8")).not.toContain("WORKTREE");
+	});
+});
+
+// Real rows: a fixture dir whose preload calls heavyEntry, and whose test prints
+// its slot and cgroup. The child env drops HEAVY_SLOT_HELD so the fixture re-enters, and sets HOME
+// to a temp dir so its core tokens and usage line stay out of the machine-wide ~/.cache/heavy-slots.
 const sliceLanded = readFileSync(join(import.meta.dir, "..", "bin", "heavy_slot.py"), "utf8").includes("slice_argv");
 
 function runProbe(): string {
