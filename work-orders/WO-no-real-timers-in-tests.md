@@ -49,6 +49,6 @@ Move the event-box and stream-line waiters into one shared test helper that ever
 ## Order and carrier
 
 - **Carrier:** rokusho builds this on Claude workers; Mira gates.
-- **Stages:** one per file cluster, starting with `waitUntilUntracked` and its four caller files.
-- **Before stage 1:** this order waits for agent-chat stage 1 to land, so the helper shape is settled once.
+- **Stage 1 landed at `e0934b5`.** Subagent lifecycle tests wait on `close` for untracking and on result delivery for outcomes. Scripted children cover turn-cap delivery without live model calls. Pi-config tests import `EventBox` from agent-chat; changes to that helper require the pi-config suite. The census has 222 hits at this tip.
+- **Remaining stages:** one per file cluster.
 - **Heavy-slot files:** `heavy-slots.test.ts` and `heavy_slot.py` are converted only after #96, heavy yield and #97 land, so no landing in flight is touched.
