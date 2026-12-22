@@ -84,13 +84,10 @@ beforeAll(() => {
 async function killStrays(): Promise<void> {
 	for (const sid of Array.from(_testRunning.keys())) {
 		const proc = resolveRunningSession(sid)?.proc;
+		// A re-attached or recovered session tracks no proc (sleep-guard.ts, `proc: null`); it has nothing to kill.
 		if (proc) {
 			const closed = new Promise<void>((resolve) => proc.once("close", () => resolve()));
-			try {
-				proc.kill("SIGKILL");
-			} catch {
-				/* best-effort */
-			}
+			proc.kill("SIGKILL");
 			await closed;
 		}
 		for (const f of [metaPath(sid), `/tmp/pi-subagent-${sid}.log`, `/tmp/pi-subagent-${sid}.sock`]) {
