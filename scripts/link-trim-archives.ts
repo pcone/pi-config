@@ -43,12 +43,22 @@ export interface Io {
 	stat(path: string): Identity | undefined;
 	write(fd: number, bytes: Buffer): number;
 	truncate(fd: number, size: number): void;
+	sync(fd: number): void;
 }
 
 const identityFrom = ({ dev, ino, size, mtimeMs }: Identity): Identity => ({ dev, ino, size, mtimeMs });
 const same = (a: Identity, b: Identity): boolean =>
 	a.dev === b.dev && a.ino === b.ino && a.size === b.size && a.mtimeMs === b.mtimeMs;
 const reason = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+/** Why a file could not be read, for the person who reads the output. */
+function plain(error: unknown): string {
+	if (error instanceof SyntaxError) return "a line in it is damaged or half written";
+	const code = (error as NodeJS.ErrnoException).code;
+	if (code === "ENOENT") return "it is not there";
+	if (code === "EACCES" || code === "EPERM") return "no permission";
+	if (code === "ERR_ENCODING_INVALID_ENCODED_DATA") return "it is not valid text";
+	return reason(error);
+}
 
 export const disk: Io = {
 	list: (dir) => readdirSync(dir),
@@ -68,6 +78,7 @@ export const disk: Io = {
 	},
 	write: (fd, bytes) => writeSync(fd, bytes),
 	truncate: (fd, size) => ftruncateSync(fd, size),
+	sync: (fd) => fsyncSync(fd),
 };
 
 /** What the script keeps of a line: no message text. */
@@ -87,7 +98,7 @@ export interface File {
 	identity: Identity;
 	entries: Line[];
 	length: number;
-	link?: { child: string; parent: string | null };
+	link?: { child: string; parent: string | null; source: string };
 }
 
 export interface Verdict {
@@ -95,6 +106,8 @@ export interface Verdict {
 	refused?: string;
 	/** Why an accepted line was not added. */
 	failed?: string;
+	/** The later file that shows another parent than the line this script added earlier. */
+	disprovedBy?: string;
 	child?: Line;
 	parent?: Line;
 	/** The number of the later archive that shows the link, when one does. */
@@ -103,16 +116,22 @@ export interface Verdict {
 
 export interface SessionPlan {
 	session: string;
-	branches: number;
+	/** Why the session could not be looked at. */
+	unread?: string;
+	/** Absent when the session was not read whole. */
+	found?: { branches: number; orphans: number; gap: boolean };
+	/** Trims whose archive is missing. */
 	lost: number;
-	/** Entries whose parent no file holds. */
-	orphans: number;
 	archives: File[];
 	verdicts: Verdict[];
 }
 
 const LINKED = "it has its link already";
 const STOPPED = "not written: writing stopped after a file could not be cut back";
+/** As a marker's line spells it; a quoted one inside a message is escaped. */
+const NOTE = `"customType":"${TRIM_MARKER}"`;
+/** How an added line starts, to know a torn one. */
+const LINK_START = `{"type":"custom","customType":"${TRIM_LINK}"`;
 
 const KINDS: Record<string, string> = {
 	user: "your message",
@@ -145,7 +164,7 @@ function load(io: Io, path: string): File {
 		if (raw.type === "session") continue;
 		if (typeof raw.id !== "string") throw new Error("a line has no id");
 		if (raw.type === "custom" && raw.customType === TRIM_LINK) {
-			link = { child: raw.data.child, parent: raw.data.parent };
+			link = { child: raw.data.child, parent: raw.data.parent, source: raw.data.source };
 			continue;
 		}
 		length += line.length + 1;
@@ -181,17 +200,24 @@ const archivesOf = (io: Io, session: string): string[] => {
 };
 
 /**
- * Parents that two entries name, plus starts after the first, over each id's
- * first statement, with the links in `earlier` standing for cut children. At
- * zero every entry is on one chain.
+ * Each id's first stated parent, file by file, with `links` standing for the
+ * children a cut re-rooted.
  */
-function branchesIn(files: readonly File[], earlier: ReadonlyMap<string, string>): number {
+function statedParents(
+	files: readonly File[],
+	links: ReadonlyMap<string, string | null>,
+): Map<string, string | null> {
 	const parents = new Map<string, string | null>();
 	for (const file of files) {
 		for (const entry of file.entries) {
-			if (!parents.has(entry.id)) parents.set(entry.id, earlier.get(entry.id) ?? entry.parentId);
+			if (!parents.has(entry.id)) parents.set(entry.id, links.has(entry.id) ? links.get(entry.id)! : entry.parentId);
 		}
 	}
+	return parents;
+}
+
+/** Parents that two entries name, plus starts after the first. */
+function branchesIn(parents: ReadonlyMap<string, string | null>): number {
 	const children = new Map<string, number>();
 	let roots = 0;
 	for (const parent of parents.values()) {
@@ -201,28 +227,84 @@ function branchesIn(files: readonly File[], earlier: ReadonlyMap<string, string>
 	return [...children.values()].filter((n) => n > 1).length + Math.max(0, roots - 1);
 }
 
+/** Whether the chain from `leaf` reaches an id that no file holds. */
+function hasGap(parents: ReadonlyMap<string, string | null>, leaf: string | undefined): boolean {
+	const seen = new Set<string>();
+	for (let id = leaf ?? null; id !== null && !seen.has(id); id = parents.get(id)!) {
+		if (!parents.has(id)) return true;
+		seen.add(id);
+	}
+	return false;
+}
+
+/** What the files after archive `i` say about the parent `child` had at its cut. */
+function laterSay(
+	files: readonly File[],
+	live: File,
+	i: number,
+	child: string,
+	parent: string | null,
+): { confirmedBy?: number; disprovedBy?: string } {
+	const cut = files[i]!.entries;
+	const carried = new Set(
+		files
+			.slice(0, i + 1)
+			.flatMap((each) => each.entries)
+			.filter((entry) => CARRIED.has(entry.kind))
+			.map((entry) => entry.id),
+	);
+	let confirmedBy: number | undefined;
+	for (const later of [...files.slice(i + 1), live]) {
+		const repeats = later !== live && cut.every((entry, at) => later.entries[at]?.id === entry.id);
+		const name = later === live ? "the session file" : `history${numberOf(later.path)}`;
+		for (const [at, copy] of later.entries.entries()) {
+			if (copy.id !== child) continue;
+			// An archive that repeats this one whole holds the entry as it was; any other copy may be one a trim re-rooted.
+			if (repeats && at === cut.length) {
+				if (copy.parentId !== parent) return { disprovedBy: name };
+				confirmedBy ??= numberOf(later.path);
+			} else if (copy.parentId !== null && copy.parentId !== parent && !carried.has(copy.parentId)) {
+				return { disprovedBy: name };
+			}
+		}
+	}
+	return { confirmedBy };
+}
+
 export function planSession(io: Io, session: string): SessionPlan {
-	const paths = archivesOf(io, session);
-	const refuseAll = (why: string): SessionPlan => ({
-		session,
-		branches: 0,
-		lost: 0,
-		orphans: 0,
-		archives: [],
-		verdicts: paths.map((path) => ({ path, refused: why })),
+	const blank = { session, lost: 0, archives: [], verdicts: [] };
+	const unlisted = (error: unknown): SessionPlan => ({
+		...blank,
+		unread: `its folder cannot be listed (${plain(error)})`,
 	});
+	let paths: string[];
+	try {
+		paths = archivesOf(io, session);
+	} catch (error) {
+		return unlisted(error);
+	}
+	const refuseAll = (why: string): SessionPlan =>
+		paths.length === 0
+			? { ...blank, unread: why }
+			: { ...blank, verdicts: paths.map((path) => ({ path, refused: why })) };
 
 	let files: File[];
 	let live: File;
+	let reading = session;
 	try {
-		files = paths.map((path) => load(io, path));
-		live = load(io, session);
+		files = paths.map((path) => load(io, (reading = path)));
+		live = load(io, (reading = session));
 	} catch (error) {
-		const kind = error instanceof Error ? error.constructor.name : "error";
-		return refuseAll(`a file of this session cannot be read (${kind}); run again`);
+		return refuseAll(
+			`${basename(reading)} cannot be read (${plain(error)}); run again, and if it repeats the file is damaged or missing`,
+		);
 	}
-	if (archivesOf(io, session).join("\n") !== paths.join("\n")) {
-		return refuseAll("an archive appeared or went while the session was read; run again");
+	try {
+		if (archivesOf(io, session).join("\n") !== paths.join("\n")) {
+			return refuseAll("an archive appeared or went while the session was read; run again");
+		}
+	} catch (error) {
+		return unlisted(error);
 	}
 
 	const all = [...files, live];
@@ -241,14 +323,13 @@ export function planSession(io: Io, session: string): SessionPlan {
 		.map((marker) => marker.time);
 
 	const every = new Set(all.flatMap((file) => file.entries.map((entry) => entry.id)));
+	const dangles = (parent: string | null) => parent !== null && !every.has(parent);
 	const orphans = new Set(
-		all.flatMap((file) =>
-			file.entries.filter((entry) => entry.parentId !== null && !every.has(entry.parentId)).map((entry) => entry.id),
-		),
+		all.flatMap((file) => file.entries.filter((entry) => dangles(entry.parentId)).map((entry) => entry.id)),
 	);
 
 	const held = new Set<string>();
-	const links = new Map<string, string>();
+	const links = new Map<string, string | null>();
 	const verdicts: Verdict[] = files.map((file, i) => {
 		for (const entry of file.entries) held.add(entry.id);
 		const parent = file.entries[file.entries.length - 1];
@@ -256,20 +337,22 @@ export function planSession(io: Io, session: string): SessionPlan {
 		for (const later of all.slice(i + 1)) {
 			if ((child = later.entries.find((entry) => !held.has(entry.id)))) break;
 		}
-		// The link stands for the later archives' branch count even where this one is refused or linked already.
+		// session-trim's own record is the truth; only a line this script adds, or added, can be wrong.
+		const link = file.link ?? (child && parent && { child: child.id, parent: parent.id, source: "backfill" });
+		const said = link && link.source === "backfill" ? laterSay(files, live, i, link.child, link.parent) : {};
+		// The link stands for the later archives' history even where this one is refused, unless a later
+		// file disproves it: overriding the true parent would hide the branch the guess check looks for.
 		const earlier = new Map(links);
-		if (file.link) {
-			if (file.link.parent !== null) links.set(file.link.child, file.link.parent);
-		} else if (child && parent) links.set(child.id, parent.id);
+		if (link && !said.disprovedBy) links.set(link.child, link.parent);
 
 		const refuse = (why: string): Verdict => ({ path: file.path, refused: why });
-		if (file.link) return refuse(LINKED);
+		if (file.link) return { ...refuse(LINKED), disprovedBy: said.disprovedBy };
 		if (file.bytes[file.bytes.length - 1] !== 0x0a) return refuse("it does not end in a newline");
 		if (matched[i]!.length !== 1) {
 			return refuse(
 				matched[i]!.length === 0
-					? "no trim marker matches it: the trim did not finish, or the file is not whole"
-					: "more than one trim marker matches it",
+					? "no note of a trim matches it: the trim did not finish, or the file is not whole"
+					: "more than one note of a trim matches it",
 			);
 		}
 		const time = matched[i]![0]!.time;
@@ -283,40 +366,24 @@ export function planSession(io: Io, session: string): SessionPlan {
 		}
 		if (!child || !parent) return refuse("no entry follows it in a later file");
 
-		let confirmedBy: number | undefined;
-		for (let j = i + 1; j < files.length; j++) {
-			const later = files[j]!.entries;
-			const repeats = file.entries.every((entry, at) => later[at]?.id === entry.id);
-			const after = later[file.entries.length];
-			if (repeats && after?.id === child.id && after.parentId === parent.id) {
-				confirmedBy = numberOf(files[j]!.path);
-				break;
+		const { confirmedBy, disprovedBy } = said;
+		if (disprovedBy) return refuse(`${disprovedBy} shows another parent for the next entry`);
+		if (confirmedBy === undefined) {
+			const joined = statedParents(files.slice(0, i + 1), earlier);
+			if (branchesIn(joined) > 0) {
+				return refuse("the link would be a guess and the history before it branches or starts twice");
 			}
-		}
-		const carried = new Set(
-			files
-				.slice(0, i + 1)
-				.flatMap((each) => each.entries)
-				.filter((entry) => CARRIED.has(entry.kind))
-				.map((entry) => entry.id),
-		);
-		for (const later of all.slice(i + 1)) {
-			for (const copy of later.entries) {
-				if (copy.id === child.id && copy.parentId !== null && copy.parentId !== parent.id && !carried.has(copy.parentId)) {
-					return refuse("a later copy of the next entry names another parent");
-				}
+			if ([...joined.values()].some(dangles)) {
+				return refuse("the link would be a guess and an entry before it has a parent that is in no file");
 			}
-		}
-		if (confirmedBy === undefined && branchesIn(files.slice(0, i + 1), earlier) > 0) {
-			return refuse("the link would be a guess and the history before it branches or starts twice");
 		}
 		return { path: file.path, child, parent, confirmedBy };
 	});
+	const parents = statedParents(all, links);
 	return {
 		session,
-		branches: branchesIn(files, links),
+		found: { branches: branchesIn(parents), orphans: orphans.size, gap: hasGap(parents, live.entries.at(-1)?.id) },
 		lost: lost.length,
-		orphans: orphans.size,
 		archives: files,
 		verdicts,
 	};
@@ -324,8 +391,23 @@ export function planSession(io: Io, session: string): SessionPlan {
 
 interface Failure {
 	why: string;
-	/** A file may hold part of a line: nothing more may be written. */
+	/** A file may hold part of a line, or the disk is failing: nothing more may be written. */
 	stop: boolean;
+}
+
+/** Cut `path` back to `size` bytes and put that on disk. `undefined` when both worked. */
+function cutBack(io: Io, fd: number, path: string, size: number): { cut: boolean; why: string } | undefined {
+	try {
+		io.truncate(fd, size);
+	} catch (error) {
+		return { cut: false, why: `${path} could NOT be cut back to ${size} bytes (${reason(error)})` };
+	}
+	try {
+		io.sync(fd);
+	} catch (error) {
+		return { cut: true, why: `${path} was cut back, but the disk did not confirm it (${reason(error)})` };
+	}
+	return undefined;
 }
 
 /** Append one link. The file keeps its inode, mode and bytes; a failed append is cut off again. */
@@ -340,27 +422,24 @@ function append(io: Io, verdict: Verdict, archives: readonly File[]): Failure | 
 		verdict.confirmedBy !== undefined,
 	);
 	const line = Buffer.from(`${JSON.stringify(record)}\n`);
-	// Every archive: a trim that finished during the read changes a newer one and with it this link.
-	for (const other of archives) {
-		const now = io.stat(other.path);
-		if (!now || !same(now, other.identity)) {
-			return { why: "an archive of this session changed after it was read; nothing written", stop: false };
-		}
-	}
+	const nothing = (why: string): Failure => ({ why: `${why}; nothing written`, stop: false });
 	let fd: number;
 	try {
+		// Every archive: a trim that finished during the read changes a newer one and with it this link.
+		for (const other of archives) {
+			const now = io.stat(other.path);
+			if (!now || !same(now, other.identity)) return nothing("an archive of this session changed after it was read");
+		}
 		// Never O_CREAT: an archive that has gone must stay gone.
 		fd = openSync(file.path, constants.O_WRONLY | constants.O_APPEND);
 	} catch (error) {
-		return { why: `${reason(error)}; nothing written`, stop: false };
+		return nothing(reason(error));
 	}
 	try {
-		if (!same(identityFrom(fstatSync(fd)), file.identity)) {
-			return { why: "it changed after it was read; nothing written", stop: false };
-		}
+		if (!same(identityFrom(fstatSync(fd)), file.identity)) return nothing("it changed after it was read");
 		try {
 			if (io.write(fd, line) !== line.length) throw new Error("short write");
-			fsyncSync(fd);
+			io.sync(fd);
 			const after = io.read(file.path).bytes;
 			const hash = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 			if (
@@ -371,14 +450,8 @@ function append(io: Io, verdict: Verdict, archives: readonly File[]): Failure | 
 				throw new Error("the file does not read back as written");
 			}
 		} catch (error) {
-			try {
-				io.truncate(fd, file.identity.size);
-			} catch (second) {
-				return {
-					why: `${reason(error)}; ${file.path} could NOT be cut back to ${file.identity.size} bytes (${reason(second)})`,
-					stop: true,
-				};
-			}
+			const trouble = cutBack(io, fd, file.path, file.identity.size);
+			if (trouble) return { why: `${reason(error)}; ${trouble.why}`, stop: true };
 			file.identity = identityFrom(fstatSync(fd));
 			return { why: `${reason(error)}; cut back to the original`, stop: false };
 		}
@@ -403,41 +476,56 @@ export function writeLinks(io: Io, plan: SessionPlan, stopped = false): boolean 
 }
 
 /** Take a backfilled link out of `path`. A record session-trim wrote is left. */
-export function undoLink(io: Io, path: string): "removed" | "none" | Failure {
-	const { bytes, identity } = io.read(path);
-	if (bytes[bytes.length - 1] !== 0x0a) return "none";
-	const start = bytes.lastIndexOf(0x0a, bytes.length - 2) + 1;
+export function undoLink(io: Io, path: string): "removed" | "none" | (Failure & { removed?: boolean }) {
+	const left = (why: string): Failure => ({ why: `${why}; left as it is`, stop: false });
+	let read: ReturnType<Io["read"]>;
+	try {
+		read = io.read(path);
+	} catch (error) {
+		return left(`${path} cannot be read (${plain(error)})`);
+	}
+	const { bytes, identity } = read;
+	const ended = bytes[bytes.length - 1] === 0x0a;
+	const start = bytes.lastIndexOf(0x0a, ended ? bytes.length - 2 : bytes.length - 1) + 1;
+	const tail = bytes.subarray(start).toString("utf8");
+	if (!ended) {
+		// An append the power cut off. A person repairs it: the script removes whole lines only.
+		const torn = tail !== "" && (tail.startsWith(LINK_START) || LINK_START.startsWith(tail));
+		return torn ? left(`${path} ends in a half-written added line`) : "none";
+	}
 	let last: { customType?: string; data?: { source?: string } } | null;
 	try {
-		last = JSON.parse(bytes.subarray(start).toString("utf8"));
+		last = JSON.parse(tail);
 	} catch {
 		return "none";
 	}
 	if (last?.customType !== TRIM_LINK || last.data?.source !== "backfill") return "none";
-	const fd = openSync(path, "r+");
+	let fd: number;
 	try {
-		if (!same(identityFrom(fstatSync(fd)), identity)) {
-			return { why: `${path} changed after it was read; left as it is`, stop: false };
-		}
-		try {
-			io.truncate(fd, start);
-			fsyncSync(fd);
-		} catch (error) {
-			return { why: `${path} could NOT be cut back to ${start} bytes (${reason(error)})`, stop: true };
-		}
+		fd = openSync(path, "r+");
+	} catch (error) {
+		return left(`${path} cannot be opened for writing (${plain(error)})`);
+	}
+	try {
+		if (!same(identityFrom(fstatSync(fd)), identity)) return left(`${path} changed after it was read`);
+		const trouble = cutBack(io, fd, path, start);
+		if (trouble) return { why: trouble.why, stop: true, removed: trouble.cut };
 	} finally {
 		closeSync(fd);
 	}
 	return "removed";
 }
 
-export function sessionsUnder(root: string): string[] {
-	const found = new Set<string>();
+/** The session files under `root`: those with archives, and those without. */
+export function sessionsUnder(root: string): { archived: string[]; bare: string[] } {
+	const archived = new Set<string>();
+	const sessions: string[] = [];
 	for (const name of readdirSync(root, { recursive: true }) as string[]) {
 		const match = /^(.*\.jsonl)\.history\d+$/.exec(name);
-		if (match) found.add(join(root, match[1]!));
+		if (match) archived.add(join(root, match[1]!));
+		else if (name.endsWith(".jsonl")) sessions.push(join(root, name));
 	}
-	return [...found].sort();
+	return { archived: [...archived].sort(), bare: sessions.filter((each) => !archived.has(each)).sort() };
 }
 
 function apart(a: string, b: string): string {
@@ -454,41 +542,62 @@ function when(iso: string): string {
 	return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}:${two(at.getMinutes())}`;
 }
 
+const many = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? "" : "s"}`;
 const accepted = (v: Verdict): boolean => !v.refused && !v.failed;
 const worthALook = (v: Verdict): boolean => accepted(v) && v.confirmedBy === undefined && v.child!.kind !== "assistant";
 const sides = (v: Verdict): string =>
 	`before: ${said(v.parent!.kind)}, after: ${said(v.child!.kind)}, ${apart(v.parent!.time, v.child!.time)}`;
+/** What the reader will flag: a missing archive, a gap on the chain, or an archive left without a line. */
+const incomplete = (plan: SessionPlan): boolean =>
+	plan.lost > 0 ||
+	plan.found?.gap === true ||
+	plan.verdicts.some((v) => v.failed !== undefined || (v.refused !== undefined && v.refused !== LINKED));
 
 export function report(plans: readonly SessionPlan[], root: string, wrote: boolean): string {
-	const verdicts = plans.flatMap((plan) => plan.verdicts);
+	const looked = plans.filter((plan) => !plan.unread);
+	const unread = plans.filter((plan) => plan.unread);
+	const archived = looked.filter((plan) => plan.verdicts.length > 0);
+	const gone = looked.filter((plan) => plan.verdicts.length === 0).length;
+	const verdicts = archived.flatMap((plan) => plan.verdicts);
 	const linked = verdicts.filter((v) => v.refused === LINKED).length;
+	const wrong = verdicts.filter((v) => v.disprovedBy).length;
 	const refused = verdicts.filter((v) => v.refused).length - linked;
 	const failed = verdicts.filter((v) => v.failed).length;
 	const added = verdicts.filter(accepted);
 	const confirmed = added.filter((v) => v.confirmedBy !== undefined).length;
 	const inferred = added.length - confirmed;
 	const look = added.filter(worthALook).length;
-	const incomplete = plans.filter((plan) => plan.lost > 0 || plan.orphans > 0).length;
+	const short = looked.filter(incomplete).length;
 	const name = (path: string) => relative(root, path);
 	const out = [
 		wrote ? "Trim archive links: written." : "Trim archive links: dry run. Nothing was written.",
 		"",
 		"Summary",
-		`  Archives found: ${verdicts.length}, in ${plans.length} sessions.`,
+		`  Archives found: ${verdicts.length}, in ${many(archived.length, "session")}.`,
 		wrote ? `  Added one line to: ${added.length}.` : `  To get one line added: ${added.length}.`,
 		`    Confirmed: ${confirmed}. A later archive shows the link.`,
 		`    Inferred: ${inferred} of ${added.length}. Nothing shows the link; the script takes the archive's last entry.`,
 		`      Followed by a reply, so very likely right: ${inferred - look}.`,
 		`      Worth a look: ${look}.`,
 		...(wrote ? [`  Writes that failed: ${failed}.`] : []),
-		`  Refused and left as they are: ${refused}. Their sessions stay marked incomplete.`,
+		`  Refused and left as they are: ${refused}.`,
 		`  Already linked: ${linked}.`,
-		`  Sessions that stay incomplete because an archive or an earlier entry is missing: ${incomplete}.`,
+		...(wrong > 0
+			? [`  Of those, a later file shows the added line is wrong: ${wrong}. \`--undo\` takes out every added line; a later \`--write\` does not put these back.`]
+			: []),
+		...(gone > 0
+			? [`  Sessions that say a trim ran and have no archive (deleted, or copied from a trimmed session): ${gone}.`]
+			: []),
+		...(unread.length > 0 ? [`  Sessions that could not be looked at: ${unread.length}.`] : []),
+		`  Trimmed sessions that ${wrote ? "do" : "will"} not have their whole history${wrote ? "" : " after the write"}: ${short} of ${looked.length}.`,
+		"    An archive is missing or has no line, or an earlier entry is in no file.",
 		"  If an inferred link is wrong, replies you rewound away from stay in that conversation's memory, as they do today.",
-		"  Where the history before the cut branches or starts twice, the script does not guess: it refuses the archive.",
+		"  The script does not guess where the history before the cut branches, starts twice, or has an entry whose parent is in no file: it refuses the archive.",
 		...(wrote
 			? []
-			: [`  If you agree, run with \`--write\`: ${added.length} lines are added, nothing else changes. \`--undo\` takes them out again.`]),
+			: added.length === 0
+				? ["  There is nothing to add."]
+				: [`  If you agree, run with \`--write\`: ${added.length === 1 ? "1 line is" : `${added.length} lines are`} added and no existing byte changes (the files' modification times do). \`--undo\` takes ${added.length === 1 ? "it" : "them"} out again.`]),
 	];
 	if (look > 0) {
 		out.push(
@@ -497,26 +606,60 @@ export function report(plans: readonly SessionPlan[], root: string, wrote: boole
 			"  If you had rewound just before the cut, the replies you rewound away from stay in memory.",
 		);
 		for (const v of added.filter(worthALook)) {
-			out.push(`  ${name(v.path)}`, `    cut at ${when(v.parent!.time)}; ${sides(v)}`);
+			out.push(`  ${name(v.path)}`, `    last entry before the cut at ${when(v.parent!.time)}; ${sides(v)}`);
 		}
 	}
-	out.push("", "All archives, by session");
-	for (const plan of plans) {
-		out.push(
-			`  ${name(plan.session)}`,
-			`    places the history branches: ${plan.branches}, trims whose archive is missing: ${plan.lost}, entries that follow one in no file: ${plan.orphans}`,
-		);
+	if (archived.length > 0) out.push("", "All archives, by session");
+	for (const plan of archived) {
+		out.push(`  ${name(plan.session)}`);
+		if (plan.found) {
+			out.push(
+				`    places where the history branches or starts again: ${plan.found.branches}, trims whose archive is missing: ${plan.lost}, entries whose parent is in no file: ${plan.found.orphans}`,
+			);
+		}
 		for (const v of plan.verdicts) {
-			const short = `history${numberOf(v.path)}`;
-			if (v.refused) out.push(`    ${short}  ${v.refused === LINKED ? "already linked" : `refused: ${v.refused}`}`);
-			else if (v.failed) out.push(`    ${short}  write failed: ${v.failed}`);
+			const file = `history${numberOf(v.path)}`;
+			if (v.disprovedBy) out.push(`    ${file}  already linked, but ${v.disprovedBy} shows another parent for the next entry`);
+			else if (v.refused) out.push(`    ${file}  ${v.refused === LINKED ? "already linked" : `refused: ${v.refused}`}`);
+			else if (v.failed) out.push(`    ${file}  write failed: ${v.failed}`);
 			else {
 				const how = v.confirmedBy === undefined ? "inferred" : `confirmed by history${v.confirmedBy}`;
-				out.push(`    ${short}  ${how}; ${sides(v)}; child=${v.child!.id} parent=${v.parent!.id}`);
+				out.push(`    ${file}  ${how}; ${sides(v)}; links ${v.child!.id} to ${v.parent!.id}`);
 			}
 		}
 	}
+	if (unread.length > 0) {
+		out.push("", "Could not be looked at");
+		for (const plan of unread) out.push(`  ${name(plan.session)}: ${plan.unread}`);
+	}
 	return out.join("\n");
+}
+
+/** `--undo`: every added line under `root`, going on past a file that resists. */
+function undoAll(root: string, io: Io, print: (text: string) => void): number {
+	let removed = 0;
+	const problems: string[] = [];
+	undoing: for (const session of sessionsUnder(root).archived) {
+		let paths: string[];
+		try {
+			paths = archivesOf(io, session);
+		} catch (error) {
+			problems.push(`the folder of ${session} cannot be listed (${plain(error)}); left as it is`);
+			continue;
+		}
+		for (const path of paths) {
+			const outcome = undoLink(io, path);
+			if (outcome === "removed") removed++;
+			else if (outcome !== "none") {
+				if (outcome.removed) removed++;
+				problems.push(outcome.why);
+				if (outcome.stop) break undoing;
+			}
+		}
+	}
+	print(`Removed the added line from ${many(removed, "archive")}. Modification times are not restored.`);
+	for (const why of problems) print(`Problem: ${why}`);
+	return problems.length > 0 ? 1 : 0;
 }
 
 /** The command. Returns the exit status. */
@@ -529,36 +672,30 @@ export function main(argv: readonly string[], io: Io, print: (text: string) => v
 		print("usage: link-trim-archives.ts [--write | --undo] [--root <sessions dir>]");
 		return 2;
 	}
+	if (mode === "--undo") return undoAll(root, io, print);
 
-	if (mode === "--undo") {
-		let removed = 0;
-		const failures: string[] = [];
-		undoing: for (const session of sessionsUnder(root)) {
-			for (const path of archivesOf(io, session)) {
-				const outcome = undoLink(io, path);
-				if (outcome === "removed") removed++;
-				else if (outcome !== "none") {
-					failures.push(outcome.why);
-					if (outcome.stop) break undoing;
-				}
-			}
-		}
-		print(`Removed the added line from ${removed} archives. Modification times are not restored.`);
-		for (const why of failures) print(`NOT removed: ${why}`);
-		return failures.length > 0 ? 1 : 0;
-	}
-
+	const { archived, bare } = sessionsUnder(root);
 	const plans: SessionPlan[] = [];
 	let stopped = false;
 	// One session's bytes in memory at a time.
-	for (const session of sessionsUnder(root)) {
+	for (const session of archived) {
 		const plan = planSession(io, session);
 		if (mode === "--write") stopped = writeLinks(io, plan, stopped);
 		plan.archives = [];
 		plans.push(plan);
 	}
+	// A trimmed session whose archives have all gone has no file beside it to find it by.
+	for (const session of bare) {
+		try {
+			if (!io.read(session).bytes.includes(NOTE)) continue;
+		} catch (error) {
+			plans.push({ session, unread: `it cannot be read (${plain(error)})`, lost: 0, archives: [], verdicts: [] });
+			continue;
+		}
+		plans.push({ ...planSession(io, session), archives: [] });
+	}
 	print(report(plans, root, mode === "--write"));
-	return plans.some((plan) => plan.verdicts.some((v) => v.failed)) ? 1 : 0;
+	return plans.some((plan) => plan.unread || plan.verdicts.some((v) => v.failed)) ? 1 : 0;
 }
 
 if (import.meta.main) process.exit(main(process.argv.slice(2), disk, console.log));
