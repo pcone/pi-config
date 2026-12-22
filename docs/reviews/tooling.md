@@ -20,7 +20,7 @@ Owner questions on pi-config's timers and tools. The item table is the list; eac
 | TL10 | — | What starts a replanned order's fresh round budget: one ledger event, or an atomic publish of the order file and the record together? (recommended: one ledger event) (ruled: one ledger event) | answered | not-started | 2026-12-22 | — | rokusho | — |
 | TL11 | — | When does a rejection use up a review round: once it is recorded, or once the implementer receives it? (recommended: once recorded) (ruled: once recorded) | answered | not-started | 2026-12-22 | — | rokusho | — |
 | TL12 | later | Should the question checker warn the asking session about a list the asks page cannot fully use? (recommended: drop the warning) | open | not-started | — | — | rokusho | — |
-| TL13 | later | May a chat test wait for the clock to reach its next millisecond (at most 1 ms, no timer), so two messages get different server timestamps? (recommended: yes, as one named allowlist entry) | open | not-started | — | — | rokusho | — |
+| TL13 | — | May a chat test wait for the clock to reach its next millisecond (at most 1 ms, no timer), so two messages get different server timestamps? (recommended: yes, as one named allowlist entry) (ruled: no; make the time source injectable and fake it in tests) | answered | not-started | 2026-12-23 | — | rokusho | — |
 
 ## TL1 — How a timer posts
 
@@ -323,6 +323,12 @@ The asks page turns a list into choices when every item opens with a distinct bo
 Carrier: rokusho, agent-chat `work-orders/WO-2026-127-plain-asks.md` stage 1b, Checker bullet. Blocked by `tests/registry/core-imports.test.ts` (agent-chat `docs/design/registry.md`: the core imports only Node builtins and its own modules).
 
 ## TL13 — Waiting for the next millisecond in chat tests
+
+**Now holds**: chatd reads the time through an injectable function and sends it as each message's timestamp. Tests drive it with a fake clock; production passes the real clock. The 1 ms clock wait is not adopted.
+
+**Ruling** (owner 2026-12-23, chat `$OeDE4ihQAUiCAETrUzBHXxTRwrYeIIm_ETYHH3kc4xo`): "Let's make the get time function injectable and use a proper fake for the tests".
+
+**Recorder's reading** (rokusho): the stamp that orders a thread is the homeserver's, so a fake in the test alone cannot move it. The time source to inject is chatd's, passed to the homeserver with each send. This is the question's third option. It rests on the homeserver accepting an appservice-supplied timestamp; if it does not, the carrier stops `PREMISE FALSIFIED` and asks again.
 
 **May a chat test wait for the clock to reach its next millisecond, so two messages get different server timestamps?**
 
