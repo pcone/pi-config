@@ -210,11 +210,11 @@ The 209 extra runs re-ran a run that had:
 
 **Recommend inheritance**, with an explicit declaration only where nothing is inherited. A spawn with neither is refused. There is no session-key fallback.
 
-What can land before family-route's open choices (`WO-order-family-route.md`:35-37):
+The cap's binding:
 - widen `WorkOrderSource` from the file stem to `{repo id, order id}`;
 - add the direct-seat declaration.
 
-Family-route then adds blob and family to the same binding.
+It does not depend on `WO-order-family-route`, which is superseded: work orders name no route or lane (owner 2026-12-22, `WO-dynamic-lanes` § Replan).
 
 **Repo id:** host plus `owner/repo` from the mainline remote's URL, normalized across https and scp forms (`github.com/pcone/pi-config`). It is not the remote alias. `bin/heavy_slot.py:_repo_name` (a basename with a directory fallback) and agent-chat `registry/unrecorded.ts:originUrl` (a raw URL) are neighbours that could share the helper.
 
