@@ -12,7 +12,8 @@
 
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { appendFile, writeFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { Value } from "typebox/value";
@@ -352,6 +353,25 @@ describe("fork", () => {
 		expect(continued.sent).toHaveLength(1);
 		expect(continued.sent[0].startsWith("WAITING ON: restart — restart to pick up the new extension")).toBe(true);
 		expect(continued.sent[0]).toContain("NEXT-STEP");
+	}, 40_000);
+
+	it("fork does not write its new session into the real agent sessions directory", async () => {
+		const { h } = await freshHarness();
+		const target = await tmp("wo064-fork-leak-");
+		const realDir = join(
+			homedir(),
+			".pi",
+			"agent",
+			"sessions",
+			`--${target.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`,
+		);
+		expect(existsSync(realDir)).toBe(false);
+		try {
+			await fork(h, target);
+			expect(existsSync(realDir)).toBe(false);
+		} finally {
+			if (existsSync(realDir)) rmSync(realDir, { recursive: true, force: true });
+		}
 	}, 40_000);
 
 	it("row 12: the continuing fork's prompt names the copied waits, not the source's derived ones", async () => {
