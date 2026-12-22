@@ -504,6 +504,7 @@ describe("link-trim-archives", () => {
 		expect(text).toContain("Added one line to: 0.");
 		expect(text).toContain("Writes that failed: 1.");
 		expect(text).toContain("Refused and left as they are: 0.");
+		expect(text).toContain("The others, where an archive was refused or its write failed: 1.");
 		expect(text).toContain("write failed: short write; cut back to the original");
 		expect(text).toContain("Trimmed sessions that do not have their whole history: 1 of 1.");
 	});
@@ -515,18 +516,24 @@ describe("link-trim-archives", () => {
 	});
 
 	const whole = (text: string) => text.match(/after the write: (\d+ of \d+)\./)?.[1];
+	/** [sessions no write can mend, sessions left short by a refusal] */
+	const whyShort = (text: string) =>
+		[/No write can mend these [^:]*: (\d+)\./, /the script refused an archive: (\d+)\./].map((line) => Number(text.match(line)?.[1]));
 
 	it.each([
 		// An entry on an abandoned branch is nobody's history.
-		["an entry off the chain has no parent in any file", "0 of 1", (s: ReturnType<typeof once>) => writeFileSync(s.file, jsonl([{ ...msg("u2", null, "user") }, msg("stray", "nowhere", "user"), msg("a2", "u2"), { ...marker(1, s.dropped), parentId: "a2" }]))],
-		["the chain meets a parent no file holds", "1 of 1", (s: ReturnType<typeof once>) => writeFileSync(s.file, jsonl([{ ...msg("u2", null, "user") }, msg("y", "nowhere", "user"), msg("a2", "y"), { ...marker(1, s.dropped), parentId: "a2" }]))],
-		["an archive is refused", "1 of 1", (s: ReturnType<typeof once>) => appendFileSync(s.h(1), "{torn\n")],
-		["every archive has gone", "1 of 1", (s: ReturnType<typeof once>) => rmSync(s.h(1))],
-		["nothing is missing", "0 of 1", () => {}],
-	])("S19 counts the sessions that will not be whole: %s", (_name, count, damage) => {
+		["an entry off the chain has no parent in any file", "0 of 1", [0, 0], (s: ReturnType<typeof once>) => writeFileSync(s.file, jsonl([{ ...msg("u2", null, "user") }, msg("stray", "nowhere", "user"), msg("a2", "u2"), { ...marker(1, s.dropped), parentId: "a2" }]))],
+		["the chain meets a parent no file holds", "1 of 1", [1, 0], (s: ReturnType<typeof once>) => writeFileSync(s.file, jsonl([{ ...msg("u2", null, "user") }, msg("y", "nowhere", "user"), msg("a2", "y"), { ...marker(1, s.dropped), parentId: "a2" }]))],
+		["an archive is refused", "1 of 1", [0, 1], (s: ReturnType<typeof once>) => appendFileSync(s.h(1), "{torn\n")],
+		["every archive has gone", "1 of 1", [1, 0], (s: ReturnType<typeof once>) => rmSync(s.h(1))],
+		["an archive is refused and a trim's archive is missing", "1 of 1", [1, 0], (s: ReturnType<typeof once>) => appendFileSync(s.file, jsonl([marker(2, [msg("gone", "a2")])]))],
+		["nothing is missing", "0 of 1", [0, 0], () => {}],
+	])("S19 counts the sessions that will not be whole: %s", (_name, count, short, damage) => {
 		const s = once();
 		damage(s);
-		expect(whole(command([], s.dir).text)).toBe(count);
+		const { text } = command([], s.dir);
+		expect(whole(text)).toBe(count);
+		expect(whyShort(text)).toEqual(short);
 	});
 
 	it("S19 the chain is followed through the links into the archives", () => {
@@ -550,12 +557,86 @@ describe("link-trim-archives", () => {
 		const one = [msg("u1", null, "user"), msg("x", "lost", "user"), msg("y", "x"), msg("a1", "u1")];
 		const u2 = msg("u2", "y", "user");
 		const s = session([one], [{ ...u2, parentId: null }, marker(1, one)]);
-		expect(why(planSession(disk, s.file))[0]).toContain("has a parent that is in no file");
+		expect(why(planSession(disk, s.file))[0]).toContain("leaves out entries past a parent that is in no file");
 		// A later archive that shows the link needs no guess.
 		const followed = msg("u2", "a1", "user");
 		const two = [...one, followed, msg("a2", "u2")];
 		const shown = session([one, two], [msg("u3", null, "user"), marker(1, one), marker(2, two)]);
 		expect(why(planSession(disk, shown.file))[0]).toBe("confirmed");
+	});
+
+	it("S18 a guess on a chain that ends at a lost parent is added, and counted as one that can lose turns", () => {
+		// u1, then x(its parent lost) and y: the chain from y stops there, where the reader stops too.
+		const one = [msg("u1", null, "user"), msg("x", "lost", "user"), msg("y", "x")];
+		const u2 = msg("u2", "y", "user");
+		const s = session([one], [{ ...u2, parentId: null }, { ...marker(1, one), parentId: "u2" }]);
+		expect(why(planSession(disk, s.file))).toEqual(["inferred"]);
+		const { text } = command([], s.dir);
+		expect(text).toContain("where a wrong one can also leave out real turns: 1.");
+		expect(whyShort(text)).toEqual([1, 0]);
+		// With nothing but the segment past the lost parent, there is nothing else for a wrong link to leave out.
+		const only = one.slice(1);
+		const alone = session([only], [{ ...u2, parentId: null }, marker(1, only)]);
+		expect(command([], alone.dir).text).not.toContain("can also leave out");
+	});
+
+	/** A trimmed session whose one archive has gone, so only its note says a trim ran. */
+	const noteOnly = (live: (note: E) => string) => {
+		const s = once();
+		rmSync(s.h(1));
+		writeFileSync(s.file, live(marker(1, s.dropped)));
+		return s;
+	};
+	const GONE = "have no archive (deleted, or copied from a trimmed session): 1.";
+
+	it("S24 a note split between two pieces of the file is found", () => {
+		const s = noteOnly((note) => jsonl([msg("u2", null, "user"), note]));
+		const io: Io = {
+			...disk,
+			*chunks(path) {
+				const { bytes } = disk.read(path);
+				for (let at = 0; at < bytes.length; at += 5) yield bytes.subarray(at, at + 5);
+			},
+		};
+		expect(command([], s.dir, io).text).toContain(GONE);
+		// And over the boundary of the pieces the disk reads, which reuses its buffer.
+		const long = noteOnly((note) => {
+			const filler = { ...msg("u2", null, "user"), pad: "" };
+			filler.pad = "x".repeat((1 << 16) - 20 - jsonl([filler]).length);
+			// Long enough that the next read overwrites where the note's first half was.
+			return jsonl([filler, note, { ...msg("a2", "u2"), pad: "y".repeat(1 << 16) }]);
+		});
+		expect(command([], long.dir).text).toContain(GONE);
+	});
+
+	it("S24 the note's spelling inside another entry is not a note", () => {
+		const s = noteOnly(() => jsonl([{ ...msg("u2", null, "user"), details: { customType: "session-trim" } }]));
+		expect(command([], s.dir).text).not.toContain("have no archive");
+	});
+
+	it("S24 reading stops at the first note", () => {
+		const s = noteOnly((note) => jsonl([msg("u2", null, "user"), note]));
+		const io: Io = {
+			...disk,
+			*chunks(path) {
+				yield* disk.chunks(path);
+				throw new Error("read past the note");
+			},
+		};
+		const { status, text } = command([], s.dir, io);
+		expect(status).toBe(0);
+		expect(text).toContain(GONE);
+	});
+
+	it.each([
+		["a half-written note", "a line in it is damaged or half written", (s: ReturnType<typeof once>) => truncateSync(s.file, statSync(s.file).size - 20)],
+		["a file that cannot be opened", "no permission", (s: ReturnType<typeof once>) => chmodSync(s.file, 0)],
+	])("S24 %s in a session with no archive is named", (_name, problem, damage) => {
+		const s = noteOnly((note) => jsonl([msg("u2", null, "user"), note]));
+		damage(s);
+		const { status, text } = command([], s.dir);
+		expect(status).toBe(1);
+		expect(text).toContain(`s.jsonl: it cannot be read (${problem})`);
 	});
 
 	it("S20 a later trim that shows an added line to be wrong is reported", () => {
