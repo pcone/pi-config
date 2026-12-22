@@ -29,6 +29,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, spyOn } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
+import { writeFile } from "node:fs/promises";
 import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -61,6 +62,7 @@ import subagentFactory, {
 import { childEnv, scrubSubagentEnv } from "./helpers/subagent-env.ts";
 import { removeSpawnArtifacts, untracked } from "./helpers/subagent-lifecycle.ts";
 import { EventBox } from "./helpers/waits.ts";
+import { STANDIN_EPILOGUE } from "./helpers/standin-epilogue.ts";
 import { isolateSubagentWorktrees } from "./helpers/subagent-wt-root.ts";
 import { LIVE } from "./helpers/live.ts";
 import { testPi } from "./helpers/fake-pi.ts";
@@ -87,9 +89,12 @@ let standIn: string | undefined;
 let realPi: string | undefined;
 /** The stand-in that answers the RPC with one scripted turn and exits slowly (no model call). */
 let scriptedPi: string | undefined;
+/** The control FIFO a scripted child reads: one line from the row lets it exit. */
+let releaseFifo = "";
 
 beforeAll(() => {
 	shimDir = mkdtempSync(join(tmpdir(), "wo090-pi-"));
+	releaseFifo = join(shimDir, "release.fifo");
 	const shim = join(shimDir, "real-pi.mjs");
 	writeFileSync(
 		shim,
@@ -101,13 +106,13 @@ beforeAll(() => {
 		].join("\n"),
 	);
 	// A child that runs no model: it answers `get_state`, ends each prompt with one assistant turn that reports
-	// complete, and exits 1.5 s after its stdin closes. The delay stands in for a real child's slow exit, which
-	// is what puts the parent's delivery well after the `close` that untracks it. It is the child's own latency,
-	// not a wait the rows depend on: they wait on the delivery.
+	// complete, and exits once its stdin has closed AND the row has written a line to the control FIFO
+	// (`releaseFifo`). A real child's slow exit is what puts the parent's delivery after the `close` that
+	// untracks it; holding the exit until the row releases it models that without a timer.
 	scriptedPi = join(shimDir, "scripted-pi.mjs");
 	writeFileSync(
 		scriptedPi,
-		`import { writeFileSync } from "node:fs";
+		`import { createReadStream, writeFileSync } from "node:fs";
 const out = (o) => process.stdout.write(JSON.stringify(o) + "\\n");
 const id = "scripted-" + process.pid;
 const transcript = ${JSON.stringify(shimDir)} + "/" + id + ".jsonl";
@@ -129,8 +134,12 @@ process.stdin.on("data", (d) => {
 		}
 	}
 });
-process.stdin.on("end", () => setTimeout(() => process.exit(0), 1500));
-`,
+let ended = false;
+let released = false;
+const maybeExit = () => { if (ended && released) process.exit(0); };
+process.stdin.on("end", () => { ended = true; maybeExit(); });
+createReadStream(${JSON.stringify(releaseFifo)}).on("data", () => { released = true; maybeExit(); });
+${STANDIN_EPILOGUE}`,
 	);
 	standIn = join(shimDir, "stand-in-pi.mjs");
 	writeFileSync(standIn, 'process.stdin.resume();\nsetInterval(() => {}, 1 << 30);\n');
@@ -1241,10 +1250,16 @@ describe("E3a: the commit observation", () => {
 	});
 });
 
+/** Lets a held child exit. `sent` and the count of capped results already delivered let a scripted release
+ *  assert that none arrived while the child was alive; a live child needs no release. */
+type Release = (sent: readonly string[], deliveredBefore: number) => Promise<void>;
+
+const liveRelease: Release = async () => {};
+
 /** E1's body, against whichever `pi` entry `process.argv[1]` names. */
-async function capArmE1(): Promise<void> {
+async function capArmE1(release: Release): Promise<void> {
 	const root = process.cwd();
-	const { tools, delivered, ctx } = harness(root);
+	const { tools, sent, delivered, ctx } = harness(root);
 
 	const res = await tools.subagent.execute(
 		"e1",
@@ -1265,6 +1280,7 @@ async function capArmE1(): Promise<void> {
 	expect(String(res.content[0].text)).toContain("turn_cap: 1 | turns_used: 0");
 
 	expect(await waitFor(() => readLog(sid).includes("[turn-cap] wind-down injected"), 90_000)).toBe(true);
+	await release(sent, 0);
 	// The delivery follows the close handler's `running.delete` by awaits (spawn.ts), so the result is read
 	// from the delivery, not from the untracking.
 	const result = await delivered.next((m) => m.includes("turn_cap_reached"));
@@ -1279,9 +1295,9 @@ async function capArmE1(): Promise<void> {
 }
 
 /** E4's body, against whichever `pi` entry `process.argv[1]` names. */
-async function capArmE4(): Promise<void> {
+async function capArmE4(release: Release): Promise<void> {
 	const root = process.cwd();
-	const { tools, delivered, ctx } = harness(root);
+	const { tools, sent, delivered, ctx } = harness(root);
 
 	const first = await tools.subagent.execute(
 		"e4a",
@@ -1300,6 +1316,7 @@ async function capArmE4(): Promise<void> {
 	const sid = sidOf(first);
 	trackLive(sid, sid);
 	expect(await waitFor(() => readLog(sid).includes("[turn-cap] wind-down injected"), 180_000)).toBe(true);
+	await release(sent, 0);
 	await untracked(sid);
 	const recorded = readMetaJson(sid)?.turnsUsed;
 	expect(typeof recorded).toBe("number");
@@ -1318,6 +1335,7 @@ async function capArmE4(): Promise<void> {
 	expect(
 		await waitFor(() => readLog(sid).split("[turn-cap] wind-down injected").length > 2, 240_000),
 	).toBe(true);
+	await release(sent, 1);
 	// The second delivery, not the second untracking: the delivery follows `running.delete` by awaits.
 	await nthMatch(delivered, 2, (m) => m.includes("turn_cap_reached: true"));
 	cleanupOnPass();
@@ -1329,20 +1347,27 @@ function nthMatch<T>(box: EventBox<T>, n: number, match: (item: T) => boolean): 
 	return box.next((item) => match(item) && ++seen === n);
 }
 
-/** Runs `row` with the child entry swapped for the scripted one, and restores the real one. */
-async function withScriptedPi(row: () => Promise<void>): Promise<void> {
+/** Runs `row` with the child entry swapped for the scripted one, whose exit the row releases through the control
+ *  FIFO, and restores the real one. A release asserts nothing capped was delivered while the child was held. */
+async function withScriptedPi(row: (release: Release) => Promise<void>): Promise<void> {
+	execFileSync("mkfifo", [releaseFifo], { env: childEnv() });
 	process.argv[1] = scriptedPi!;
 	try {
-		await row();
+		await row(async (sent, deliveredBefore) => {
+			expect(sent.filter((m) => m.includes("turn_cap_reached"))).toHaveLength(deliveredBefore);
+			// Opens for writing once the held child has the FIFO open for reading, writes the line, closes.
+			await writeFile(releaseFifo, "release\n");
+		});
 	} finally {
 		process.argv[1] = realPi!;
+		rmSync(releaseFifo, { force: true });
 	}
 }
 
 describe("real dispatch: the cap arm", () => {
-	it.skipIf(!LIVE)("E1: a capped child crosses the cap — one wind-down, and the result carries turn_cap_reached and turns_used", capArmE1, 480_000);
+	it.skipIf(!LIVE)("E1: a capped child crosses the cap — one wind-down, and the result carries turn_cap_reached and turns_used", () => capArmE1(liveRelease), 480_000);
 
-	it("E1s: the same row against a scripted child that exits 1.5 s after its stdin closes", () => withScriptedPi(capArmE1), 60_000);
+	it("E1s: the same row against a scripted child whose exit the row releases", () => withScriptedPi(capArmE1), 60_000);
 
 	it("E3: the observation sees a linked worktree's commit and resets the stall counter", async () => {
 		// The production observation, driven directly: a real repo, a real linked
@@ -1400,7 +1425,7 @@ describe("real dispatch: the cap arm", () => {
 		// alone. The row's own work is a handful of git spawns.
 	}, 60_000);
 
-	it.skipIf(!LIVE)("E4: a resume continues the recorded turn count, carries the cap over, and re-trips it", capArmE4, 1_200_000);
+	it.skipIf(!LIVE)("E4: a resume continues the recorded turn count, carries the cap over, and re-trips it", () => capArmE4(liveRelease), 1_200_000);
 
-	it("E4s: the same row against a scripted child that exits 1.5 s after its stdin closes", () => withScriptedPi(capArmE4), 120_000);
+	it("E4s: the same row against a scripted child whose exit the row releases", () => withScriptedPi(capArmE4), 120_000);
 });
