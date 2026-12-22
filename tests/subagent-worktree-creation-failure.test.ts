@@ -309,3 +309,31 @@ describe("C6 — an unusable worktree root is refused as itself, not as a failed
 		expect(worktreeEntries(repo)).toHaveLength(1);
 	});
 });
+
+describe("C7 — killStrays waits for a killed child's close handler", () => {
+	it("does not return while the killed child is still in _testRunning", async () => {
+		const sid = "subagent-00000000-0000-0000-0000-000000000007";
+		let killCalls = 0;
+		let closeTimer: ReturnType<typeof setTimeout> | undefined;
+		_testRunning.set(sid, {
+			sessionId: sid,
+			proc: {
+				kill: () => {
+					killCalls += 1;
+					// The close handler (spawn.ts:781-828) deletes the entry
+					// asynchronously, after SIGKILL; model one that lands after
+					// the old fixed 50 ms sleep in killStrays.
+					closeTimer = setTimeout(() => _testRunning.delete(sid), 120);
+				},
+			},
+		} as any);
+		try {
+			await killStrays();
+			expect(killCalls).toBe(1);
+			expect(_testRunning.has(sid)).toBe(false);
+		} finally {
+			if (closeTimer !== undefined) clearTimeout(closeTimer);
+			_testRunning.delete(sid);
+		}
+	});
+});
