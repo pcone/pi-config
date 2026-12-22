@@ -8,6 +8,7 @@ import { readFileSync, readdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { metaPath, resolveRunningSession } from "../../extensions/subagent-async/index.ts";
+import { closed } from "./waits.ts";
 
 /** Remove everything a real spawn leaves for a handle: its meta, log, socket and
  *  its child transcript under `~/.pi/agent/sessions`. One mechanism for the
@@ -35,6 +36,18 @@ export function removeSpawnArtifacts(sid: string): void {
 			// best-effort
 		}
 	}
+}
+
+/** Resolves once the harness no longer tracks `sid`: the child's `close` handler (spawn.ts) logs its footer,
+ *  then deletes the running record before its first `await`, and the extension's listener is registered at
+ *  spawn, before this one. A record still present after `close` is a broken ordering and throws. A record with
+ *  no child (a re-attached session, `proc: null`) has no `close` to wait on and throws. */
+export async function untracked(sid: string): Promise<void> {
+	const rs = resolveRunningSession(sid);
+	if (!rs) return;
+	if (!rs.proc) throw new Error(`${sid} is tracked without a child process: no close event to wait on`);
+	await closed(rs.proc);
+	if (resolveRunningSession(sid)) throw new Error(`${sid} is still tracked after its child closed`);
 }
 
 export async function waitUntilUntracked(sid: string, ms = 10_000): Promise<boolean> {
