@@ -12,6 +12,13 @@ The handoff order ([WO-review-exhaustion-handoff](../../work-orders/WO-review-ex
 
 This page tests candidate units against past runs and proposes the rest. Nothing on it is an owner ruling.
 
+## Ruled (owner 2026-12-22)
+
+- **Q5 is answered by [TL8](../reviews/tooling.md#tl8--review-cap-round-rule).** A rejection spends a round, and an approval with notes does not. This supersedes § Replan's qualifying-round proposal (d). Below, the case table's "approve with an open HIGH" row stays under the existing rules: no landing with a blocking finding.
+- **Q1 is answered by [TL9](../reviews/tooling.md#tl9--review-cap-record-and-findings-location):** records go on remote refs, and findings stay machine-local.
+- **Q3 is answered by [TL10](../reviews/tooling.md#tl10--review-cap-replan-activation):** one ledger event activates the replan.
+- **Still open:** whether a rejection that was committed but never delivered spends a round. TL8 does not decide it.
+
 ## Status: returned at round 3 (Mira, 2026-12-22)
 
 Mira reviewed three rounds of this page and returned it at round 3 (`$t9c-qLt-EbI8rgkLBQArHs8b53Y1ApTbm_wT-gVY24g`). It gets no fourth worker round: the next step is a replan. What stands:
@@ -257,31 +264,94 @@ The fallback route's reviews run in a Claude seat at a lane's request (ruling 8)
 3. A `PreToolUse` hook on both tools calls the same admission CLI. A refusal is a deny whose reason goes to the seat's model. The seat starts every review on this route, so the session that would start the next review receives the refusal. The lane learns of it only through the seat's chat reply, which is the relay.
 4. The outcome is written from `SubagentStop`. Unverified: that it runs before the seat sees the result.
 
+## Replan: when does a verdict count, and which verdicts open a round? (rokusho, 2026-12-22)
+
+This section replaces the round-3 proposal's two inconsistent definitions. It is a proposal for the owner's choices (Q5, Q1, Q3), not a ruling. Mira reviewed its first draft (`$Ft43V-MnAPslch7M6iy2A74LI2XAoocnQPckL7dZW18`), and this version takes her changes.
+
+### Recovery is not approval
+
+- **Charge.** A rejection charges the round once its outcome is committed to the ledger. A rejection that crashes before the commit charges nothing.
+- **Recovery.** A committed outcome can be replayed to the responsible parent: the implementer, or its replacement on the same order and replan. Replaying it does not count as delivering it.
+- **Approval.** Approval still requires #85's delivered-verdict contract, unchanged. A committed verdict that no parent received gives no approval credit.
+- **Replacing #85's contract** with "committed is enough" would be a separate owner option. This proposal does not take it.
+
+So a round can be charged by a committed rejection and still be credited only by a delivered approval. The two are carried separately, as Mira's round-3 review required.
+
+### When a round closes and the next opens
+
+- **A round qualifies** when both required verdicts (code and tests) qualify, and every note in them is resolved, or accepted under the rules that already allow it (decision 004; `agents/implement.md`'s completion with qualifying notes).
+- **A new round opens** when the dispatcher sends work back after a round that did not qualify.
+- **A re-run after a run with no committed outcome** (an abort, a crash, a kill) stays in the same round and costs nothing. That covers the #85 abort class, 108 of the 209 extra re-runs.
+- **Exhausted:** the third round closes without qualifying.
+
+**Round 3, case by case:**
+
+| Round 3's verdicts | Notes | Result |
+|---|---|---|
+| Code approves, tests rejects | any | Not qualifying. Exhausted: replan. |
+| Both approve | Low notes, accepted under the existing rules | Qualifies. Complete. |
+| Both approve | One open HIGH, neither resolved nor validly accepted | Not qualifying. Exhausted: replan. |
+| Both approve, clean | none | Qualifies. Complete. |
+| Tests rejected in round 2; round 3 re-runs only tests (a targeted 006 re-review), which approves; code's round-2 approval stands | none open | Qualifies. Complete. Two required verdicts do not mean two fresh launches each round: a verdict from an earlier round still counts until the code it reviewed changes. |
+
+Decision 059 does not turn open findings into debt, so an open HIGH cannot land by being recorded.
+
+### The two traces
+
+| | Trace 1: the parent dies after a rejection commits | Trace 2: three re-reviews of one finding, each approving with an open note that is neither resolved nor accepted |
+|---|---|---|
+| Charge | The round is charged at commit. | Each round fails to qualify, and the third exhausts. |
+| What the replacement gets | The committed rejection, replayed to it as recovery input. | Not applicable. |
+| Approval credit | None until a later verdict is delivered under #85. | None: no round qualifies. |
+
+**Trace 2 is not the owner's 2026-12-21 case.** His correction ("four rounds? shouldn't there have been a replan at 3?") was about WO-2026-125 stage A, whose rounds were rejections. That correction supports exhausting at three rejecting rounds. It does not decide whether approving rounds with open notes count. The trace above is new, and the owner question asks it on its own.
+
+**Not measured:** how this rule would have counted past orders. 99 re-runs followed an approval, with no record of whether its notes were open. This page cites no number for the rule.
+
+### What leaves the machine (input to Q1)
+
+| Payload | Contents | Readers | Retention |
+|---|---|---|---|
+| Admission metadata | order key, replan, run id, kind, round, outcome verdict or cause, timestamps | admission, on every machine that reviews the order | the order's life, plus a replan's history |
+| Recovery metadata | which run's outcome a replacement must act on, and where its findings live | the responsible parent or its replacement | until the order lands or is replanned |
+| Findings | the reviewer's final text: findings, code excerpts, paths | the responsible parent, for recovery; never admission | as long as the copy exists |
+
+- **Admission needs only the admission metadata.** Remote refs can carry it, as the CAS probe shows.
+- **The probe proves transport, not authority to publish findings.** Findings may quote private code and paths. Pushing them to a shared remote is a publication choice, and it belongs to the owner.
+- **Local findings are unavailable to a replacement on another machine.** The recovery metadata can still say that a rejection exists and where it lives, but the replacement cannot read it.
+- **Expiring a ref does not delete the findings.** Git history and every fetched copy keep them. Findings pushed once are, in practice, kept for good.
+
+### The replan key (input to Q3, drafted separately)
+
+**A header field alone is not atomic.** Under decision 058, a stale checkout can pass its own tree check. The ledger can accept that checkout's admission after the header commit and before the first admission under the new `n`. So a header field cannot enforce the replan boundary by itself. The options:
+- **Activate only at a shared ledger event.** The dispatcher writes `replan{n, brief: <blob>}` with one CAS write. Every later admission must cite that `n` and blob, and anything else is refused. The order's header may state `replan: n` for readers, but enforcement reads the ledger.
+- **An actual atomic activation**, if one exists: one CAS operation that covers both the header commit and the ledger. A ref transaction updating the order's branch and the ledger ref together would be one. It is not probed yet.
+
 ## Open questions
 
-- **Q1. Where the ledger lives (owner).**
-  - (a) A local file per machine.
-  - (b) Remote refs on the order's remote; the probe above shows creation through pre-push, compare-and-swap and the offline failure.
-  - (c) chatd.
-  - **Recommend (b).**
+- **Q1. Where findings live (owner).** Admission metadata goes on remote refs on the order's remote. The probe shows creation through pre-push, compare-and-swap, and the offline failure. Local files and chatd were rejected for admission, because neither is shared and atomic. The open choice is the findings (§ Replan, What leaves the machine).
+  - (a) Machine-local. A replacement on another machine learns only that a rejection exists.
+  - (b) Pushed with the metadata. This publishes text that may quote private code, and in practice keeps it for good.
+  - **Recommend (a):** admission never reads findings, and publishing them is a choice that cannot be undone.
 - **Q2. Order identity (integrator): settled, see § Status.**
   - (a) Inheritance, with direct-seat declaration.
   - (b) `workOrderPath` on every gated reviewer.
   - **Recommend (a).**
-- **Q3. Replan key form (owner; new order metadata).**
-  - (a) A `replan:` header integer that the dispatcher writes.
-  - (b) A dispatcher-only `replan` ledger event.
+- **Q3. What activates a replan's budget (owner; new order metadata).** A header field alone is not atomic (§ Replan, The replan key).
+  - (a) A dispatcher ledger event `replan{n, brief}`, as one CAS write. The header may restate `n`.
+  - (b) One atomic step that updates the order's branch and the ledger ref together. It is not probed.
   - (c) A new order number.
-  - **Recommend (a).** The blob is rejected: 13 recorded orders change blob, and the record cannot say which changes were replans.
+  - **No recommendation until (b) is probed.** The blob alone is rejected as the key: 13 recorded orders change blob, and the record cannot say which changes were replans.
 - **Q4. Re-runs without a rejection (owner).** 145 groups, at most 7 runs long. 108 of the extra runs followed a run with no verdict, and 99 followed an approval.
   - (a) No second bound.
   - (b) Cap same-kind runs per round.
   - **Recommend (a)** until #85 records outcomes. The no-verdict re-runs are mostly the #85 abort class.
 - **Q5. The round unit (owner).**
+  - (d) Qualifying rounds, § Replan. **Recommend (d)** over (a).
   - (a) Ledger, H.
   - (b) Per-kind.
   - (c) Tip.
-  - **Recommend (a), with weak support:** it reproduces one of two checkable cited counts, and the others reproduce none.
+  - The round-3 recommendation was (a), with weak support: it reproduces one of two checkable cited counts. § Replan supersedes it with (d), qualifying rounds.
 - **Q6. Claude ordering (integrator).** Does `SubagentStop` run before the seat sees the result? It needs a probe before stage 2 is built.
 
 ## Verdicts
