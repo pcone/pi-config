@@ -1192,6 +1192,52 @@ describe("process memory and reaping (WO-heavy-sharing § Mechanism 6, 7)", () =
 	);
 
 	it(
+		"_register() waits out a prober holding a dead job file of the same pid so the prober cannot unlink the new record (#96)",
+		async () => {
+			const code = [
+				"import fcntl, json, os, threading",
+				"os.makedirs(h._jobs_dir(), exist_ok=True)",
+				"pid = os.getpid()",
+				"path = h._job_path(pid)",
+				'old_fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)',
+				"fcntl.flock(old_fd, fcntl.LOCK_EX)",
+				'os.write(old_fd, b"old")',
+				'info = {"pid": pid, "kind": "k", "command": ["new"], "cwd": "/", "entered": 1.0, "start": 1.0, "cgroup": None}',
+				"waiting_on_old = threading.Event()",
+				"real_flock = fcntl.flock",
+				"def spy_flock(fd, flags):",
+				"    if flags == fcntl.LOCK_EX and os.fstat(fd).st_ino == os.fstat(old_fd).st_ino:",
+				"        waiting_on_old.set()",
+				"    return real_flock(fd, flags)",
+				"fcntl.flock = spy_flock",
+				"done = []",
+				"def register():",
+				"    done.append(h._register(info))",
+				"t = threading.Thread(target=register)",
+				"t.start()",
+				"assert waiting_on_old.wait(5), 'expected _register to wait on prober lock'",
+				"os.unlink(path)",
+				"os.close(old_fd)",
+				"t.join(5)",
+				"fcntl.flock = real_flock",
+				"assert len(done) == 1",
+				"try:",
+				"    assert os.path.exists(path)",
+				"    assert open(path).read() == json.dumps(info)",
+				'    assert not [f for f in os.listdir(h._jobs_dir()) if f.startswith(".tmp-")]',
+				"finally:",
+				"    os.unlink(path)",
+				"    os.close(done[0])",
+				'print("same-pid-prober-ok")',
+			].join("\n");
+			const r = await py(code, { HEAVY_CORES: "1" });
+			expect(r.status).toBe(0);
+			expect(r.out.trim()).toBe("same-pid-prober-ok");
+		},
+		TIMEOUT,
+	);
+
+	it(
 		"a job record written over a longer leftover holds exactly the new record (#67)",
 		async () => {
 			const code = [

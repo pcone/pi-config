@@ -505,22 +505,49 @@ def _live_jobs(own):
 
 
 def _register(info):
-    """Take this job's lock and write its info; returns the fd. The lock lives as long as the job."""
+    """Take this job's lock and write its info; returns the fd. The lock lives as long as the job.
+
+    Stages the locked, populated record in a private temp file inside `_jobs_dir()` before publishing
+    it at `job-<pid>.lock`, so `_live_jobs()` never sees an unlocked or empty job record (#96). If a
+    leftover file for this pid exists, waits out any prober holding it before replacing it (#67).
+    """
     path = _job_path(info["pid"])
-    while True:
-        fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
-        fcntl.flock(fd, fcntl.LOCK_EX)  # waits out a prober holding a dead job's file of the same pid
-        if _is_path(fd, path):
-            break
-        os.close(fd)
-    # One write of the whole record, then trim what a dead job of this pid left past it. Truncating
-    # first would leave an empty record for a prober to find if this job died between the two.
+    tmp = os.path.join(_jobs_dir(), f".tmp-job-{info['pid']}-{secrets.token_hex(4)}.lock")
     data = json.dumps(info).encode()
-    if os.write(fd, data) != len(data):
-        os.close(fd)
-        raise RuntimeError(f"heavy: job record {path} was not written whole; remove the file to let admissions continue")
-    os.ftruncate(fd, len(data))
-    return fd
+    fd = os.open(tmp, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o644)
+    tmp_exists = True
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        if os.write(fd, data) != len(data):
+            raise RuntimeError(f"heavy: job record {path} was not written whole; remove the file to let admissions continue")
+        while True:
+            try:
+                os.link(tmp, path)
+                os.unlink(tmp)
+                tmp_exists = False
+                return fd
+            except FileExistsError:
+                pass
+            try:
+                old = os.open(path, os.O_RDWR)
+            except FileNotFoundError:
+                continue
+            try:
+                fcntl.flock(old, fcntl.LOCK_EX)  # waits out a prober holding a dead job's file of the same pid
+                if not _is_path(old, path):
+                    continue
+                os.replace(tmp, path)
+                tmp_exists = False
+                return fd
+            finally:
+                os.close(old)
+    except BaseException:
+        try:
+            if tmp_exists:
+                os.unlink(tmp)
+        finally:
+            os.close(fd)
+        raise
 
 
 def _holder_line(cores, now, own, waited):
