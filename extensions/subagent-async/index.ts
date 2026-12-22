@@ -1711,8 +1711,6 @@ export default function (pi: ExtensionAPI) {
 				0, // decision 046: a fresh spawn starts the dispatch's turn count at zero
 			);
 
-			running.set(sessionId, rs);
-
 			// Work-order record: the dispatch belongs to the spawn that OWNS the order, which is a
 			// property of the spawned agent. A reviewer never owns one — it reviews one — so its
 			// spawn reads the order from its task text and writes no record. (Record design:
@@ -2087,7 +2085,6 @@ export default function (pi: ExtensionAPI) {
 				? openRecordContext({ cwd, woId: resolvedMeta.workRecord.woId }, [{ kind: "dispatch", keys: { implementer: sid } }])
 				: undefined;
 
-			running.set(sid, rs);
 			updateFooter();
 
 			// 6. DO NOT record a new reviewer-spawn tracker entry. The original
