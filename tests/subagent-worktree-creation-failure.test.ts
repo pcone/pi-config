@@ -46,6 +46,7 @@ import { childEnv, scrubSubagentEnv, setEnvForRow } from "./helpers/subagent-env
 import { STANDIN_EPILOGUE } from "./helpers/standin-epilogue.ts";
 import { isolateSubagentWorktrees } from "./helpers/subagent-wt-root.ts";
 import { testPi } from "./helpers/fake-pi.ts";
+import { untracked } from "./helpers/subagent-lifecycle.ts";
 
 // Every tree this file would create lands in a temp base, never in the real
 // ~/Developer/wt/subagents (tests/helpers/subagent-wt-root.ts).
@@ -93,9 +94,9 @@ async function killStrays(): Promise<void> {
 		// No proc: a re-attached or recovered session (sleep-guard.ts, `proc: null`),
 		// or an entry that closed while an earlier child was awaited. Nothing to kill.
 		if (proc) {
-			const closed = new Promise<void>((resolve) => proc.once("close", () => resolve()));
+			const gone = untracked(sid);
 			proc.kill("SIGKILL");
-			await closed;
+			await gone;
 		}
 		for (const f of [metaPath(sid), `/tmp/pi-subagent-${sid}.log`, `/tmp/pi-subagent-${sid}.sock`]) {
 			try {

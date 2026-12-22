@@ -20,7 +20,7 @@
  * Run: bun test tests/work-order-policy-wiring.test.ts
  */
 
-import { waitUntilUntracked } from "./helpers/subagent-lifecycle.ts";
+import { untracked } from "./helpers/subagent-lifecycle.ts";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -137,15 +137,8 @@ async function spawn(task: string, extra: Record<string, unknown> = {}): Promise
 
 const children: Array<{ sid: string; tools: Map<string, any>; ctx: any }> = [];
 
-/** Wait until the harness no longer tracks the child; true when it settled.
- *  The close handler writes its completion footer to the spawn log and only
- *  then removes the record from the running map (index.ts: footer `logEntry` →
- *  `running.delete`, both before the first `await`), so a settled record is the
- *  deterministic signal that the log is final. Unlinking straight after
- *  `subagent_kill` races that handler and the footer recreates the file
- *  (round-3 review: 7 leaked logs per run). */
-
-
+/** Kill each child, then wait for its `close` handler to log the footer and untrack it (`untracked`).
+ *  Unlinking straight after `subagent_kill` races that handler and the footer recreates the file. */
 afterEach(async () => {
 	for (const child of children.splice(0)) {
 		const rs = resolveRunningSession(child.sid);
@@ -163,7 +156,7 @@ afterEach(async () => {
 			if (rs.silenceTimer) clearTimeout(rs.silenceTimer);
 			try { rs.proc?.kill("SIGKILL"); } catch { /* already gone */ }
 		}
-		const settled = await waitUntilUntracked(child.sid);
+		await untracked(child.sid);
 		const artifacts = [metaPath(child.sid), `/tmp/pi-subagent-${child.sid}.log`, `/tmp/pi-subagent-${child.sid}.sock`];
 		const remove = () => {
 			for (const f of artifacts) {
@@ -171,17 +164,6 @@ afterEach(async () => {
 			}
 		};
 		remove();
-		if (!settled) {
-			// The close handler had not finished when the budget expired. Its
-			// footer write is the one thing that can recreate an artifact, so give
-			// it a bounded grace pass before the final unlink — and say so loudly
-			// if even that does not stick (a leak must not be silent).
-			await new Promise((r) => setTimeout(r, 250));
-			remove();
-			if (existsSync(artifacts[1])) {
-				console.warn(`[work-order-policy-wiring] cleanup did not settle for ${child.sid}; ${artifacts[1]} was re-created`);
-			}
-		}
 	}
 });
 

@@ -29,6 +29,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, spyOn } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
+import { writeFile } from "node:fs/promises";
 import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -59,7 +60,9 @@ import subagentFactory, {
 	type CommitRunner,
 } from "../extensions/subagent-async/index.ts";
 import { childEnv, scrubSubagentEnv } from "./helpers/subagent-env.ts";
-import { removeSpawnArtifacts, waitUntilUntracked } from "./helpers/subagent-lifecycle.ts";
+import { removeSpawnArtifacts, untracked } from "./helpers/subagent-lifecycle.ts";
+import { EventBox } from "./helpers/waits.ts";
+import { STANDIN_EPILOGUE } from "./helpers/standin-epilogue.ts";
 import { isolateSubagentWorktrees } from "./helpers/subagent-wt-root.ts";
 import { LIVE } from "./helpers/live.ts";
 import { testPi } from "./helpers/fake-pi.ts";
@@ -84,9 +87,14 @@ let argv1Before: string | undefined;
 let standIn: string | undefined;
 /** The stand-in that execs the real pi binary, for rows that need real turns. */
 let realPi: string | undefined;
+/** The stand-in that answers the RPC with one scripted turn and exits slowly (no model call). */
+let scriptedPi: string | undefined;
+/** The control FIFO a scripted child reads: one line from the row lets it exit. */
+let releaseFifo = "";
 
 beforeAll(() => {
 	shimDir = mkdtempSync(join(tmpdir(), "wo090-pi-"));
+	releaseFifo = join(shimDir, "release.fifo");
 	const shim = join(shimDir, "real-pi.mjs");
 	writeFileSync(
 		shim,
@@ -96,6 +104,42 @@ beforeAll(() => {
 			'for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(sig, () => { try { child.kill(sig); } catch {} });',
 			'child.on("exit", (code) => process.exit(code ?? 1));',
 		].join("\n"),
+	);
+	// A child that runs no model: it answers `get_state`, ends each prompt with one assistant turn that reports
+	// complete, and exits once its stdin has closed AND the row has written a line to the control FIFO
+	// (`releaseFifo`). A real child's slow exit is what puts the parent's delivery after the `close` that
+	// untracks it; holding the exit until the row releases it models that without a timer.
+	scriptedPi = join(shimDir, "scripted-pi.mjs");
+	writeFileSync(
+		scriptedPi,
+		`import { createReadStream, writeFileSync } from "node:fs";
+const out = (o) => process.stdout.write(JSON.stringify(o) + "\\n");
+const id = "scripted-" + process.pid;
+const transcript = ${JSON.stringify(shimDir)} + "/" + id + ".jsonl";
+let pending = "";
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", (d) => {
+	pending += d;
+	let n;
+	while ((n = pending.indexOf("\\n")) >= 0) {
+		const line = pending.slice(0, n);
+		pending = pending.slice(n + 1);
+		if (!line.trim()) continue;
+		const m = JSON.parse(line);
+		if (m.type === "get_state") {
+			writeFileSync(transcript, '{"type":"session","version":3,"id":"abc","cwd":"/tmp"}\\n{"type":"model_change"}\\n');
+			out({ type: "response", id: m.id, command: "get_state", success: true, data: { sessionId: id, sessionFile: transcript } });
+		} else if (m.type === "prompt" && !m.streamingBehavior) {
+			out({ type: "message_end", message: { role: "assistant", stopReason: "stop", content: [{ type: "text", text: "ok\\n\\n**status:** complete\\n\\n**owner_asks:** none" }], usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost: { total: 0 } } } });
+		}
+	}
+});
+let ended = false;
+let released = false;
+const maybeExit = () => { if (ended && released) process.exit(0); };
+process.stdin.on("end", () => { ended = true; maybeExit(); });
+createReadStream(${JSON.stringify(releaseFifo)}).on("data", () => { released = true; maybeExit(); });
+${STANDIN_EPILOGUE}`,
 	);
 	standIn = join(shimDir, "stand-in-pi.mjs");
 	writeFileSync(standIn, 'process.stdin.resume();\nsetInterval(() => {}, 1 << 30);\n');
@@ -855,7 +899,7 @@ describe("a resume carries the cap and the turn count over", () => {
 				// Artifact hygiene only: `running.delete` fires before the close
 				// handler's commit steps and delivery, so this is not a wait on
 				// delivery. W11 is the row that waits on delivery itself.
-				await waitUntilUntracked(sid, 30_000);
+				await untracked(sid);
 			} finally {
 				process.argv[1] = realPi!;
 			}
@@ -1015,7 +1059,9 @@ describe("a resume carries the cap and the turn count over", () => {
  */
 function fakePi() {
 	const tools: Record<string, any> = {};
-	const sent: string[] = [];
+	// Every delivery, in order: `sent` is its item list, and `delivered.next` waits for one.
+	const delivered = new EventBox<string>();
+	const sent = delivered.items;
 	const ui = { setStatus: () => {}, notify: () => {}, setWidget: () => {}, setEditorComponent: () => {} };
 	const pi: any = testPi({
 		events: { emit: () => {} },
@@ -1025,12 +1071,12 @@ function fakePi() {
 		registerCommand: () => {},
 		on: () => {},
 		sendUserMessage: (message: string) => {
-			sent.push(message);
+			delivered.add(message);
 		},
 		ui,
 	});
 	subagentFactory(pi);
-	return { pi, tools, sent, ui };
+	return { pi, tools, sent, delivered, ui };
 }
 
 /** The ctx a tool call runs under, with a live session and its API so delivery
@@ -1048,8 +1094,8 @@ function liveCtx(root: string, ui: Record<string, unknown>, api: any) {
 
 /** Spawn a real child through the extension's own tool surface. */
 function harness(root: string) {
-	const { pi, tools, sent, ui } = fakePi();
-	return { tools, sent, ctx: liveCtx(root, ui, pi) };
+	const { pi, tools, sent, delivered, ui } = fakePi();
+	return { tools, sent, delivered, ctx: liveCtx(root, ui, pi) };
 }
 
 /** Let every settled promise's continuations run — the observation is async. */
@@ -1162,7 +1208,7 @@ describe("E3b: a real isolated spawn publishes what the observation resolves", (
 				} catch {
 					// already gone
 				}
-				await waitUntilUntracked(sid, 10_000);
+				await untracked(sid);
 			}
 			process.argv[1] = realPi!;
 		}
@@ -1204,41 +1250,124 @@ describe("E3a: the commit observation", () => {
 	});
 });
 
+/** Lets a held child exit. `sent` and the count of capped results already delivered let a scripted release
+ *  assert that none arrived while the child was alive; a live child needs no release. */
+type Release = (sent: readonly string[], deliveredBefore: number) => Promise<void>;
+
+const liveRelease: Release = async () => {};
+
+/** E1's body, against whichever `pi` entry `process.argv[1]` names. */
+async function capArmE1(release: Release): Promise<void> {
+	const root = process.cwd();
+	const { tools, sent, delivered, ctx } = harness(root);
+
+	const res = await tools.subagent.execute(
+		"e1",
+		{
+			agent: "implement",
+			task: "Reply with the single word: ok",
+			cwd: root,
+			isolate: false,
+			review_policy: "skip",
+			turn_cap: 1,
+		},
+		undefined,
+		undefined,
+		ctx,
+	);
+	const sid = sidOf(res);
+	trackLive(sid, sid);
+	expect(String(res.content[0].text)).toContain("turn_cap: 1 | turns_used: 0");
+
+	expect(await waitFor(() => readLog(sid).includes("[turn-cap] wind-down injected"), 90_000)).toBe(true);
+	await release(sent, 0);
+	// The delivery follows the close handler's `running.delete` by awaits (spawn.ts), so the result is read
+	// from the delivery, not from the untracking.
+	const result = await delivered.next((m) => m.includes("turn_cap_reached"));
+
+	const log = readLog(sid);
+	expect(log.split("\n").filter((l) => l.includes("[turn-cap] wind-down injected"))).toHaveLength(1);
+	expect(log).not.toContain("Killed via turn-cap");
+
+	expect(result).toContain("turn_cap_reached: true");
+	expect(result).toMatch(/turns_used: \d+/);
+	cleanupOnPass();
+}
+
+/** E4's body, against whichever `pi` entry `process.argv[1]` names. */
+async function capArmE4(release: Release): Promise<void> {
+	const root = process.cwd();
+	const { tools, sent, delivered, ctx } = harness(root);
+
+	const first = await tools.subagent.execute(
+		"e4a",
+		{
+			agent: "implement",
+			task: "Reply with the single word: ok",
+			cwd: root,
+			isolate: false,
+			review_policy: "skip",
+			turn_cap: 1,
+		},
+		undefined,
+		undefined,
+		ctx,
+	);
+	const sid = sidOf(first);
+	trackLive(sid, sid);
+	expect(await waitFor(() => readLog(sid).includes("[turn-cap] wind-down injected"), 180_000)).toBe(true);
+	await release(sent, 0);
+	await untracked(sid);
+	const recorded = readMetaJson(sid)?.turnsUsed;
+	expect(typeof recorded).toBe("number");
+
+	const resumed = await tools.subagent_resume.execute(
+		"e4b",
+		{ session_id: sid, task: "Reply with the single word: ok again" },
+		undefined,
+		undefined,
+		ctx,
+	);
+	expect(String(resumed.content[0].text)).toContain(`turn_cap: 1 | turns_used: ${recorded}`);
+	expect(String(resumed.content[0].text)).toContain("stall_watch: none");
+
+	// The cap carried over, so the resumed run trips it again.
+	expect(
+		await waitFor(() => readLog(sid).split("[turn-cap] wind-down injected").length > 2, 240_000),
+	).toBe(true);
+	await release(sent, 1);
+	// The second delivery, not the second untracking: the delivery follows `running.delete` by awaits.
+	await nthMatch(delivered, 2, (m) => m.includes("turn_cap_reached: true"));
+	cleanupOnPass();
+}
+
+/** The nth item (1-based) of `box` that `match` accepts, now or as it arrives. */
+function nthMatch<T>(box: EventBox<T>, n: number, match: (item: T) => boolean): Promise<T> {
+	let seen = 0;
+	return box.next((item) => match(item) && ++seen === n);
+}
+
+/** Runs `row` with the child entry swapped for the scripted one, whose exit the row releases through the control
+ *  FIFO, and restores the real one. A release asserts nothing capped was delivered while the child was held. */
+async function withScriptedPi(row: (release: Release) => Promise<void>): Promise<void> {
+	execFileSync("mkfifo", [releaseFifo], { env: childEnv() });
+	process.argv[1] = scriptedPi!;
+	try {
+		await row(async (sent, deliveredBefore) => {
+			expect(sent.filter((m) => m.includes("turn_cap_reached"))).toHaveLength(deliveredBefore);
+			// Opens for writing once the held child has the FIFO open for reading, writes the line, closes.
+			await writeFile(releaseFifo, "release\n");
+		});
+	} finally {
+		process.argv[1] = realPi!;
+		rmSync(releaseFifo, { force: true });
+	}
+}
+
 describe("real dispatch: the cap arm", () => {
-	it.skipIf(!LIVE)("E1: a capped child crosses the cap — one wind-down, and the result carries turn_cap_reached and turns_used", async () => {
-		const root = process.cwd();
-		const { tools, sent, ctx } = harness(root);
+	it.skipIf(!LIVE)("E1: a capped child crosses the cap — one wind-down, and the result carries turn_cap_reached and turns_used", () => capArmE1(liveRelease), 480_000);
 
-		const res = await tools.subagent.execute(
-			"e1",
-			{
-				agent: "implement",
-				task: "Reply with the single word: ok",
-				cwd: root,
-				isolate: false,
-				review_policy: "skip",
-				turn_cap: 1,
-			},
-			undefined,
-			undefined,
-			ctx,
-		);
-		const sid = sidOf(res);
-		trackLive(sid, sid);
-		expect(String(res.content[0].text)).toContain("turn_cap: 1 | turns_used: 0");
-
-		expect(await waitFor(() => readLog(sid).includes("[turn-cap] wind-down injected"), 90_000)).toBe(true);
-		expect(await waitUntilUntracked(sid, 300_000)).toBe(true);
-
-		const log = readLog(sid);
-		expect(log.split("\n").filter((l) => l.includes("[turn-cap] wind-down injected"))).toHaveLength(1);
-		expect(log).not.toContain("Killed via turn-cap");
-
-		const delivered = sent.find((m) => m.includes("turn_cap_reached")) ?? "";
-		expect(delivered).toContain("turn_cap_reached: true");
-		expect(delivered).toMatch(/turns_used: \d+/);
-		cleanupOnPass();
-	}, 480_000);
+	it("E1s: the same row against a scripted child whose exit the row releases", () => withScriptedPi(capArmE1), 60_000);
 
 	it("E3: the observation sees a linked worktree's commit and resets the stall counter", async () => {
 		// The production observation, driven directly: a real repo, a real linked
@@ -1296,47 +1425,7 @@ describe("real dispatch: the cap arm", () => {
 		// alone. The row's own work is a handful of git spawns.
 	}, 60_000);
 
-	it.skipIf(!LIVE)("E4: a resume continues the recorded turn count, carries the cap over, and re-trips it", async () => {
-		const root = process.cwd();
-		const { tools, sent, ctx } = harness(root);
+	it.skipIf(!LIVE)("E4: a resume continues the recorded turn count, carries the cap over, and re-trips it", () => capArmE4(liveRelease), 1_200_000);
 
-		const first = await tools.subagent.execute(
-			"e4a",
-			{
-				agent: "implement",
-				task: "Reply with the single word: ok",
-				cwd: root,
-				isolate: false,
-				review_policy: "skip",
-				turn_cap: 1,
-			},
-			undefined,
-			undefined,
-			ctx,
-		);
-		const sid = sidOf(first);
-		trackLive(sid, sid);
-		expect(await waitFor(() => readLog(sid).includes("[turn-cap] wind-down injected"), 180_000)).toBe(true);
-		expect(await waitUntilUntracked(sid, 300_000)).toBe(true);
-		const recorded = readMetaJson(sid)?.turnsUsed;
-		expect(typeof recorded).toBe("number");
-
-		const resumed = await tools.subagent_resume.execute(
-			"e4b",
-			{ session_id: sid, task: "Reply with the single word: ok again" },
-			undefined,
-			undefined,
-			ctx,
-		);
-		expect(String(resumed.content[0].text)).toContain(`turn_cap: 1 | turns_used: ${recorded}`);
-		expect(String(resumed.content[0].text)).toContain("stall_watch: none");
-
-		// The cap carried over, so the resumed run trips it again.
-		expect(
-			await waitFor(() => readLog(sid).split("[turn-cap] wind-down injected").length > 2, 240_000),
-		).toBe(true);
-		expect(await waitUntilUntracked(sid, 180_000)).toBe(true);
-		expect(sent.filter((m) => m.includes("turn_cap_reached: true")).length).toBeGreaterThanOrEqual(2);
-		cleanupOnPass();
-	}, 1_200_000);
+	it("E4s: the same row against a scripted child whose exit the row releases", () => withScriptedPi(capArmE4), 120_000);
 });
