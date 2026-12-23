@@ -22,7 +22,7 @@ Owner questions on pi-config's timers and tools. The item table is the list; eac
 | TL12 | later | Should the question checker warn the asking session about a list the asks page cannot fully use? (recommended: drop the warning) | open | not-started | — | — | rokusho | — |
 | TL13 | — | May a chat test wait for the clock to reach its next millisecond (at most 1 ms, no timer), so two messages get different server timestamps? (recommended: yes, as one named allowlist entry) (ruled: no; make the time source injectable and fake it in tests) | answered | not-started | 2026-12-23 | — | rokusho | — |
 | TL14 | soon | Should real chatd keep the Matrix server's timestamps, with only tests injecting a fake, or stamp every message from chatd's own clock? (recommended: keep the server's in production; inject only in tests) | open | not-started | — | — | rokusho | — |
-| TL15 | soon | May a background job write its exit file to a temporary name and rename it into place, instead of writing it where it lives? (recommended: yes) | open | not-started | — | — | rokusho | — |
+| TL15 | — | May a background job write its exit file to a temporary name and rename it into place, instead of writing it where it lives? (recommended: yes) (ruled: yes) | answered | not-started | 2026-12-23 | — | rokusho | — |
 
 ## TL1 — How a timer posts
 
@@ -359,6 +359,10 @@ TL13's build (agent-chat branch `chatd/send-ts`, `e41b69d`) makes chatd send its
 Carrier: rokusho, agent-chat `work-orders/WO-no-real-timers-in-tests.md`, the tick item. Branch `chatd/send-ts` waits on this.
 
 ## TL15 — Writing a background job's exit file in one step
+
+**Now holds**: the wrapper writes `.exit.tmp` and renames it to `exit`, even when the write failed. A reader sees no `exit` or a complete one, and a failed write still surfaces as a bad `exit`.
+
+**Ruling** (owner 2026-12-23, chat `$v815fs6hdGda0TIWacVoIM2YC-LVRwA_FYO9pRLFDVk`, replying to the question): "Agree".
 
 **May a background job write its exit file to a temporary name and rename it into place, instead of writing it where it lives?**
 

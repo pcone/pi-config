@@ -110,6 +110,7 @@ Order, each step failing hard (throw, and the tool returns `isError`):
 1. `id = jobId()` — `<YYYYMMDDTHHMMSS in UTC>-<4 lowercase hex>`, unique within the session.
 2. `mkdirSync(dir, {recursive:true})`, then write `cmd`.
 3. Open `log` append-create; `spawn("setsid", ["sh", "-c", 'sh "$1/cmd"; printf "%s\\n" $? > "$1/exit"', "sh", dir], { cwd, stdio: ["ignore", fd, fd] })`, close the parent's fd after the spawn, `child.unref()`. Do **not** pass `detached: true`: the child would already be a session leader and `setsid` would fork, leaving the recorded pid naming a process that exits. `$0` is `sh` and `$1` is the job dir, so a command containing quotes needs no escaping.
+   - **Superseded in part** (owner 2026-12-23, `docs/reviews/tooling.md` TL15): the wrapper writes the status to `.exit.tmp` and renames it to `exit` (`printf … > "$1/.exit.tmp"; mv "$1/.exit.tmp" "$1/exit"`), so a reader sees no `exit` or a complete one. The `;` keeps a failed write surfacing as a bad `exit`. `docs/design/background-jobs.md` states the current write.
 4. Await the spawn event (`once(child, "spawn")` raced against `error`) for the pid; write `pid`. An `error` (bad `cwd`, no `setsid`) removes the job dir and throws — a job that never started is not a job.
 5. Validate `cwd` with a `stat` before step 2, so the common failure leaves no directory.
 
