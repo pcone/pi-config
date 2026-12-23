@@ -13,11 +13,12 @@
  * Run: bun test tests/subagent-worktree-lock.test.ts
  */
 
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, it, spyOn } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import subagentFactory, {
+	_testRunning,
 	_testSetLiveSessionCtx,
 	metaPath,
 	readMetaJson,
@@ -29,12 +30,18 @@ import subagentFactory, {
 } from "../extensions/subagent-async/index.ts";
 import { _testSetReaperHome, readReaperReport, reapCheckouts } from "../extensions/lib/checkout-reaper.ts";
 import { PI_SUBAGENT_META_DIR_ENV } from "../extensions/lib/subagent-state.ts";
+import { rpcSend } from "../extensions/subagent-async/rpc.ts";
+import { REAP_SKIPPED_LINE, reapLockFile } from "../extensions/subagent-async/reap-pass.ts";
+import { acquireLock } from "../extensions/lib/run-lock.ts";
+import * as subagentAsync from "../extensions/subagent-async/index.ts";
 import { PI_SUBAGENT_CARGO_HOME_ENV, PI_SUBAGENT_WT_ROOT_ENV, subagentCargoHome } from "../extensions/lib/subagent-worktree.ts";
 import { UnusableEnvPathError } from "../extensions/lib/env-path.ts";
 import { addWorktree, backdate, git, gitDirOf, makeRepo as reaperRepo, mustGit } from "./helpers/reaper-fixtures.ts";
 import { scrubSubagentEnv, setEnvForRow } from "./helpers/subagent-env.ts";
 import { STANDIN_EPILOGUE } from "./helpers/standin-epilogue.ts";
+import { untracked } from "./helpers/subagent-lifecycle.ts";
 import { isolateSubagentWorktrees } from "./helpers/subagent-wt-root.ts";
+import { EventBox, dirWake, until } from "./helpers/waits.ts";
 import { testPi } from "./helpers/fake-pi.ts";
 
 // The rows spawn isolated out of a temp `pi-lock-repo-*`; without this the tree
@@ -85,9 +92,22 @@ function canonical(path: string): string {
 
 /** The reap's registration wait: `git worktree remove` unlinks the tree before the
  *  admin dir, so a listing in between reports the path as prunable (gh #71). An
- *  rmtree leaves the entry registered, so this still reds when the wiring is dropped. */
-async function waitForWorktreeUnregistered(repo: string, path: string, ms = 20_000): Promise<boolean> {
-	return waitFor(() => worktreeEntry(repo, path) === null, ms);
+ *  rmtree leaves the entry registered, so this still reds when the wiring is dropped.
+ *  The registration is the admin dir `.git/worktrees/<name>`, so the wake is the entries
+ *  of `.git/worktrees`, a directory git removes with its last entry; `dirWake` treats a directory gone as the source ending, so the check runs once more. */
+async function unregistered(repo: string, path: string): Promise<void> {
+	await until(() => worktreeEntry(repo, path) === null || undefined, dirWake(join(repo, ".git", "worktrees"), { appears: true }), `${path} unregistered`);
+}
+
+/** Resolves once `path` is gone. The wake is the removal of its entry from its parent. */
+async function removed(path: string): Promise<void> {
+	await until(() => !existsSync(path) || undefined, dirWake(dirname(path)), `${path} removed`);
+}
+
+/** Resolves once `path` exists. The wake is the creation of its entry in its parent; the
+ *  producers write a report whole (a temp file, then a rename), so the name is the content. */
+async function appeared(path: string): Promise<void> {
+	await until(() => existsSync(path) || undefined, dirWake(dirname(path)), `${path} created`);
 }
 
 describe("worktreeEntry", () => {
@@ -156,19 +176,24 @@ beforeAll(() => {
 		`
 import { appendFileSync, readFileSync } from "node:fs";
 process.stdin.setEncoding("utf8");
-process.stdin.on("data", (d) => { try { appendFileSync("stdin-echo.txt", d); } catch {} });
-process.stdin.on("end", () => process.exit(0));
-let last = null;
-setInterval(() => {
-	let report = "";
-	try { report = readFileSync("standin-report.txt", "utf8"); } catch { /* not yet */ }
-	if (report.length > 0 && report !== last) {
-		last = report;
+// The row writes standin-report.txt, then sends {"type":"standin_report"} down the RPC pipe: the stand-in
+// answers it with the file's text as the child's final message.
+let pending = "";
+process.stdin.on("data", (d) => {
+	try { appendFileSync("stdin-echo.txt", d); } catch {}
+	pending += d;
+	const lines = pending.split("\\n");
+	pending = lines.pop();
+	for (const line of lines) {
+		let msg;
+		try { msg = JSON.parse(line); } catch { continue; }
+		if (msg.type !== "standin_report") continue;
 		process.stdout.write(JSON.stringify({ type: "message_end", message: { role: "assistant",
-			content: [{ type: "text", text: report }],
+			content: [{ type: "text", text: readFileSync("standin-report.txt", "utf8") }],
 			usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost: { total: 0 } } } }) + "\\n");
 	}
-}, 200);
+});
+process.stdin.on("end", () => process.exit(0));
 setInterval(() => {}, 1 << 30);
 ` + STANDIN_EPILOGUE,
 	);
@@ -198,14 +223,14 @@ afterAll(() => {
 	wtRoot.dispose();
 });
 
-async function spawnIsolated(cwd: string, opts: { steers?: string[] } = {}) {
+async function spawnIsolated(cwd: string, opts: { steers?: EventBox<string> } = {}) {
 	const tools = new Map<string, any>();
 	const pi: any = testPi({
 		events: { emit: () => {} },
 		registerTool: (def: any) => tools.set(def.name, def),
 		registerCommand: () => {},
 		on: () => {},
-		sendUserMessage: (text: string) => opts.steers?.push(text),
+		sendUserMessage: (text: string) => opts.steers?.add(text),
 		ui: { setStatus: () => {}, notify: () => {}, setWidget: () => {} },
 	});
 	subagentFactory(pi);
@@ -228,13 +253,11 @@ async function spawnIsolated(cwd: string, opts: { steers?: string[] } = {}) {
 	return { sid, text, ctx, tools };
 }
 
-async function waitFor(check: () => boolean, ms = 15_000): Promise<boolean> {
-	const deadline = Date.now() + ms;
-	while (Date.now() < deadline) {
-		if (check()) return true;
-		await new Promise((r) => setTimeout(r, 50));
-	}
-	return check();
+/** Ends the stand-in's turn: it answers with the text of `standin-report.txt` in its tree. */
+function signalReport(sid: string): void {
+	const rs = _testRunning.get(sid);
+	if (!rs) throw new Error(`${sid} is not running: no child to report`);
+	if (!rpcSend(rs.stdin, { type: "standin_report" })) throw new Error(`${sid}'s RPC pipe is closed`);
 }
 
 afterEach(async () => {
@@ -248,7 +271,9 @@ afterEach(async () => {
 				rs.proc?.kill("SIGKILL");
 			}
 		} catch { /* best-effort */ }
-		await new Promise((r) => setTimeout(r, 100));
+		// The close handler logs its footer before it untracks; deleting the log earlier
+		// would let that write recreate it.
+		await untracked(child.sid);
 		for (const f of [metaPath(child.sid), `/tmp/pi-subagent-${child.sid}.log`, `/tmp/pi-subagent-${child.sid}.sock`]) {
 			try { if (existsSync(f)) unlinkSync(f); } catch { /* best-effort */ }
 		}
@@ -288,15 +313,15 @@ describe("worktree lock lifecycle (real git)", () => {
 
 		// Completion recorded → the harness's own cleanup unlocks and removes.
 		writeFileSync(join(worktreePath, "standin-report.txt"), "**status:** complete\n");
-		const removed = await waitFor(() => !existsSync(worktreePath), 20_000);
-		expect(removed).toBe(true);
+		signalReport(sid);
+		await removed(worktreePath);
 		// The registration is gone too (cleanup used `worktree remove`, not rmtree).
-		expect(await waitForWorktreeUnregistered(repo, worktreePath)).toBe(true);
+		await unregistered(repo, worktreePath);
 	}, 40_000);
 
 	it("a cleanup failure keeps the tree, re-locks it, and warns the parent", async () => {
 		const repo = makeRepo();
-		const steers: string[] = [];
+		const steers = new EventBox<string>();
 		const { sid } = await spawnIsolated(repo, { steers });
 		const worktreePath = (readMetaJson(sid) as any).worktreePath;
 		expectedDirs.push(worktreePath);
@@ -309,9 +334,9 @@ describe("worktree lock lifecycle (real git)", () => {
 		writeFileSync(join(worktreePath, "uncommitted.txt"), "bytes\n");
 
 		writeFileSync(join(worktreePath, "standin-report.txt"), "**status:** complete\n");
-		expect(
-			await waitFor(() => steers.some((m) => m.includes("worktree cleanup failed")), 20_000),
-		).toBe(true);
+		signalReport(sid);
+		// The warning is delivered after the re-lock (`postDeliveryCleanup`), so the rows below read a finished failure.
+		await steers.next((m) => m.includes("worktree cleanup failed"));
 
 		// No rmtree fallback: the tree and its uncommitted bytes survive.
 		expect(existsSync(join(worktreePath, "uncommitted.txt"))).toBe(true);
@@ -336,9 +361,9 @@ describe("worktree lock lifecycle (real git)", () => {
 
 		// A kill records the completion, so the harness may unlock and remove.
 		await tools.get("subagent_kill").execute("tk", { session_id: sid }, undefined, undefined, ctx);
-		await waitFor(() => !resolveRunningSession(sid), 10_000);
-		expect(await waitFor(() => !existsSync(worktreePath), 10_000)).toBe(true);
-		expect(await waitForWorktreeUnregistered(repo, worktreePath)).toBe(true);
+		await untracked(sid);
+		await removed(worktreePath);
+		await unregistered(repo, worktreePath);
 	}, 40_000);
 });
 
@@ -462,7 +487,6 @@ describe("reapFinishedWorktrees (real git, injected registry)", () => {
 			logLastLine: "── Completed (1 turns, exit 0) ──\n",
 			target: true,
 		});
-		const { _testRunning } = await import("../extensions/subagent-async/index.ts");
 		_testRunning.set("tracked-1", { sessionId: "tracked-1" } as any);
 		try {
 			const results = await reapFinishedWorktrees({ selfSessionId: SESSION_UNDER_TEST, dir, selfPid: process.pid });
@@ -810,11 +834,11 @@ describe("reapFinishedWorktrees (real git, injected registry)", () => {
 				{ type: "session_start", reason: "reload" },
 				{ cwd: repo, sessionManager: { getSessionId: () => "sess-lock-wiring" }, ui: {} },
 			);
-			expect(await waitFor(() => !existsSync(worktreePath), 20_000)).toBe(true);
-			expect(await waitForWorktreeUnregistered(repo, worktreePath)).toBe(true);
+			await removed(worktreePath);
+			await unregistered(repo, worktreePath);
 			// The general pass ran too, and wrote its report under the pinned home:
 			// with the wiring dropped there is no report at all.
-			expect(await waitFor(() => existsSync(join(home, "Developer", "wt", ".reaper-report.json")), 20_000)).toBe(true);
+			await appeared(join(home, "Developer", "wt", ".reaper-report.json"));
 		} finally {
 			restore();
 			_testSetReaperHome(undefined);
@@ -840,7 +864,7 @@ describe("reapFinishedWorktrees (real git, injected registry)", () => {
 				{ type: "session_start", reason: "reload" },
 				{ cwd: repo, sessionManager: { getSessionId: () => "sess-handler-id" }, ui: {} },
 			);
-			expect(await waitFor(() => !existsSync(worktreePath), 20_000)).toBe(true);
+			await removed(worktreePath);
 		} finally {
 			restore();
 			_testSetReaperHome(undefined);
@@ -870,16 +894,19 @@ describe("reapFinishedWorktrees (real git, injected registry)", () => {
 				{ type: "session_start", reason: "reload" },
 				{ cwd: repo, sessionManager: { getSessionId: () => "sess-reaper-wiring" }, ui: {} },
 			);
-			expect(await waitFor(() => !existsSync(tree), 20_000)).toBe(true);
+			await removed(tree);
 			// The removal the call site wires in, not an rmtree: the registration went
-			// with the tree, and the branch delete is inside that same sequence — so it
-			// is polled, not asserted on the instant the directory goes: the directory
-			// is gone while `git branch -D` is still pending (a 50 ms poll plus one git
-			// spawn, red 2 runs in 20 on this box). A plain rmtree never deletes the
-			// branch, so the poll still goes red when the wiring is dropped.
-			expect(await waitForWorktreeUnregistered(repo, tree)).toBe(true);
-			expect(await waitFor(() => git(repo, ["branch", "--list", branch]).out.trim() === "", 20_000)).toBe(true);
-			expect(await waitFor(() => existsSync(join(root, ".reaper-report.json")), 20_000)).toBe(true);
+			// with the tree, and the branch delete is inside that same sequence, so it
+			// is waited on, not asserted on the instant the directory goes: the directory
+			// is gone while `git branch -D` is still pending. A plain rmtree never deletes
+			// the branch, so the wait never ends when the wiring is dropped.
+			await unregistered(repo, tree);
+			await until(
+				() => git(repo, ["branch", "--list", branch]).out.trim() === "" || undefined,
+				dirWake(join(repo, ".git", "refs", "heads")),
+				`branch ${branch} deleted`,
+			);
+			await appeared(join(root, ".reaper-report.json"));
 			const row = readReaperReport(root)?.removed.find((r) => r.path === tree);
 			expect(row?.state).toBe("removed");
 			expect(row?.gate).toBeNull();
@@ -912,7 +939,7 @@ describe("reapFinishedWorktrees (real git, injected registry)", () => {
 				{ type: "session_start", reason: "reload" },
 				{ cwd: repo, sessionManager: { getSessionId: () => "sess-verdict-wiring" }, ui: {} },
 			);
-			expect(await waitFor(() => existsSync(join(root, ".reaper-report.json")), 20_000)).toBe(true);
+			await appeared(join(root, ".reaper-report.json"));
 			const row = readReaperReport(root)?.kept.find((r) => r.path === worktreePath);
 			// What the handover changes is the row, not the tree: `makeEntryFor`
 			// locks the tree, so a general-pass judgement would report gate "locked"
@@ -938,7 +965,7 @@ describe("reapFinishedWorktrees (real git, injected registry)", () => {
 				{ type: "session_start", reason: "reload" },
 				{ cwd: f.root, sessionManager: { getSessionId: () => "sess-scope-wiring" }, ui: {} },
 			);
-			expect(await waitFor(() => existsSync(join(f.root, ".reaper-report.json")), 20_000)).toBe(true);
+			await appeared(join(f.root, ".reaper-report.json"));
 			// The flag's producer, end to end: without it this tree is reported as
 			// "held by 027's gates" — a verdict 027 never reached — and the general
 			// gates judge it, which is the deletion a failed 027 reap must prevent.
@@ -972,7 +999,7 @@ describe("reapFinishedWorktrees (real git, injected registry)", () => {
 				{ type: "session_start", reason: "reload" },
 				{ cwd: f.root, sessionManager: { getSessionId: () => "sess-scope-detail" }, ui: {} },
 			);
-			expect(await waitFor(() => existsSync(join(f.root, ".reaper-report.json")), 20_000)).toBe(true);
+			await appeared(join(f.root, ".reaper-report.json"));
 			const row = readReaperReport(f.root)?.kept.find((r) => r.path === f.failing.worktreePath);
 			expect(row?.gate).toBe("subagent");
 			expect(row?.detail).toContain("027's scan was incomplete");
@@ -1009,38 +1036,43 @@ describe("reapFinishedWorktrees (real git, injected registry)", () => {
 	it("a child session's start runs no reaper pass (PI_SUBAGENT_DEPTH)", async () => {
 		// N children would pay N passes and each would overwrite the report the
 		// parent announced. The child's start is not the pass.
+		//
+		// The row holds the pass lock, so a pass that starts ends at once and says so
+		// (REAP_SKIPPED_LINE): the attempt is the observable, with no pass to wait out.
+		// Each start chains `runReapPass(...).then(...)` the same number of microtasks
+		// behind its own call, so the child's line, were there one, is in `lines` before
+		// the control's.
 		const home = tempDir("pi-wiring-home-");
 		mkdirSync(join(home, "Developer", "wt"), { recursive: true });
 		const depthBefore = process.env.PI_SUBAGENT_DEPTH;
 		_testSetReaperHome(home);
 		const restore = setEnvForRow(PI_SUBAGENT_META_DIR_ENV, tempDir("pi-wiring-registry-"));
+		const held = acquireLock(reapLockFile());
+		if (!held) throw new Error("the fixture's pass lock is already held");
+		const lines = new EventBox<string>();
+		const spy = spyOn(subagentAsync, "debugLog").mockImplementation((line: string) => {
+			lines.add(line);
+		});
 		try {
 			const handlers = registerHandler();
-			const reportFile = join(home, "Developer", "wt", ".reaper-report.json");
-			// Positive control: the same home and the same registry write a report
-			// when the pass runs, so the child's silence below is the depth gate and
-			// not a fixture that never writes.
-			delete process.env.PI_SUBAGENT_DEPTH;
-			const controlStart = Date.now();
-			await handlers.get("session_start")!(
-				{ type: "session_start", reason: "startup" },
-				{ cwd: home, sessionManager: { getSessionId: () => "sess-parent-control" }, ui: {} },
-			);
-			expect(await waitFor(() => existsSync(reportFile), 20_000)).toBe(true);
-			const controlMs = Date.now() - controlStart;
-			unlinkSync(reportFile);
-
 			process.env.PI_SUBAGENT_DEPTH = "1";
 			await handlers.get("session_start")!(
 				{ type: "session_start", reason: "startup" },
 				{ cwd: home, sessionManager: { getSessionId: () => "sess-child-wiring" }, ui: {} },
 			);
-			// The pass is fire-and-forget, so the negative needs a window: the
-			// control's own measured time to write, doubled, with a floor — a fixed
-			// 500 ms would pass while a real pass was still gating.
-			await Bun.sleep(Math.max(1_000, controlMs * 2));
-			expect(existsSync(reportFile)).toBe(false);
+			// Positive control: the same home, registry and lock make a parent's start
+			// attempt a pass, so the child's silence is the depth gate and not a
+			// fixture whose attempts go unseen.
+			delete process.env.PI_SUBAGENT_DEPTH;
+			await handlers.get("session_start")!(
+				{ type: "session_start", reason: "startup" },
+				{ cwd: home, sessionManager: { getSessionId: () => "sess-parent-control" }, ui: {} },
+			);
+			await lines.next((line) => line === REAP_SKIPPED_LINE);
+			expect(lines.items.filter((line) => line === REAP_SKIPPED_LINE)).toHaveLength(1);
 		} finally {
+			spy.mockRestore();
+			held();
 			restore();
 			_testSetReaperHome(undefined);
 			if (depthBefore === undefined) delete process.env.PI_SUBAGENT_DEPTH;
