@@ -27,7 +27,14 @@ python3 docs/investigations/lane-model-usage-2026-12/lane_5h.py          # peak 
 
 K3.2 is K3.2 Flash. On vendor-run internal suites it scores 74.0 against DeepSeek V4.1 Flash's 70.6 (coding bench), and 48.0 against GPT 6.2 Sol's 71.5 (SWE-Index). kimi.ai lists 2 concurrent agent tasks on Plus and Pro and 4 on Max and Ultra, for Kimi's own apps; API billing is announced but not open. A user report (MoonshotAI/kimi-code#6562) has the Plus 5-hour quota tripping at 2–4M tokens.
 
+## Kimi K3.1 Pro on Kimi Code (web, 2026-12-24)
+
+- **Terms** (Kimi Code Community Guidelines, § Scope of Use): "Kimi Code subscriptions are for interactive use only"; "Don't use Kimi Code for non-interactive automation". Enforcement runs from limiting concurrent access to suspension. Kimi documents third-party harness use (Claude Code, OpenCode, Codex, Hermes) through `https://api.kimi.ai/coding/`.
+- **Quota** (third-party, wokey.ai/kimi-code-limits; Kimi publishes no sizes): a Max window holds about 11.8M uncached input or 1.2M output of K3.1 Pro; cache reads barely count (one run, on K3); Pro is about 0.28× Max. The lanes' peak 5 hours (2.48M input, 0.63M output, 48.4M cache reads) is about 70% of a Max window; a month of lanes plus orchestrator subagents is about 45% of Max's monthly pool.
+- **Concurrency:** no published number; an in-flight request limit set by risk control.
+
 ## Verdict
 
 - Kimi K3.2 subscription for the lanes: **rejected**. The lanes' 51M-token peak 5 hours is more than 10× the reported Plus quota, and the model is a small step over the lanes' current one.
+- Kimi K3.1 Pro subscription for the lanes: **rejected**. The quota fits on Max, but the terms forbid non-interactive automation, which the autonomous lanes are.
 - Sol for the lanes: **inconclusive**, pending the owner's choice. It shares the GPT weekly limit with jerry and mira.
