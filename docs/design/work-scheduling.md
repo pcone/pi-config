@@ -77,6 +77,8 @@ A wait can gate a particular landing. At tfd `5e186b07f`, W594-Q4 is open under 
 
 ### Stage declarations and waits (proposal)
 
+**Ruled** (owner 2026-12-24, `docs/reviews/tooling.md` TL17): item files use this shape. Work landed before `Item:` trailers is recorded in each repo's frozen `plan/landed-before-trailers.md` (TL18).
+
 Use one `stages` list of local landing ids and one exhaustive `needs` list on the item. Use distinct, nonblank strings for stage ids. Quote numbers. Reserve `/` to separate the item from a stage. List order carries no dependencies. Omit `stages` for an unstaged item. Otherwise list at least one stage.
 
 A need names an item, stage or question. An optional `stage` on that need names the **consumer** within this item. Without it the need applies to every stage. Reject unknown fields, undeclared stages and repeated prerequisites for the same consumer, including overlap between common and local needs. Two stages may need the same thing independently.
@@ -123,7 +125,7 @@ The [migration cases](work-backlog-draft.md#dispatch-evidence) show why a worker
 - Priority labels and their order.
 - The bug reference grammar, including several symptoms fixed together. How to pin issue history and severity, handle reopened issues and apply the age rules to tooling.
 - How to identify a refactor target across repeated closures and register edits, including targets outside the register. Reconcile the checkpoint growth row with the WO-076 snapshot before using it: the row calls the November strike open, the snapshot calls it spent.
-- Confirm the [stage syntax](#stage-declarations-and-waits-proposal) before accepting files. Check that the order’s stage assignments cover exactly those ids, without copying assignments into the plan.
+- Check that the order’s stage assignments cover exactly the declared stage ids, without copying assignments into the plan. (The stage syntax itself is ruled: owner 2026-12-24, `docs/reviews/tooling.md` TL17.)
 - Where to persist attempts, external gates and evidence that question linkage is complete across repos. A missing edge is not a declaration that a question blocks nothing.
 - How to publish a consistent graph from pinned repo tips without exposing partial updates in asks. Keep question details and discussion on the existing authenticated room path. Do not package private sample data with the page.
 

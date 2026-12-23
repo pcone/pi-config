@@ -1,6 +1,6 @@
 # WO: the first real feature on the work map
 
-Slug-only until dispatch (`rules/work-order-numbering.md`). Status: **plan**, 2026-12-24. Carrier: rokusho, handing stages to a pi seat through Mira. Ask: owner 2026-12-24 (`$vOFGTiq8NdGEBrYiBwEdvkaXf0D9S4F6lAsS2KkFvDM`): "Start the work order conversion work please."
+Slug-only until dispatch (`rules/work-order-numbering.md`). Status: **plan, dispatchable**, 2026-12-24. Carrier: rokusho, handing stages to a pi seat through Mira. Ask: owner 2026-12-24 (`$vOFGTiq8NdGEBrYiBwEdvkaXf0D9S4F6lAsS2KkFvDM`): "Start the work order conversion work please."
 
 ## Rulings this order applies
 
@@ -29,10 +29,10 @@ Publishing the feature on the signed-in page is the next order, after the public
 
 To settle at the stage 1 spike: `rg` the producers of the snapshot (`map-data.js`, the sample host, the stage-replay fixtures) so the reader adds no second validator. `projectMap` keeps the one set of rules, and the reader checks only the file grammar.
 
-## Owner questions (block stage 2's files, not stage 1's reader)
+## Owner questions (answered 2026-12-24, `docs/reviews/tooling.md` TL17 and TL18: "Agree on both")
 
-- **A. Stage syntax.** `work-scheduling.md` § Stage declarations and waits lists "confirm the stage syntax before accepting files". Recommended: adopt the proposal as written (`stages` list on the item, optional `stage` on a need naming the consumer).
-- **B. Landing evidence for work landed before trailers.** Both items have stages landed without an `Item:` trailer. Recommended: one frozen file per repo, `plan/landed-before-trailers.md`, mapping each target to its landing commit; the reader checks every commit is on the first-parent mainline, and nothing is added to the file after the cutover. Alternatives: rewrite no history and count those stages as unlanded (wrong state on the map); or git notes (not pushed by default, so other checkouts miss them).
+- **A. Stage syntax** (TL17, ruled: adopt as written). `work-scheduling.md` § Stage declarations and waits lists "confirm the stage syntax before accepting files". Recommended: adopt the proposal as written (`stages` list on the item, optional `stage` on a need naming the consumer).
+- **B. Landing evidence for work landed before trailers** (TL18, ruled: the frozen per-repo file). Both items have stages landed without an `Item:` trailer. Recommended: one frozen file per repo, `plan/landed-before-trailers.md`, mapping each target to its landing commit; the reader checks every commit is on the first-parent mainline, and nothing is added to the file after the cutover. Alternatives: rewrite no history and count those stages as unlanded (wrong state on the map); or git notes (not pushed by default, so other checkouts miss them).
 
 Priority labels stay open (`work-scheduling.md` § Decisions still needed). The snapshot carries no priority, so these feature files omit the field until labels are ruled.
 

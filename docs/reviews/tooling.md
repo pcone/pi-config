@@ -23,8 +23,8 @@ Owner questions on pi-config's timers and tools. The item table is the list; eac
 | TL13 | — | May a chat test wait for the clock to reach its next millisecond (at most 1 ms, no timer), so two messages get different server timestamps? (recommended: yes, as one named allowlist entry) (ruled: no; make the time source injectable and fake it in tests) | answered | not-started | 2026-12-23 | — | rokusho | — |
 | TL14 | soon | Should real chatd keep the Matrix server's timestamps, with only tests injecting a fake, or stamp every message from chatd's own clock? (recommended: keep the server's in production; inject only in tests) | open | not-started | — | — | rokusho | — |
 | TL15 | — | May a background job write its exit file to a temporary name and rename it into place, instead of writing it where it lives? (recommended: yes) (ruled: yes) | answered | not-started | 2026-12-23 | — | rokusho | — |
-| TL17 | soon | May work-map item files declare stages as the work-scheduling draft proposes: a `stages` list on the item, and an optional `stage` on a need naming which stage waits? (recommended: yes, as written) | open | not-started | — | — | rokusho | — |
-| TL18 | soon | How does the work map learn about stages that landed before landing commits carried an `Item:` line? (recommended: one frozen per-repo file mapping each stage to its commit, checked against the mainline) | open | not-started | — | — | rokusho | — |
+| TL17 | — | May work-map item files declare stages as the work-scheduling draft proposes: a `stages` list on the item, and an optional `stage` on a need naming which stage waits? (recommended: yes, as written) (ruled: yes, as written) | answered | not-started | 2026-12-24 | — | rokusho | — |
+| TL18 | — | How does the work map learn about stages that landed before landing commits carried an `Item:` line? (recommended: one frozen per-repo file mapping each stage to its commit, checked against the mainline) (ruled: one frozen per-repo file) | answered | not-started | 2026-12-24 | — | rokusho | — |
 
 ## TL1 — How a timer posts
 
@@ -378,6 +378,10 @@ Carrier: rokusho, pi-config `work-orders/WO-no-real-timers-in-tests.md` stage 2,
 
 ## TL17 — Declaring stages in work-map item files
 
+**Now holds**: item files declare stages as `docs/design/work-scheduling.md` § Stage declarations and waits proposes.
+
+**Ruling** (owner 2026-12-24, chat `$6aHb67otF8hsRpVTONkof6q9InXqTinEyB0J5CqAjZ4`, to TL17 and TL18 together): "Agree on both".
+
 **May work-map item files declare stages as the work-scheduling draft proposes?**
 
 An item file describes one work order's work. Some orders land in stages, and another item can wait on one stage rather than the whole order. `docs/design/work-scheduling.md` § Stage declarations and waits proposes a `stages` list of landing ids on the item, and an optional `stage` on each need naming which of this item's stages waits for it. It lists "confirm the stage syntax before accepting files" under decisions still needed. The first real feature (`work-orders/WO-work-map-first-feature.md`) has staged items on both sides.
@@ -388,6 +392,10 @@ An item file describes one work order's work. Some orders land in stages, and an
 Carrier: rokusho, `WO-work-map-first-feature` stage 2.
 
 ## TL18 — Stages landed before the `Item:` line
+
+**Now holds**: each repo keeps one frozen `plan/landed-before-trailers.md` mapping each stage landed before `Item:` lines to its landing commit. The reader checks each commit is on the first-parent mainline. The file gains no entries after the cutover.
+
+**Ruling** (owner 2026-12-24, chat `$6aHb67otF8hsRpVTONkof6q9InXqTinEyB0J5CqAjZ4`, to TL17 and TL18 together): "Agree on both".
 
 **How does the work map learn about stages that landed before landing commits carried an `Item:` line?**
 
