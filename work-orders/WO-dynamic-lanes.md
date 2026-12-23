@@ -64,8 +64,8 @@ Context: the owner moved to ChatGPT Pro the same day, and the GPT seats became t
 
 **Recorder’s reading.** Supersedes requiring a family field on the work order (point 2a, owner 2026-12-19). The author can dispatch shortly after drafting without writing a lane choice into the order. A handoff or session history can give another lane enough context to continue the same order. The ruling does not change spend admission, the post-cap restart route or the review budget.
 
-**Reworked stages (proposal):**
+**Reworked stages (proposal):** See [lane launch and pickup](../docs/design/lane-launch-and-pickup.md) for the draft protocol and replay cases.
 
-1. Define how the dispatcher selects a worker route for a launch, separate from which lane owns the work. Keep [model authority](../docs/design/subagent-tools.md#review-completion-and-handoff) and holds intact. Replace the [old routing draft](WO-order-family-route.md) before dispatch.
-2. Replay explicit handoff and pickup from a session log. Distinguish discovering work from acquiring its claim. Define how a successor gets the branch, findings and waits and which worker state can be resumed. Pin concurrent pickup, stale release and live ownership before wiring the launcher.
+1. Settle manual launch placement and admission by role. Replace the [old routing draft](WO-order-family-route.md) before dispatch.
+2. Settle claim storage with work scheduling. Replay explicit hand-back and discovery through session history against the same claim operation. Pin concurrent pickup, stale release and crash recovery before wiring the launcher.
 3. Run a single-stage pilot after the claim and launcher checks. Keep the fixed lanes working until the pilot passes and each retirement is confirmed.
