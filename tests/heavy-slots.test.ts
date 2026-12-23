@@ -848,17 +848,25 @@ describe("core tokens and the fair share (WO-heavy-sharing)", () => {
 	it(
 		"a child forked inside slot() does not keep the tokens after the job ends",
 		async () => {
-			// The child blocks until the parent closes its write end, so it outlives the job.
+			// The child signals after fork() returns there (its after_in_child handler has
+			// closed the inherited token fds), then blocks so it outlives the job.
 			const code = [
 				"import os",
+				"ready_r, ready_w = os.pipe()",
 				"r, w = os.pipe()",
 				'with h.slot(["x"]):',
 				"    pid = os.fork()",
 				"    if pid == 0:",
+				"        os.close(ready_r)",
 				"        os.close(w)",
+				'        os.write(ready_w, b"1")',
+				"        os.close(ready_w)",
 				"        os.read(r, 1)",
 				"        os._exit(0)",
+				"    os.close(ready_w)",
 				"    os.close(r)",
+				'    assert os.read(ready_r, 1) == b"1"',
+				"    os.close(ready_r)",
 				"token = h._take_token(1)",
 				'print("free", token is not None, flush=True)',
 				"os.close(w)",
