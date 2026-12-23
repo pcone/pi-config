@@ -50,5 +50,7 @@ Move the event-box and stream-line waiters into one shared test helper that ever
 
 - **Carrier:** rokusho builds this on Claude workers; Mira gates.
 - **Stage 1 landed at `e0934b5`.** Subagent lifecycle tests wait on `close` for untracking and on result delivery for outcomes. Scripted children cover turn-cap delivery without live model calls. Pi-config tests import `EventBox` from agent-chat; changes to that helper require the pi-config suite. The census has 222 hits at this tip.
+- **Stage 2, worktree-lock slice, landed at `3b09a37`.** The worktree-lock rows wait for directory changes, child untracking, steer delivery and the stand-in’s RPC report. The directory waits require agent-chat `5676d65`.
+- **Stage 2, background-jobs slice, waits on TL15** (`docs/reviews/tooling.md`). Its proposed exit-file publication changes `WO-jobs-extension.md` § 3.
 - **Remaining stages:** one per file cluster.
 - **Heavy-slot files:** `heavy-slots.test.ts` and `heavy_slot.py` are converted only after #96, heavy yield and #97 land, so no landing in flight is touched.

@@ -26,6 +26,13 @@ refactor lands.
 | pre-refactor quota entry points (`renderQuotaSegment`, `renderGoUsageSegment`) | — (observation; no landing was flagged for it) | **closed 2026-11-07 by WO-2026-089** — both deleted; `rg -n 'renderQuotaSegment|renderGoUsageSegment' --glob '!*.md' extensions/` → 0. The three rendering files reach the one renderer through `tests/helpers/quota-render.ts` (one shared adapter, 82 lines), which assembles the snapshot the private `snapshotFor` used to build from `descriptor.fromQuotaData` / `goParts`; `goParts` is the one internal export added, marked `@for-testing` and still called by `goDescriptor.parse`. `fromQuotaData` stays: descriptor metadata the adapter reads. No golden moved — every `expected:` string in the four files is byte-identical | — |
 | two clock seams: `extensions/subagent-async/clock.ts` (`Clock`, timers-shaped) and `extensions/lib/spend-pace/hold.ts` (`HoldIo`, `now` + promise `sleep`) | 1 (2026-12-14, the injected clock for silence accounting, `b97b6ea`) | open — carrier: rokusho's real-timer series (APPEND_SYSTEM § Testing "No real timers in a test"), whose next pi-config landing that touches either seam unifies them | `HoldIo` derives `now` and `sleep` from the one `Clock` (a promise around `setTimeout`, cleared on abort); one fake clock helper for tests |
 
+## WO-no-real-timers-in-tests — stage 2, worktree locks
+
+Measured at `3b09a37` against its first parent.
+
+- **Growth.** `tests/subagent-worktree-lock.test.ts` 1,504 → 1,536 lines. If another suite needs the stand-in report protocol, extract the fixture rather than copying it.
+- **Unification.** `git grep -nF 'dirWake(' 3b09a37 -- tests/subagent-worktree-lock.test.ts` lists four uses of agent-chat’s shared wake source. The stand-in reports over its existing RPC pipe instead of adding a file-wait mechanism.
+
 ## WO-no-real-timers-in-tests — stage 1
 
 Measured at `e0934b5` against its first parent.
