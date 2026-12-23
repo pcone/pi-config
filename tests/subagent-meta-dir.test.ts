@@ -1,8 +1,9 @@
 /**
- * PI_SUBAGENT_META_DIR must redirect the metas registry for `resolveSubagentMeta`
- * too. It still scans the box's live `/tmp` (decision 053 deferred moving the
- * writer and these readers together): a meta in the overridden dir is invisible,
- * and a lookup miss parses every meta in `/tmp`.
+ * PI_SUBAGENT_META_DIR must redirect the metas registry for the writer and
+ * `resolveSubagentMeta`. Both still use the box's live `/tmp` (decision 053
+ * deferred moving them together): a meta written through metaPath ignores the
+ * overridden dir, a meta in that dir is invisible, and a lookup miss parses
+ * every meta in `/tmp`.
  *
  * Run: HEAVY_SLOT_HELD=1 bun test tests/subagent-meta-dir.test.ts
  */
@@ -10,14 +11,14 @@
 import { describe, expect, it, spyOn } from "bun:test";
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
 	PI_SUBAGENT_META_DIR_ENV,
 	resolveSubagentMeta,
 } from "../extensions/lib/subagent-state.ts";
-import { resolveRunningSession } from "../extensions/subagent-async/index.ts";
+import { metaPath, readMetaJson, resolveRunningSession, writeMetaJson } from "../extensions/subagent-async/index.ts";
 import { setEnvForRow } from "./helpers/subagent-env.ts";
 
 function tempMetaDir(): string {
@@ -34,6 +35,24 @@ describe("PI_SUBAGENT_META_DIR for resolveSubagentMeta", () => {
 			expect(resolveSubagentMeta(sid.slice(-12))?.sid).toBe(sid);
 		} finally {
 			restore();
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	it("writes a meta in the overridden metas dir, not /tmp", () => {
+		const dir = tempMetaDir();
+		const sid = `subagent-${randomUUID()}`;
+		const legacyPath = `/tmp/pi-subagent-${sid}.meta.json`;
+		const restore = setEnvForRow(PI_SUBAGENT_META_DIR_ENV, dir);
+		try {
+			expect(metaPath(sid)).toBe(join(dir, `pi-subagent-${sid}.meta.json`));
+			writeMetaJson(sid, { piSessionId: sid });
+			expect(existsSync(join(dir, `pi-subagent-${sid}.meta.json`))).toBe(true);
+			expect(existsSync(legacyPath)).toBe(false);
+			expect(readMetaJson(sid)?.piSessionId).toBe(sid);
+		} finally {
+			restore();
+			try { unlinkSync(legacyPath); } catch { /* not there */ }
 			rmSync(dir, { recursive: true, force: true });
 		}
 	});
