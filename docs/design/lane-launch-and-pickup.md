@@ -18,17 +18,29 @@ Use one durable, serialized claim writer on the pilot host. Key it by item id, n
 
 Admit an effect by recording its intent in the same serialized operation that verifies the attempt. A check followed by an unrecorded spawn or push can race with hand-back. On deliberate hand-back, stop accepting new effects for the current attempt and reconcile its recorded intents before releasing it. A live child must either be adopted with proved exclusive control or quiesce before a successor launches a replacement. The first pilot can require quiescence and reuse of committed work. On a crash, keep the claim until the integrator verifies that the predecessor cannot act and reconciles its children and outstanding launch or landing operations. A missing chat connection, a hold or a quiet log is not proof of death. If it is unclear whether a launch started, reconcile the recorded launch intent with worker records before retrying. Do not retry on silence.
 
+## Create, recover and retire a lane
+
+For the pilot, propose explicit start and drain by the project integrator. Keep backlog and idle notices advisory. Agent-chat's idle feeder reports idleness; it does not restart seats. The supervisor can recover a recorded lane, but it does not create a new lane from mail. Automatic creation from backlog and retirement after idle time need separate decisions and evidence.
+
+Before starting the process, record its project, selected lane model, fresh incarnation and reserved [display name](../../work-orders/WO-dynamic-lanes.md#points-to-settle-before-dispatch). Serialize reservation before process launch. Register the resulting session with chat and the supervisor against that incarnation. Admit claims only after process identity and both registrations are verified. On interruption, reconcile the recorded start against those effects before retrying. Recover the same incarnation after a crash, not a second name holder. If process identity is ambiguous, stop for reconciliation without launching another process.
+
+Drain in two steps. First reject new claims, then finish or hand back every claim as above. Include children started before a session switch ([SL13](../reviews/spend-and-lanes.md#sl13)). Keep unanswered questions routable through their existing owner or integrator path. Then disable restarts and quiesce the process, finish the chat registration, and account for pending wakes. Persist progress so an interrupted drain can resume without admitting work or starting another incarnation. A failed cleanup leaves the name reserved and reports which effect is unresolved. `/quit` alone does not retire a named seat: chat can still wake its recorded session.
+
+Keep the retired incarnation identifiable apart from its display name. Before reuse, prove that an old DM, question reply or wake cannot reach or restart the successor merely because it inherited the same word. The pilot need not exercise live name reuse; test it with fixtures before enabling it. Keep the fixed seats until the owner confirms each retirement.
+
 ## Replay before the pilot
 
 | Input | Deciding observation |
 |---|---|
+| Concurrent starts for the same word; crash across process start or registration | One incarnation reserves the word. Recovery reconciles the recorded effects without starting a second lane. No claim is admitted before readiness. |
+| Drain interrupted across restart suppression and chat finish; old wake or reply after reuse | No new claims during drain or restart after suppression. Retirement can resume. An old wake or reply never reaches the next incarnation as its own. |
 | Explicit hand-back and pickup from history, same prior attempt | Each reaches the same claim gate and restores the same branch, findings and waits. History without release cannot take a live claim. |
 | Two successors race; the old lane then releases or reports | One successor acquires. Neither the old release nor result changes its claim, readiness or review count. |
 | Crash before spawn, after spawn before receipt, and after publish before acknowledgement | Reconciliation distinguishes absent, live and completed effects without another child or landing. Replay does not free a live predecessor. |
 | Go available, GPT unavailable; inverse; both unavailable; hold after launch | No call bypasses the hold. No rejected admission changes the route or review budget. A role whose admission is unknown does not launch. |
 | Exhausted Go review followed by ordinary pickup, then authorized replan | Pickup preserves exhaustion. Only the approved restart gets the revised brief, approved route and new review budget. |
 
-Use recorded lane and worker events with simulated process and budget changes. Do not run models or retire seats for this replay. After the replay passes, select one ready, single-stage order with the tfd integrator. Keep fixed lanes in service through the pilot. Lane start and stop authority, name reuse, and measured capacity remain separate decisions.
+Use recorded lane and worker events with simulated process and budget changes. Do not run models or retire seats for this replay. After the replay passes, select one ready, single-stage order with the tfd integrator. Keep fixed lanes in service through the pilot. Confirm start and drain authority and the registration boundary before enabling the launcher. Name reuse and measured capacity remain separate decisions.
 
 ## Ruling trace
 
