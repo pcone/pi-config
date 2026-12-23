@@ -22,6 +22,7 @@ Owner questions on pi-config's timers and tools. The item table is the list; eac
 | TL12 | later | Should the question checker warn the asking session about a list the asks page cannot fully use? (recommended: drop the warning) | open | not-started | — | — | rokusho | — |
 | TL13 | — | May a chat test wait for the clock to reach its next millisecond (at most 1 ms, no timer), so two messages get different server timestamps? (recommended: yes, as one named allowlist entry) (ruled: no; make the time source injectable and fake it in tests) | answered | not-started | 2026-12-23 | — | rokusho | — |
 | TL14 | soon | Should real chatd keep the Matrix server's timestamps, with only tests injecting a fake, or stamp every message from chatd's own clock? (recommended: keep the server's in production; inject only in tests) | open | not-started | — | — | rokusho | — |
+| TL15 | soon | May a background job write its exit file to a temporary name and rename it into place, instead of writing it where it lives? (recommended: yes) | open | not-started | — | — | rokusho | — |
 
 ## TL1 — How a timer posts
 
@@ -356,3 +357,15 @@ TL13's build (agent-chat branch `chatd/send-ts`, `e41b69d`) makes chatd send its
 - **Something else**
 
 Carrier: rokusho, agent-chat `work-orders/WO-no-real-timers-in-tests.md`, the tick item. Branch `chatd/send-ts` waits on this.
+
+## TL15 — Writing a background job's exit file in one step
+
+**May a background job write its exit file to a temporary name and rename it into place, instead of writing it where it lives?**
+
+When a background job ends, its wrapper writes the exit code to a file named `exit`, and readers treat "no `exit` file" as "still running" (`work-orders/WO-jobs-extension.md` § 3). Today the wrapper creates the file and then writes the code into it: two changes to one file name. The file watcher that the tests now wait on can miss the second change when it comes within about a millisecond (agent-chat `docs/investigations/dir-wakes.md`), so a test waiting for the code could hang. A reader can also catch the file empty in that gap; the jobs order makes that an error to surface.
+
+- **Write it whole, then rename** (recommended): the wrapper writes `.exit.tmp` and renames it to `exit`. Every reader sees no file or a complete one; a test waits on the file name appearing. Exit codes, signals and syntax errors report the same as today (checked over eight cases). If the write itself fails, on a full disk say, the rename still runs, so the error still surfaces as the order says. Why: it closes the test hang and the empty-read gap with one line. Cost: a departure from the jobs order's in-place write, recorded there.
+- **Keep the in-place write**: the tests wait on the name and then on the content. Cost: the rare hang stays; a reviewer saw none in 800 runs.
+- **Something else**
+
+Carrier: rokusho, pi-config `work-orders/WO-no-real-timers-in-tests.md` stage 2, background-jobs part (branch `timers/stage2`). The worktree-lock part lands without it.
