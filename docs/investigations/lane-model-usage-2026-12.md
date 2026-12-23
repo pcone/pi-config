@@ -33,6 +33,10 @@ K3.2 is K3.2 Flash. On vendor-run internal suites it scores 74.0 against DeepSee
 - **Quota** (third-party, wokey.ai/kimi-code-limits; Kimi publishes no sizes): a Max window holds about 11.8M uncached input or 1.2M output of K3.1 Pro; cache reads barely count (one run, on K3); Pro is about 0.28× Max. The lanes' peak 5 hours (2.48M input, 0.63M output, 48.4M cache reads) is about 70% of a Max window; a month of lanes plus orchestrator subagents is about 45% of Max's monthly pool.
 - **Concurrency:** no published number; an in-flight request limit set by risk control.
 
+## OpenRouter list-price estimate (2026-12-24)
+
+Last month's lane mix (15M input, 280M cache reads, 3M output) priced at `https://openrouter.ai/api/v1/models` list prices, per month; the second figure adds the orchestrator subagents. GPT 6.3 Astra $352 ($590); Qwen3.8 Max Prime $236 ($429); Grok 4.7 $188 ($355); Claude Opus 5.6 $176 ($295); Gemini 3.1 Pro preview $122 ($212); GLM 5.4 $107 ($199); GPT 6.2 Sol $88 ($148); Claude Sonnet 5.6 $88 ($148); DeepSeek V4 Pro $73 ($140); Kimi K3.1 Pro $70 ($126); DeepSeek V4.1 Flash, the lanes' model, $6 ($11). The counts are DeepSeek tokens, Claude's cache writes (1.25× input) are left out, and output volume will differ by model: about ±30%.
+
 ## Verdict
 
 - Kimi K3.2 subscription for the lanes: **rejected**. The lanes' 51M-token peak 5 hours is more than 10× the reported Plus quota, and the model is a small step over the lanes' current one.
