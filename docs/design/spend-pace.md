@@ -218,7 +218,7 @@ Superseded in part (owner 2026-12-09, thread `$LHTqnvQ65UI_M1OJG1bLpODLTtGCtTTKD
 
 ## Sweep due
 
-**Scope.** These rules govern the Claude path. The [daily Astra sweep](../../work-orders/WO-drop-claude-workarounds.md#sweep-boundary-planning-not-dispatchable) uses the same landing range and progress facts, not Claude admission. Its launcher is a plan, not a running timer.
+**Scope.** These rules govern the Claude path. The [daily sweep](../../work-orders/WO-drop-claude-workarounds.md#sweep-boundary-planning-not-dispatchable) uses the same landing range and progress facts, not Claude admission. Its launcher is a plan, not a running timer.
 
 The Fable sweep is tfd's deep review of the code pi landed. It is due by landing count and starts when the Claude gate is open. `extensions/lib/spend-pace/sweep-due.ts` is the one implementation of these rules; it reads no file and takes `now` as an argument.
 

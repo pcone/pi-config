@@ -21,17 +21,23 @@ date: 2026-12-20
 
 **Recorder's reading (rokusho), ruling 8.** It replaces Astra wherever this decision has Astra review: the fallback route and the risky-merge review. A pi lane cannot start a Claude worker, so the review request goes to a Claude seat (rokusho for the tooling repos, charlie for tfd), which runs an Opus worker on the role's checklist and relays its findings. The owner's order overrides the pace line's `opus off` for these reviews. Astra design work is not covered by the hold. How long the hold lasts is not stated; the GPT week resets about 2026-12-27.
 
+9. **Strong and cheap lanes; high effort; either fallback reviewer (2026-12-24).** Thread `$jq3O0JzzWS8RHMMi9ZqCHASJsWD9gWNe8V9kz6ta1TI`. `$fIZk-UgseRiWocnEuiuipcqg35guNeO6pNWdE_GALoE`: "Once we've built the planned dynamic lane system I think we should probably have 'strong' lanes with sol orchestrators and 'cheap' lanes with DS orchestrators - that way simpler work can be put on the cheaper lane, and quality dependent work can go on the sol lanes. The 'fallback after review exhaustion' behaviour would still be different - that's the implementer and reviewer models changing, not the orchestrator." `$yaK0vIkSvpX2ZF7ZqeZShugd-nPHN9TfICkFt-L9754`: "We should keep integrators and orchestrators on the same thinking level - high for both. Also one tweak to the fallback lane - the reviewer can be opus *or* sol - whatever is available - I believe we found neon is not great at reviews, and agy still isn't set up fully anyway".
+
+10. **Astra only on demand (2026-12-24).** Same thread, `$Q83CUCaBoIGEyRF2-dSxk5M63IXoIhbgp5GhDgg1nG0`: "Astra is an only when demanded by me option - sol is the default 'strong' gpt model".
+
+**Recorder's reading (rokusho), ruling 10.** Every role this decision gave Astra (design, the risky-merge review, the daily sweep) runs on Sol unless the owner asks for Astra for that piece of work. The risky-merge review takes the fallback reviewer's rule: Opus or Sol, whichever plan has room. Ruling 8's hold no longer matters, since nothing uses Astra by default.
+
 **What holds now.**
 - Regular work stays on the Go plan: Hy4 Flash implements, DeepSeek V4.1 Flash reviews ([006](006-hy4-implements-deepseek-reviews.md), [008](008-review-seats-on-low.md)).
-- The fallback route, for review-exhausted Go work and for orders sent off the Go plan, is DeepSeek V4.1 Flash implementing at `low` ([011](011-default-thinking-medium.md)) and an Opus worker reviewing, run by a Claude seat (ruling 8).
-- Lanes (the role delta, sigma and theta serve) orchestrate on DeepSeek V4.1 Flash.
-- The integrator seats, jerry (tfd) and mira (tooling), run GPT Sol at `medium`.
-- The isolated review before a risky merge stays as tfd `docs/fable-sweeps.md` § Pre-merge review states it, with an Opus worker in place of Astra while ruling 8's hold lasts.
-- Astra does design work only; it implements and reviews nothing (ruling 8).
+- The fallback route, for review-exhausted Go work and for orders sent off the Go plan, is DeepSeek V4.1 Flash implementing at `low` ([011](011-default-thinking-medium.md)) and an Opus or Sol reviewer, whichever plan has room (ruling 9). An Opus reviewer runs as a worker of a Claude seat (ruling 8).
+- Lanes (the role delta, sigma and theta serve) orchestrate on DeepSeek V4.1 Flash. Once dynamic lanes exist, a project runs strong lanes orchestrated by Sol at `high` and cheap lanes orchestrated by DeepSeek V4.1 Flash; the integrator sends quality-dependent work to a strong lane (ruling 9). Workers and the fallback route are the same on both.
+- The integrator seats, jerry (tfd) and mira (tooling), run GPT Sol at `high`, the strong lanes' level (ruling 9, superseding ruling 6's `medium`).
+- The isolated review before a risky merge stays as tfd `docs/fable-sweeps.md` § Pre-merge review states it, run by an Opus or Sol reviewer, whichever plan has room (ruling 10, recorder's reading).
+- Sol is the default strong GPT model, for design and the daily sweep included. Astra runs only when the owner asks for it (ruling 10).
 - The dynamic-lanes build continues ([WO-dynamic-lanes](../../work-orders/WO-dynamic-lanes.md)).
 
 **Why.** In the week from 2026-12-14 00:00 UTC, the box made 8,306 GPT calls, almost all Astra, against the owner's 631 messages. Those calls read 1.09B tokens, of which 1.05B were re-read context (charlie's count, `$HiMjwYS16iUpzsxLxCFxQBnkqSH3XhJH4EkfpRX5nTo`). A seat pays one full-context call per chat message, worker result and restart, and the two GPT integrator seats made about half of the calls (`$B0Bw6uzwdHE4AlLH-GdviJUQzK57ID-2gNbPtcbHlAk`). So the integrators' model sets most of the cost, and a review, being one bounded run per landing, is where a stronger model costs least. Astra stays the reviewer where review gates risk: Hy4 and DeepSeek both missed every fallback-arm bug in the 2026-12-12 trial ([009](009-reviewer-strength-over-lab.md)), and blind Sol reviews found 2 of Astra's 7 HIGH findings on two patches ([page](../../docs/investigations/review-model-sol-terra-2026-12.md)).
 
-**Recorder's reading (rokusho).** The lane family `gpt` of WO-dynamic-lanes point 2a keeps its place as the second family, with these models: DeepSeek V4.1 Flash implements, Astra reviews. The daily sweep keeps Astra: ruling 6 relies on the sweep and names no change to it.
+**Recorder's reading (rokusho), superseded by rulings 9 and 10.** The lane family `gpt` of WO-dynamic-lanes point 2a keeps its place as the second family, with these models: DeepSeek V4.1 Flash implements, Astra reviews. The daily sweep keeps Astra: ruling 6 relies on the sweep and names no change to it.
 
 > **Scope clarified 2026-12-22** ([lane placement ruling](../../work-orders/WO-dynamic-lanes.md#replan-lane-placement-and-pickup)): the route is a launch choice, not a field on the work order. This does not change the worker choices settled here.
