@@ -1,0 +1,33 @@
+# Lane orchestrator usage, for a stronger-model trial (2026-12-24)
+
+**Asked** (owner 2026-12-24, `$jq3O0JzzWS8RHMMi9ZqCHASJsWD9gWNe8V9kz6ta1TI`): tokens a month used by the lane orchestrator seats, to cost a trial of a stronger model on those seats only. Candidates named: GPT 6.2 Sol, or Kimi K3.2 on its subscription.
+
+**Deciding result, stated before measuring:** a subscription carries the lanes if its 5-hour quota and concurrency cover the lanes' peak 5-hour tokens and their overlap.
+
+## Method
+
+Each script reads `~/.pi/agent/sessions` assistant entries over the last 30 days. The lanes are the seats sigma, theta and delta, read from their working-directory session folders, so a lane run from another folder is missed: every figure is a lower bound.
+
+```sh
+python3 docs/investigations/lane-model-usage-2026-12/seat_tokens.py 30   # tokens per seat and model
+python3 docs/investigations/lane-model-usage-2026-12/lane_tokens.py 30   # orchestrator-subagent sessions, by agents/orchestrator.md's opening line
+python3 docs/investigations/lane-model-usage-2026-12/lane_conc.py        # windows with 1, 2 or 3 lanes calling
+python3 docs/investigations/lane-model-usage-2026-12/lane_5h.py          # peak 5-hour tokens across the lanes
+```
+
+## Results (30 days to 2026-12-24)
+
+- **Lane seats:** about 0.30B tokens (sigma 0.146B, theta 0.089B, delta 0.064B), about 3,000 calls. About 15M input, 280M cache reads, 3M output.
+- **Orchestrator subagents:** 0.29B more over 17 sessions, all DeepSeek V4.1 Flash.
+- **All other pi traffic:** about 12.5B.
+- **Overlap:** of 194 five-minute windows with lane calls, 181 had one lane, 13 had two, none had three.
+- **Peak:** 51.1M tokens over 394 calls in 5 hours (ending 2026-12-21 04:42 UTC).
+
+## Kimi K3.2 (web, 2026-12-24)
+
+K3.2 is K3.2 Flash. On vendor-run internal suites it scores 74.0 against DeepSeek V4.1 Flash's 70.6 (coding bench), and 48.0 against GPT 6.2 Sol's 71.5 (SWE-Index). kimi.ai lists 2 concurrent agent tasks on Plus and Pro and 4 on Max and Ultra, for Kimi's own apps; API billing is announced but not open. A user report (MoonshotAI/kimi-code#6562) has the Plus 5-hour quota tripping at 2–4M tokens.
+
+## Verdict
+
+- Kimi K3.2 subscription for the lanes: **rejected**. The lanes' 51M-token peak 5 hours is more than 10× the reported Plus quota, and the model is a small step over the lanes' current one.
+- Sol for the lanes: **inconclusive**, pending the owner's choice. It shares the GPT weekly limit with jerry and mira.

@@ -23,6 +23,7 @@ Each row states the result that decides it (`Decide`), before the data is taken;
 
 | Data | Outcome | Closed |
 |---|---|---|
+| Lane orchestrator tokens a month, for a stronger-model trial (owner 2026-12-24) | About 0.30B a month for the three lane seats, 0.29B more for orchestrator subagents; peak 51M tokens in 5 hours rules out Kimi K3.2's subscription ([page](lane-model-usage-2026-12.md)) | 2026-12-24 |
 | Blind Sol and Terra (`medium`) reviews against Astra's five findings on two patches | Sol found 1/5 (tfd) and 2/5 (pi-memory), plus three real bugs Astra missed; Terra 0/5 on both. Neither stands in for Astra ([page](review-model-sol-terra-2026-12.md)). | 2026-12-20 |
 | Broadcast wakes under a 5-minute window | Inconclusive. The owner removed the window before the follow-up. See agent-chat `docs/investigations/thread-broadcast-wakes-2026-12.md` and `docs/design/chat.md` § Group discussion, arm 8 (`93403c6`, `fd6855d`). | 2026-12-19 |
 | OVH billing granularity | Compute bills per second from ACTIVE (1-minute minimum); local disk per started hour per instance. Burst runs go ahead on flex flavors. ([page](ovh-burst-billing-2026-12.md)) | 2026-12-14 |
