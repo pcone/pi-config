@@ -20,7 +20,9 @@ Admit an effect by recording its intent in the same serialized operation that ve
 
 ## Create, recover and retire a lane
 
-For the pilot, propose explicit start and drain by the project integrator. Keep backlog and idle notices advisory. Agent-chat's idle feeder reports idleness; it does not restart seats. The supervisor can recover a recorded lane, but it does not create a new lane from mail. Automatic creation from backlog and retirement after idle time need separate decisions and evidence.
+A lane belongs to a project and takes items in sequence. Prefer related items to reuse the lane's context and memory; area is not an assignment boundary. Completing or handing back an item ends its claim, not the lane. For the pilot, the project integrator starts and drains lanes deliberately ([owner 2026-12-24 NZDT](../../work-orders/WO-dynamic-lanes.md#points-to-settle-before-dispatch)). Keep backlog and idle notices advisory. Agent-chat's idle feeder reports idleness; it does not restart seats. The supervisor can recover a recorded lane, but it does not create a new lane from mail. Automatic creation from backlog and retirement after idle time need separate decisions and evidence.
+
+Size the set of lanes from two inputs: how many independent streams of lane-scale work the project can run, and how fast the owner wants to spend tokens. Count ready streams, not queued items; items waiting on the same unfinished work do not create parallel capacity. Count the lane’s requests and its workers’ requests by plan. An admitted launch can still hit a request-time hold. A change in desired pace can stop new claims or prompt deliberate drain; it does not authorize killing workers or bypassing their hold. Use the [capacity replay](../../work-orders/WO-dynamic-lanes.md#capacity-evidence-needed-point-3) before proposing thresholds.
 
 Before starting the process, record its project, selected lane model, fresh incarnation and reserved [display name](../../work-orders/WO-dynamic-lanes.md#points-to-settle-before-dispatch). Serialize reservation before process launch. Register the resulting session with chat and the supervisor against that incarnation. Admit claims only after process identity and both registrations are verified. On interruption, reconcile the recorded start against those effects before retrying. Recover the same incarnation after a crash, not a second name holder. If process identity is ambiguous, stop for reconciliation without launching another process.
 
@@ -32,6 +34,8 @@ Keep the retired incarnation identifiable apart from its display name. Before re
 
 | Input | Deciding observation |
 |---|---|
+| Two queued items share an unfinished prerequisite; another trace has independent work but a lower spending target | Queue size does not add a lane. A ready stream does not by itself justify another lane when the target pace cannot support it. |
+| One lane completes item A, has no ready work, then takes item B in a different area of the same project | A’s claim closes. The quiet interval does not retire the lane, and the area change does not require a new incarnation. B gets a new claim. |
 | Concurrent starts for the same word; crash across process start or registration | One incarnation reserves the word. Recovery reconciles the recorded effects without starting a second lane. No claim is admitted before readiness. |
 | Drain interrupted across restart suppression and chat finish; old wake or reply after reuse | No new claims during drain or restart after suppression. Retirement can resume. An old wake or reply never reaches the next incarnation as its own. |
 | Explicit hand-back and pickup from history, same prior attempt | Each reaches the same claim gate and restores the same branch, findings and waits. History without release cannot take a live claim. |
@@ -40,7 +44,7 @@ Keep the retired incarnation identifiable apart from its display name. Before re
 | Go available, GPT unavailable; inverse; both unavailable; hold after launch | No call bypasses the hold. No rejected admission changes the route or review budget. A role whose admission is unknown does not launch. |
 | Exhausted Go review followed by ordinary pickup, then authorized replan | Pickup preserves exhaustion. Only the approved restart gets the revised brief, approved route and new review budget. |
 
-Use recorded lane and worker events with simulated process and budget changes. Do not run models or retire seats for this replay. After the replay passes, select one ready, single-stage order with the tfd integrator. Keep fixed lanes in service through the pilot. Confirm start and drain authority and the registration boundary before enabling the launcher. Name reuse and measured capacity remain separate decisions.
+Use recorded lane and worker events with simulated process and budget changes. Do not run models or retire seats for this replay. After the replay passes, select one ready, single-stage order with the tfd integrator. Keep fixed lanes in service through the pilot. Settle the registration boundary before enabling the launcher. Name reuse and measured capacity remain separate decisions.
 
 ## Ruling trace
 
@@ -48,3 +52,4 @@ Use recorded lane and worker events with simulated process and budget changes. D
 - 2026-12-19: [dynamic lanes points 6 and 7](../../work-orders/WO-dynamic-lanes.md#points-to-settle-before-dispatch) keep the fixed lanes building through the pilot and require confirmation before retirement.
 - 2026-12-21: [model tiers ruling 8](../../decisions/model-tiers/010-gpt-for-design-sol-reviews-and-integrates.md) replaces Astra review with an Opus worker run through a Claude seat. It does not authorize a worker to choose a route.
 - 2026-12-22: [lane placement replan](../../work-orders/WO-dynamic-lanes.md#replan-lane-placement-and-pickup) supersedes putting the route on the order. [Review-exhaustion handoff](../../work-orders/WO-review-exhaustion-handoff.md) records the pause on Mira dispatching pi implementation pending enforcement.
+- 2026-12-24 NZDT: [dynamic lanes point 5](../../work-orders/WO-dynamic-lanes.md#points-to-settle-before-dispatch) approves deliberate pilot start and drain. Lanes belong to a project across multiple items; area does not gate assignment. [Point 3](../../work-orders/WO-dynamic-lanes.md#points-to-settle-before-dispatch) ties capacity to independent work and intended token spending.
