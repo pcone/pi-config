@@ -104,9 +104,12 @@ afterAll(() => {
 /** Teardowns of chains still running. A row that times out never reaches its own teardown, so this reaps it. */
 const live = new Set<() => Promise<void>>();
 
-afterEach(async () => {
+/** Tears down every chain still in `live`: the `afterEach` hook. */
+async function reapLive(): Promise<void> {
 	for (const teardown of [...live]) await teardown();
-});
+}
+
+afterEach(reapLive);
 
 interface ChainResult {
 	/** The mid ran the turn its wake-up produces. */
@@ -286,6 +289,8 @@ interface ChainOptions {
 	/** How long to keep watching after the subject woke, to catch a timer that
 	 *  was never cancelled firing late. */
 	tailMs?: number;
+	/** The outer pi binary; a missing one pins the failed-launch path. */
+	bin?: string;
 }
 
 type ChainEvent = "dispatched" | "subject-woke" | "exited";
@@ -328,7 +333,7 @@ function startChain(opts: ChainOptions): Chain {
 	// `detached`: own process group, so the chain's grandchildren — in no other
 	// group we can reach — die with it, and a leaked `pi` per arm does not
 	// follow the suite around.
-	const child = spawn(PI_BIN, args, { env: childEnv(overrides), cwd, stdio: ["pipe", "pipe", "pipe"], detached: true });
+	const child = spawn(opts.bin ?? PI_BIN, args, { env: childEnv(overrides), cwd, stdio: ["pipe", "pipe", "pipe"], detached: true });
 
 	const stderr: string[] = [];
 	child.stderr!.on("data", (chunk: Buffer) => {
@@ -340,7 +345,13 @@ function startChain(opts: ChainOptions): Chain {
 	// The subject's final turn, or the outer pi's exit, ends the watch. The row's budget bounds a chain that never
 	// wakes (#105: an internal wall deadline failed slow but correct chains under load); `live` reaps it then.
 	const events = new EventBox<ChainEvent>();
-	child.once("exit", () => events.add("exited"));
+	// `close`, not `exit`: a launch that fails emits `error` then `close`, never `exit`.
+	let closed = false;
+	child.once("close", () => {
+		closed = true;
+		events.add("exited");
+	});
+	child.on("error", (err) => stderr.push(`spawn: ${err.message}\n`));
 	let stream = "";
 	child.stdout!.on("data", (chunk: Buffer) => {
 		stream += chunk.toString();
@@ -361,13 +372,14 @@ function startChain(opts: ChainOptions): Chain {
 		}
 	});
 
-	child.stdin!.write(JSON.stringify({ id: "p1", type: "prompt", message: "dispatch then wait" }) + "\n");
+	// After `spawn`: a failed launch has no process to write to.
+	child.once("spawn", () => child.stdin!.write(JSON.stringify({ id: "p1", type: "prompt", message: "dispatch then wait" }) + "\n"));
 
 	const teardown = async (): Promise<void> => {
 		live.delete(teardown);
-		// `child.killed` only says a signal was sent; the exit event says the outer pi is gone.
-		try { process.kill(-child.pid!, "SIGKILL"); } catch { /* already gone */ }
-		if (child.exitCode === null && child.signalCode === null) await events.next((e) => e === "exited");
+		// `child.killed` only says a signal was sent; `close` says the outer pi is gone. A failed launch has no pid.
+		if (child.pid !== undefined) try { process.kill(-child.pid, "SIGKILL"); } catch { /* already gone */ }
+		if (!closed) await events.next((e) => e === "exited");
 		for (const sid of chainSids(root)) removeSpawnArtifacts(sid);
 		rmSync(root, { recursive: true, force: true });
 	};
@@ -416,7 +428,7 @@ describe("a parked wait wakes when its child completes", () => {
 	}, 90_000);
 
 	it("4: a chain stopped before the subject wakes leaves no process of its group", async () => {
-		// The `live` reaper's path: a row that times out tears its chain down before the subject wakes.
+		// The `afterEach` reaper's path: a row that times out leaves its chain in `live` before the subject wakes.
 		const chain = startChain({ arm: "control" });
 		await chain.events.next((e) => e === "dispatched");
 		const group = groupPids(chain.child.pid!);
@@ -426,13 +438,23 @@ describe("a parked wait wakes when its child completes", () => {
 		const foreign = `/tmp/pi-subagent-${randomUUID()}.meta.json`;
 		writeFileSync(foreign, JSON.stringify({ cwd: "/nonexistent/other-session" }));
 		try {
-			await chain.teardown();
+			await reapLive();
+			expect(live.size, "chains left in the reaper's set").toBe(0);
 			expect(groupPids(chain.child.pid!), "processes left in the chain's group").toEqual([]);
 			expect(chainSids(chain.root), "the chain's metas").toEqual([]);
 			expect(existsSync(foreign), "a meta from outside the chain's tree").toBe(true);
 		} finally {
 			rmSync(foreign, { force: true });
 		}
+	}, 90_000);
+
+	it("5: a launch that fails is reaped", async () => {
+		const chain = startChain({ arm: "control", bin: join(tmpdir(), `no-such-pi-${randomUUID()}`) });
+		await chain.events.next((e) => e === "exited");
+		expect(chain.stderr.join(""), "the launch error").toContain("spawn: ");
+		await reapLive();
+		expect(live.size, "chains left in the reaper's set").toBe(0);
+		expect(existsSync(chain.root), "the chain's tree").toBe(false);
 	}, 90_000);
 
 	it("3: one completion is one delivery", async () => {
