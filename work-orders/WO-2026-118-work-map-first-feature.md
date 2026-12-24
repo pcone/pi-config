@@ -216,19 +216,26 @@ Written 2026-12-25 by rokusho, after § Stage 2 stop. It builds on the rejected 
 
 ### Changes
 
-1. **One local-input check, run before any Git call.** Add `tests/work-map-first-feature/inputs.ts`. It exports `localCheckout(flag, value)` and has a CLI entry the driver calls. A value passes when:
-   - it is an absolute path;
-   - it exists and is a directory;
-   - its `.git` entry exists, as a directory or a file;
-   - and only then, `git -C <realpath> rev-parse --git-dir` succeeds.
-
-   Any other value exits 1 naming the flag, before Git runs. `accept.ts` (whose check sits at :52–57 at `d6e3101`) and `red-controls.sh` (whose clones sit at :42–43) both call it. That replaces `accept.ts`'s own check, so there is one check.
-2. **File-only transport.** Both scripts export `GIT_ALLOW_PROTOCOL=file` before their first Git call, so every nested Git call inherits it, including those from the Python shims and discovery. Scratch clones use `file://<realpath>` URLs.
-3. **Rows** in `red-controls.sh`, run before the baseline:
-   - **URL input rejected, no Git spawned.** Put on PATH a `git` shim that appends its argv to a log and exits 0. Run the driver, then `accept.ts`, each with `--pi-config https://example.invalid/wrong-input`, and again with `--agent-chat`. Each run exits 1 with the check's message, and the shim's log stays empty.
-   - **Nested calls are file-only.** Put on PATH a `git` wrapper that logs `GIT_ALLOW_PROTOCOL` for every call and then runs the real Git. Run the baseline acceptance through it. Every logged call carries `file`, and the log holds at least the clone, checkout and nested shim calls.
-   - **The transport refuses a URL.** Inside a scratch clone, `git ls-remote https://example.invalid/x` fails with Git's "transport 'https' not allowed".
-4. **Reverts that turn each row red:** drop the shared check from the driver; drop the `GIT_ALLOW_PROTOCOL` export. Run each alone and record its failure line.
+1. **One local-input check, run before any Git call.** Add `tests/work-map-first-feature/inputs.ts`. It exports `localInputs(values)`, which checks every input together, and has a CLI entry the driver calls.
+   - **Shape check, for every input before any Git call:** the value is an absolute path; it exists and is a directory; and its `.git` entry exists, as a directory or a file. A failure exits 1 naming the flag. Then a URL in either flag yields zero Git calls.
+   - **Git check, only after every input passes its shape check:** `git -C <realpath> rev-parse --git-dir` runs for each input.
+   - **Output:** the CLI prints each input's file URL, `pathToFileURL(realpathSync(value)).href`, so the driver clones from a normalized `file://` URL.
+   - **Callers:** `accept.ts` (whose check sits at :52–57 at `d6e3101`) and `red-controls.sh` (whose clones sit at :42–43) both call it, and it replaces `accept.ts`'s own check, so there is one check.
+2. **File-only transport, set before the fixture reads the environment.** `tests/helpers/registry-fixture.ts:99` copies `process.env` into `GIT_ENV` at import, so setting `GIT_ALLOW_PROTOCOL` in `accept.ts`'s body never reaches `git()`.
+   - Add `tests/work-map-first-feature/file-only-git.ts`, which sets `process.env.GIT_ALLOW_PROTOCOL = "file"`. Make it `accept.ts`'s first import. ES modules evaluate imports in order, so it runs before `registry-fixture.ts` copies the environment.
+   - Child processes spawned later, such as the Python shims and discovery's Git calls, inherit `process.env`.
+   - `red-controls.sh` exports the variable before its first Git call.
+   - Scratch clones use the file URLs that `inputs.ts` prints.
+3. **Rows** in `red-controls.sh`, run before the baseline, each started with `GIT_ALLOW_PROTOCOL` unset:
+   - **URL input rejected, no Git spawned.** Put on PATH a `git` shim that appends its argv to a log and exits 0. Run the driver, then `bun accept.ts` directly, each with `https://example.invalid/wrong-input` in `--pi-config`, then in `--agent-chat`, with the other flag valid. Each run exits 1 with the check's message, and the shim's log stays empty.
+   - **Nested calls are file-only.** Put on PATH a `git` wrapper that logs `GIT_ALLOW_PROTOCOL` for every call and then runs the real Git. Run the baseline through the driver, and separately through `bun accept.ts` directly. In each run, every logged call carries `file`. The log holds at least the clone, the checkout, the fixture's `git()` calls and a nested shim call.
+   - **The fixture sees it.** `accept.ts` asserts `GIT_ENV.GIT_ALLOW_PROTOCOL === "file"`.
+   - **The transport refuses a URL.** Inside a scratch clone, `git ls-remote https://example.invalid/x` fails with `fatal: transport 'https' not allowed`.
+4. **Reverts that turn each row red,** each run alone with its failure line recorded:
+   - check the inputs one at a time, a shape check followed by `rev-parse`, instead of all shape checks first;
+   - drop the `file-only-git.ts` import;
+   - move that import after `registry-fixture.ts`;
+   - drop the driver's export.
 
 ### Record
 
