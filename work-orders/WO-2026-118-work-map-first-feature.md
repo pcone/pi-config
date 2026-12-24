@@ -1,6 +1,6 @@
 # WO-2026-118: the first real feature on the work map
 
-Numbered WO-2026-118 at stage 2 dispatch, 2026-12-25 (`rules/work-order-numbering.md`). Status: **stage 2 next**, 2026-12-25. The reader correction landed (agent-chat WO-2026-129, `0715b98`). Carrier: rokusho dispatches through Claude; Mira gates. Ask: owner 2026-12-24 (`$vOFGTiq8NdGEBrYiBwEdvkaXf0D9S4F6lAsS2KkFvDM`): "Start the work order conversion work please."
+Numbered WO-2026-118 at stage 2 dispatch, 2026-12-25 (`rules/work-order-numbering.md`). Status: **stage 2 stopped at the review cap**, 2026-12-25 (§ Stage 2 stop). The reader correction landed (agent-chat WO-2026-129, `0715b98`). Carrier: rokusho dispatches through Claude; Mira gates. Ask: owner 2026-12-24 (`$vOFGTiq8NdGEBrYiBwEdvkaXf0D9S4F6lAsS2KkFvDM`): "Start the work order conversion work please."
 
 ## Rulings this order applies
 
@@ -24,6 +24,7 @@ Before writing the files, reconcile this inventory against both timer orders and
 2. **Files.** Write the feature and item files for `no-real-timers` in pi-config and agent-chat, and the landing evidence for the stages already landed (see question B). Validate offline: `readPlan` on both pinned tips, then `projectMap` with the asks question store, shown in the offline preview. Record the pinned tips and the preview check in the order's record.
    - **Stopped before dispatch, 2026-12-24 (Mira): PREMISE FALSIFIED.** `readPlan` names trees from registry discovery, which lists only checkouts with `scripts/reviews_status.py`, so agent-chat's plan files cannot be read. Agent-chat `work-orders/WO-2026-129-work-map-plan-trees.md` (#70) restores explicit `{repo, dir, tip}` trees. Its changes to rows R9 and R12 are ruled (TL19, owner 2026-12-25).
    - **Resumed, 2026-12-25.** WO-2026-129 landed at agent-chat `0715b98` (full suite 2,169 / 7 / 0). `readPlan` takes `{repo, dir, tip}` trees: the caller names each repo, and discovery resolves question origins only. Stage 2 runs as written above, with that tree shape, by the brief in § Stage 2 brief. Before dispatch, its brief reconciles the inventory against both timer orders and the first-parent line at the selected tips. Registering agent-chat as a question repo (WO-2026-130) is separate, and stage 2 does not wait on it.
+   - **Stopped at the review cap, 2026-12-25 (Mira).** See § Stage 2 stop. A replacement brief, not a fourth round, carries the stage.
 
 Publishing the feature on the signed-in page is the next order, after the publication plan (`work-scheduling.md` § Publication plan).
 
@@ -42,6 +43,22 @@ Priority labels stay open (`work-scheduling.md` § Decisions still needed). The 
 
 - Reader rows: each rejection names its file; a fixture with a pre-trailer landing and one trailer landing projects both as landed; a stage need on a question projects as blocked while the question is open.
 - Stage 2: the preview shows both items and each evidenced landing as done. The send-ts stage is blocked by TL14 and background jobs by TL16. Answered TL15 does not block the background-jobs stage. The wait-wake row 3 conversion remains unfinished.
+
+## Stage 2 stop
+
+Three gate rounds rejected the build of § Stage 2 brief, and the stage stops at the review cap with nothing pushed. A replacement brief carries it; this brief gets no fourth round.
+
+**Evidence kept.** Branches `wm-stage2` and `wm-stage2-pin` in rokusho's worktrees hold the tested pair: pi-config `cbf371ee1d8b2f90d112e884fd58048185de5039` and agent-chat `f5c7959e33a8f5836c3211ba28a6fc1502dc949f`, with open pin `dfee0f4`. On that pair the gate reproduced the acceptance (45/45) and all five named red controls, with both input worktrees and their refs unchanged.
+
+**Rounds.**
+1. The fake room relabelled every state event as a detail event. A mirror writing `dev.pi.wrong_type` still passed. Fixed: events keep their original envelope; one call log includes `load()`; askers are tested by set equality.
+2. The control driver accepted any nonzero exit, so a launcher exiting 127 passed. It also overwrote and deleted pre-existing `red-c`/`red-d` branches, and control (e) edited the review tree. Fixed: each control must exit 1 with its own FAIL line, and runs in scratch clones.
+3. **Open blocker.** The driver passes unchecked `--pi-config` and `--agent-chat` values to `git clone` before `accept.ts` validates them as local checkouts. With a no-op Git shim, `--pi-config https://example.invalid/wrong-input` produced `git clone -q --no-local https://…`. A real Git can fetch there.
+
+**What a replacement must add.**
+- One local-input check, shared by the driver and `accept.ts`, that runs before any clone: an existing directory that is a git checkout.
+- File-only transport for every Git call in the offline fixtures and scratch runs (`GIT_ALLOW_PROTOCOL=file`).
+- A row showing a URL input is rejected with no clone spawned: the Git shim's call log stays empty.
 
 ## Stage 2 brief
 
