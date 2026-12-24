@@ -401,12 +401,12 @@ Carrier: rokusho, pi-config `work-orders/WO-no-real-timers-in-tests.md` stage 2,
 
 **May work-map item files declare stages as the work-scheduling draft proposes?**
 
-An item file describes one work order's work. Some orders land in stages, and another item can wait on one stage rather than the whole order. `docs/design/work-scheduling.md` § Stage declarations and waits proposes a `stages` list of landing ids on the item, and an optional `stage` on each need naming which of this item's stages waits for it. It lists "confirm the stage syntax before accepting files" under decisions still needed. The first real feature (`work-orders/WO-work-map-first-feature.md`) has staged items on both sides.
+An item file describes one work order's work. Some orders land in stages, and another item can wait on one stage rather than the whole order. `docs/design/work-scheduling.md` § Stage declarations and waits proposes a `stages` list of landing ids on the item, and an optional `stage` on each need naming which of this item's stages waits for it. It lists "confirm the stage syntax before accepting files" under decisions still needed. The first real feature (`work-orders/WO-2026-118-work-map-first-feature.md`) has staged items on both sides.
 
 - **Adopt it as written** (recommended): the map's projection already reads this shape (agent-chat `docs/design/work-map.md` § Direct needs), and the stage replay tests it. Cost: none beyond the files.
 - **Something else**
 
-Carrier: rokusho, `WO-work-map-first-feature` stage 2.
+Carrier: rokusho, `WO-2026-118-work-map-first-feature` stage 2.
 
 ## TL18 — Stages landed before the `Item:` line
 
@@ -423,7 +423,7 @@ The map counts a stage as done when its landing commit carries an `Item: <repo>:
 - **Count them as not landed**: no mechanism. Cost: the map shows finished work as open.
 - **Something else**
 
-Carrier: rokusho, `WO-work-map-first-feature` stage 2.
+Carrier: rokusho, `WO-2026-118-work-map-first-feature` stage 2.
 
 ## TL19 — Plan files from a repo with no question registry
 
@@ -436,6 +436,6 @@ Carrier: rokusho, `WO-work-map-first-feature` stage 2.
 The registry lists repos that carry `scripts/reviews_status.py` and gives their questions an origin. agent-chat `e33e32d` and `9899c8e` made the registry name each plan tree too, so agent-chat, which has no such script, cannot supply plan files. The 2026-11-05 rule makes a change to an existing test row an owner question.
 
 - **Change R9 and R12; keep the question-origin rejection** (recommended): plan ownership and question origins are separate facts, and only the second needs the registry. R4i pins the rejection; triage's R12b (agent-chat `f1188f1`) covers a plan repo without a script.
-- **Keep R9 and R12**: plan files stay limited to registry repos, and `WO-work-map-first-feature` stage 2 stays blocked.
+- **Keep R9 and R12**: plan files stay limited to registry repos, and `WO-2026-118-work-map-first-feature` stage 2 stays blocked.
 
 Carrier: agent-chat `work-orders/WO-2026-129-work-map-plan-trees.md` (#70).
