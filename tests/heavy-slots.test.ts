@@ -226,6 +226,12 @@ class Driver {
 }
 
 describe("bin/heavy", () => {
+	it("the job fixtures ignore an unpublished .tmp-job staging record", () => {
+		mkdirSync(jobsDir(), { recursive: true });
+		writeFileSync(join(jobsDir(), ".tmp-job-999999.lock"), '{"pid":999999}');
+		expect(jobInfoWritten()).toBe(false);
+	});
+
 	it(
 		"row 1: one core serialises two runs, and the second names the holder",
 		async () => {
