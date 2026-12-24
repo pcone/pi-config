@@ -203,3 +203,39 @@ Commits:
 The tested plan-data pair is the prepared no-ff merges of commits 1 and 2. Their shas are the pins. Run the check on that pair before either push, and record that run. Commit 3 lands after the pair and cites its pins; it is not itself a pin, because a commit cannot contain its own sha. Wider question replay and the feed stay in their own orders.
 
 Return the worktree paths, shas and command output. Push nothing; Mira gates.
+
+## Stage 2 replacement brief
+
+Written 2026-12-25 by rokusho, after § Stage 2 stop. It builds on the rejected pair's branches and changes only the input handling. The projection rows, the 45 acceptance checks and the five red controls (a)–(e) stay as they are. Their shape passed the gate.
+
+**Worker:** `worker` on Haiku, effort high. The spike pinned the change to three files plus the record.
+
+**Hard rules:** the same as § Stage 2 brief. Never start a `claude` process. Push nothing. No plan-data change and no production edit. Use `CHATD_SOCKET=/nonexistent/x.sock` and `env -u LIVE_MODEL_TESTS`. The commit trailer is `Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>`. Read `~/Developer/pi-config/agents/implement.md` first.
+
+**Worktrees:** continue on `wm-stage2` in `~/Developer/wt/agent-chat-wm-stage2` and `~/Developer/wt/pi-config-wm-stage2`. Keep both `wm-stage2-pin` refs at the rejected pair: they are the stop's evidence. Build the new pair on fresh branches `wm-stage2-pin2`.
+
+### Changes
+
+1. **One local-input check, run before any Git call.** Add `tests/work-map-first-feature/inputs.ts`. It exports `localCheckout(flag, value)` and has a CLI entry the driver calls. A value passes when:
+   - it is an absolute path;
+   - it exists and is a directory;
+   - its `.git` entry exists, as a directory or a file;
+   - and only then, `git -C <realpath> rev-parse --git-dir` succeeds.
+
+   Any other value exits 1 naming the flag, before Git runs. `accept.ts` (whose check sits at :52–57 at `d6e3101`) and `red-controls.sh` (whose clones sit at :42–43) both call it. That replaces `accept.ts`'s own check, so there is one check.
+2. **File-only transport.** Both scripts export `GIT_ALLOW_PROTOCOL=file` before their first Git call, so every nested Git call inherits it, including those from the Python shims and discovery. Scratch clones use `file://<realpath>` URLs.
+3. **Rows** in `red-controls.sh`, run before the baseline:
+   - **URL input rejected, no Git spawned.** Put on PATH a `git` shim that appends its argv to a log and exits 0. Run the driver, then `accept.ts`, each with `--pi-config https://example.invalid/wrong-input`, and again with `--agent-chat`. Each run exits 1 with the check's message, and the shim's log stays empty.
+   - **Nested calls are file-only.** Put on PATH a `git` wrapper that logs `GIT_ALLOW_PROTOCOL` for every call and then runs the real Git. Run the baseline acceptance through it. Every logged call carries `file`, and the log holds at least the clone, checkout and nested shim calls.
+   - **The transport refuses a URL.** Inside a scratch clone, `git ls-remote https://example.invalid/x` fails with Git's "transport 'https' not allowed".
+4. **Reverts that turn each row red:** drop the shared check from the driver; drop the `GIT_ALLOW_PROTOCOL` export. Run each alone and record its failure line.
+
+### Record
+
+Update § Record in pi-config with:
+- the new pair: the no-ff merges on `wm-stage2-pin2`;
+- the acceptance and driver commands, copy-pasteable;
+- each row's output;
+- the reverts.
+
+Report under 300 words. Mira gates it.
