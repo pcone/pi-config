@@ -1,6 +1,6 @@
 # WO: the first real feature on the work map
 
-Slug-only until dispatch (`rules/work-order-numbering.md`). Status: **plan, dispatchable**, 2026-12-24. Carrier: rokusho, handing stages to a pi seat through Mira. Ask: owner 2026-12-24 (`$vOFGTiq8NdGEBrYiBwEdvkaXf0D9S4F6lAsS2KkFvDM`): "Start the work order conversion work please."
+Slug-only until dispatch (`rules/work-order-numbering.md`). Status: **reader landed; files next**, 2026-12-24. Carrier: rokusho dispatches through Claude; Mira gates. Ask: owner 2026-12-24 (`$vOFGTiq8NdGEBrYiBwEdvkaXf0D9S4F6lAsS2KkFvDM`): "Start the work order conversion work please."
 
 ## Rulings this order applies
 
@@ -13,21 +13,21 @@ Slug-only until dispatch (`rules/work-order-numbering.md`). Status: **plan, disp
 
 `pi-config:no-real-timers`: tests use no real timers (owner 2026-12-14). It spans two repos and both question kinds the map reads, so it exercises the cross-repo and question paths on a feature already half landed:
 
-- `pi-config:no-real-timers` (item): `work-orders/WO-no-real-timers-in-tests.md`. Stages landed: 1 (e0934b5), the worktree-lock part of 2 (3b09a37). Stage 2's background-jobs part waits on `pi-config:docs/reviews/tooling.md#TL16`.
+- `pi-config:no-real-timers` (item): `work-orders/WO-no-real-timers-in-tests.md`. Landed: subagent lifecycle (`e0934b5`), worktree locks (`3b09a37`), and the wait-wake fixture (`f6e3d5a`). The wait-wake row 3 timer conversion is open. TL15 authorizes the background-jobs exit-file rename. The conversion waits on `pi-config:docs/reviews/tooling.md#TL16`, which asks what to report if the rename fails.
 - `agent-chat:no-real-timers` (item): agent-chat `work-orders/WO-no-real-timers-in-tests.md`, stages 2a-2g′ landed, the send-ts stage waiting on `pi-config:docs/reviews/tooling.md#TL14`, the helper deletion and guard test waiting on agent-chat #52.
 
-Stage 1 confirms this list against both orders and the mainline history; the item set is whatever that census finds.
+Before writing the files, reconcile this inventory against both timer orders and first-parent history at the selected tips.
 
 ## Stages
 
-1. **Reader** (agent-chat, beside `apps/asks-page/map-data.js`). `readPlan(trees)` reads `plan/features/*.md` and `plan/items/*.md` from each repo's tree at a pinned tip and returns the snapshot's `features` and `items` collections. It rejects a missing field, an unknown field, an unknown reference and a bad stage id, naming the file. `landings` come from `Item:` trailers on each repo's first-parent mainline. `claims` and `gates` are empty arrays in this order. The output feeds `projectMap` unchanged. Rows run on fixture trees, no network.
+1. **Reader landed** (agent-chat `d7efd7d`, `WO-2026-128-work-map-reader.md`). `apps/work-map/reader.ts` reads pinned plan files, `Item:` trailers and frozen landing evidence. It validates the file grammar; `projectMap` validates references and cycles. `claims` and `gates` are empty. Both full suites passed: agent-chat 2168 pass / 7 skip / 0 fail, pi-config at `5343ba4` 2785 pass / 15 skip / 0 fail. Rows run on fixture trees, no network.
 2. **Files.** Write the feature and item files for `no-real-timers` in pi-config and agent-chat, and the landing evidence for the stages already landed (see question B). Validate offline: `readPlan` on both pinned tips, then `projectMap` with the asks question store, shown in the offline preview. Record the pinned tips and the preview check in the order's record.
 
 Publishing the feature on the signed-in page is the next order, after the publication plan (`work-scheduling.md` § Publication plan).
 
 ## Preparatory refactor
 
-To settle at the stage 1 spike: `rg` the producers of the snapshot (`map-data.js`, the sample host, the stage-replay fixtures) so the reader adds no second validator. `projectMap` keeps the one set of rules, and the reader checks only the file grammar.
+Stage 1 shares the id, field and need checks with `projectMap`. Stage 2 adds plan facts and reuses the landed reader and projection.
 
 ## Owner questions (answered 2026-12-24, `docs/reviews/tooling.md` TL17 and TL18: "Agree on both")
 
@@ -39,4 +39,4 @@ Priority labels stay open (`work-scheduling.md` § Decisions still needed). The 
 ## Acceptance
 
 - Reader rows: each rejection names its file; a fixture with a pre-trailer landing and one trailer landing projects both as landed; a stage need on a question projects as blocked while the question is open.
-- Stage 2: the preview shows both items, each landed stage done, and the TL14 and TL16 stages blocked by their questions.
+- Stage 2: the preview shows both items and each evidenced landing as done. The send-ts stage is blocked by TL14 and background jobs by TL16. Answered TL15 does not block the background-jobs stage. The wait-wake row 3 conversion remains unfinished.
