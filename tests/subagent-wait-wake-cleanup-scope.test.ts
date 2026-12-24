@@ -65,12 +65,14 @@ spyOn(fs, "unlinkSync").mockImplementation(((path: any, ...rest: any[]) => {
 }) as any);
 `;
 
+// Writes both wake markers, reports the subject's wake on its RPC stdout, then blocks on stdin until the chain's
+// teardown kills its group: nothing here waits on a clock.
 const FAKE_PI = `#!/bin/sh
-cat >/dev/null &
 printf '%s\\n' \\
 	'depth=1 call=2 repeat=no model=faux/faux-1 {"text":"MID-WOKE"}' \\
 	'depth=0 call=2 repeat=no model=faux/faux-1 {"text":"SUBJECT-WOKE"}' >> "$PI_FAUX_LOG"
-sleep 60
+printf '%s\\n' '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"SUBJECT-WOKE"}]}}'
+exec cat >/dev/null
 `;
 
 describe("subagent-wait-wake-e2e cleanup scope", () => {
