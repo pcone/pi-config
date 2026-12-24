@@ -66,7 +66,7 @@ Written 2026-12-24 and updated 2026-12-25 by rokusho; inventory checked by Mira 
 
 #### 1. Plan files (one commit per repo)
 
-The grammar is `agent-chat:apps/work-map/reader.ts` at d7efd7d. pi-config holds the feature, the item and its landings.
+The grammar is `agent-chat:apps/work-map/reader.ts` at `0715b98`. pi-config holds the feature, the item and its landings.
 
 **pi-config:**
 - `plan/features/no-real-timers.md`: `title`.
@@ -86,11 +86,14 @@ The grammar is `agent-chat:apps/work-map/reader.ts` at d7efd7d. pi-config holds 
 - `plan/items/no-real-timers.md`:
   - `features: [pi-config:no-real-timers]`.
   - `stages: [s1, s2a, s2b, s2c, s2e, s2f, s2g-slice, send-ts, observer, waitended-seam, helper-deletion-guard]`.
-  - `needs: [{stage: send-ts, question: 'pi-config:docs/reviews/tooling.md#TL14'}]`.
+  - `needs`, exhaustive and direct (TL17):
+    - `{stage: send-ts, question: 'pi-config:docs/reviews/tooling.md#TL14'}`;
+    - `{stage: helper-deletion-guard, item: 'agent-chat:no-real-timers/observer'}`;
+    - `{stage: helper-deletion-guard, item: 'agent-chat:no-real-timers/waitended-seam'}`.
   - The body names three unfinished stages, each with its own wait (agent-chat `WO-no-real-timers-in-tests.md` § Reworked stages). These are source constraints with no graph target (Mira 2026-12-24).
     - `observer`: the chatd observer and the callers parked on #52.
     - `waitended-seam`: `waitEnded` and the rows that wait on it, which wait on the shared delivery core.
-    - `helper-deletion-guard`: waits on both.
+    - `helper-deletion-guard`: the timer order deletes the helpers only after the last caller moves, and the waitEnded rows still use the bus poll. Its direct needs on `observer` and `waitended-seam` are graph needs above, not prose.
   - `s2g-slice` is the 2g′ landing, a slice of 2g; it does not complete 2g.
 - `plan/landed-before-trailers.md`:
   - s1 ae4a05e6e9e9217454ac2fe4d3ae15ca96a6cd74
@@ -152,6 +155,7 @@ The script has no defaults and no home paths, and it never skips silently. A mis
    - both items show;
    - each landed stage reads done;
    - `send-ts` is blocked by TL14;
+   - `helper-deletion-guard` waits on both `observer` and `waitended-seam`, which are unfinished;
    - `background-jobs` is blocked by TL16 and not by TL15;
    - `wait-wake-row3` is unfinished;
    - in the DOM, the question labels are on the right cards, and clicking TL16 opens its sheet with title and state.
