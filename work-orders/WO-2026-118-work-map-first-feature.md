@@ -1,6 +1,6 @@
-# WO: the first real feature on the work map
+# WO-2026-118: the first real feature on the work map
 
-Slug-only until dispatch (`rules/work-order-numbering.md`). Status: **stage 2 next**, 2026-12-25. The reader correction landed (agent-chat WO-2026-129, `0715b98`). Carrier: rokusho dispatches through Claude; Mira gates. Ask: owner 2026-12-24 (`$vOFGTiq8NdGEBrYiBwEdvkaXf0D9S4F6lAsS2KkFvDM`): "Start the work order conversion work please."
+Numbered WO-2026-118 at stage 2 dispatch, 2026-12-25 (`rules/work-order-numbering.md`). Status: **stage 2 next**, 2026-12-25. The reader correction landed (agent-chat WO-2026-129, `0715b98`). Carrier: rokusho dispatches through Claude; Mira gates. Ask: owner 2026-12-24 (`$vOFGTiq8NdGEBrYiBwEdvkaXf0D9S4F6lAsS2KkFvDM`): "Start the work order conversion work please."
 
 ## Rulings this order applies
 
@@ -171,7 +171,7 @@ Run each control once by hand, and record the command and the failing assertion 
 
 #### 4. Record
 
-Add these to pi-config `WO-work-map-first-feature.md` § Record:
+Add these to pi-config `WO-2026-118-work-map-first-feature.md` § Record:
 - both pins;
 - the exact command;
 - the observed output;
