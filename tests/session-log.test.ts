@@ -158,7 +158,7 @@ describe("iter_entries (R5)", () => {
 	});
 });
 
-describe("chat_turns.py --selftest (R6 to R15)", () => {
+describe("chat_turns.py --selftest", () => {
 	it("passes every fixture row", () => {
 		const r = spawnSync("python3", [join(REPO, "docs", "data", "chat_turns.py"), "--selftest"], {
 			cwd: REPO,
