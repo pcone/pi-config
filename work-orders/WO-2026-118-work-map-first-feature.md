@@ -226,11 +226,11 @@ Written 2026-12-25 by rokusho, after § Stage 2 stop. It builds on the rejected 
    - Child processes spawned later, such as the Python shims and discovery's Git calls, inherit `process.env`.
    - `red-controls.sh` exports the variable before its first Git call.
    - Scratch clones use the file URLs that `inputs.ts` prints.
-3. **Rows** in `red-controls.sh`, run before the baseline, each started with `GIT_ALLOW_PROTOCOL` unset:
+3. **Rows** in a separate offline probe, `tests/work-map-first-feature/input-probe.sh`. It wraps both entry points, `red-controls.sh` and `bun accept.ts`, and is never called by either of them, so a valid run never re-enters the probe. Each row starts with `GIT_ALLOW_PROTOCOL` unset. `red-controls.sh` keeps its five controls (a)–(e) unchanged.
    - **URL input rejected, no Git spawned.** Put on PATH a `git` shim that appends its argv to a log and exits 0. Run the driver, then `bun accept.ts` directly, each with `https://example.invalid/wrong-input` in `--pi-config`, then in `--agent-chat`, with the other flag valid. Each run exits 1 with the check's message, and the shim's log stays empty.
    - **Nested calls are file-only.** Put on PATH a `git` wrapper that logs `GIT_ALLOW_PROTOCOL` for every call and then runs the real Git. Run the baseline through the driver, and separately through `bun accept.ts` directly. In each run, every logged call carries `file`. The log holds at least the clone, the checkout, the fixture's `git()` calls and a nested shim call.
    - **The fixture sees it.** `accept.ts` asserts `GIT_ENV.GIT_ALLOW_PROTOCOL === "file"`.
-   - **The transport refuses a URL.** Inside a scratch clone, `git ls-remote https://example.invalid/x` fails with `fatal: transport 'https' not allowed`.
+   - **The transport refuses a URL.** The probe first reads `GIT_ALLOW_PROTOCOL` as the entry point sets it, and fails without calling Git unless the value is exactly `file`. Only then does it run `git ls-remote https://example.invalid/x` inside a scratch clone, which must fail with `fatal: transport 'https' not allowed`. A mutation that removes the export therefore cannot make a network attempt.
 4. **Reverts that turn each row red,** each run alone with its failure line recorded:
    - check the inputs one at a time, a shape check followed by `rev-parse`, instead of all shape checks first;
    - drop the `file-only-git.ts` import;
