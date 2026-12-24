@@ -217,7 +217,7 @@ A lift ends at its `until`: the gate compares it, and the file may stay. A lift 
 
 **Rule.** `opusAllowed` holds iff `claudeRatio < 1` and the Claude 5-hour use is under 80. It does not depend on the pi pace. A 5-hour window whose reset has passed, or one absent from the file, is no 5-hour reading.
 
-**Rule.** `leanLine` omits the superseded `claude workers paused` advisory text: Claude worker and seat limits are enforced mechanically by hooks (`WO-provider-spend-holds.md`). Without a usable Claude reading the lean is `even` and Opus `off`; a malformed Claude file throws naming the file (`SL11`), so `leanLine` prints `pace lean: unknown (<file>: <error>)`.
+**Rule.** While Claude's 5-hour use is at or over `LEAN_FIVE_HOUR_STOP` (80%), `leanLine` appends `; claude workers paused` (decision `settings/010`, owner 2026-12-07) so there is no interim loss of the worker stop before mechanical Claude hooks are wired (`WO-provider-spend-holds.md` Q1). Without a usable Claude reading the lean is `even` and Opus `off`; a malformed Claude file throws naming the file (`SL11`), so `leanLine` prints `pace lean: unknown (<file>: <error>)`.
 
 **Explanation.** The lean lets Claude seats weigh the two plans: a Claude plan over its even pace sends work to pi, and pi over its pace sends work to Claude (owner 2026-12-05, $hYO-2LqCXGiXsJ0LM8qIkkt0uaYdIxDrsZkxnCCSAU4). The Opus gate is the owner's ruling of the same date ($9q2NVQGbbFbPfHRirXev8emxDYwmaCd6qnvVF2EVWqc: Opus only while Claude's weekly use is under its even pace). Model choice stays per task; the lean does not downgrade a task to a smaller Claude model (owner 2026-12-05, $Tb2HVUKKbApMgy2N9c3OmaBPJQ94bSL5t-KZ1Epx3Kw).
 

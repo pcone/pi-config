@@ -251,7 +251,7 @@ function status(io: CliIo): number {
 		out(`lean: unknown (${claudeErr})`);
 	} else {
 		const verdict = leanOf({ pi: piInputOf(pace), claude }, now);
-		out(`lean: ${verdict.lean} (opus ${verdict.opusAllowed ? "allowed" : "off"}) — ${verdict.why}`);
+		out(`lean: ${verdict.lean} (opus ${verdict.opusAllowed ? "allowed" : "off"}${verdict.claudeWorkers ? "" : "; claude workers paused"}) — ${verdict.why}`);
 	}
 	const l = readLift(dir);
 	out(l ? `lift: until ${iso(l.until)}${l.until <= now ? " (expired)" : ""}, owner event ${l.ownerEvent}, set ${iso(l.at)}` : "lift: none");

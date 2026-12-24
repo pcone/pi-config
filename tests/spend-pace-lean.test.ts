@@ -264,7 +264,7 @@ describe("the lean line", () => {
 		expect(r.out[0]).toMatch(/^pace lean: (claude|even|pi); opus (allowed|off) \(.+\)$/);
 	});
 
-	it("`lean` drops the superseded claude workers paused text (enforced by hooks instead)", () => {
+	it("`lean` says claude workers paused when the 5-hour use is at the stop", () => {
 		const dir = tempDir();
 		seedArmed(dir);
 		const file = join(dir, "rate-limits.json");
@@ -273,8 +273,7 @@ describe("the lean line", () => {
 			JSON.stringify({ at: NOW - 60_000, five_hour: { used_percentage: 85, resets_at: NOW / 1000 + 3600 }, seven_day: { used_percentage: 20, resets_at: NOW / 1000 + 302_400 } }),
 		);
 		const r = run(dir, ["lean"], file);
-		expect(r.out[0]).toMatch(/^pace lean: pi; opus off \(Claude 5h at 85%/);
-		expect(r.out[0]).not.toContain("claude workers paused");
+		expect(r.out[0]).toMatch(/^pace lean: pi; opus off; claude workers paused \(Claude 5h at 85%/);
 	});
 
 	it("`lean` prints unknown and exits 0 when the stored pace cannot be computed", () => {

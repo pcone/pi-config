@@ -39,7 +39,7 @@ export type Lean = "claude" | "even" | "pi";
 export interface LeanVerdict {
 	lean: Lean;
 	opusAllowed: boolean;
-	/** False while Claude's 5-hour use is at or over the stop. */
+	/** False while Claude's 5-hour use is at or over the stop: seats start no new Claude workers (docs/design/spend-pace.md § Lean). */
 	claudeWorkers: boolean;
 	why: string;
 }
@@ -184,7 +184,7 @@ function piRatio(pi: { allowance: number; todayUse: number; dayStart: number }, 
 
 /**
  * The lean. Opus is allowed iff Claude's weekly ratio is under 1 and its 5-hour use is under
- * the stop; it does not depend on pi. Without a usable Claude reading the lean is even and Opus off.
+ * the stop; it does not depend on pi. Claude workers pause iff the 5-hour use is at or over the stop. Without a usable Claude reading the lean is even and Opus off.
  */
 export function leanOf(inputs: LeanInputs, now: number): LeanVerdict {
 	const claude = claudeSide(inputs.claude, now);
@@ -218,7 +218,7 @@ export function leanNow(dir: string, claudeFile: string, now: number): LeanVerdi
 export function leanLine(dir: string, claudeFile: string, now: number): string {
 	try {
 		const v = leanNow(dir, claudeFile, now);
-		return `pace lean: ${v.lean}; opus ${v.opusAllowed ? "allowed" : "off"} (${v.why})`;
+		return `pace lean: ${v.lean}; opus ${v.opusAllowed ? "allowed" : "off"}${v.claudeWorkers ? "" : "; claude workers paused"} (${v.why})`;
 	} catch (err) {
 		return `pace lean: unknown (${err instanceof Error ? err.message : String(err)})`;
 	}
