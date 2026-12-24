@@ -1,6 +1,6 @@
 # WO: the first real feature on the work map
 
-Slug-only until dispatch (`rules/work-order-numbering.md`). Status: **reader landed; files next**, 2026-12-24. Carrier: rokusho dispatches through Claude; Mira gates. Ask: owner 2026-12-24 (`$vOFGTiq8NdGEBrYiBwEdvkaXf0D9S4F6lAsS2KkFvDM`): "Start the work order conversion work please."
+Slug-only until dispatch (`rules/work-order-numbering.md`). Status: **stage 2 next**, 2026-12-25. The reader correction landed (agent-chat WO-2026-129, `0715b98`). Carrier: rokusho dispatches through Claude; Mira gates. Ask: owner 2026-12-24 (`$vOFGTiq8NdGEBrYiBwEdvkaXf0D9S4F6lAsS2KkFvDM`): "Start the work order conversion work please."
 
 ## Rulings this order applies
 
@@ -22,7 +22,8 @@ Before writing the files, reconcile this inventory against both timer orders and
 
 1. **Reader landed** (agent-chat `d7efd7d`, `WO-2026-128-work-map-reader.md`). `apps/work-map/reader.ts` reads pinned plan files, `Item:` trailers and frozen landing evidence. It validates the file grammar; `projectMap` validates references and cycles. `claims` and `gates` are empty. Both full suites passed: agent-chat 2168 pass / 7 skip / 0 fail, pi-config at `5343ba4` 2785 pass / 15 skip / 0 fail. Rows run on fixture trees, no network.
 2. **Files.** Write the feature and item files for `no-real-timers` in pi-config and agent-chat, and the landing evidence for the stages already landed (see question B). Validate offline: `readPlan` on both pinned tips, then `projectMap` with the asks question store, shown in the offline preview. Record the pinned tips and the preview check in the order's record.
-   - **Stopped before dispatch, 2026-12-24 (Mira): PREMISE FALSIFIED.** `readPlan` names trees from registry discovery, which lists only checkouts with `scripts/reviews_status.py`, so agent-chat's plan files cannot be read. Agent-chat `work-orders/WO-2026-129-work-map-plan-trees.md` (#70) restores explicit `{repo, dir, tip}` trees. Its changes to rows R9 and R12 are ruled (TL19, owner 2026-12-25). This stage resumes after that order lands.
+   - **Stopped before dispatch, 2026-12-24 (Mira): PREMISE FALSIFIED.** `readPlan` names trees from registry discovery, which lists only checkouts with `scripts/reviews_status.py`, so agent-chat's plan files cannot be read. Agent-chat `work-orders/WO-2026-129-work-map-plan-trees.md` (#70) restores explicit `{repo, dir, tip}` trees. Its changes to rows R9 and R12 are ruled (TL19, owner 2026-12-25).
+   - **Resumed, 2026-12-25.** WO-2026-129 landed at agent-chat `0715b98` (full suite 2,169 / 7 / 0). `readPlan` takes `{repo, dir, tip}` trees: the caller names each repo, and discovery resolves question origins only. Stage 2 runs as written above, with that tree shape. Before dispatch, its brief reconciles the inventory against both timer orders and the first-parent line at the selected tips. Registering agent-chat as a question repo (WO-2026-130) is separate, and stage 2 does not wait on it. This stage resumes after that order lands.
 
 Publishing the feature on the signed-in page is the next order, after the publication plan (`work-scheduling.md` § Publication plan).
 
