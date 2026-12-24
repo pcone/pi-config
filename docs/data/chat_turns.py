@@ -9,10 +9,11 @@ file, and its tokens sum every assistant message in it. The chat extension
 appends a `chat-injection` custom entry after each `pi.sendUserMessage`, and pi
 persists the injected user message later, so entries and their user messages
 can interleave. A user message starts the turn of the pending entry whose event
-ids (the `$id` in each `[… , $id …]` label) all appear in its text; that turn
-has the entry's kind (`direct`, `thread` or `room`). A user message that claims
-no entry is kind `none`. Assistant messages before the claiming message belong
-to the turn already running.
+ids each appear as the event id of a label in its text; a `thread $root`
+reference in a label is not an event id. That turn has the entry's kind
+(`direct`, `thread` or `room`). A user message that claims no entry is kind
+`none`. Assistant messages before the claiming message belong to the turn
+already running.
 
 A turn's `from` and `room` are the sorted senders and rooms of its entry's events.
 `by_room` and `by_sender` count a turn once under each of its senders and rooms, so
@@ -37,7 +38,7 @@ incomplete_turns, lost_outside_turns}`. Without it,
 a table per kind. Assistant messages before a file's first user message (four real
 files open so) form a kind `none` turn starting at the first of them. A usage
 object without a key, an injection whose events mix kinds, an unknown kind, and a user
-message holding the ids of two pending entries or part of one stop the run (DataError),
+message holding the own event ids of two pending entries or part of one stop the run (DataError),
 naming the file. An entry no user message claims by the end of its file is not an error:
 `--json` counts it under `errors.unclaimed` by kind, for the entries whose start day is in
 the window. Two causes: the session never received the injection (the process exited
@@ -86,6 +87,14 @@ POST_TOOL = "chat_send"
 TOKEN_KEYS = ("input", "cacheRead", "output")
 STATUS_RE = re.compile(r"^(\d{3})\b")
 DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T")
+# One mailLabel label at the start of a line: sender, its own event id, then optional thread and
+# broadcast fields. A `thread $root` field names the root, not the delivered event.
+LABEL_OWN_ID_RE = re.compile(
+    r"^\[(?:owner|peer:[^ ,]+)(?: in [^\]\n]*)?, ([^,\]\s]+)"
+    r"(?:, thread [^,\]\s]+)?"
+    r"(?:, broadcast, \d+ (?:reply|replies) from \d+ (?:session|sessions))?\]",
+    re.M,
+)
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIXTURES = os.path.join(HERE, "testdata", "chat_turns")
 SELFTEST_WINDOW = ("2026-05-01", "2026-05-02")
@@ -126,21 +135,28 @@ def _injection(ent):
             "from": sorted(senders), "room": sorted(rooms)}
 
 
-def _claim(path, pending, text):
-    """The pending entry whose event ids all appear in a user message's text, removed; else None.
+def _label_ids(text):
+    """The own event ids of the `mailLabel` labels in a user message; `thread $root` references are not included."""
+    return {m.group(1) for m in LABEL_OWN_ID_RE.finditer(text)}
 
-    The ids come from the `[… , $id …]` labels that `mailLabel` puts in the injected text. An id
-    of one entry in a message that does not hold all of that entry's ids, or ids of two entries
-    in one message, is a DataError: the match cannot say which turn the message starts.
+
+def _claim(path, pending, text):
+    """The pending entry whose own event ids all appear in a user message's labels, removed; else None.
+
+    The ids come from the `[… , $id …]` labels that `mailLabel` puts in the injected text. A
+    `thread $root` reference names the root, not the delivered event. An own id of one entry in a
+    message that does not hold all of that entry's ids, or own ids of two entries in one message,
+    is a DataError: the match cannot say which turn the message starts.
     """
-    hits = [p for p in pending if any(i in text for i in p["ids"])]
+    ids = _label_ids(text)
+    hits = [p for p in pending if any(i in ids for i in p["ids"])]
     if len(hits) > 1:
-        ids = [i for p in hits for i in p["ids"]]
-        raise DataError(f"{path}: one user message holds event ids of two chat-injection entries: {ids}")
+        found = [i for p in hits for i in p["ids"]]
+        raise DataError(f"{path}: one user message holds event ids of two chat-injection entries: {found}")
     if not hits:
         return None
     entry = hits[0]
-    missing = [i for i in entry["ids"] if i not in text]
+    missing = [i for i in entry["ids"] if i not in ids]
     if missing:
         raise DataError(f"{path}: a chat-injection entry's event ids are split across user messages; "
                         f"missing from this one: {missing}")
