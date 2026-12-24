@@ -53,6 +53,21 @@ function withChildFile(source: string, run: (file: string) => void): void {
 	}
 }
 
+/** Several child test files sharing one fixture dir, for a multi-file bun test run. */
+function withChildFiles(sources: string[], run: (files: string[]) => void): void {
+	const dir = mkdtempSync(join(tmpdir(), "test-timeout-pin-"));
+	try {
+		const files = sources.map((source, index) => {
+			const file = join(dir, `child-${index}.test.ts`);
+			writeFileSync(file, source);
+			return file;
+		});
+		run(files);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+}
+
 /** An undefined lever deletes the key in `childEnv`, so the child sees no lever at all. */
 function runChild(file: string, timeoutMs: string | undefined, args: string[] = [], spawnTimeoutMs = 15_000) {
 	return spawnSync(process.execPath, ["test", file, ...args], {
@@ -200,5 +215,25 @@ describe("suite-wide test default", () => {
 			expect(r.status, `the parallel child run did not fail: ${out}`).not.toBe(0);
 			expect(out).toContain(`this test timed out after ${CHILD_DEFAULT_MS}ms`);
 		});
+	});
+
+	it("a bare multi-file bun test keeps the preload default for every file", { timeout: 45_000 }, () => {
+		withChildFiles(
+			[childSource(childRow("first file", UNSET_PATH_SLEEP_MS)), childSource(childRow("second file", UNSET_PATH_SLEEP_MS))],
+			(files) => {
+				const r = spawnSync(process.execPath, ["test", ...files], {
+					cwd: REPO,
+					encoding: "utf8",
+					timeout: 30_000,
+					env: childEnv({ PI_TEST_TIMEOUT_MS: undefined, FORCE_COLOR: "0" }),
+				});
+				const out = `${r.stdout ?? ""}${r.stderr ?? ""}`;
+				expect(r.error).toBeUndefined();
+				expect(r.signal).toBeNull();
+				expect(r.status, `the bare multi-file run did not pass: ${out}`).toBe(0);
+				expect(out).toContain("2 pass");
+				expect(out).not.toContain("timed out");
+			}
+		);
 	});
 });
