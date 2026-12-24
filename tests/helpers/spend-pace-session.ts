@@ -72,7 +72,9 @@ export function stubUsageFetch(hang: boolean, payload: () => unknown = () => USA
 	const real = globalThis.fetch;
 	globalThis.fetch = (async (input: string | URL | Request) => {
 		const url = String(input instanceof Request ? input.url : input);
-		if (!url.includes("/zen/go/v1/usage")) throw new Error(`test: unexpected fetch ${url}`);
+		if (!url.includes("/zen/go/v1/usage") && !url.includes("/backend-api/wham/usage")) {
+			throw new Error(`test: unexpected fetch ${url}`);
+		}
 		if (hang) return new Promise<Response>(() => {});
 		return new Response(JSON.stringify(payload()), { status: 200 });
 	}) as typeof fetch;

@@ -21,7 +21,7 @@ import {
 	writeAnchor,
 } from "../extensions/lib/spend-pace/index.ts";
 import { planOf } from "../extensions/lib/spend-pace/ledger.ts";
-import { goFooterSnapshot, METERED_FOOTER_ROWS } from "../extensions/lib/spend-pace/source.ts";
+import { goFooterSnapshot, openaiFooterSnapshot, planFooterSnapshot } from "../extensions/lib/spend-pace/source.ts";
 import { childEnv, scrubSubagentEnv, setEnvForRow } from "./helpers/subagent-env.ts";
 import { GO, GO_MODEL, OTHER, readRows, startSession, tempDir } from "./helpers/spend-pace-session.ts";
 
@@ -93,33 +93,36 @@ function fakeRecorder() {
 }
 
 describe("the metered-plan table", () => {
-	it("the Go row holds its providers, allowance, row source and estimate windows", () => {
+	it("the Go row holds its providers, usage auth, allowance, reading source and windows", () => {
 		expect(planForProvider(GO)).toEqual({
 			name: "opencode-go",
 			providers: ["opencode-go"],
+			usageAuthProvider: "opencode-go",
 			allowance: { rolling: 40, weekly: 100, monthly: 200 },
-			rowSource: "anchor",
-			estimateWindows: [],
-			capErrors: [],
+			readingSource: "opencode-go",
+			paceWindow: "monthly",
+			requiredWindows: ["rolling", "weekly", "monthly"],
+			maxAgeMs: 5 * 60_000,
+			hasFooterRow: true,
+			sweepProvider: false,
 		});
 	});
 
-	it("the openai row has no stated allowance and two estimate windows", () => {
-		expect(Object.keys(METERED_PLANS)).toEqual(["opencode-go", "openai"]);
+	it("the table holds opencode-go, openai (via openai-codex usage), claude and gemini — never agy-3p", () => {
+		expect(Object.keys(METERED_PLANS)).toEqual(["opencode-go", "openai", "claude", "gemini"]);
 		expect(planForProvider("openai")).toEqual({
 			name: "openai",
 			providers: ["openai"],
+			usageAuthProvider: "openai-codex",
 			allowance: {},
-			rowSource: "estimate",
-			estimateWindows: [
-				{ name: "rolling", label: "5h", spanMs: 5 * 3_600_000 },
-				{ name: "weekly", label: "7d", spanMs: 7 * 86_400_000 },
-			],
-			capErrors: [
-				/subscription_sharing_usage_limit_exceeded/,
-				/subscription_sharing_usage_unavailable/,
-			],
+			readingSource: "openai-codex",
+			paceWindow: "weekly",
+			requiredWindows: ["weekly"],
+			maxAgeMs: 30 * 60_000,
+			hasFooterRow: true,
+			sweepProvider: true,
 		});
+		expect("agy-3p" in METERED_PLANS).toBe(false);
 	});
 
 	it("a provider no row names, including no provider, has no plan", () => {
@@ -243,8 +246,12 @@ describe("the ledger row's plan", () => {
 });
 
 describe("the footer row source", () => {
-	it("the anchor reader is the Go snapshot function", () => {
-		expect(METERED_FOOTER_ROWS.anchor).toBe(goFooterSnapshot);
+	it("planFooterSnapshot dispatches Go and openai rows, and returns undefined for non-footer plans", async () => {
+		const dir = ledgerDir();
+		expect(await planFooterSnapshot(dir, "claude", NOW, "k")).toBeUndefined();
+		expect(await planFooterSnapshot(dir, "gemini", NOW, "k")).toBeUndefined();
+		expect(typeof goFooterSnapshot).toBe("function");
+		expect(typeof openaiFooterSnapshot).toBe("function");
 	});
 
 	it("refreshQuotaNow reads a fresh Go anchor with no fetch and renders its parts", async () => {

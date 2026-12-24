@@ -1,13 +1,15 @@
 /**
- * Spend pace (WO-rate-gate § Spend pace; docs/design/spend-pace.md). Records opencode-go
- * spend to the ledger, shows the pace in the status line, and holds opencode-go
- * requests that pass the pace (`before_provider_request`). No hook waits on the
- * network: the gate reads the stored anchor, and a refresh runs beside it.
+ * Spend pace (WO-rate-gate § Spend pace; WO-provider-spend-holds; docs/design/spend-pace.md).
+ * Records metered-plan spend to the ledger, shows the active plan's pace in the status line,
+ * and holds requests for any metered pi provider (`opencode-go`, `openai`) that pass that
+ * plan's pace (`before_provider_request`). Holds are isolated per plan: holding one provider
+ * never holds another. No hook waits on the network: the gate reads the stored anchor, and a
+ * refresh runs beside it.
  *
- * Recorded: each opencode-go assistant turn; each cache refresh (a `usage` entry of
- * kind cache_warm); each compaction that ran on the fleet seat (pi.events, from
- * compaction-model.ts); each branch summary that ran on the session's opencode-go
- * model. A summary made by an extension is not recorded: its model is unknown here.
+ * Recorded: each metered assistant turn; each cache refresh (a `usage` entry of kind
+ * cache_warm); each compaction that ran on the fleet seat (pi.events, from
+ * compaction-model.ts); each branch summary that ran on the session's metered model.
+ * A summary made by an extension is not recorded: its model is unknown here.
  *
  * The class of a request is the recorder's (spend-recorder.ts, docs/design/spend-pace.md § Classes).
  */
@@ -15,14 +17,13 @@ import { warn } from "./lib/safe-notify.ts";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 type ExtensionUI = ExtensionContext["ui"];
-import { GO_PROVIDER } from "./lib/quota.ts";
 import { installRecorder } from "./lib/spend-recorder.ts";
 import {
 	abortableSleep,
 	anchorIsStale,
 	ANCHOR_REFRESH_MS,
 	awaitAdmission,
-	composePace,
+	composePlanPace,
 	endEpisode,
 	gateFor,
 	type HoldIo,
@@ -30,6 +31,9 @@ import {
 	holdNotice,
 	holdText,
 	type Pace,
+	type Plan,
+	planForProvider,
+	planStateDir,
 	postNotice,
 	SPEND_PACE_LABEL,
 	spendPaceDir,
@@ -37,12 +41,12 @@ import {
 	STATUS_KEY as STATUS,
 	spendPaceBin,
 	statusText,
-	storedAnchor,
+	storedPlanAnchor,
 	touchEpisode,
 	type UnarmedWhy,
 	unarmedEpisode,
 } from "./lib/spend-pace/index.ts";
-import { refreshGoAnchor } from "./lib/spend-pace/source.ts";
+import { refreshPlanAnchor } from "./lib/spend-pace/source.ts";
 
 /** @internal Test seam: a row sets a `HoldIo` here to drive the clock and the waits. */
 export const HOLD_IO_KEY = "__pi_spend_pace_hold_io_v1__";
@@ -116,23 +120,28 @@ export default function (pi: ExtensionAPI) {
 	}
 
 	/**
-	 * Refresh the anchor if due, compose the pace and show it. Off Go, clear the status.
-	 * The ctx is read before the first await; a refresh that finishes after shutdown
-	 * has nothing to show.
+	 * Refresh the active plan's anchor if due, compose its pace and show it. Off metered
+	 * providers, clear the status. The ctx is read before the first await; a refresh that
+	 * finishes after shutdown has nothing to show.
 	 */
 	async function refreshStatus(ctx: ExtensionContext): Promise<void> {
 		live = ctx;
 		const { ui, hasUI } = ctx;
-		if (ctx.model?.provider !== GO_PROVIDER) {
+		const plan = planForProvider(ctx.model?.provider);
+		if (!plan) {
 			ui.setStatus(STATUS, undefined);
 			episode = undefined;
 			return;
 		}
 		const dir = spendPaceDir();
 		const now = holdIo().now();
-		const key = await ctx.modelRegistry.getApiKeyForProvider(GO_PROVIDER);
+		// Usage-only auth provider (e.g. `openai-codex` for `openai`); model calls never route through it.
+		const authProvider = plan.usageAuthProvider ?? ctx.model!.provider;
+		const key = await ctx.modelRegistry.getApiKeyForProvider(authProvider);
 		if (closed) return;
-		const pace = composePace(dir, now, await refreshGoAnchor(dir, now, key));
+		const read = await refreshPlanAnchor(dir, plan.name, now, { apiKey: key });
+		if (closed) return;
+		const pace = composePlanPace(dir, plan.name, now, read);
 		if (closed) return;
 		ui.setStatus(STATUS, statusText(pace));
 		const next = unarmedEpisode(episode, pace);
@@ -153,19 +162,20 @@ export default function (pi: ExtensionAPI) {
 	}
 
 	/**
-	 * The pace from the stored anchor, with no network. A missing or stale anchor starts a
-	 * refresh beside the read; the answer here is the one the stored anchor gives.
+	 * The plan's pace from its stored anchor, with no network. A missing or stale anchor
+	 * starts a refresh beside the read; the answer here is the one the stored anchor gives.
 	 */
-	function currentPace(ctx: ExtensionContext, dir: string, now: number): Pace {
-		const read = storedAnchor(dir, now);
+	function currentPace(ctx: ExtensionContext, dir: string, plan: Plan, now: number): Pace {
+		const read = storedPlanAnchor(dir, plan.name, now);
 		if (!read.armed || anchorIsStale(read.anchor, now)) kick(ctx);
-		return composePace(dir, now, read);
+		return composePlanPace(dir, plan.name, now, read);
 	}
 
-	/** Wait in the hold while this process's class is held; show it, and post one notice per episode. */
-	async function hold(ctx: ExtensionContext): Promise<void> {
+	/** Wait in the hold while this process's class is held on `plan`; show it, and post one notice per episode. */
+	async function hold(ctx: ExtensionContext, plan: Plan): Promise<void> {
 		const { ui, hasUI } = ctx;
 		const dir = spendPaceDir();
+		const pdir = planStateDir(dir, plan.name);
 		const cls = recorder.currentClass();
 		let holding = false;
 		try {
@@ -174,18 +184,24 @@ export default function (pi: ExtensionAPI) {
 				wo: recorder.currentWo(),
 				signal: ctx.signal,
 				io: holdIo(),
-				pace: (now) => currentPace(ctx, dir, now),
+				pace: (now) => currentPace(ctx, dir, plan, now),
 				onTick: (tick) => {
 					if (!holding) {
 						holding = true;
 						held += 1;
 					}
 					ui.setStatus(HOLD_STATUS_KEY, holdText(tick, spendPaceBin()));
-					if (touchEpisode(dir, tick.now)) postNotice(pi.events, holdNotice(tick, spendPaceBin())).catch((err: unknown) => faults.report("gate", ui, hasUI, err));
+					if (touchEpisode(pdir, tick.now)) {
+						postNotice(pi.events, holdNotice(tick, spendPaceBin())).catch((err: unknown) =>
+							faults.report("gate", ui, hasUI, err),
+						);
+					}
 				},
 				onClear: (now) => {
-					endEpisode(dir, cls, now, ({ n, episode }) => {
-						postNotice(pi.events, holdEndNotice(cls, n, episode)).catch((err: unknown) => faults.report("gate", ui, hasUI, err));
+					endEpisode(pdir, cls, now, ({ n, episode }) => {
+						postNotice(pi.events, holdEndNotice(cls, n, episode, plan.name)).catch((err: unknown) =>
+							faults.report("gate", ui, hasUI, err),
+						);
 					});
 				},
 			});
@@ -208,9 +224,10 @@ export default function (pi: ExtensionAPI) {
 
 	// Held in the hold, a request waits and fails nothing; a fault in the gate admits it and says so once.
 	pi.on("before_provider_request", async (_event, ctx) => {
-		if (ctx.model?.provider !== GO_PROVIDER) return undefined;
+		const plan = planForProvider(ctx.model?.provider);
+		if (!plan) return undefined;
 		try {
-			await hold(ctx);
+			await hold(ctx, plan);
 			faults.clear("gate");
 		} catch (err) {
 			faults.report("gate", ctx.ui, ctx.hasUI, err);
@@ -218,14 +235,20 @@ export default function (pi: ExtensionAPI) {
 		return undefined;
 	});
 
-	// A warm refresh is a request nobody asked for: it stops while this process's class is held.
+	// A warm refresh is a request nobody asked for: it stops while this process's class is held on its plan.
 	pi.on("cache_warming_decision", (_event, ctx) => {
 		recorder.scanWarm(ctx);
-		if (ctx.model?.provider !== GO_PROVIDER) return undefined;
+		const plan = planForProvider(ctx.model?.provider);
+		if (!plan) return undefined;
 		try {
 			const dir = spendPaceDir();
 			const now = holdIo().now();
-			const gate = gateOf()(composePace(dir, now, storedAnchor(dir, now)), recorder.currentClass(), recorder.currentWo(), now);
+			const gate = gateOf()(
+				composePlanPace(dir, plan.name, now, storedPlanAnchor(dir, plan.name, now)),
+				recorder.currentClass(),
+				recorder.currentWo(),
+				now,
+			);
 			return gate.held ? { action: "stop" as const } : undefined;
 		} catch (err) {
 			faults.report("gate", ctx.ui, ctx.hasUI, err);
@@ -237,7 +260,7 @@ export default function (pi: ExtensionAPI) {
 		kick(ctx);
 	});
 
-	pi.on("session_shutdown", (_event, ctx) => {
+	pi.on("session_shutdown", (_event, _ctx) => {
 		closed = true;
 		if (timer) clearInterval(timer);
 		timer = undefined;

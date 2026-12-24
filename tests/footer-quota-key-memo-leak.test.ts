@@ -13,6 +13,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cachedQuotaSnapshot, refreshQuotaNow } from "../extensions/footer-session-id.ts";
 
+import { planStateDir, writeAnchor } from "../extensions/lib/spend-pace/index.ts";
+
 const roots: string[] = [];
 function tempDir(): string {
 	const dir = mkdtempSync(join(tmpdir(), "quota-key-leak-"));
@@ -28,6 +30,10 @@ describe("the footer quota key memo across model registries", () => {
 		const dir = tempDir();
 		const saved = process.env.SPEND_PACE_DIR;
 		process.env.SPEND_PACE_DIR = dir;
+		writeAnchor(planStateDir(dir, "openai"), {
+			at: Date.now(),
+			weekly: { percent: 40, resetsAtMs: Date.now() + 3 * 86_400_000 },
+		});
 		try {
 			// An earlier test file's openai row: its registry returns a key.
 			await refreshQuotaNow(

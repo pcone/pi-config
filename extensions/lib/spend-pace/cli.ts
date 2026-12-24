@@ -3,11 +3,11 @@
  * script passes the environment's. Every number comes from the same functions the
  * gate calls, so the CLI and the gate cannot disagree.
  *
- *   status                                    the pace as the gate reads it, the Claude limits reading, and the lean
+ *   status                                    the pace as the gate reads it for all plans, and the lean (read-only)
+ *   refresh [plan]                            refresh stale anchors on demand (`opencode-go`, `openai`, `gemini`, `claude`)
  *   lean                                      the lean in one line, from stored state only
  *   lift <duration> --owner-event <event id> [--wo <work order>]  hold nothing until then (30m, 6h, 1d; at most 7d);
  *                                             with --wo, only that work order's requests
- *   calibrate <plan> <window> <pct> --owner-event <event id>  set one window's allowance from the owner's reading
  *   restore [--wo <work order>]               remove the lift, or that work order's task lift
  *   report [--since D --until D] [--json]     the window's spend by seat, work order and role (§ Owner surface)
  */
@@ -15,32 +15,35 @@ import {
 	CLASSES,
 	MAX_LIFT_MS,
 	METERED_PLANS,
+	planStateDir,
 	RELEASE_SPREAD_MS,
-	WINDOW_PERCENT,
 	type ClassName,
 	type PlanName,
-	type WindowName,
 } from "./config.ts";
-import { readAnchor, readAnchorHistory, storedAnchor } from "./anchor.ts";
-import { composePace, type Pace, gateFor } from "./compose.ts";
+import { type Anchor, anchorIsStale, readAnchor, readAnchorHistory, storedAnchor } from "./anchor.ts";
+import { composePace, composePlanPace, type Pace, gateFor } from "./compose.ts";
 import { impliedRates, planDollarsPerPercent, skippedPairs } from "./calibrate.ts";
-import { planDollars, planMeter } from "./estimate.ts";
-import { isName, Ledger } from "./ledger.ts";
+import { isName, Ledger, planDollars } from "./ledger.ts";
 import { buildReport, renderReport, type Report } from "./report.ts";
 import { DAY_MS, limitsFor, paceDayStart, utcDay, windowResetsAt } from "./pace.ts";
 import { episodeOngoing, latestEpisode } from "./notice.ts";
 import { holdReason } from "./hold.ts";
 import { type ClaudeReading, leanLine, leanOf, piInputOf, readClaudeLimits } from "./lean.ts";
-import { clearLift, clearTaskLift, readCalibrations, readLift, readTaskLifts, writeCalibration, writeLift, writeTaskLift } from "./state.ts";
-import { timeAgo } from "../view-text.ts";
+import { type PlanAuth, readAgy3pAnchor, refreshPlanAnchor, storedPlanAnchor } from "./source.ts";
+import { clearLift, clearTaskLift, readLift, readTaskLifts, writeLift, writeTaskLift } from "./state.ts";
 
 export interface CliIo {
 	dir: string;
-	/** agent-chat's statusline limits file (bin/sibling-couplings); read by `status` only. */
+	/** agent-chat's statusline limits file (bin/sibling-couplings); read by `status` and `lean`. */
 	claudeLimits: string;
 	now: number;
 	out(line: string): void;
 	err(line: string): void;
+}
+
+export interface RefreshCliIo extends CliIo {
+	/** Resolve usage credentials/runners for a plan during `spend-pace refresh`. */
+	resolveAuth(plan: PlanName): Promise<PlanAuth>;
 }
 
 const UNITS: Record<string, number> = { m: 60_000, h: 3_600_000, d: 86_400_000 };
@@ -56,6 +59,12 @@ export function parseDuration(text: string): number {
 }
 
 const iso = (ms: number) => new Date(ms).toISOString();
+
+function formatWindowReset(resetsAtMs: number | undefined, now: number): string {
+	if (resetsAtMs === undefined) return "unused";
+	const passed = resetsAtMs <= now ? " (reset since)" : "";
+	return `resets ${iso(resetsAtMs)}${passed}`;
+}
 
 /** The Claude limits lines of `status`. A window whose reset has passed is marked, since its percentage is from before the reset. */
 function claudeLines(reading: ClaudeReading | null, now: number): string[] {
@@ -127,102 +136,46 @@ function restore(argv: string[], io: CliIo): number {
 }
 
 /**
- * `calibrate`: set one estimate window's allowance from the owner's reading of
- * the ledger's spend over that window. Every refusal precedes the write.
- */
-function calibrate(argv: string[], io: CliIo): number {
-	const usage = "usage: spend-pace calibrate <plan> <window> <percent> --owner-event <event id>";
-	const i = argv.indexOf("--owner-event");
-	const event = i < 0 ? undefined : argv[i + 1];
-	const rest = i < 0 ? argv : argv.filter((_, k) => k !== i && k !== i + 1);
-	if (rest.length !== 3) {
-		io.err(usage);
-		return 2;
-	}
-	const [planText, windowText, percentText] = rest as [string, string, string];
-	if (!Object.hasOwn(METERED_PLANS, planText)) {
-		io.err(`spend-pace calibrate: no plan ${JSON.stringify(planText)}; plans: ${Object.keys(METERED_PLANS).join(", ")}`);
-		return 2;
-	}
-	const plan = planText as PlanName;
-	const windows = METERED_PLANS[plan].estimateWindows;
-	const window = windows.find((w) => w.name === windowText);
-	if (!window) {
-		io.err(`spend-pace calibrate: no window ${JSON.stringify(windowText)} in plan ${plan}; windows: ${windows.map((w) => w.name).join(", ")}`);
-		return 2;
-	}
-	if (!/^\d+$/.test(percentText) || !Number.isSafeInteger(Number(percentText)) || Number(percentText) < 1 || Number(percentText) > 100) {
-		io.err(`spend-pace calibrate: a reading is a whole percent from 1 to 100: got ${JSON.stringify(percentText)}`);
-		return 2;
-	}
-	const percent = Number(percentText);
-	// The CLI cannot verify the id. Requiring one makes a calibration without the owner's say-so a visible lie.
-	if (event === undefined || !/^\$\S+$/.test(event)) {
-		io.err("spend-pace calibrate: --owner-event <event id> is required: the owner's chat event (it starts with $) that asked for the calibration");
-		return 2;
-	}
-	const dollars = planMeter(io.dir, plan, io.now).windows.find((w) => w.name === window.name)!.dollars;
-	if (dollars === 0) {
-		io.err(`spend-pace calibrate: no ${plan} spend in the ${window.name} window, so there is nothing to scale`);
-		return 1;
-	}
-	const allowance = dollars * WINDOW_PERCENT / percent;
-	writeCalibration(io.dir, plan, window.name, { at: io.now, percent, allowance, ownerEvent: event });
-	io.out(`${plan} ${window.name} calibrated to ${percent}%: $${dollars.toFixed(2)} over the window, $${allowance.toFixed(2)} per 100%`);
-	return 0;
-}
-
-/**
  * `held now`: `none` only when unarmed. Armed, it gives each class's answer from the gate; a held class
  * gives its reason. The answer is the gate's, not the episode's age.
  */
-function heldNow(pace: Pace, now: number): string {
-	if (!pace.armed) return `held now: none (unarmed: ${pace.why})`;
+function heldNow(pace: Pace, now: number, prefix = "held now"): string {
+	if (!pace.armed) return `${prefix}: none (unarmed: ${pace.why})`;
 	const gates = (Object.keys(CLASSES) as ClassName[]).map((cls) => [cls, gateFor(pace, cls, null, now)] as const);
 	const parts = gates.map(([cls, gate]) => {
 		if (!gate.held) return `${cls} no`;
 		const r = holdReason(cls, gate);
 		return `${cls} yes (${r.what}, resumes ~${r.resumes})`;
 	});
-	return `held now: ${parts.join(", ")}`;
+	return `${prefix}: ${parts.join(", ")}`;
 }
 
-/** One line per estimate window of every plan with one, then the newest calibration of each. */
-function estimateStatusLines(io: CliIo): string[] {
-	const lines: string[] = [];
-	for (const [name, row] of Object.entries(METERED_PLANS)) {
-		if (row.estimateWindows.length === 0) continue;
-		const plan = name as PlanName;
-		const meter = planMeter(io.dir, plan, io.now);
-		const calibrations = readCalibrations(io.dir, plan);
-		for (const w of meter.windows) {
-			const c = calibrations[w.name];
-			if (w.capped) {
-				// planMeter sets the time whenever any window is capped; no other reading supplies it.
-				if (meter.capAtMs === null) throw new Error(`spend pace: capped ${plan} ${w.name} has no cap time`);
-				const since = `cap since ${iso(meter.capAtMs)}, ${timeAgo(io.now - meter.capAtMs)}`;
-				lines.push(c && w.percent !== null
-					? `${plan} ${w.label}: ${since}`
-					: `${plan} ${w.label}: ${since}; uncalibrated, $${w.dollars.toFixed(2)} spent`);
-				continue;
-			}
-			lines.push(c && w.percent !== null
-				? `${plan} ${w.label}: ~${w.percent}%, calibrated ${timeAgo(io.now - c.at)} (owner event ${c.ownerEvent}), $${w.dollars.toFixed(2)} over the window`
-				: `${plan} ${w.label}: uncalibrated, $${w.dollars.toFixed(2)} spent`);
-		}
-		if (meter.miss) {
-			const m = meter.miss;
-			lines.push(`miss: ${plan} ${m.window} at ${m.estimate}%, ${m.gap} points under ${WINDOW_PERCENT} (calibration miss)`);
-		}
-		let latest: { name: WindowName; c: NonNullable<(typeof calibrations)[WindowName]> } | undefined;
-		for (const w of row.estimateWindows) {
-			const c = calibrations[w.name];
-			if (c && (!latest || c.at > latest.c.at)) latest = { name: w.name, c };
-		}
-		lines.push(latest
-			? `calibration: ${plan} ${latest.name} ${latest.c.percent}% at ${iso(latest.c.at)}, ${timeAgo(io.now - latest.c.at)} (owner event ${latest.c.ownerEvent})`
-			: "calibration: none");
+/** Status lines for a weekly plan stored under `plans/<plan>` (`openai`, `gemini`). Read-only. */
+function storedPlanStatusLines(dir: string, plan: "openai" | "gemini", now: number): string[] {
+	const pdir = planStateDir(dir, plan);
+	const raw = readAnchor(pdir);
+	if (!raw) return [`${plan}: no reading`];
+	const lines = [`${plan}: read ${iso(raw.at)}, ${Math.round((now - raw.at) / 1000)}s ago`];
+	if (raw.rolling) lines.push(`${plan} 5h: ${raw.rolling.percent}% used, ${formatWindowReset(raw.rolling.resetsAtMs, now)}`);
+	if (raw.weekly) lines.push(`${plan} 7d: ${raw.weekly.percent}% used, ${formatWindowReset(raw.weekly.resetsAtMs, now)}`);
+	const read = storedPlanAnchor(dir, plan, now);
+	const pace = composePlanPace(dir, plan, now, read, true);
+	if (pace.armed) {
+		lines.push(`${plan} day: opened at ${pace.day.openPercent}%, ${pace.state.todayUse}% used today of ${pace.day.allowance.toFixed(2)}% allowed`);
 	}
+	lines.push(heldNow(pace, now, `${plan} held now`));
+	const ep = latestEpisode(pdir);
+	if (ep) lines.push(`${plan} episode: ${formatEpisode(ep, now)}`);
+	return lines;
+}
+
+/** Status lines for `agy`'s private 3P Claude quota (read-only; explicitly marked agy-only). */
+function agy3pStatusLines(dir: string, now: number): string[] {
+	const raw = readAgy3pAnchor(dir);
+	if (!raw) return ["agy-3p: no reading (agy-only)"];
+	const lines = [`agy-3p: read ${iso(raw.at)}, ${Math.round((now - raw.at) / 1000)}s ago (agy-only)`];
+	if (raw.rolling) lines.push(`agy-3p 5h: ${raw.rolling.percent}% used, ${formatWindowReset(raw.rolling.resetsAtMs, now)}`);
+	if (raw.weekly) lines.push(`agy-3p 7d: ${raw.weekly.percent}% used, ${formatWindowReset(raw.weekly.resetsAtMs, now)}`);
 	return lines;
 }
 
@@ -235,13 +188,31 @@ function status(io: CliIo): number {
 		out(`anchor: read ${iso(anchor.at)}, ${Math.round((now - anchor.at) / 1000)}s ago`);
 		for (const name of ["monthly", "rolling", "weekly"] as const) {
 			const w = anchor[name];
-			if (w) out(`${name}: ${w.percent}% used, resets ${iso(w.resetsAtMs)}`);
+			if (w) out(`${name}: ${w.percent}% used, ${formatWindowReset(w.resetsAtMs, now)}`);
 		}
 	} else {
 		out("anchor: none usable");
 	}
-	const claude = readClaudeLimits(io.claudeLimits);
-	for (const line of claudeLines(claude, now)) out(line);
+	let claude: ClaudeReading | null = null;
+	let claudeErr: string | undefined;
+	try {
+		claude = readClaudeLimits(io.claudeLimits);
+	} catch (err) {
+		claudeErr = err instanceof Error ? err.message : String(err);
+	}
+	if (claudeErr !== undefined) {
+		out(`claude: error (${claudeErr})`);
+	} else {
+		for (const line of claudeLines(claude, now)) out(line);
+		if (claude) {
+			const claudeRead = storedPlanAnchor(dir, "claude", now, io.claudeLimits);
+			const claudePace = composePlanPace(dir, "claude", now, claudeRead, true);
+			if (claudePace.armed) {
+				out(`claude day: opened at ${claudePace.day.openPercent}%, ${claudePace.state.todayUse}% used today of ${claudePace.day.allowance.toFixed(2)}% allowed`);
+			}
+			out(heldNow(claudePace, now, "claude held now"));
+		}
+	}
 	out(heldNow(pace, now));
 	if (pace.armed) {
 		out("armed: yes");
@@ -256,8 +227,12 @@ function status(io: CliIo): number {
 	} else {
 		out(`armed: no (${pace.why}); nothing is held`);
 	}
-	const verdict = leanOf({ pi: piInputOf(pace), claude }, now);
-	out(`lean: ${verdict.lean} (opus ${verdict.opusAllowed ? "allowed" : "off"}${verdict.claudeWorkers ? "" : "; claude workers paused"}) — ${verdict.why}`);
+	if (claudeErr !== undefined) {
+		out(`lean: unknown (${claudeErr})`);
+	} else {
+		const verdict = leanOf({ pi: piInputOf(pace), claude }, now);
+		out(`lean: ${verdict.lean} (opus ${verdict.opusAllowed ? "allowed" : "off"}) — ${verdict.why}`);
+	}
 	const l = readLift(dir);
 	out(l ? `lift: until ${iso(l.until)}${l.until <= now ? " (expired)" : ""}, owner event ${l.ownerEvent}, set ${iso(l.at)}` : "lift: none");
 	const taskLifts = Object.entries(readTaskLifts(dir));
@@ -283,16 +258,75 @@ function status(io: CliIo): number {
 		}
 		out(`implied skipped: ${skippedPairs(history, firstDay)} reading pairs before ${iso(firstDay)}`);
 	}
-	for (const line of estimateStatusLines(io)) out(line);
+	for (const line of storedPlanStatusLines(dir, "openai", now)) out(line);
+	for (const line of storedPlanStatusLines(dir, "gemini", now)) out(line);
+	for (const line of agy3pStatusLines(dir, now)) out(line);
 	return 0;
+}
+
+function formatEpisode(latest: { n: number; episode: { startedAt: number; lastSeen: number } }, now: number): string {
+	const { n, episode } = latest;
+	const state = episodeOngoing(episode, now) ? "ongoing" : "ended";
+	return `#${n} began ${iso(episode.startedAt)}, last held ${Math.round((now - episode.lastSeen) / 1000)}s ago, ${state}`;
 }
 
 function lastEpisode(dir: string, now: number): string {
 	const latest = latestEpisode(dir);
-	if (!latest) return "none";
-	const { n, episode } = latest;
-	const state = episodeOngoing(episode, now) ? "ongoing" : "ended";
-	return `#${n} began ${iso(episode.startedAt)}, last held ${Math.round((now - episode.lastSeen) / 1000)}s ago, ${state}`;
+	return latest ? formatEpisode(latest, now) : "none";
+}
+
+function summarizeAnchor(anchor: Anchor): string {
+	const parts: string[] = [];
+	if (anchor.rolling) parts.push(`5h ${anchor.rolling.percent}%`);
+	if (anchor.weekly) parts.push(`7d ${anchor.weekly.percent}%`);
+	if (anchor.monthly) parts.push(`mo ${anchor.monthly.percent}%`);
+	return parts.join(", ");
+}
+
+const REFRESHABLE_PLANS: readonly PlanName[] = ["opencode-go", "openai", "gemini", "claude"];
+
+/**
+ * `refresh [plan]`: refresh stale anchors on demand under each plan's shared lock.
+ * Skips any plan whose anchor is fresh (`<= ANCHOR_REFRESH_MS`).
+ */
+export async function runRefreshCli(argv: string[], io: RefreshCliIo): Promise<number> {
+	if (argv.length > 1) {
+		io.err("usage: spend-pace refresh [opencode-go|openai|gemini|claude]");
+		return 2;
+	}
+	const target = argv[0];
+	if (target !== undefined && !Object.hasOwn(METERED_PLANS, target)) {
+		io.err(`spend-pace refresh: unknown plan ${JSON.stringify(target)}; plans: ${REFRESHABLE_PLANS.join(", ")}`);
+		return 2;
+	}
+	const plans: readonly PlanName[] = target ? [target as PlanName] : REFRESHABLE_PLANS;
+	let armedCount = 0;
+	let failed = false;
+	for (const plan of plans) {
+		const pdir = planStateDir(io.dir, plan);
+		const before = plan === "claude" ? undefined : readAnchor(pdir);
+		const wasFresh = before !== undefined && !anchorIsStale(before, io.now);
+		try {
+			const auth = await io.resolveAuth(plan);
+			const read = await refreshPlanAnchor(io.dir, plan, io.now, { claudeLimits: io.claudeLimits, ...auth });
+			if (read.armed) {
+				armedCount += 1;
+				const verb = wasFresh ? "cached" : plan === "claude" ? "read" : "refreshed";
+				io.out(`${plan}: ${verb} (${summarizeAnchor(read.anchor)})`);
+			} else {
+				if (target !== undefined) failed = true;
+				io.out(`${plan}: unarmed (${read.why})`);
+			}
+			if (plan === "gemini") {
+				const p3 = readAgy3pAnchor(io.dir);
+				if (p3) io.out(`agy-3p: ${wasFresh ? "cached" : "refreshed"} (${summarizeAnchor(p3)}, agy-only)`);
+			}
+		} catch (err) {
+			failed = true;
+			io.err(`${plan}: ${err instanceof Error ? err.message : String(err)}`);
+		}
+	}
+	return failed || (target === undefined && armedCount === 0) ? 1 : 0;
 }
 
 /** `lean`: one line, exit 0 always (a failure is `unknown` inside the line). */
@@ -362,17 +396,16 @@ export function emitReport(report: Report, io: CliIo, json: boolean): number {
 	return 0;
 }
 
-/** Run one command. Returns the exit code. */
+/** Run one synchronous command. Returns the exit code. (`refresh` is async: `runRefreshCli`.) */
 export function runCli(argv: string[], io: CliIo): number {
 	const [cmd, ...rest] = argv;
 	try {
 		if (cmd === "status" && rest.length === 0) return status(io);
 		if (cmd === "lean" && rest.length === 0) return leanCmd(io);
 		if (cmd === "lift") return lift(rest, io);
-		if (cmd === "calibrate") return calibrate(rest, io);
 		if (cmd === "restore") return restore(rest, io);
 		if (cmd === "report") return reportCmd(rest, io);
-		io.err("usage: spend-pace status | lean | lift <duration> --owner-event <event id> [--wo <work order>] | calibrate <plan> <window> <percent> --owner-event <event id> | restore [--wo <work order>] | report [--since <YYYY-MM-DD> --until <YYYY-MM-DD>] [--json]");
+		io.err("usage: spend-pace status | refresh [plan] | lean | lift <duration> --owner-event <event id> [--wo <work order>] | restore [--wo <work order>] | report [--since <YYYY-MM-DD> --until <YYYY-MM-DD>] [--json]");
 		return 2;
 	} catch (err) {
 		io.err(`spend-pace: ${err instanceof Error ? err.message : String(err)}`);

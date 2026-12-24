@@ -365,6 +365,13 @@ function tokenWindowDescriptor(
 // OpenCode Go shape: three plan windows, %-through on weekly and monthly
 // ---------------------------------------------------------------------------
 
+export type UsageWindow = { percent: number; resetsAtMs?: number };
+export type PlanUsage = {
+	rolling?: UsageWindow;
+	weekly?: UsageWindow;
+	monthly?: UsageWindow;
+};
+
 export type GoUsageWindow = { percent: number; resetsAtMs: number };
 export type GoUsage = {
 	rolling?: GoUsageWindow;
@@ -389,6 +396,98 @@ export function normalizeGoUsage(json: unknown): GoUsage | undefined {
 }
 
 export const GO_PROVIDER: string = METERED_PLANS["opencode-go"].providers[0];
+export const OPENAI_PROVIDER: string = METERED_PLANS.openai.providers[0];
+export const CODEX_USAGE_ENDPOINT = "https://chatgpt.com/backend-api/wham/usage";
+
+/**
+ * Extract `chatgpt_account_id` from an OpenAI Codex OAuth JWT payload without logging
+ * or verifying the token. Returns undefined for non-JWT tokens or missing claims.
+ */
+export function codexAccountIdFromJwt(accessToken: string): string | undefined {
+	const parts = accessToken.split(".");
+	if (parts.length !== 3 || !parts[1]) return undefined;
+	try {
+		const padded = parts[1].replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (parts[1].length % 4)) % 4);
+		const claims = JSON.parse(Buffer.from(padded, "base64").toString("utf8")) as Record<string, unknown>;
+		const auth = claims["https://api.openai.com/auth"] as { chatgpt_account_id?: unknown } | undefined;
+		return typeof auth?.chatgpt_account_id === "string" && auth.chatgpt_account_id !== ""
+			? auth.chatgpt_account_id
+			: undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+interface CodexRateWindow {
+	used_percent?: unknown;
+	limit_window_seconds?: unknown;
+	reset_at?: unknown;
+}
+
+/**
+ * Normalize `GET https://chatgpt.com/backend-api/wham/usage`.
+ * Classifies `primary_window` and `secondary_window` by `limit_window_seconds`
+ * rather than slot name (`prolite` exposes only a 604800 s weekly primary window,
+ * whereas Plus/Pro expose 18000 s 5h primary + 604800 s 7d secondary).
+ */
+export function normalizeCodexUsage(json: unknown): PlanUsage | undefined {
+	const rateLimit = (json as { rate_limit?: { primary_window?: unknown; secondary_window?: unknown } })?.rate_limit;
+	if (!rateLimit || typeof rateLimit !== "object") return undefined;
+	const out: PlanUsage = {};
+	for (const raw of [rateLimit.primary_window, rateLimit.secondary_window]) {
+		if (!raw || typeof raw !== "object") continue;
+		const w = raw as CodexRateWindow;
+		if (
+			typeof w.used_percent !== "number" ||
+			!Number.isFinite(w.used_percent) ||
+			typeof w.limit_window_seconds !== "number" ||
+			!Number.isFinite(w.limit_window_seconds) ||
+			w.limit_window_seconds <= 0 ||
+			typeof w.reset_at !== "number" ||
+			!Number.isFinite(w.reset_at)
+		) {
+			continue;
+		}
+		const entry: UsageWindow = {
+			percent: Math.round(Math.max(0, Math.min(100, w.used_percent))),
+			resetsAtMs: w.reset_at * 1000,
+		};
+		if (w.limit_window_seconds <= 24 * 3600) out.rolling = entry;
+		else if (w.limit_window_seconds <= 14 * 86_400) out.weekly = entry;
+		else out.monthly = entry;
+	}
+	return out.rolling || out.weekly || out.monthly ? out : undefined;
+}
+
+/** OpenAI's real usage windows as footer segments (5h if present, 7d with %-through). */
+export function openaiParts(usage: PlanUsage): QuotaPart[] {
+	const parts: QuotaPart[] = [];
+	if (usage.rolling) {
+		parts.push({
+			kind: "window",
+			label: "5h",
+			usedPct: usage.rolling.percent,
+			resetAtMs: usage.rolling.resetsAtMs,
+			dropOrder: 0,
+		});
+	}
+	if (usage.weekly) {
+		parts.push({
+			kind: "window",
+			label: "7d",
+			usedPct: usage.weekly.percent,
+			resetAtMs: usage.weekly.resetsAtMs,
+			throughOf: weeklyThroughPercent,
+			dropOrder: usage.rolling ? 1 : 0,
+		});
+	}
+	return parts;
+}
+
+/** The footer's openai row from a Codex usage reading (fetched or stored). */
+export function openaiSnapshot(usage: PlanUsage): QuotaSnapshot {
+	return { provider: OPENAI_PROVIDER, parts: openaiParts(usage), overflow: "truncate" };
+}
 
 /** Go's three windows as segments — the display spec is decisions/external-tools/006:
  *  rolling percent + time left; weekly and monthly percent + %-through + time left.
@@ -636,25 +735,17 @@ export function warnOnce(provider: string, detail: string): void {
 	warn(`[footer-session-id] ${provider} quota: ${detail}`);
 }
 
-/**
- * Fetch one provider's endpoint and pass its JSON to `use`. Returns undefined
- * on any failure, including a throw from `use`, so the caller keeps whatever
- * it had cached and a transient error does not blank the footer. Every failure
- * warns once per provider per process.
- */
-async function fetchQuotaJson<T>(
-	descriptor: QuotaDescriptor,
-	apiKey: string,
+async function fetchJsonWithTimeout<T>(
+	provider: string,
+	endpoint: string,
+	headers: Record<string, string>,
 	use: (json: unknown) => T,
 ): Promise<T | undefined> {
 	const controller = new AbortController();
 	const timeoutId = setTimeout(() => controller.abort(), QUOTA_TIMEOUT_MS);
-	const warn: QuotaWarn = (detail) => warnOnce(descriptor.provider, detail);
+	const warn: QuotaWarn = (detail) => warnOnce(provider, detail);
 	try {
-		const res = await fetch(descriptor.endpoint, {
-			headers: { Authorization: descriptor.auth(apiKey) },
-			signal: controller.signal,
-		});
+		const res = await fetch(endpoint, { headers, signal: controller.signal });
 		if (!res.ok) {
 			warn(`fetch failed: HTTP ${res.status}`);
 			return undefined;
@@ -666,6 +757,20 @@ async function fetchQuotaJson<T>(
 	} finally {
 		clearTimeout(timeoutId);
 	}
+}
+
+/**
+ * Fetch one provider's endpoint and pass its JSON to `use`. Returns undefined
+ * on any failure, including a throw from `use`, so the caller keeps whatever
+ * it had cached and a transient error does not blank the footer. Every failure
+ * warns once per provider per process.
+ */
+function fetchQuotaJson<T>(
+	descriptor: QuotaDescriptor,
+	apiKey: string,
+	use: (json: unknown) => T,
+): Promise<T | undefined> {
+	return fetchJsonWithTimeout(descriptor.provider, descriptor.endpoint, { Authorization: descriptor.auth(apiKey) }, use);
 }
 
 /**
@@ -686,4 +791,23 @@ export async function fetchQuotaSnapshot(
  *  (same endpoint, timeout and warn-once). Undefined on any failure. */
 export function fetchGoUsage(apiKey: string): Promise<GoUsage | undefined> {
 	return fetchQuotaJson(goDescriptor, apiKey, (json) => goUsageOf(json, (d) => warnOnce(GO_PROVIDER, d)));
+}
+
+/**
+ * OpenAI's usage windows via the Codex usage API (`openai-codex` OAuth token only;
+ * model calls never route through `openai-codex`). Never logs the token or account id.
+ */
+export function fetchCodexUsage(accessToken: string, accountId?: string): Promise<PlanUsage | undefined> {
+	const headers: Record<string, string> = {
+		Authorization: `Bearer ${accessToken}`,
+		Accept: "application/json",
+		"User-Agent": "codex-cli",
+	};
+	const resolvedAccountId = accountId ?? codexAccountIdFromJwt(accessToken);
+	if (resolvedAccountId) headers["ChatGPT-Account-Id"] = resolvedAccountId;
+	return fetchJsonWithTimeout(OPENAI_PROVIDER, CODEX_USAGE_ENDPOINT, headers, (json) => {
+		const usage = normalizeCodexUsage(json);
+		if (!usage) warnOnce(OPENAI_PROVIDER, "response missing rate_limit windows");
+		return usage;
+	});
 }

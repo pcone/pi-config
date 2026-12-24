@@ -87,6 +87,15 @@ export function planOf(p: Parsed["row"]): PlanName | undefined {
 	return isPlanName(plan) ? plan : undefined;
 }
 
+/** Dollars this plan recorded in `[from, to)`, every ledger variant included. */
+export function planDollars(ledger: Ledger, plan: PlanName, from: number, to: number): number {
+	let total = 0;
+	for (const row of ledger.parsed(from, to)) {
+		if (planOf(row.row) === plan) total += row.row.cost;
+	}
+	return total;
+}
+
 /**
  * The variant of one line. No `seat` key: legacy, if the six fields are strings. A `seat` key:
  * attributed, if every attribution field is valid; otherwise malformed. A row without `plan`

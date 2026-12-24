@@ -1,34 +1,61 @@
 /**
- * Joins the anchor, the day-open record and the owner's lift into one PaceState,
- * in the usage page's percent. The ledger plays no part: it measures, and the
+ * Joins a plan's anchor, its day-open record and the owner's lift into one PaceState,
+ * in the provider's used percent. The ledger plays no part: it measures, and the
  * gate does not read it. An unarmed state is returned here and never inferred
  * from a missing field.
  */
-import { type ClassName, OPENING_LOOKBACK_MS, WINDOW_PERCENT } from "./config.ts";
+import {
+	METERED_PLANS,
+	OPENING_LOOKBACK_MS,
+	planStateDir,
+	WINDOW_PERCENT,
+	type ClassName,
+	type PaceWindowName,
+	type PlanName,
+} from "./config.ts";
 import { type Anchor, type AnchorRead, readAnchorHistory, type UnarmedWhy } from "./anchor.ts";
-import { admit, dayAllowance, daysLeft, paceDayStart, periodDays, type PaceState, type Verdict, windowPercent, windowResetsAt } from "./pace.ts";
+import {
+	admit,
+	dayAllowance,
+	daysLeft,
+	optionalWindowPercent,
+	paceDayStart,
+	periodDays,
+	utcDayStart,
+	WEEK_DAYS,
+	type PaceState,
+	type Verdict,
+	windowPercent,
+} from "./pace.ts";
 import { type DayOpen, openDay, peekDay, readLift, readTaskLifts } from "./state.ts";
 
 export type Pace =
-	| { armed: true; anchor: Anchor; state: PaceState; day: DayOpen; dayStart: number }
-	| { armed: false; why: UnarmedWhy };
+	| { armed: true; plan: PlanName; anchor: Anchor; state: PaceState; day: DayOpen; dayStart: number }
+	| { armed: false; plan?: PlanName; why: UnarmedWhy };
 
 /**
- * The monthly percent when the day opened: the last reading in the hour before the
+ * The period percent when the day opened: the last reading in the hour before the
  * day began, else the first one after it, else the current reading. Only readings of
- * the same billing period count.
+ * the same period (`resetsAtMs === renewal`) count.
  */
-function openingPercent(history: Anchor[], dayStart: number, renewal: number, current: Anchor): number {
-	const period = history.filter((a) => a.monthly?.resetsAtMs === renewal);
+function openingPercent(
+	history: Anchor[],
+	paceWindow: PaceWindowName,
+	dayStart: number,
+	renewal: number,
+	current: Anchor,
+): number {
+	const period = history.filter((a) => a[paceWindow]?.resetsAtMs === renewal);
 	const before = period.filter((a) => a.at <= dayStart && dayStart - a.at <= OPENING_LOOKBACK_MS).at(-1);
 	const chosen = before ?? period.find((a) => a.at > dayStart) ?? current;
-	if (!chosen.monthly) throw new Error("spend pace: the opening reading has no monthly window");
-	return chosen.monthly.percent;
+	const w = chosen[paceWindow];
+	if (!w) throw new Error(`spend pace: the opening reading has no ${paceWindow} window`);
+	return w.percent;
 }
 
 /**
- * The key of a day's opening record: the pace day's start, to the minute, and the billing
- * period it falls in. The minute keeps a day from reading a record a midnight-day
+ * The key of a day's opening record: the pace day's start, to the minute, and the period
+ * renewal it falls in. The minute keeps a day from reading a record a midnight-day
  * process wrote under the same date.
  */
 export function dayKey(dayStart: number, renewal: number): string {
@@ -36,38 +63,64 @@ export function dayKey(dayStart: number, renewal: number): string {
 }
 
 /**
- * The pace at `now`. The gate's evaluation writes the day's opening record the first time it
- * runs in a day. `peek` reads only: an unwritten opening is computed and not stored, so a
- * report cannot become the evaluation that opens the day.
+ * The pace of `plan` at `now`. The gate's evaluation writes the day's opening record the first
+ * time it runs in a day (under `planStateDir(dir, plan)`). `peek` reads only: an unwritten
+ * opening is computed and not stored, so a status read cannot become the evaluation that opens
+ * the day. Lifts (`override.json`, `task-lifts.json`) live at `dir`.
  */
-export function composePace(dir: string, now: number, read: AnchorRead, peek = false): Pace {
-	if (!read.armed) return { armed: false, why: read.why };
+export function composePlanPace(dir: string, plan: PlanName, now: number, read: AnchorRead, peek = false): Pace {
+	if (!read.armed) return { armed: false, plan, why: read.why };
 	const { anchor } = read;
-	const renewal = windowResetsAt("monthly", anchor);
-	// A reading from before the renewal says nothing of the new period; the next refresh does.
-	if (now >= renewal) return { armed: false, why: "reading predates the renewal" };
-	const dayStart = paceDayStart(now, renewal);
-	const monthly = windowPercent("monthly", anchor, now);
-	const opening = (): DayOpen => {
-		const openPercent = openingPercent(readAnchorHistory(dir), dayStart, renewal, anchor);
-		const allowance = dayAllowance({
-			periodDays: periodDays(renewal),
-			daysLeft: daysLeft(now, renewal),
-			remaining: WINDOW_PERCENT - openPercent,
-		});
-		return { openPercent, allowance };
-	};
-	const key = dayKey(dayStart, renewal);
-	const day = peek ? (peekDay(dir, key) ?? opening()) : openDay(dir, key, opening).value;
+	const { paceWindow } = METERED_PLANS[plan];
+	const periodWin = anchor[paceWindow];
+	if (!periodWin) throw new Error(`spend pace: anchor has no ${paceWindow} window`);
+
+	let dayStart: number;
+	let day: DayOpen;
+	let todayUse: number;
+
+	if (periodWin.resetsAtMs === undefined) {
+		// Unused window (0% used, reset timer not started yet).
+		const pDays = paceWindow === "weekly" ? WEEK_DAYS : 30;
+		dayStart = utcDayStart(now);
+		day = { openPercent: periodWin.percent, allowance: WINDOW_PERCENT / pDays };
+		todayUse = 0;
+	} else {
+		const renewal = periodWin.resetsAtMs;
+		// A reading from before the renewal says nothing of the new period; the next refresh does.
+		if (now >= renewal) return { armed: false, plan, why: "reading predates the renewal" };
+		dayStart = paceDayStart(now, renewal);
+		const currentPct = windowPercent(paceWindow, anchor, now);
+		const pdir = planStateDir(dir, plan);
+		const pDays = paceWindow === "weekly" ? WEEK_DAYS : periodDays(renewal);
+		const opening = (): DayOpen => {
+			const openPercent = openingPercent(readAnchorHistory(pdir), paceWindow, dayStart, renewal, anchor);
+			const allowance = dayAllowance({
+				periodDays: pDays,
+				daysLeft: daysLeft(now, renewal),
+				remaining: WINDOW_PERCENT - openPercent,
+			});
+			return { openPercent, allowance };
+		};
+		const key = dayKey(dayStart, renewal);
+		day = peek ? (peekDay(pdir, key) ?? opening()) : openDay(pdir, key, opening).value;
+		todayUse = currentPct - day.openPercent;
+	}
+
 	const state: PaceState = {
 		allowance: day.allowance,
-		todayUse: monthly - day.openPercent,
-		usedRolling: windowPercent("rolling", anchor, now),
-		usedWeekly: windowPercent("weekly", anchor, now),
+		todayUse,
+		usedRolling: optionalWindowPercent("rolling", anchor, now),
+		usedWeekly: optionalWindowPercent("weekly", anchor, now),
 		liftedUntil: readLift(dir)?.until,
 		taskLifts: Object.fromEntries(Object.entries(readTaskLifts(dir)).map(([wo, l]) => [wo, l.until])),
 	};
-	return { armed: true, anchor, state, day, dayStart };
+	return { armed: true, plan, anchor, state, day, dayStart };
+}
+
+/** Compatibility entry point for `opencode-go` callers. */
+export function composePace(dir: string, now: number, read: AnchorRead, peek = false): Pace {
+	return composePlanPace(dir, "opencode-go", now, read, peek);
 }
 
 export type ArmedPace = Extract<Pace, { armed: true }>;
@@ -85,11 +138,14 @@ export function gateFor(pace: Pace, cls: ClassName, wo: string | null, now: numb
 	return v.go ? { held: false } : { held: true, why: v.why, pace };
 }
 
-/** The status-line text: `day x%/y% · 5h x% · 7d x%`, or `pace: unarmed (why)`. */
+/** The status-line text: `day x%/y% · 5h x% · 7d x%` (omitting absent windows), or `pace: unarmed (why)`. */
 export function statusText(pace: Pace): string {
 	if (!pace.armed) return `pace: unarmed (${pace.why})`;
 	const { state } = pace;
-	return `day ${state.todayUse}%/${state.allowance.toFixed(1)}% · 5h ${state.usedRolling}% · 7d ${state.usedWeekly}%`;
+	const parts = [`day ${state.todayUse}%/${state.allowance.toFixed(1)}%`];
+	if (state.usedRolling !== undefined) parts.push(`5h ${state.usedRolling}%`);
+	if (state.usedWeekly !== undefined) parts.push(`7d ${state.usedWeekly}%`);
+	return parts.join(" · ");
 }
 
 /**

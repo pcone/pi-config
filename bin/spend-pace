@@ -1,15 +1,68 @@
 #!/usr/bin/env bun
-// The spend pace's owner surface: status, lean, lift, restore, report. Rules: docs/design/spend-pace.md.
+// The spend pace's owner surface: status, refresh, lean, lift, restore, report. Rules: docs/design/spend-pace.md.
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { runCli, spendPaceDir } from "../extensions/lib/spend-pace/index.ts";
+import { ModelRuntime, readStoredCredential } from "@earendil-works/pi-coding-agent";
+import {
+	METERED_PLANS,
+	type PlanAuth,
+	type PlanName,
+	runCli,
+	runRefreshCli,
+	spendPaceDir,
+} from "../extensions/lib/spend-pace/index.ts";
 
-process.exit(
-	runCli(process.argv.slice(2), {
-		dir: spendPaceDir(),
-		claudeLimits: join(homedir(), ".cache", "claude-code", "rate-limits.json"),
-		now: Date.now(),
-		out: (line) => console.log(line),
-		err: (line) => console.error(line),
-	}),
-);
+const argv = process.argv.slice(2);
+const baseIo = {
+	dir: spendPaceDir(),
+	claudeLimits: join(homedir(), ".cache", "claude-code", "rate-limits.json"),
+	now: Date.now(),
+	out: (line: string) => console.log(line),
+	err: (line: string) => console.error(line),
+};
+
+function piAgentDir(): string {
+	return process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent");
+}
+
+let runtimePromise: Promise<ModelRuntime> | undefined;
+function getRuntime(): Promise<ModelRuntime> {
+	runtimePromise ??= ModelRuntime.create({
+		authPath: join(piAgentDir(), "auth.json"),
+		modelsPath: join(piAgentDir(), "models.json"),
+	});
+	return runtimePromise;
+}
+
+async function resolveAuth(plan: PlanName): Promise<PlanAuth> {
+	const spec = METERED_PLANS[plan];
+	if (spec.readingSource === "claude-file") return { claudeLimits: baseIo.claudeLimits };
+	if (spec.readingSource === "agy-cli") return {};
+	const authProvider = spec.usageAuthProvider ?? spec.providers[0];
+	if (!authProvider) return {};
+	const authPath = join(piAgentDir(), "auth.json");
+	const stored = readStoredCredential(authProvider, authPath) as
+		| { type?: string; key?: string; access?: string; accountId?: string; expires?: number }
+		| undefined;
+	if (stored?.type === "api_key" && typeof stored.key === "string" && stored.key !== "") {
+		return { apiKey: stored.key };
+	}
+	if (
+		stored?.type === "oauth" &&
+		typeof stored.access === "string" &&
+		stored.access !== "" &&
+		typeof stored.expires === "number" &&
+		stored.expires > baseIo.now + 60_000
+	) {
+		return { apiKey: stored.access, accountId: typeof stored.accountId === "string" ? stored.accountId : undefined };
+	}
+	const runtime = await getRuntime();
+	const apiKey = await runtime.getApiKeyForProvider(authProvider);
+	return { apiKey, accountId: typeof stored?.accountId === "string" ? stored.accountId : undefined };
+}
+
+if (argv[0] === "refresh") {
+	process.exit(await runRefreshCli(argv.slice(1), { ...baseIo, resolveAuth }));
+}
+
+process.exit(runCli(argv, baseIo));

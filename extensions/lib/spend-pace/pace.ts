@@ -6,6 +6,7 @@ import { CLASSES, SURPLUS_DAYS, WINDOW_PERCENT, type ClassName, type WindowName 
 import type { Anchor } from "./anchor.ts";
 
 export const DAY_MS = 86_400_000;
+export const WEEK_DAYS = 7;
 
 /** Spend recorded in the half-open interval [from, to), in dollars. Measurement only. */
 export type SumBetween = (from: number, to: number) => number;
@@ -63,11 +64,11 @@ export function daysLeft(now: number, resetsAtMs: number): number {
 export interface AllowanceInput {
 	periodDays: number;
 	daysLeft: number;
-	/** Percent of the month still unused before today. */
+	/** Percent of the period still unused before today. */
 	remaining: number;
 }
 
-/** The day's allowance in percent of the month. */
+/** The day's allowance in percent of the period (month or week). */
 export function dayAllowance({ periodDays: L, daysLeft: d, remaining: R }: AllowanceInput): number {
 	if (!(d >= 1)) throw new Error(`spend pace: ${d} days left in the period`);
 	const even = (WINDOW_PERCENT * d) / L;
@@ -79,29 +80,38 @@ export function dayAllowance({ periodDays: L, daysLeft: d, remaining: R }: Allow
 /**
  * A window's percent used at `now`: the endpoint's reading while its window runs.
  * Once the window's reset has passed the reading predates it, and the window has
- * used nothing since, to within one refresh.
+ * used nothing since, to within one refresh. An unused window without a reset instant
+ * has used `w.percent` (0).
  */
 export function windowPercent(name: WindowName, anchor: Anchor, now: number): number {
 	const w = anchor[name];
 	if (!w) throw new Error(`spend pace: anchor has no ${name} window`);
+	if (w.resetsAtMs === undefined) return w.percent;
 	return now < w.resetsAtMs ? w.percent : 0;
+}
+
+/** Like `windowPercent`, returning undefined when the anchor carries no such window. */
+export function optionalWindowPercent(name: WindowName, anchor: Anchor, now: number): number | undefined {
+	return anchor[name] ? windowPercent(name, anchor, now) : undefined;
 }
 
 /** When a window next resets, by the anchor's reading. */
 export function windowResetsAt(name: WindowName, anchor: Anchor): number {
 	const w = anchor[name];
-	if (!w) throw new Error(`spend pace: anchor has no ${name} window`);
+	if (!w || w.resetsAtMs === undefined) throw new Error(`spend pace: anchor has no ${name} window`);
 	return w.resetsAtMs;
 }
 
 /** Everything `admit` reads, in percent. */
 export interface PaceState {
-	/** The day's allowance, percent of the month. */
+	/** The day's allowance, percent of the plan's period (month or week). */
 	allowance: number;
-	/** Monthly percent used today: now less the day's opening. */
+	/** Period percent used today: now less the day's opening. */
 	todayUse: number;
-	usedRolling: number;
-	usedWeekly: number;
+	/** 5-hour window percent used, when the plan exposes a rolling window. */
+	usedRolling?: number;
+	/** 7-day window percent used, when the plan exposes a weekly window. */
+	usedWeekly?: number;
 	/** Set while an owner lift is in force. */
 	liftedUntil?: number;
 	/** Work order to the `until` of its task lift. A task lift covers only requests of its work order. */
@@ -125,7 +135,7 @@ export function admit(state: PaceState, cls: ClassName, wo: string | null, now: 
 	if (wo !== null && Object.hasOwn(state.taskLifts, wo) && now < state.taskLifts[wo]!) return { go: true };
 	const limit = limitsFor(cls, state.allowance);
 	if (state.todayUse >= limit.day) return { go: false, why: "day" };
-	if (state.usedRolling >= limit.rolling) return { go: false, why: "rolling" };
-	if (state.usedWeekly >= limit.weekly) return { go: false, why: "weekly" };
+	if (state.usedRolling !== undefined && state.usedRolling >= limit.rolling) return { go: false, why: "rolling" };
+	if (state.usedWeekly !== undefined && state.usedWeekly >= limit.weekly) return { go: false, why: "weekly" };
 	return { go: true };
 }

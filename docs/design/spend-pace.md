@@ -1,14 +1,23 @@
 # Spend pace
 
-Status: the extension records spend, shows the pace and holds opencode-go requests that pass it. Decision: `decisions/external-tools/017-spend-pace-measurement.md`.
+Status: the extension records spend, shows the active plan's pace and holds requests per provider (`opencode-go`, `openai`) against each provider's own remaining-use reading. Decision: `decisions/external-tools/017-spend-pace-measurement.md`, `work-orders/WO-provider-spend-holds.md`.
 
 Normative statements are marked **Rule**. Other text explains a rule.
 
 ## Metered plans
 
-**Rule.** `METERED_PLANS` (`extensions/lib/spend-pace/config.ts`) is the one table of metered plans. A row names the pi providers whose spend it records, the dollars per 100% of each window, where its footer row gets its percents, and the windows its spend is estimated over. `planForProvider` is the one provider lookup; a provider no row names is not metered.
+**Rule.** `METERED_PLANS` (`extensions/lib/spend-pace/config.ts`) is the one table of shared provider plans. A row names its pi model providers (empty for external harnesses), its usage-only auth provider when different (`openai` reads usage through `openai-codex` while model calls stay on `openai`), its table allowance for measurement, its `readingSource`, its `paceWindow` (`monthly` or `weekly`), its `requiredWindows`, its `maxAgeMs`, and whether it carries a pi footer row or participates in multi-provider sweeps. `planForProvider` is the one pi-provider lookup; a provider no row names is neither metered nor held.
 
-**Rule.** The table holds two rows. `opencode-go`: provider `["opencode-go"]`, allowance 40/100/200 rolling/weekly/monthly, footer row source `anchor`, no estimate windows. `openai`: provider `["openai"]`, no table allowance, footer row source `estimate`, rolling 5 h and weekly 7 d estimate windows. The recorder, `planDollarsPerPercent`, each ledger row and the footer's row reader table all derive from it.
+**Rule.** The table holds four shared plans:
+
+- `opencode-go`: provider `["opencode-go"]`, allowance 40/100/200 rolling/weekly/monthly, reading source `opencode-go` (`/zen/go/v1/usage`), pace window `monthly`, max age 5 min, footer row yes.
+- `openai`: provider `["openai"]`, usage auth `openai-codex`, reading source `openai-codex` (`GET https://chatgpt.com/backend-api/wham/usage`), pace window `weekly`, required `["weekly"]` (rolling 5h optional because `prolite` returns no secondary window), max age 30 min, footer row yes, sweep provider yes. Actual model calls never route through `openai-codex` (owner 2026-12-22).
+- `claude`: external (`providers: []`), reading source `claude-file` (`~/.cache/claude-code/rate-limits.json`), pace window `weekly`, required `["weekly"]`, max age 30 min, sweep provider yes.
+- `gemini`: external (`providers: []`), reading source `agy-cli` (`agy usage --json`), pace window `weekly`, required `["weekly"]`, max age 30 min, sweep provider yes.
+
+**Rule.** `agy`'s private 3P Claude quota (`3p-5h`, `3p-weekly` from `agy usage --json`) is stored apart under `plans/agy-3p` (`AGY_3P_STATE_NAME`) and is never placed in `METERED_PLANS`, `lean`, or `SWEEP_PLAN_NAMES`. It is displayed by `status` and `refresh` marked `agy-only` for `agy`'s own decorrelated reviews (owner 2026-12-22).
+
+**Rule.** Each plan's anchor, history, fetch lock, day-open records and hold episodes live under `planStateDir(dir, plan)`: `opencode-go` keeps the root `$SPEND_PACE_DIR` for compatibility; every other plan lives under `$SPEND_PACE_DIR/plans/<plan>`. Lifts (`override.json`, `task-lifts.json`) and the ledger (`ledger/<UTC day>.jsonl`) live at `$SPEND_PACE_DIR`.
 
 ## Cost
 
@@ -78,11 +87,11 @@ Known limit: a live process that reuses a dead holder's pid keeps the lock, beca
 
 ## Units, period use and allowance
 
-**Rule.** The gate works in the usage page's percent, not in dollars (owner 2026-12-04). A window is 100 (`WINDOW_PERCENT`). The ledger measures and calibrates; the gate never reads it.
+**Rule.** The gate works in the provider's used percent, not in dollars (owner 2026-12-04). A window is 100 (`WINDOW_PERCENT`). The ledger measures and calibrates; the gate never reads it.
 
-**Rule.** A window's use at `now` is the endpoint's percent while the window runs. Once `now` reaches the window's reset the reading predates it and the use is 0. For the monthly window a reset means a new period, and the pace is unarmed (`reading predates the renewal`) until the next reading.
+**Rule.** A window's use at `now` is the reading's percent while the window runs. Once `now` reaches the window's reset the reading predates it and the use is 0. An unused window without a reset instant (`agy` 0% remaining-fraction 1.0) reads 0%. For the plan's `paceWindow` (`monthly` for `opencode-go`, `weekly` for `openai`, `claude` and `gemini`), a reset means a new period, and the pace is unarmed (`reading predates the renewal`) until the next reading.
 
-**Rule.** The pace day starts at the monthly renewal's time of day, so the period is whole pace days and the day roll is our own subscription instant (`paceDayStart`). The day's opening record is written once per pace day and billing period, at the first evaluation (`day-open/<day start, YYYY-MM-DDTHHMM UTC>-<renewal ms>.json`). The opening percent is the monthly percent of the last stored reading in the hour before the day began (`OPENING_LOOKBACK_MS`), else of the first reading after it, else of the current reading. Only readings of the same period count. Today's use is the monthly percent now less the opening percent.
+**Rule.** Every plan uses the same daily pace formula (`dayAllowance`) over its `paceWindow`: `L` is `periodDays(renewal)` (28–31) for `monthly` plans and `7` for `weekly` plans (owner 2026-12-23). The pace day starts at the period renewal's time of day (`paceDayStart`), and the day's opening record is written once per pace day and period under `planStateDir(dir, plan)/day-open/`. Today's use is the period percent now less the opening percent.
 
 **Rule.** The day's allowance, in percent of the month, is:
 
@@ -123,11 +132,11 @@ The page reports whole percents, so today's use moves in steps of 1 and a fracti
 
 ## The hold
 
-**Rule.** The extension holds in `before_provider_request`, for requests whose `ctx.model.provider` is `opencode-go`. Other providers pass untouched. Compaction does not go through this hook and is not held: a session at its context limit that cannot compact is stuck. Rate, as distinct from budget, is logged and to be paced for every request, compaction included, by a fetch wrapper (`docs/design/model-proxy.md`).
+**Rule.** The extension holds in `before_provider_request` for requests whose `ctx.model.provider` belongs to any plan in `METERED_PLANS` (`opencode-go`, `openai`), evaluating only that plan's stored anchor and state directory. Holding one provider never affects requests to any other provider (owner 2026-12-22). Compaction does not go through this hook and is not held: a session at its context limit that cannot compact is stuck. Rate, as distinct from budget, is logged and to be paced for every request, compaction included, by a fetch wrapper (`docs/design/model-proxy.md`).
 
-**Rule.** The hook reads the pace from the stored anchor (`storedAnchor`) and never awaits the network. A missing or stale anchor starts a refresh beside the read. The refresh shares one fetch across processes (§ Readings and the anchor).
+**Rule.** The hook reads the plan's pace from `storedPlanAnchor` and never awaits the network. A missing or stale anchor starts a refresh beside the read. The refresh shares one fetch across processes per plan state directory (§ Readings and the anchor).
 
-**Rule.** `gateFor(pace, class, wo, now)` is the one answer: not held, or held and why (`day`, `rolling`, `weekly`). `wo` is the request's work order, `null` for none. An unarmed pace is not held.
+**Rule.** `gateFor(pace, class, wo, now)` is the one answer: not held, or held and why (`day`, `rolling`, `weekly`). `wo` is the request's work order, `null` for none. An unarmed pace is not held. Every hold status line, `#peers` notice, and mechanical hook refusal (`holdRefusalText`) names the held provider and includes `"this doesn't affect other providers"` (owner 2026-12-22, `$beZ0ZMK49z5SEinO7KQtcvQpr85B-bCtXZ0LOrtx5Xc`).
 
 **Rule.** A hold is not a wait. A held request waits in the gate, and no `wait_for` record stands for it. `status` says whether a hold is on (`held now`).
 
@@ -139,7 +148,7 @@ The page reports whole percents, so today's use moves in steps of 1 and a fracti
 
 **Settled.** A held session writes nothing while it is held, so a reader that measures a seat's idleness from its session file starts that clock at the later of its last write and `releaseSettledAt(episode)` (`notice.ts`): the episode's `lastSeen` plus `RELEASE_SPREAD_MS` plus the `seat` class's `releaseDelayMs`. It reads the episode, not the gate, so a stale anchor cannot hide an idle seat.
 
-**Rule.** While held, the status key `spend-pace-hold` (`HOLD_STATUS_KEY`) reads `held (<class>): <what is over> · resumes ~<time> · <seconds held>s · the owner replies "lift 6h" to the #peers notice; a session then runs: <bin/spend-pace> lift 6h --owner-event <the owner's event id>`. It changes on every tick, and it is cleared when the last held request of the process ends. The pace refresh writes its own key, `spend-pace`, and never this one.
+**Rule.** While held, the status key `spend-pace-hold` (`HOLD_STATUS_KEY`) reads `held (<plan> <class>): <what is over> · resumes ~<time> · <seconds held>s · this doesn't affect other providers · the owner replies "lift 6h" to the #peers notice; a session then runs: <bin/spend-pace> lift 6h --owner-event <the owner's event id>`. It changes on every tick, and it is cleared when the last held request of the process ends. The pace refresh writes its own key, `spend-pace`, and never this one.
 
 **Rule.** The tick on `spend-pace-hold` is the heartbeat of a held subagent, and no other status is. The parent counts a `setStatus` RPC event with that key as child activity (`isSpendPaceHeartbeat`, `extensions/subagent-async/index.ts`): it restarts the 30 minute silence timer's clock and the 5 minute stalled-turn window. Without it a day-long hold would be killed at 30 minutes.
 
@@ -159,7 +168,7 @@ Explanation: every session writes `spend-pace` every minute. Were that key a hea
 
 **Rule.** The line names the class held, what is over its limit, when it resumes, the reply `lift 6h`, and the command a session runs on hearing it. The command's path is the `bin/spend-pace` of the checkout the extension loads from (`spendPaceBin`).
 
-**Rule.** When a held request's gate clears, the process that publishes `episode/<n>.ended-<class>` first posts one end line: `spend pace: <class> requests are no longer held (episode #<n>, held <duration>). Held sessions resume over up to 10 minutes.` A later clear of that class in that episode posts nothing. A clear after an abort posts nothing. The end line is lost if the process dies between the marker and the post, or if the post fails; nothing retries it.
+**Rule.** When a held request's gate clears, the process that publishes `episode/<n>.ended-<class>` first posts one end line: `spend pace: <plan> <class> requests are no longer held (episode #<n>, held <duration>). Held sessions resume over up to 10 minutes.` A later clear of that class in that episode posts nothing. A clear after an abort posts nothing. The end line is lost if the process dies between the marker and the post, or if the post fails; nothing retries it.
 
 The end line carries no mention, so it wakes no seat: a release that every seat hears at once is the herd the spread prevents. A digest consumer must exclude it, or push it knowingly (`chat.md` § classify).
 
@@ -169,10 +178,10 @@ Explanation: the lift goes through a session because the owner is on chat and on
 
 **Rule.** `bin/spend-pace` runs the commands of `extensions/lib/spend-pace/cli.ts` over the same core as the gate.
 
-- `status` prints the stored anchor and its age, the three windows, whether the pace is armed, `held now` (`none (unarmed: <why>)` when unarmed; else each class's gate answer, `yes` with its reason or `no`), the day's opening, `use` (today, 5 h and 7 d), each class's thresholds as `held above`, the lean, the lift, the task lifts, the latest hold episode as `ongoing` or `ended`, and the implied dollars per percent next to the plan's. It also shows the Claude subscription limits that agent-chat's statusline writes to `~/.cache/claude-code/rate-limits.json` (display only; the gate does not read them).
+- `status` is strictly read-only (`peek = true`). It prints the stored `opencode-go` anchor, windows, day, `held now`, thresholds, lean, lifts, episode and implied rates, followed by the stored readings, day pace and `held now` for `openai`, `claude`, `gemini`, and `agy-3p` (`agy-only`). A missing Claude file prints `claude: no reading`; an unparseable or malformed Claude file prints `claude: error (<file>: <error>)` and `lean: unknown (<file>: <error>)` (owner SL11, 2026-12-11).
+- `refresh [plan]` refreshes stale anchors on demand (`opencode-go`, `openai`, `gemini`/`agy-3p`, `claude`) under each plan's shared `fetch.lock`, skipping plans whose anchor is still fresh (`<= ANCHOR_REFRESH_MS`).
 - `lean` prints the lean in one line (§ Lean). It reads stored state only, exits 0, and prints `pace lean: unknown (<error>)` when it cannot compute.
 - `lift <duration> --owner-event <event id> [--wo <work order>]` writes `override.json`, or with `--wo` the work order's task lift in `task-lifts.json`. A duration is whole minutes, hours or days: `30m`, `6h`, `1d`. The event id is required and starts with `$`: it is the owner's chat event that asked for the lift. No agent lifts on its own say-so, and a dispatcher's message is not the owner's.
-- `calibrate <plan> <window> <percent> --owner-event <event id>` writes one window's calibration under `calibration/<plan>.json`: `allowance = dollars × 100 / percent`, from that window's ledger sum at `now`. The plan and window must be named in the table, the reading a whole 1..100 and the event id `$`-prefixed; each refusal is exit 2, and no spend in the window is exit 1. `status` prints one line per estimate window and the newest calibration's age.
 - `restore [--wo <work order>]` removes the lift, or with `--wo` that work order's task lift.
 - `report [--since <YYYY-MM-DD> --until <YYYY-MM-DD>] [--json]` prints the spend in a window as leaves (pace day, seat, work order, role) and buckets. Give both dates or neither; both days are included. The default window is the current pace day. `--json` prints the same numbers as one object.
 
@@ -206,9 +215,7 @@ A lift ends at its `until`: the gate compares it, and the file may stay. A lift 
 
 **Rule.** `opusAllowed` holds iff `claudeRatio < 1` and the Claude 5-hour use is under 80. It does not depend on the pi pace. A 5-hour window whose reset has passed, or one absent from the file, is no 5-hour reading.
 
-**Rule.** `claudeWorkers` is false iff the Claude 5-hour use is at or over 80, whatever the pi pace or hold; the line then adds `claude workers paused`. Seats start no new Claude workers until it clears. Running workers finish (owner 2026-12-07, $m7g-FXBGzT4uyaTtim7L-ENGhRNne_5s_LSHypDlsgE, $VfRLRCK7Lief1DO0nVN9nksb0J1dOMI4O74H-jBRMx4). Without a usable Claude reading the workers are not paused: a seat's own turn refreshes the reading.
-
-Explanation: at the stop the lean points work at pi, but a held pi only parks it, and Haiku and Sonnet workers would carry Claude to its 5-hour limit. The last 20% keeps the seats able to answer the owner.
+**Rule.** `leanLine` omits the superseded `claude workers paused` advisory text: Claude worker and seat limits are enforced mechanically by hooks (`WO-provider-spend-holds.md`). Without a usable Claude reading the lean is `even` and Opus `off`; a malformed Claude file throws naming the file (`SL11`), so `leanLine` prints `pace lean: unknown (<file>: <error>)`.
 
 **Explanation.** The lean lets Claude seats weigh the two plans: a Claude plan over its even pace sends work to pi, and pi over its pace sends work to Claude (owner 2026-12-05, $hYO-2LqCXGiXsJ0LM8qIkkt0uaYdIxDrsZkxnCCSAU4). The Opus gate is the owner's ruling of the same date ($9q2NVQGbbFbPfHRirXev8emxDYwmaCd6qnvVF2EVWqc: Opus only while Claude's weekly use is under its even pace). Model choice stays per task; the lean does not downgrade a task to a smaller Claude model (owner 2026-12-05, $Tb2HVUKKbApMgy2N9c3OmaBPJQ94bSL5t-KZ1Epx3Kw).
 
@@ -295,25 +302,7 @@ Pairs across a window reset, and pairs with no percent rise, are skipped. A pair
 
 `spend-pace status` prints it from `anchor-history.jsonl` and the ledger. With no ledger day file it prints `implied: no ledger rows` and computes no rate. Otherwise it also prints `implied skipped:`, the number of reading pairs that start before `firstDay()`.
 
-## Estimate
-
-**Choice** (this dispatch, not an owner ruling). An `openai` window is trailing from `now`: `rolling` is the last 5 h and `weekly` the last 7 d. Those spans live in `METERED_PLANS` alone. The plan publishes no reset instants, so a calibration and the estimate use one definition. A percent is rounded with `Math.round`; the row's tier is the newest calibration across the plan's windows.
-
-**Rule.** A window's allowance is its calibration's stored `allowance`; the table states none. The estimate is `Math.round(dollars / allowance × 100)`, where dollars are this plan's ledger rows with `now - span <= t < now`.
-
-**Rule.** A window with no calibration shows dollars and no percent: its footer part is `5h:$6.40` and `status` reads `openai 5h: uncalibrated, $6.40 spent`. A percent never prints without an allowance behind it (owner 2026-12-14, `$kPtm1iUUPxG0fhl_IUCag46B-yXIa7iX22mFmg1L7Q4`, question SL15).
-
-**Rule.** A calibrated window's footer part is `5h:~47%`. The `~` marks an estimate, and the tier prints the newest calibration's age.
-
-**Rule.** `METERED_PLANS` holds each plan's cap-refusal patterns. The recorder's one `message_end` hook records a cap when an assistant error's `errorMessage` matches its plan's pattern, before writing that turn's spend row. A failed cap write is warned once as an error and leaves the turn's own path alone. A provider's refusal carries the refusal text, not a percentage.
-
-**Rule.** `cap/<plan>.json` holds the latest cap: its time, the percents of the plan's windows that had an estimate at that instant, and its miss or null. The file is written whole. No file is no cap. A malformed file throws naming it.
-
-**Rule.** A cap marks every window of the plan. Each mark clears one trailing window span after the cap was seen, since the plan publishes no reset instants. A capped window's footer part is `5h:cap` in the error colour, with no percent or `~`; its estimate is unchanged in the meter. `status` prints `openai 5h: cap since <iso>, 20m ago`, or `; uncalibrated, $6.40 spent` when the window has no allowance. A later calibration does not rewrite a recorded cap.
-
-**Rule.** At cap time the miss compares the highest window estimate with `CAP_MISS_UNDER` (90). At or above it there is no miss; under it the miss names that window and the gap to `WINDOW_PERCENT`. No window carrying an estimate is no miss. `status` prints the miss while any window's cap still holds: `miss: openai weekly at 88%, 12 points under 100 (calibration miss)`.
-
-**Choices** (this dispatch, not owner rulings). A low weekly estimate beside a near-full 5-hour one is not a miss, because the highest estimate decides. Ties name the first window in the table. `planMeter` publishes the cap's time and miss, so the row reader and `status` need no second state read.
+**Rule (multi-provider gate).** `multiProviderSweepGateOf` (`sweep-due.ts`) evaluates `planSweepGateOf` across `SWEEP_PLAN_NAMES` (`openai`, `claude`, `gemini` — never `agy-3p`). The sweep gate opens when any provider in that list is open, listing open providers most-weekly-quota-left first. When none is open and at least one is closed, the gate is closed with the earliest `opensAt` across closed providers. It is `unreadable` only when every sweep provider is unreadable. Single-provider `gateOf(reading, now)` remains the Claude specialization of `planSweepGateOf`.
 
 ## Open points
 
