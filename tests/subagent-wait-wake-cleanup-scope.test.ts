@@ -10,11 +10,12 @@
  * Nothing scans or deletes the box's live `/tmp` registry.
  */
 
-import { describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { childEnv, scrubSubagentEnv } from "./helpers/subagent-env.ts";
 
 const REPO = join(import.meta.dir, "..");
 const ROW = "1: nested parks wake at both levels";
@@ -80,6 +81,15 @@ printf '%s\\n' '{"type":"message_end","message":{"role":"assistant","content":[{
 exec cat >/dev/null
 `;
 
+/** What the harness injects into a subagent session; the e2e row stamps its own. */
+let restoreEnv: () => void;
+beforeAll(() => {
+	restoreEnv = scrubSubagentEnv();
+});
+afterAll(() => {
+	restoreEnv();
+});
+
 describe("subagent-wait-wake-e2e cleanup scope", () => {
 	it("leaves a foreign meta that appeared while its chain ran", () => {
 		const dir = mkdtempSync(join(tmpdir(), "cleanup-scope-pin-"));
@@ -94,7 +104,7 @@ describe("subagent-wait-wake-e2e cleanup scope", () => {
 
 			const run = spawnSync("bun", [`--preload=${preload}`, "test", "tests/subagent-wait-wake-e2e.test.ts", "-t", ROW], {
 				cwd: REPO,
-				env: { ...process.env, HEAVY_SLOT_HELD: "1", PI_BIN: fakePi, PIN_CLEANUP_AUDIT: audit, PIN_FOREIGN_FLAG: join(dir, "foreign-appeared") },
+				env: childEnv({ HEAVY_SLOT_HELD: "1", PI_BIN: fakePi, PIN_CLEANUP_AUDIT: audit, PIN_FOREIGN_FLAG: join(dir, "foreign-appeared") }),
 				encoding: "utf8",
 				timeout: 30_000,
 			});

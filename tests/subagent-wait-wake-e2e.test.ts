@@ -175,7 +175,7 @@ function chainSids(root: string): string[] {
 
 /** Live pids in process group `pgid`. */
 function groupPids(pgid: number): number[] {
-	return execFileSync("ps", ["-e", "-o", "pid=,pgid="], { encoding: "utf8" })
+	return execFileSync("ps", ["-e", "-o", "pid=,pgid="], { encoding: "utf8", env: childEnv() })
 		.split("\n")
 		.map((line) => line.trim().split(/\s+/).map(Number))
 		.filter(([pid, group]) => group === pgid && pid !== undefined)
