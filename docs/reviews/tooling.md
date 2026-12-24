@@ -438,4 +438,4 @@ The registry lists repos that carry `scripts/reviews_status.py` and gives their 
 - **Change R9 and R12; keep the question-origin rejection** (recommended): plan ownership and question origins are separate facts, and only the second needs the registry. R4i pins the rejection; triage's R12b (agent-chat `f1188f1`) covers a plan repo without a script.
 - **Keep R9 and R12**: plan files stay limited to registry repos, and `WO-work-map-first-feature` stage 2 stays blocked.
 
-Carrier: agent-chat `work-orders/WO-work-map-plan-trees.md` (#70).
+Carrier: agent-chat `work-orders/WO-2026-129-work-map-plan-trees.md` (#70).
