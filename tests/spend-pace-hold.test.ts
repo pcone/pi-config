@@ -468,7 +468,7 @@ describe("S3 the hold waits, and releases", () => {
 		try {
 			const run = s.h.session.prompt("go", { source: "rpc" });
 			await s.clock.asleep();
-			expect(String(statusTexts(s.h).at(-1))).toStartWith("held (seat)");
+			expect(String(statusTexts(s.h).at(-1))).toStartWith("held (opencode-go seat)");
 			await s.h.session.abort();
 			expect(await settledWithin(run, 2_000)).toBe(true);
 			expect(s.h.requests()).toBe(0);
@@ -485,7 +485,7 @@ describe("S3 the hold waits, and releases", () => {
 		try {
 			const run = s.h.session.prompt("go", { source: "rpc" });
 			await s.clock.tick();
-			expect(String(statusTexts(s.h).at(-1))).toStartWith("held (seat)");
+			expect(String(statusTexts(s.h).at(-1))).toStartWith("held (opencode-go seat)");
 			// The anchor goes bad under the hold: the next evaluation throws.
 			writeFileSync(join(s.dir, "anchor.json"), "{");
 			await s.clock.tick();
@@ -584,7 +584,8 @@ describe("S3 what a held session shows", () => {
 			const held = statusTexts(s.h).filter((t): t is string => typeof t === "string");
 			expect(held.length).toBeGreaterThanOrEqual(3);
 			expect(new Set(held).size).toBe(held.length);
-			expect(held[0]).toContain("held (seat): day 5% (whole steps) of 5.0%");
+			expect(held[0]).toContain("held (opencode-go seat): day 5% (whole steps) of 5.0%");
+			expect(held[0]).toContain("this doesn't affect other providers");
 			// The lift hint points at the owner's reply to the #peers notice and names the command a session then runs, by the checkout's own path.
 			expect(held[0]).toContain('the owner replies "lift 6h" to the #peers notice');
 			expect(held[0]).toContain(`runs: ${join(import.meta.dir, "..", "bin", "spend-pace")} lift 6h --owner-event`);
@@ -607,7 +608,7 @@ describe("S3 what a held session shows", () => {
 			await s.clock.tick();
 			await new Promise((r) => setTimeout(r, 150));
 			expect(statusTexts(s.h, STATUS_KEY).some((t) => typeof t === "string" && t.startsWith("held"))).toBe(false);
-			expect(String(statusTexts(s.h).at(-1))).toStartWith("held (seat)");
+			expect(String(statusTexts(s.h).at(-1))).toStartWith("held (opencode-go seat)");
 			s.reading({ monthly: OPEN });
 			await finish(s.clock, run);
 			expect(statusTexts(s.h).at(-1)).toBeUndefined();
@@ -648,7 +649,8 @@ describe("S3 one notice per hold episode", () => {
 			await s.clock.tick();
 			await s.clock.tick();
 			expect(s.posts.length).toBe(1);
-			expect(s.posts[0]).toStartWith("#peers: spend pace: seat requests are held (day 5% (whole steps) of 5.0%)");
+			expect(s.posts[0]).toStartWith("#peers: spend pace: opencode-go seat requests are held (day 5% (whole steps) of 5.0%)");
+			expect(s.posts[0]).toContain("this doesn't affect other providers");
 			expect(s.posts[0]).toContain('reply "lift 6h"');
 			expect(s.posts[0]).toContain(`${spendPaceBin()} lift 6h --owner-event`);
 			s.reading({ monthly: OPEN });
@@ -662,8 +664,8 @@ describe("S3 one notice per hold episode", () => {
 			await s.clock.asleep();
 			// the first episode's end line, then the second episode's start line
 			expect(s.posts.length).toBe(3);
-			expect(s.posts[1]).toBe("#peers: spend pace: seat requests are no longer held (episode #1, held 15s). Held sessions resume over up to 10 minutes.");
-			expect(s.posts[2]).toStartWith("#peers: spend pace: seat requests are held");
+			expect(s.posts[1]).toBe("#peers: spend pace: opencode-go seat requests are no longer held (episode #1, held 15s). Held sessions resume over up to 10 minutes.");
+			expect(s.posts[2]).toStartWith("#peers: spend pace: opencode-go seat requests are held");
 			s.reading({ monthly: OPEN });
 			await s.clock.tick();
 			await s.clock.tick();
@@ -728,7 +730,7 @@ describe("S3 one notice per hold episode", () => {
 			await finish(s.clock, run);
 			expect(s.posts.filter((p) => p.includes("are held"))).toHaveLength(1);
 			expect(s.posts.filter((p) => p.includes("no longer held"))).toEqual([
-				"#peers: spend pace: seat requests are no longer held (episode #1, held 5s). Held sessions resume over up to 10 minutes.",
+				"#peers: spend pace: opencode-go seat requests are no longer held (episode #1, held 5s). Held sessions resume over up to 10 minutes.",
 			]);
 		} finally {
 			await s.end();

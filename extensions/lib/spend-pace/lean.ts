@@ -3,8 +3,8 @@
  * `leanNow` reads the stored pace and the statusline's file. Rules: docs/design/spend-pace.md § Lean.
  */
 import * as fs from "node:fs";
-import { storedAnchor } from "./anchor.ts";
-import { composePace, type Pace } from "./compose.ts";
+import { type Anchor, storedAnchor } from "./anchor.ts";
+import { composePlanPace, type Pace } from "./compose.ts";
 import {
 	LEAN_BAND,
 	LEAN_ELAPSED_FLOOR,
@@ -39,23 +39,66 @@ export type Lean = "claude" | "even" | "pi";
 export interface LeanVerdict {
 	lean: Lean;
 	opusAllowed: boolean;
-	/** False while Claude's 5-hour use is at or over the stop: seats start no new Claude workers (docs/design/spend-pace.md § Lean). */
+	/** False while Claude's 5-hour use is at or over the stop. */
 	claudeWorkers: boolean;
 	why: string;
 }
 
 const WEEK_MS = 7 * DAY_MS;
 
-/** The statusline's reading, or null when the file is missing or unparseable. */
-export function readClaudeLimits(file: string): ClaudeReading | null {
-	let raw: { at?: unknown; five_hour?: ClaudeWindow; seven_day?: ClaudeWindow };
-	try {
-		raw = JSON.parse(fs.readFileSync(file, "utf8"));
-	} catch {
-		return null;
+function validateClaudeWindow(file: string, name: "five_hour" | "seven_day", raw: unknown): ClaudeWindow | undefined {
+	if (raw === undefined || raw === null) return undefined;
+	if (typeof raw !== "object" || Array.isArray(raw)) throw new Error(`${file}: malformed ${name}`);
+	const w = raw as { used_percentage?: unknown; resets_at?: unknown };
+	if (
+		typeof w.used_percentage !== "number" ||
+		!Number.isFinite(w.used_percentage) ||
+		typeof w.resets_at !== "number" ||
+		!Number.isFinite(w.resets_at)
+	) {
+		throw new Error(`${file}: malformed ${name}`);
 	}
-	if (typeof raw?.at !== "number") return null;
-	return { at: raw.at, five_hour: raw.five_hour, seven_day: raw.seven_day };
+	return { used_percentage: w.used_percentage, resets_at: w.resets_at };
+}
+
+/**
+ * The statusline's reading, or null when the file does not exist (`ENOENT`).
+ * When the file exists but cannot be read/parsed, lacks a numeric `at`, or carries a
+ * malformed `five_hour`/`seven_day` window, throws naming the file and cause (owner SL11, 2026-12-11).
+ */
+export function readClaudeLimits(file: string): ClaudeReading | null {
+	let text: string;
+	try {
+		text = fs.readFileSync(file, "utf8");
+	} catch (err) {
+		if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+		throw new Error(`${file}: ${err instanceof Error ? err.message : String(err)}`);
+	}
+	let raw: { at?: unknown; five_hour?: unknown; seven_day?: unknown };
+	try {
+		raw = JSON.parse(text);
+	} catch (err) {
+		throw new Error(`${file}: ${err instanceof Error ? err.message : String(err)}`);
+	}
+	if (!raw || typeof raw !== "object" || Array.isArray(raw) || typeof raw.at !== "number" || !Number.isFinite(raw.at)) {
+		throw new Error(`${file}: missing numeric \`at\``);
+	}
+	const five_hour = validateClaudeWindow(file, "five_hour", raw.five_hour);
+	const seven_day = validateClaudeWindow(file, "seven_day", raw.seven_day);
+	return { at: raw.at, ...(five_hour ? { five_hour } : {}), ...(seven_day ? { seven_day } : {}) };
+}
+
+/** Convert a Claude statusline reading to the shared `Anchor` shape without rounding used_percentage. */
+export function claudeReadingToAnchor(reading: ClaudeReading): Anchor {
+	return {
+		at: reading.at,
+		...(reading.five_hour
+			? { rolling: { percent: reading.five_hour.used_percentage, resetsAtMs: reading.five_hour.resets_at * 1000 } }
+			: {}),
+		...(reading.seven_day
+			? { weekly: { percent: reading.seven_day.used_percentage, resetsAtMs: reading.seven_day.resets_at * 1000 } }
+			: {}),
+	};
 }
 
 export function piInputOf(pace: Pace): PiInput {
@@ -73,25 +116,47 @@ export type ClaudeSide =
 
 type UsableSide = Extract<ClaudeSide, { usable: true }>;
 
-export function claudeSide(reading: ClaudeReading | null, now: number): ClaudeSide {
-	if (!reading) return { usable: false, why: "no Claude reading" };
+/**
+ * Evaluate a weekly+5h anchor (Claude, GPT or Gemini) for pace ratio, remaining quota
+ * and 5-hour stop. Shared by `claudeSide` and multi-provider sweep admission.
+ */
+export function weeklyPlanSide(
+	label: string,
+	reading: Anchor | null,
+	now: number,
+	maxAgeMs: number = LEAN_READING_MAX_AGE_MS,
+): ClaudeSide {
+	if (!reading) return { usable: false, why: `no ${label} reading` };
 	const age = now - reading.at;
-	if (age > LEAN_READING_MAX_AGE_MS) {
-		return { usable: false, why: `no Claude reading within ${LEAN_READING_MAX_AGE_MS / 60_000} min (last ${Math.round(age / 1000)}s ago)` };
+	if (age > maxAgeMs) {
+		return {
+			usable: false,
+			why: `no ${label} reading within ${Math.round(maxAgeMs / 60_000)} min (last ${Math.round(age / 1000)}s ago)`,
+		};
 	}
-	const week = reading.seven_day;
-	if (!week) return { usable: false, why: "the Claude reading has no 7-day window" };
-	if (week.resets_at * 1000 <= now) return { usable: false, why: "the Claude 7-day window reset since the reading" };
-	const weekUse = week.used_percentage / 100;
-	const weekElapsed = (now - (week.resets_at * 1000 - WEEK_MS)) / WEEK_MS;
+	const week = reading.weekly;
+	if (!week) return { usable: false, why: `the ${label} reading has no 7-day window` };
+	if (week.resetsAtMs !== undefined && week.resetsAtMs <= now) {
+		return { usable: false, why: `the ${label} 7-day window reset since the reading` };
+	}
+	const weekUse = week.percent / 100;
+	const weekElapsed = week.resetsAtMs === undefined ? 0 : (now - (week.resetsAtMs - WEEK_MS)) / WEEK_MS;
 	const ratio = weekUse / Math.max(weekElapsed, LEAN_ELAPSED_FLOOR);
-	const five = reading.five_hour;
-	const fiveHour = five && five.resets_at * 1000 > now ? five.used_percentage : undefined;
-	const text = `Claude 7d ${week.used_percentage}% used at ${Math.round(weekElapsed * 100)}% of the week (ratio ${fmt(ratio)})`;
-	return { usable: true, ratio, weekLeftPct: 100 - week.used_percentage, fiveHour, text };
+	const five = reading.rolling;
+	const fiveHour =
+		five && (five.resetsAtMs === undefined || five.resetsAtMs > now) ? five.percent : undefined;
+	const text =
+		week.resetsAtMs === undefined
+			? `${label} 7d ${week.percent}% used (unused)`
+			: `${label} 7d ${week.percent}% used at ${Math.round(weekElapsed * 100)}% of the week (ratio ${fmt(ratio)})`;
+	return { usable: true, ratio, weekLeftPct: 100 - week.percent, fiveHour, text };
 }
 
-/** Claude's 5-hour use is at or over the stop: seats start no new Claude workers. */
+export function claudeSide(reading: ClaudeReading | null, now: number): ClaudeSide {
+	return weeklyPlanSide("Claude", reading ? claudeReadingToAnchor(reading) : null, now, LEAN_READING_MAX_AGE_MS);
+}
+
+/** A provider's 5-hour use is at or over the stop. */
 export function fiveHourHotAt(usedPct: number): boolean {
 	return usedPct >= LEAN_FIVE_HOUR_STOP;
 }
@@ -119,7 +184,7 @@ function piRatio(pi: { allowance: number; todayUse: number; dayStart: number }, 
 
 /**
  * The lean. Opus is allowed iff Claude's weekly ratio is under 1 and its 5-hour use is under
- * the stop; it does not depend on pi. Claude workers pause iff the 5-hour use is at or over the stop. Without a usable Claude reading the lean is even and Opus off.
+ * the stop; it does not depend on pi. Without a usable Claude reading the lean is even and Opus off.
  */
 export function leanOf(inputs: LeanInputs, now: number): LeanVerdict {
 	const claude = claudeSide(inputs.claude, now);
@@ -143,9 +208,9 @@ export function leanOf(inputs: LeanInputs, now: number): LeanVerdict {
 	return { lean: "even", opusAllowed, claudeWorkers, why: `within ${LEAN_BAND} of each other; ${numbers}` };
 }
 
-/** The lean now, from the stored pace and the statusline's file. Reads no network. */
+/** The lean now, from the stored per-plan pace and the statusline's file. Reads no network. */
 export function leanNow(dir: string, claudeFile: string, now: number): LeanVerdict {
-	const pace = composePace(dir, now, storedAnchor(dir, now), true);
+	const pace = composePlanPace(dir, "opencode-go", now, storedAnchor(dir, now), true);
 	return leanOf({ pi: piInputOf(pace), claude: readClaudeLimits(claudeFile) }, now);
 }
 
@@ -153,7 +218,7 @@ export function leanNow(dir: string, claudeFile: string, now: number): LeanVerdi
 export function leanLine(dir: string, claudeFile: string, now: number): string {
 	try {
 		const v = leanNow(dir, claudeFile, now);
-		return `pace lean: ${v.lean}; opus ${v.opusAllowed ? "allowed" : "off"}${v.claudeWorkers ? "" : "; claude workers paused"} (${v.why})`;
+		return `pace lean: ${v.lean}; opus ${v.opusAllowed ? "allowed" : "off"} (${v.why})`;
 	} catch (err) {
 		return `pace lean: unknown (${err instanceof Error ? err.message : String(err)})`;
 	}

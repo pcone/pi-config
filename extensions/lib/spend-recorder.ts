@@ -18,8 +18,8 @@ import {
 	type ClassName,
 	BAD_NAME_SEAT,
 	planForProvider,
-	recordCap,
 	type PlanName,
+	recordCap,
 	recordSpend,
 	spendPaceDir,
 	UNSTAMPED_SEAT,
@@ -116,16 +116,15 @@ export function installRecorder(pi: ExtensionAPI, report: (err: Error) => void):
 		const plan = planForProvider(m.provider);
 		if (m.role !== "assistant" || !plan) return;
 		const now = Date.now();
-		const error = m.errorMessage;
+		spend("turn", now, m.model, m.usage.cost.total, plan.name);
+		const error = (m as { errorMessage?: unknown }).errorMessage;
 		if (m.stopReason === "error" && typeof error === "string" && plan.capErrors.some((pattern) => pattern.test(error))) {
-			// The provider's refusal is the caller's error; a cap write must not replace it.
 			try {
 				recordCap(spendPaceDir(), plan.name, now);
 			} catch (err) {
 				warn(`spend pace: could not record a ${plan.name} cap: ${err instanceof Error ? err.message : String(err)}`, "error");
 			}
 		}
-		spend("turn", now, m.model, m.usage.cost.total, plan.name);
 	});
 
 	// The emitter is compaction-model.ts, inside a compaction: a failure to record must not fail it.

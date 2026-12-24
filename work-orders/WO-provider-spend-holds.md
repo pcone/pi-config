@@ -1,6 +1,6 @@
 # WO: every provider gets the same tiered hold, from its own remaining use
 
-Slug-only until dispatch (`rules/work-order-numbering.md`). Status: **plan**, 2026-12-22. Owner points settled 2026-12-22. Carrier: tfd-agy, at the owner's request (2026-12-22, `$nAOtGj9ynL-FYgfU0pLZ54Rtn4XndID-uZuyYgYkMMY`); Mira gates. Earlier carriers: charlie, then rokusho (`$hC7sHdAmxztwhXTkdTeVKMaE6y2833evNJoyYCvCwbE`). Design home: `docs/design/spend-pace.md`.
+Slug-only until dispatch (`rules/work-order-numbering.md`). Status: **implemented (pending Mira gate)**, 2026-12-23. Owner points settled 2026-12-22 and 2026-12-23. Carrier: tfd-agy, at the owner's request (2026-12-22, `$nAOtGj9ynL-FYgfU0pLZ54Rtn4XndID-uZuyYgYkMMY`); Mira gates. Earlier carriers: charlie, then rokusho (`$hC7sHdAmxztwhXTkdTeVKMaE6y2833evNJoyYCvCwbE`). Design home: `docs/design/spend-pace.md`.
 
 ## Ruling
 
@@ -36,9 +36,20 @@ tfd's review sweep sends each group of landings to GPT, Claude or Gemini, whiche
 
 **Codex sign-in is for usage only** (owner 2026-12-22, at rokusho's terminal): "just signed in to codex in pi - make sure to only use that for usage fetching, actual model calls should still go through the standard gpt login". pi's `auth.json` holds it as the separate provider `openai-codex`. Every GPT model in `models.json` names `openai`, and nothing in pi-config or pi's settings routes a model call to `openai-codex` (checked 2026-12-22). The usage reader reads that sign-in and never sends a model request with it.
 
+## Owner answers (2026-12-22 and 2026-12-23, at tfd-agy's terminal, conversation `40ab558b-cd23-45ff-a768-9e887ce6427d`)
+
+- **`agy` 3P Claude quota (owner 2026-12-22, verbatim):** "looks like agy has a separate quota for opus and sonnet usage too - it's worth including that in the mix, and preferring using it for your own decorrelated reviews before you call off to external claude or astra - I wouldn't let other providers launch reviews on that quota though".
+- **7-day plan gating (owner 2026-12-23, verbatim selection to "How should 7-day plans (GPT, Claude, Gemini) gate?"):** "(Recommended) Daily pace allowance over 7d + 80/90/97% window caps (same formula as opencode-go's monthly pace day, so a 7d budget spreads across remaining days instead of burning to 80% on day 2)".
+- **Cache freshness (owner 2026-12-23, verbatim selection to "How should `gemini` (and idle `openai`) usage caches stay fresh when no pi session is actively polling them?"):** "(Recommended) Keep `status` read-only (`peek`), add `spend-pace refresh` for on-demand/script use, and have `pi` seats + `chatd`'s periodic sweep tick keep caches fresh".
+
+*Recorder's reading (tfd-agy):*
+- `agy`'s `3p-5h` / `3p-weekly` buckets are stored separately under `plans/agy-3p` (`AGY_3P_STATE_NAME`, displayed as `agy-only`) and never placed in `METERED_PLANS`, `lean` or `SWEEP_PLAN_NAMES`.
+- Weekly plans (`openai`, `claude`, `gemini`) reuse `dayAllowance` with `periodDays = 7` plus the 80/90/97% caps.
+- `bin/spend-pace status` stays `peek = true` (writes nothing); `bin/spend-pace refresh [plan]` refreshes stale anchors on demand; `chatd`'s 10-minute sweep tick refreshes non-Claude sweep providers (`openai`, `gemini`) best-effort.
+
 ## Mechanism (to pin at the spike)
 
-- **Readings:** one table of plans, each with its reading source (`METERED_PLANS`). Claude reads the statusline JSON's `rate_limits`, which `lean.ts` already reads. GPT reads the Codex usage API (owner answers above).
+- **Readings:** one table of plans, each with its reading source (`METERED_PLANS`). Claude reads the statusline JSON's `rate_limits`, which `lean.ts` already reads. GPT reads the Codex usage API (owner answers above). Gemini reads `agy usage --json` (and stores `agy-3p` apart under `plans/agy-3p`).
 - **Gate:** `gateFor` is per plan. A request to provider P consults only P's plan.
 - **pi enforcement:** `before_provider_request` holds requests to any plan's provider, not only `opencode-go`. The hold's status text names the provider and says "this doesn't affect other providers".
 - **Claude Code enforcement:**
@@ -48,6 +59,12 @@ tfd's review sweep sends each group of landings to GPT, Claude or Gemini, whiche
 
   Each reply names Claude and says "this doesn't affect other providers". The `claude workers paused` prompt-line clause goes; the hook is its one source.
 - **Lean:** the routing hint (`pace lean: …`) stays advisory, and reads the same per-plan pace.
+
+## Implementation notes (2026-12-23)
+
+- **Single table & state layout:** `METERED_PLANS` holds `opencode-go`, `openai`, `claude`, `gemini` (plus `capErrors` preserved for `openai`, SL14/SL17). `SWEEP_PLAN_NAMES` and `readSweepReadings` derive from `METERED_PLANS[*].sweepLabel`. `agy-3p` lives separately under `plans/agy-3p` (`AGY_3P_STATE_NAME`) and is never admitted to shared pools.
+- **Per-plan history & episodes:** `planStateDir(dir, plan)` isolates anchors, history, day-open files and episodes (`opencode-go` at root `dir`; others under `plans/<plan>`). Non-peek Claude reads persist history so Claude daily pace opens from pre-day history; `latestEpisodeAcrossPlans` lets `idle-lanes` see holds on any metered plan.
+- **Claude Code hooks (`agent-chat`):** `UserPromptSubmit` peeks `pending` read-only before checking holds (preserving queued mail, `notified`, and typing) and shares `pi-config`'s `classOf`; `PreToolUse` on `Agent` fails closed on corrupt `rate-limits.json` (SL11). Live `~/.claude/settings.json` (`PreToolUse` matcher `"Bash|Agent"`), `~/.claude/CLAUDE.md`, and `chatd.service` restart apply on landing.
 
 ## Preparatory refactor
 

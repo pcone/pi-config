@@ -6,7 +6,18 @@
  */
 import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { CHAT_POST_EVENT, CHAT_POST_WAIT_MS, CLASSES, EPISODE_GAP_MS, RELEASE_SPREAD_MS, type ClassName, NOTICE_ROOM } from "./config.ts";
+import {
+	CHAT_POST_EVENT,
+	CHAT_POST_WAIT_MS,
+	CLASSES,
+	EPISODE_GAP_MS,
+	METERED_PLANS,
+	NOTICE_ROOM,
+	planStateDir,
+	RELEASE_SPREAD_MS,
+	type ClassName,
+	type PlanName,
+} from "./config.ts";
 import { publishNew, replaceFile } from "./files.ts";
 
 export interface Episode {
@@ -34,6 +45,23 @@ export function latestEpisode(dir: string): { n: number; episode: Episode } | un
 	if (numbers.length === 0) return undefined;
 	const n = Math.max(...numbers);
 	return { n, episode: JSON.parse(readFileSync(episodeFile(dir, n), "utf8")) as Episode };
+}
+
+/**
+ * The newest hold episode across every plan in `METERED_PLANS`, or undefined when none
+ * has recorded an episode. Used by `idle-lanes` so a hold on any provider (`opencode-go`,
+ * `openai`, `claude`, `gemini`) suppresses false idle nudges.
+ */
+export function latestEpisodeAcrossPlans(dir: string): { n: number; plan: PlanName; episode: Episode } | undefined {
+	let newest: { n: number; plan: PlanName; episode: Episode } | undefined;
+	for (const plan of Object.keys(METERED_PLANS) as PlanName[]) {
+		const ep = latestEpisode(planStateDir(dir, plan));
+		if (!ep) continue;
+		if (!newest || ep.episode.lastSeen > newest.episode.lastSeen) {
+			newest = { n: ep.n, plan, episode: ep.episode };
+		}
+	}
+	return newest;
 }
 
 /** Whether an episode still has a holder: its last touch is within the gap. */

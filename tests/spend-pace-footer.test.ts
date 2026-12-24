@@ -13,11 +13,11 @@ import { fetchQuotaSnapshot, quotaDescriptorFor, renderQuotaSnapshot } from "../
 import {
 	type Anchor,
 	goFooterSnapshot,
+	openaiFooterSnapshot,
+	planStateDir,
 	readAnchor,
-	recordSpend,
 	refreshGoAnchor,
 	writeAnchor,
-	writeCalibration,
 } from "../extensions/lib/spend-pace/index.ts";
 import { setEnvForRow } from "./helpers/subagent-env.ts";
 
@@ -140,109 +140,99 @@ describe("S2 row 7: the footer's Go row reads the shared anchor", () => {
 	});
 });
 
-describe("the openai footer row reads stored state", () => {
+describe("the openai footer row reads Codex usage via openai-codex auth", () => {
 	const plain = { fg: (_color: string, text: string) => text };
+	const DAY = 86_400_000;
 	const HOUR = 3_600_000;
 
-	function pricedSpend(dir: string, dollars: number, at: number): void {
-		recordSpend(dir, {
-			t: at - HOUR, sid: "s-1", cls: "seat", model: "astra-1", cost: dollars, kind: "turn",
-			plan: "openai", seat: "fixture-seat", role: "seat", wo: null,
-		});
-	}
-
-	async function openaiRow(dir: string): Promise<void> {
-		await refreshQuotaNow(
-			{ model: { provider: "openai", id: "astra-1" }, modelRegistry: { getApiKeyForProvider: async () => "key" } } as any,
-			undefined,
-		);
-	}
-
-	it("a calibrated window shows an estimated percent, its age, and the other window's dollars, with no fetch", async () => {
+	it("a fresh stored openai anchor renders 7d percent, thru-% and reset without fetching", async () => {
 		const dir = tempDir();
 		const restore = setEnvForRow("SPEND_PACE_DIR", dir);
-		const at = Date.now();
-		pricedSpend(dir, 6.40, at);
-		// The whole 5h spend is 6.40, so the owner's 47% reading implies this allowance.
-		writeCalibration(dir, "openai", "rolling", {
-			at: at - 3 * HOUR, percent: 47, allowance: 6.40 * 100 / 47, ownerEvent: "$evt",
+		const now = Date.now();
+		writeAnchor(planStateDir(dir, "openai"), {
+			at: now - 10_000,
+			weekly: { percent: 67, resetsAtMs: now + 4.7 * DAY },
 		});
-		const real = globalThis.fetch;
-		let fetches = 0;
-		globalThis.fetch = (async () => {
-			fetches += 1;
-			throw new Error("unexpected fetch");
-		}) as typeof fetch;
+		const queriedProviders: string[] = [];
+		const f = countFetches({ status: 200, body: {} });
 		try {
-			await openaiRow(dir);
-			expect(fetches).toBe(0);
-			expect(cachedQuotaSnapshot()).toEqual({
-				provider: "openai",
-				overflow: "truncate",
-				parts: [
-					{ kind: "window", label: "5h", usedPct: 47, estimated: true, dropOrder: 0 },
-					{ kind: "spend", label: "7d", dollars: 6.40, dropOrder: 1 },
-					{ kind: "tier", text: "cal 3h ago", dropOrder: 2 },
-				],
-			});
+			await refreshQuotaNow(
+				{
+					model: { provider: "openai", id: "gpt-6.2-sol" },
+					modelRegistry: {
+						getApiKeyForProvider: async (p: string) => {
+							queriedProviders.push(p);
+							return p === "openai-codex" ? "codex-token" : undefined;
+						},
+					},
+				} as any,
+				undefined,
+			);
+			expect(queriedProviders).toEqual(["openai-codex"]);
+			expect(f.calls()).toBe(0);
+			const row = renderQuotaSnapshot(cachedQuotaSnapshot(), "openai", "gpt-6.2-sol", 200, plain, { now: new Date(now) });
+			expect(row).toBe("7d:67% thru33% 4.7d");
 		} finally {
-			globalThis.fetch = real;
+			f.restore();
 			restore();
 		}
 	});
 
-	it("the row a reader sees prints 5h:~47%, 7d:$6.40 and the calibration's age", async () => {
+	it("a stale openai anchor fetches Codex usage once and renders 5h + 7d when both windows exist", async () => {
 		const dir = tempDir();
-		const restore = setEnvForRow("SPEND_PACE_DIR", dir);
-		const at = Date.now();
-		pricedSpend(dir, 6.40, at);
-		writeCalibration(dir, "openai", "rolling", {
-			at: at - 3 * HOUR, percent: 47, allowance: 6.40 * 100 / 47, ownerEvent: "$evt",
+		const now = NOW;
+		const f = countFetches({
+			status: 200,
+			body: {
+				plan_type: "plus",
+				rate_limit: {
+					primary_window: { used_percent: 25, limit_window_seconds: 18_000, reset_at: (now + 2 * HOUR) / 1000 },
+					secondary_window: { used_percent: 67, limit_window_seconds: 604_800, reset_at: (now + 4.7 * DAY) / 1000 },
+				},
+			},
 		});
 		try {
-			await openaiRow(dir);
-			const row = renderQuotaSnapshot(cachedQuotaSnapshot(), "openai", "astra-1", 200, plain);
-			expect(row).toBe("5h:~47% 7d:$6.40 · cal 3h ago");
-			expect(row).not.toContain("5h:47%");
+			const snap = await openaiFooterSnapshot(dir, now, "codex-token");
+			expect(f.calls()).toBe(1);
+			const row = renderQuotaSnapshot(snap, "openai", "gpt-6.2-sol", 200, plain, { now: new Date(now) });
+			expect(row).toBe("5h:25% 2.0h 7d:67% thru33% 4.7d");
 		} finally {
-			restore();
+			f.restore();
 		}
 	});
 
-	it("a malformed calibration keeps the last row and resolves the cycle", async () => {
+	it("a malformed openai anchor keeps the last row and resolves the cycle", async () => {
 		const dir = tempDir();
 		const restore = setEnvForRow("SPEND_PACE_DIR", dir);
-		const at = Date.now();
-		pricedSpend(dir, 6.40, at);
-		writeCalibration(dir, "openai", "rolling", {
-			at: at - 3 * HOUR, percent: 47, allowance: 6.40 * 100 / 47, ownerEvent: "$evt",
+		const now = Date.now();
+		writeAnchor(planStateDir(dir, "openai"), {
+			at: now,
+			weekly: { percent: 50, resetsAtMs: now + 3 * DAY },
 		});
+		const fc = {
+			model: { provider: "openai", id: "gpt-6.2-sol" },
+			modelRegistry: { getApiKeyForProvider: async () => "codex-token" },
+		} as any;
 		try {
-			await openaiRow(dir);
+			await refreshQuotaNow(fc, undefined);
 			const before = cachedQuotaSnapshot();
-			writeFileSync(join(dir, "calibration", "openai.json"), "{not json");
-			await openaiRow(dir);
+			expect(before?.provider).toBe("openai");
+			writeFileSync(join(planStateDir(dir, "openai"), "anchor.json"), "{not json");
+			await refreshQuotaNow(fc, undefined);
 			expect(cachedQuotaSnapshot()).toEqual(before);
 		} finally {
 			restore();
 		}
 	});
 
-	it("an uncalibrated window shows its dollars and no percent", async () => {
+	it("no openai-codex key leaves no row and makes no fetch", async () => {
 		const dir = tempDir();
-		const restore = setEnvForRow("SPEND_PACE_DIR", dir);
-		pricedSpend(dir, 6.40, Date.now());
+		const f = countFetches({ status: 200, body: {} });
 		try {
-			await openaiRow(dir);
-			expect(cachedQuotaSnapshot()?.parts).toEqual([
-				{ kind: "spend", label: "5h", dollars: 6.40, dropOrder: 0 },
-				{ kind: "spend", label: "7d", dollars: 6.40, dropOrder: 1 },
-			]);
-			const row = renderQuotaSnapshot(cachedQuotaSnapshot(), "openai", "astra-1", 200, plain);
-			expect(row).toBe("5h:$6.40 7d:$6.40");
-			expect(row).not.toContain("%");
+			expect(await openaiFooterSnapshot(dir, NOW, undefined)).toBeUndefined();
+			expect(f.calls()).toBe(0);
 		} finally {
-			restore();
+			f.restore();
 		}
 	});
 });

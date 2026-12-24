@@ -1,12 +1,15 @@
 /**
- * The hold: a request of class `cls` waits while `verdictFor` says no, and goes
+ * The hold: a request of class `cls` waits while `gateFor` says no, and goes
  * after its class's release delay. Time, sleep and randomness are injected; the
  * pace is read through `pace`, which never touches the network.
  */
-import { CLASSES, HOLD_POLL_MS, RELEASE_SPREAD_MS, type ClassName } from "./config.ts";
+import { CLASSES, HOLD_POLL_MS, RELEASE_SPREAD_MS, type ClassName, type PlanName } from "./config.ts";
 import { type ArmedPace, type Gate, gateFor, type Pace } from "./compose.ts";
 import { DAY_MS, limitsFor, windowResetsAt } from "./pace.ts";
 import type { Episode } from "./notice.ts";
+
+/** Owner-ruled clause on every held reply (2026-12-22, `$beZ0ZMK49z5SEinO7KQtcvQpr85B-bCtXZ0LOrtx5Xc`). */
+export const OTHER_PROVIDERS_CLAUSE = "this doesn't affect other providers";
 
 export interface HoldIo {
 	now(): number;
@@ -81,7 +84,7 @@ export async function awaitAdmission(args: {
 
 const hhmm = (ms: number) => `${new Date(ms).toISOString().slice(11, 16)} UTC`;
 
-/** What is over its limit, and when the limit stops holding: a window's reset, or the next UTC day. */
+/** What is over its limit, and when the limit stops holding: a window's reset, or the next pace day. */
 export function holdReason(
 	cls: ClassName,
 	gate: Pick<Extract<Gate, { held: true }>, "why" | "pace">,
@@ -102,30 +105,42 @@ export function holdReason(
 const liftCommand = (bin: string) => `${bin} lift 6h --owner-event <the owner's event id>`;
 
 /**
+ * The refusal message for a mechanical hook hold (e.g. Claude Code `PreToolUse` / `UserPromptSubmit`).
+ * Names the provider and states `OTHER_PROVIDERS_CLAUSE`.
+ */
+export function holdRefusalText(
+	cls: ClassName,
+	gate: Pick<Extract<Gate, { held: true }>, "why" | "pace">,
+): string {
+	const r = holdReason(cls, gate);
+	return `spend pace: ${gate.pace.plan} ${cls} requests are held (${r.what}), resuming ~${r.resumes} — ${OTHER_PROVIDERS_CLAUSE}.`;
+}
+
+/**
  * The hold's status line. The elapsed seconds change on every tick: this line is a held
- * child's heartbeat, on HOLD_STATUS_KEY.
+ * child's heartbeat, on HOLD_STATUS_KEY. Names the provider and states `OTHER_PROVIDERS_CLAUSE`.
  */
 export function holdText(t: HoldTick, bin: string): string {
 	const r = holdReason(t.cls, t);
 	const waited = Math.round((t.now - t.since) / 1000);
-	return `held (${t.cls}): ${r.what} · resumes ~${r.resumes} · ${waited}s · the owner replies "lift 6h" to the #peers notice; a session then runs: ${liftCommand(bin)}`;
+	return `held (${t.pace.plan} ${t.cls}): ${r.what} · resumes ~${r.resumes} · ${waited}s · ${OTHER_PROVIDERS_CLAUSE} · the owner replies "lift 6h" to the #peers notice; a session then runs: ${liftCommand(bin)}`;
 }
 
 /** The one line a hold episode posts. The command is the lift's only door (owner O4). */
 export function holdNotice(t: HoldTick, bin: string): string {
 	const r = holdReason(t.cls, t);
 	return (
-		`spend pace: ${t.cls} requests are held (${r.what}), resuming ~${r.resumes}. ` +
+		`spend pace: ${t.pace.plan} ${t.cls} requests are held (${r.what}), resuming ~${r.resumes} (${OTHER_PROVIDERS_CLAUSE}). ` +
 		`Owner: reply "lift 6h" to lift. A session that hears it runs ${liftCommand(bin)}.`
 	);
 }
 
 /** The one line a class posts when its hold in episode `n` ends. The release spreads over RELEASE_SPREAD_MS. */
-export function holdEndNotice(cls: ClassName, n: number, episode: Episode): string {
+export function holdEndNotice(cls: ClassName, n: number, episode: Episode, plan: PlanName = "opencode-go"): string {
 	const ms = episode.lastSeen - episode.startedAt;
 	const held = ms < 60_000 ? `${Math.round(ms / 1000)}s` : `${Math.round(ms / 60_000)} min`;
 	return (
-		`spend pace: ${cls} requests are no longer held (episode #${n}, held ${held}). ` +
+		`spend pace: ${plan} ${cls} requests are no longer held (episode #${n}, held ${held}). ` +
 		`Held sessions resume over up to ${RELEASE_SPREAD_MS / 60_000} minutes.`
 	);
 }

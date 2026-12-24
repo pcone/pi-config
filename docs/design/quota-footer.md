@@ -40,17 +40,18 @@ MiniMax hosts share one parser and still tag their own provider.
 
 A window renders `<label>:<used%>` with the shared pressure colours (≥85 error,
 ≥60 warning, else success), then `thru<N>%` where the window length is
-knowable, then the time to reset. An estimated percent puts `~` before the
-coloured percent: `5h:~47%`. A spend part renders dimmed as `7d:$6.40`; no
-percent is printed where no allowance backs one. A tier renders dimmed as
-`· <text>`.
+knowable, then the time to reset. A capped window renders `<label>:cap` in the
+error colour (while an OpenAI `capErrors` refusal is active). A tier renders
+dimmed as `· <text>`.
 
 Descriptors carry no render function. The footer calls `renderQuotaSnapshot`
 directly, gated by whether the provider has a row: a descriptor, or a metered
-plan. The `openai` row has no descriptor and makes no fetch. Its parts are the
-plan's calibrated windows, spend in dollars for uncalibrated windows, and the
-newest calibration's age as `· cal 3h ago`. A failed read of that stored
-state warns once and keeps the last row, as a failed fetch does.
+plan with `hasFooterRow: true` (`opencode-go`, `openai`). Metered plans share
+their per-plan anchor fetch across processes (`extensions/lib/spend-pace/source.ts`):
+`openai` reads real usage from `GET https://chatgpt.com/backend-api/wham/usage`
+through the `openai-codex` OAuth sign-in (usage only; model calls stay on `openai`)
+and renders `7d:<pct>% thru<N>% <reset>` (plus `5h` when exposed). A failed read
+warns once and keeps the last row, as a failed fetch does.
 
 The width ladder drops parts by `dropOrder` — highest first, 0 never — and
 falls back to the first part when nothing droppable is left: z.ai drops its MCP

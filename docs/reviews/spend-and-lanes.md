@@ -518,6 +518,8 @@ Not asking: the row's `~` marker, its calibration age, or its `cap` state (Mecha
 
 **Fresh read**: 2026-12-14 deepseek-v4.1-flash: Before the owner has read ChatGPT Settings > Usage, what should the footer's GPT plan row show for a window whose dollars per percent nobody has stated: the dollars recorded in the window (recommended), no row at all until he calibrates, or a percent from a dollar figure someone guessed into the plan table?
 
+**Superseded (owner 2026-12-22, `$beZ0ZMK49z5SEinO7KQtcvQpr85B-bCtXZ0LOrtx5Xc`, `work-orders/WO-provider-spend-holds.md`):** `openai` now reads real usage percentages from the Codex usage API (`openai-codex` login, usage only), retiring the dollar estimate and calibration display. Provider cap detection (`capErrors` / `7d:cap`) remains active.
+
 **Unblocks** the uncalibrated branch of the `openai` row, in `WO-jerry-spend-cap`. The rest of that order does not wait.
 
 ## SL16 — A test that pins the whole status list

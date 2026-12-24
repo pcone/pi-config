@@ -12,7 +12,15 @@ import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, statSync,
 import { join } from "node:path";
 import type { PlanUsage } from "../quota.ts";
 import { replaceFile } from "./files.ts";
-import { ANCHOR_MAX_AGE_MS, ANCHOR_REFRESH_MS, LOCK_POLL_MS, LOCK_UNWRITTEN_MS, LOCK_WAIT_POLLS, type WindowName } from "./config.ts";
+import {
+	ANCHOR_MAX_AGE_MS,
+	ANCHOR_REFRESH_MS,
+	LOCK_POLL_MS,
+	LOCK_UNWRITTEN_MS,
+	LOCK_WAIT_POLLS,
+	METERED_PLANS,
+	type WindowName,
+} from "./config.ts";
 
 export type Anchor = PlanUsage & { at: number };
 
@@ -57,7 +65,7 @@ function slotFor(dir: string): Slot {
 	return slot;
 }
 
-const DEFAULT_REQUIRED: readonly WindowName[] = ["rolling", "weekly", "monthly"];
+const DEFAULT_REQUIRED: readonly WindowName[] = METERED_PLANS["opencode-go"].requiredWindows;
 
 /** Whether `usage` carries every window in `required`. */
 export function isCompleteUsage(
@@ -93,6 +101,14 @@ export function latestReading(
 	return inflight;
 }
 
+/**
+ * One fetch for every process on `dir`. The process that takes the lock fetches and stores
+ * a complete reading. The others poll for the lock, up to LOCK_WAIT_POLLS: each poll tries
+ * it again, which breaks a dead holder's lock at once. A process that takes the lock looks
+ * at the stored anchor first, and uses it when a peer has just stored a fresh one. After the
+ * polls a peer's fresh anchor is taken if there is one, and a peer's failed fetch is theirs
+ * too, for this cycle.
+ */
 async function fetchShared(
 	dir: string,
 	now: number,
@@ -123,6 +139,7 @@ function lockPath(dir: string): string {
 	return join(dir, "fetch.lock");
 }
 
+/** The pid on the lock, `unreadable` while its owner is still writing it, or undefined with no lock. */
 function lockHolder(dir: string): number | "unreadable" | undefined {
 	let text: string;
 	try {
@@ -145,6 +162,11 @@ function isAlive(pid: number): boolean {
 	}
 }
 
+/**
+ * Create the lock. A lock whose owner is dead is broken. A live owner's is respected, and so
+ * is one still being written, until it is LOCK_UNWRITTEN_MS old: a crash between creating the
+ * file and writing the pid must not hold every fetch for good.
+ */
 function tryLock(dir: string, now: number): boolean {
 	mkdirSync(dir, { recursive: true });
 	for (let attempt = 0; attempt < 2; attempt++) {
@@ -173,6 +195,7 @@ function tryLock(dir: string, now: number): boolean {
 	return false;
 }
 
+/** When the lock file was last written, or undefined if it went away meanwhile. */
 function lockMtime(dir: string): number | undefined {
 	try {
 		return statSync(lockPath(dir)).mtimeMs;
@@ -190,6 +213,7 @@ function unlock(dir: string): void {
 	}
 }
 
+/** Whether an anchor is due a refresh. The one staleness definition. */
 export function anchorIsStale(anchor: Anchor, now: number): boolean {
 	return now - anchor.at > ANCHOR_REFRESH_MS;
 }
@@ -222,6 +246,7 @@ export function writeAnchor(dir: string, anchor: Anchor): void {
 	replaceFile(anchorPath(dir), JSON.stringify(anchor));
 }
 
+/** Every complete reading, oldest first. */
 export function readAnchorHistory(dir: string): Anchor[] {
 	let text: string;
 	try {
@@ -236,6 +261,11 @@ export function readAnchorHistory(dir: string): Anchor[] {
 		.map((line) => JSON.parse(line) as Anchor);
 }
 
+/**
+ * The stored anchor as the gate may use it, with no fetch: armed while it is at most
+ * `maxAgeMs` old, otherwise unarmed and naming why. Hooks and the hold loop read
+ * this; the refresh runs beside them, never under them.
+ */
 export function storedAnchor(dir: string, now: number, maxAgeMs: number = ANCHOR_MAX_AGE_MS): AnchorRead {
 	const held = readAnchor(dir);
 	if (!held) return { armed: false, why: "never fetched" };
@@ -243,6 +273,12 @@ export function storedAnchor(dir: string, now: number, maxAgeMs: number = ANCHOR
 	return { armed: true, anchor: held };
 }
 
+/**
+ * The anchor the gate uses at `now`, refreshing it when due. A stored anchor up to ANCHOR_REFRESH_MS old
+ * is used as it is. Otherwise the reading is taken (`latestReading`), which stores
+ * a complete one. A failed or partial reading leaves the stored anchor in use until `maxAgeMs`;
+ * past that the result names why there is no anchor.
+ */
 export async function refreshAnchor(
 	dir: string,
 	now: number,

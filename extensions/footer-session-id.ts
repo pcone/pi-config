@@ -50,7 +50,7 @@ import {
 } from "./lib/quota.ts";
 import { type NotifyLevel, safeNotify, setWarnSink } from "./lib/safe-notify.ts";
 import { planForProvider, spendPaceDir, type Plan } from "./lib/spend-pace/index.ts";
-import { METERED_FOOTER_ROWS } from "./lib/spend-pace/source.ts";
+import { planFooterSnapshot } from "./lib/spend-pace/source.ts";
 
 // ---------------------------------------------------------------------------
 // Word lists — 64 entries each. Fantasy and sci-fi mixed throughout.
@@ -411,10 +411,10 @@ export async function quotaKey(fc: FooterFactoryCtx, provider: string): Promise<
 	}
 }
 
-/** A stored-state read fault keeps the last row and warns once, as a failed fetch does. */
+/** A metered plan's footer snapshot; a fault keeps the last row and warns once, as a failed fetch does. */
 async function meteredSnapshot(plan: Plan, key: string): Promise<QuotaSnapshot | undefined> {
 	try {
-		return await METERED_FOOTER_ROWS[plan.rowSource](spendPaceDir(), Date.now(), key);
+		return await planFooterSnapshot(spendPaceDir(), plan.name, Date.now(), key);
 	} catch (err) {
 		warnOnce(plan.name, `stored state unreadable: ${err instanceof Error ? err.message : String(err)}`);
 		return undefined;
@@ -423,7 +423,7 @@ async function meteredSnapshot(plan: Plan, key: string): Promise<QuotaSnapshot |
 
 /**
  * Run one quota cycle for the active model provider: fetch a descriptor's
- * endpoint, read a metered plan's stored state, drop the snapshot on any other
+ * endpoint, read a metered plan's usage source, drop the snapshot on any other
  * provider. A failed fetch keeps the last good snapshot.
  *
  * Fire-and-forget at the call sites — render() reads `cachedQuota` at draw
@@ -436,22 +436,25 @@ export async function refreshQuotaNow(
 	const provider = fc.model?.provider;
 	const plan = planForProvider(provider);
 	const descriptor = quotaDescriptorFor(provider);
-	if (!plan && !descriptor) {
+	if ((!plan || !plan.hasFooterRow) && !descriptor) {
 		// Switch-away, or a provider with no quota row: drop the snapshot so
 		// another provider's numbers cannot sit under this model.
 		if (cachedQuota) requestRender?.();
 		cachedQuota = undefined;
 		return;
 	}
-	const key = await quotaKey(fc, provider!);
+	// A metered plan may read usage via a separate usage-only auth provider (e.g. `openai-codex` for `openai`).
+	const authProvider = plan?.hasFooterRow ? (plan.usageAuthProvider ?? provider!) : provider!;
+	const key = await quotaKey(fc, authProvider);
 	if (!key) {
 		cachedQuota = undefined;
 		return;
 	}
-	// A metered plan reads its row source; a descriptor with no plan fetches as before.
-	const snapshot = plan
-		? await meteredSnapshot(plan, key)
-		: await fetchQuotaSnapshot(descriptor!, key);
+	// A metered plan reads its shared usage source; a descriptor with no plan fetches as before.
+	const snapshot =
+		plan && plan.hasFooterRow
+			? await meteredSnapshot(plan, key)
+			: await fetchQuotaSnapshot(descriptor!, key);
 	if (snapshot) {
 		cachedQuota = snapshot;
 		requestRender?.();

@@ -5,14 +5,15 @@
  */
 import { mkdirSync, readFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
-import { METERED_PLANS, type PlanName, type WindowName } from "./config.ts";
+import { planStateDir, type PlanName } from "./config.ts";
+import { readAnchor } from "./anchor.ts";
 import { publishNew, replaceFile } from "./files.ts";
 import { isName } from "./ledger.ts";
 
 export interface DayOpen {
-	/** Monthly percent used when the day opened. */
+	/** Period percent used when the day opened. */
 	openPercent: number;
-	/** The day's allowance, percent of the month. */
+	/** The day's allowance, percent of the period. */
 	allowance: number;
 }
 
@@ -134,131 +135,6 @@ export function clearTaskLift(dir: string, wo: string): boolean {
 	return true;
 }
 
-/** The owner's reading of one window, and the allowance it implies. */
-export interface Calibration {
-	at: number;
-	percent: number;
-	allowance: number;
-	ownerEvent: string;
-}
-
-/** A plan's calibrations by window. An empty record means no window has an allowance. */
-export type Calibrations = Partial<Record<WindowName, Calibration>>;
-
-function calibrationPath(dir: string, plan: PlanName): string {
-	return join(dir, "calibration", `${plan}.json`);
-}
-
-function readCalibrationsFile(file: string, plan: PlanName): Calibrations {
-	let text: string;
-	try {
-		text = readFileSync(file, "utf8");
-	} catch (err) {
-		if ((err as NodeJS.ErrnoException).code === "ENOENT") return {};
-		throw err;
-	}
-	const v = JSON.parse(text) as Record<string, Partial<Calibration>> | null;
-	if (!v || typeof v !== "object" || Array.isArray(v)) {
-		throw new Error(`spend pace: malformed calibration file ${file}`);
-	}
-	const out: Calibrations = {};
-	const windows: readonly WindowName[] = METERED_PLANS[plan].estimateWindows.map((w) => w.name);
-	for (const [window, c] of Object.entries(v)) {
-		if (
-			!windows.includes(window as WindowName) ||
-			!c ||
-			typeof c.at !== "number" || !Number.isFinite(c.at) ||
-			typeof c.percent !== "number" || !Number.isFinite(c.percent) ||
-			typeof c.allowance !== "number" || !Number.isFinite(c.allowance) || c.allowance <= 0 ||
-			typeof c.ownerEvent !== "string" || c.ownerEvent === ""
-		) {
-			throw new Error(`spend pace: malformed calibration file ${file}`);
-		}
-		out[window as WindowName] = { at: c.at, percent: c.percent, allowance: c.allowance, ownerEvent: c.ownerEvent };
-	}
-	return out;
-}
-
-/** The calibrations on record for a plan, with no write. */
-export function readCalibrations(dir: string, plan: PlanName): Calibrations {
-	return readCalibrationsFile(calibrationPath(dir, plan), plan);
-}
-
-/** Record one window's calibration, replacing that window and the file whole. */
-export function writeCalibration(dir: string, plan: PlanName, window: WindowName, c: Calibration): void {
-	const file = calibrationPath(dir, plan);
-	mkdirSync(join(dir, "calibration"), { recursive: true });
-	const values = readCalibrationsFile(file, plan);
-	values[window] = c;
-	replaceFile(file, JSON.stringify(values));
-}
-
-/** The window whose estimate fell short at a cap, and how far short it fell. */
-export interface CapMiss {
-	window: WindowName;
-	estimate: number;
-	gap: number;
-}
-
-/** The plan's latest refusal, with the estimates taken at that instant. */
-export interface Cap {
-	at: number;
-	estimates: Partial<Record<WindowName, number>>;
-	miss: CapMiss | null;
-}
-
-function capPath(dir: string, plan: PlanName): string {
-	return join(dir, "cap", `${plan}.json`);
-}
-
-function validMiss(value: unknown, windows: readonly WindowName[]): boolean {
-	if (value === null) return true;
-	if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-	const m = value as Partial<CapMiss>;
-	return windows.includes(m.window as WindowName) &&
-		typeof m.estimate === "number" && Number.isFinite(m.estimate) &&
-		typeof m.gap === "number" && Number.isFinite(m.gap);
-}
-
-function readCapFile(file: string, plan: PlanName): Cap {
-	const text = readFileSync(file, "utf8");
-	let v: Partial<Cap>;
-	try {
-		v = JSON.parse(text) as Partial<Cap>;
-	} catch {
-		throw new Error(`spend pace: malformed cap file ${file}`);
-	}
-	const windows = METERED_PLANS[plan].estimateWindows.map((w) => w.name);
-	if (
-		!v || typeof v !== "object" || Array.isArray(v) ||
-		typeof v.at !== "number" || !Number.isFinite(v.at) ||
-		!v.estimates || typeof v.estimates !== "object" || Array.isArray(v.estimates) ||
-		!Object.entries(v.estimates).every(([window, value]) =>
-			windows.includes(window as WindowName) && typeof value === "number" && Number.isFinite(value)) ||
-		!(Object.hasOwn(v, "miss") && validMiss(v.miss, windows))
-	) {
-		throw new Error(`spend pace: malformed cap file ${file}`);
-	}
-	return { at: v.at, estimates: v.estimates, miss: v.miss as CapMiss | null };
-}
-
-/** The plan's latest cap, or undefined when none was recorded. */
-export function readCap(dir: string, plan: PlanName): Cap | undefined {
-	try {
-		return readCapFile(capPath(dir, plan), plan);
-	} catch (err) {
-		if ((err as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-		throw err;
-	}
-}
-
-/** Record a cap, replacing any earlier one and writing the file whole. */
-export function writeCap(dir: string, plan: PlanName, cap: Cap): void {
-	const file = capPath(dir, plan);
-	mkdirSync(join(dir, "cap"), { recursive: true });
-	replaceFile(file, JSON.stringify(cap));
-}
-
 /** Remove the lift. Returns whether one was on record. */
 export function clearLift(dir: string): boolean {
 	try {
@@ -268,4 +144,76 @@ export function clearLift(dir: string): boolean {
 		if ((err as NodeJS.ErrnoException).code === "ENOENT") return false;
 		throw err;
 	}
+}
+
+/** The plan's latest provider usage-limit refusal (`cap/<plan>.json`, SL14/SL17). */
+export interface Cap {
+	at: number;
+	/** Reset instant of the capped window captured when the refusal occurred, if known. */
+	resetsAtMs?: number;
+}
+
+const CAP_SPAN_MS = 7 * 86_400_000;
+
+function capPath(dir: string, plan: PlanName): string {
+	return join(dir, "cap", `${plan}.json`);
+}
+
+function readCapFile(file: string): Cap {
+	const text = readFileSync(file, "utf8");
+	let v: Partial<Cap>;
+	try {
+		v = JSON.parse(text) as Partial<Cap>;
+	} catch {
+		throw new Error(`spend pace: malformed cap file ${file}`);
+	}
+	if (
+		!v ||
+		typeof v !== "object" ||
+		Array.isArray(v) ||
+		typeof v.at !== "number" ||
+		!Number.isFinite(v.at) ||
+		(v.resetsAtMs !== undefined && (typeof v.resetsAtMs !== "number" || !Number.isFinite(v.resetsAtMs)))
+	) {
+		throw new Error(`spend pace: malformed cap file ${file}`);
+	}
+	return v.resetsAtMs !== undefined ? { at: v.at, resetsAtMs: v.resetsAtMs } : { at: v.at };
+}
+
+/** The plan's latest cap, or undefined when none was recorded. */
+export function readCap(dir: string, plan: PlanName): Cap | undefined {
+	try {
+		return readCapFile(capPath(dir, plan));
+	} catch (err) {
+		if ((err as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+		throw err;
+	}
+}
+
+/** Record a provider cap refusal, replacing any earlier cap for `plan`. */
+export function writeCap(dir: string, plan: PlanName, cap: Cap): void {
+	const file = capPath(dir, plan);
+	mkdirSync(join(dir, "cap"), { recursive: true });
+	replaceFile(file, JSON.stringify(cap));
+}
+
+/** Record a cap refusal for `plan` at `now`, capturing the active window's reset instant when stored. */
+export function recordCap(dir: string, plan: PlanName, now: number): Cap {
+	const anchor = readAnchor(planStateDir(dir, plan));
+	const resetsAtMs = anchor?.weekly?.resetsAtMs;
+	const cap: Cap = resetsAtMs !== undefined && resetsAtMs > now ? { at: now, resetsAtMs } : { at: now };
+	writeCap(dir, plan, cap);
+	return cap;
+}
+
+/**
+ * Whether a recorded cap is still active at `now`. Clears once the capped window's reset
+ * instant passes (captured at refusal time) or once `spanMs` (7 days) elapses since `cap.at`.
+ * Never clears merely because `weekly.percent < 100` (a 5h or sharing-limit cap can fire while weekly < 100%).
+ */
+export function isCapActive(cap: Cap | undefined, now: number, spanMs: number = CAP_SPAN_MS): boolean {
+	if (!cap) return false;
+	if (cap.resetsAtMs !== undefined && now >= cap.resetsAtMs) return false;
+	if (now - cap.at >= spanMs) return false;
+	return true;
 }

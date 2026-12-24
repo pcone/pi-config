@@ -27,3 +27,5 @@ date: 2026-12-05
 **Holding now:** route by the lean and the Opus gate as above. At or over 80% of the 5-hour window, start no new Claude workers.
 
 **Superseded in part (owner 2026-12-09, thread `$LHTqnvQ65UI_M1OJG1bLpODLTtGCtTTKDfPkmpozZP4`, decision `settings/012`):** the 2026-12-05 suggestion that a seat make the owner run the Fable sweep after a lean-pi stretch is replaced by the due line (`docs/design/spend-pace.md` § Sweep due). The Opus and claude-workers rules stand.
+
+**Superseded in part (owner 2026-12-22, `$beZ0ZMK49z5SEinO7KQtcvQpr85B-bCtXZ0LOrtx5Xc`, `work-orders/WO-provider-spend-holds.md`):** the advisory `claude workers paused` prompt-line clause is replaced by mechanical Claude Code hooks (`PreToolUse` on `Agent` at 80% / daily allowance; `UserPromptSubmit` at 90% seat / 97% owner). `pace lean` and the Opus gate stand; `~/.claude/CLAUDE.md` drops the `claude workers paused` routing note once the Claude hooks are wired.
