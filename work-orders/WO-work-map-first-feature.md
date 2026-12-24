@@ -23,7 +23,7 @@ Before writing the files, reconcile this inventory against both timer orders and
 1. **Reader landed** (agent-chat `d7efd7d`, `WO-2026-128-work-map-reader.md`). `apps/work-map/reader.ts` reads pinned plan files, `Item:` trailers and frozen landing evidence. It validates the file grammar; `projectMap` validates references and cycles. `claims` and `gates` are empty. Both full suites passed: agent-chat 2168 pass / 7 skip / 0 fail, pi-config at `5343ba4` 2785 pass / 15 skip / 0 fail. Rows run on fixture trees, no network.
 2. **Files.** Write the feature and item files for `no-real-timers` in pi-config and agent-chat, and the landing evidence for the stages already landed (see question B). Validate offline: `readPlan` on both pinned tips, then `projectMap` with the asks question store, shown in the offline preview. Record the pinned tips and the preview check in the order's record.
    - **Stopped before dispatch, 2026-12-24 (Mira): PREMISE FALSIFIED.** `readPlan` names trees from registry discovery, which lists only checkouts with `scripts/reviews_status.py`, so agent-chat's plan files cannot be read. Agent-chat `work-orders/WO-2026-129-work-map-plan-trees.md` (#70) restores explicit `{repo, dir, tip}` trees. Its changes to rows R9 and R12 are ruled (TL19, owner 2026-12-25).
-   - **Resumed, 2026-12-25.** WO-2026-129 landed at agent-chat `0715b98` (full suite 2,169 / 7 / 0). `readPlan` takes `{repo, dir, tip}` trees: the caller names each repo, and discovery resolves question origins only. Stage 2 runs as written above, with that tree shape. Before dispatch, its brief reconciles the inventory against both timer orders and the first-parent line at the selected tips. Registering agent-chat as a question repo (WO-2026-130) is separate, and stage 2 does not wait on it. This stage resumes after that order lands.
+   - **Resumed, 2026-12-25.** WO-2026-129 landed at agent-chat `0715b98` (full suite 2,169 / 7 / 0). `readPlan` takes `{repo, dir, tip}` trees: the caller names each repo, and discovery resolves question origins only. Stage 2 runs as written above, with that tree shape, by the brief in § Stage 2 brief. Before dispatch, its brief reconciles the inventory against both timer orders and the first-parent line at the selected tips. Registering agent-chat as a question repo (WO-2026-130) is separate, and stage 2 does not wait on it.
 
 Publishing the feature on the signed-in page is the next order, after the publication plan (`work-scheduling.md` § Publication plan).
 
@@ -42,3 +42,143 @@ Priority labels stay open (`work-scheduling.md` § Decisions still needed). The 
 
 - Reader rows: each rejection names its file; a fixture with a pre-trailer landing and one trailer landing projects both as landed; a stage need on a question projects as blocked while the question is open.
 - Stage 2: the preview shows both items and each evidenced landing as done. The send-ts stage is blocked by TL14 and background jobs by TL16. Answered TL15 does not block the background-jobs stage. The wait-wake row 3 conversion remains unfinished.
+
+## Stage 2 brief
+
+Written 2026-12-24 and updated 2026-12-25 by rokusho; inventory checked by Mira at pi-config `3a6d0c0` and agent-chat `0715b98`. **Unblocked:** the reader correction landed (agent-chat WO-2026-129, `0715b98`), and `readPlan` takes `{repo, dir, tip}` trees. The inventory was reconciled at today's tips: all 10 landing shas are on their repo's first-parent mainline (3 in pi-config, 7 in agent-chat). Neither timer order landed a stage after 2026-12-23. TL14 and TL16 are still open, and TL15 is answered.
+
+**Worker:** `worker` on Sonnet, effort high. Escalation reason, up front: two repos, a harness assembled from two suites, and a pin-dependent acceptance run. That is too open for Haiku.
+
+**Hard rules:**
+- Never start, script or drive a `claude` process.
+- Use `CHATD_SOCKET=/nonexistent/x.sock` and `env -u LIVE_MODEL_TESTS`.
+- No production edits and no exports in `apps/`, `extensions/` or `registry/`.
+- No network, no live feed, no deploy and no chatd restart.
+- Kill only the processes you started.
+- End each commit message with `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`.
+- Read `~/Developer/pi-config/agents/implement.md` first.
+
+**Worktrees:**
+- `~/Developer/wt/pi-config-wm-stage2`. Never run `bin/setup` there; symlink `node_modules` as in the pi-config README.
+- `~/Developer/wt/agent-chat-wm-stage2`, where `bash bin/setup` is allowed.
+
+**Premise evidence:** the probe at `~/Developer/wt/agent-chat-mirror-probe/tests/mirror-probe.test.ts`. It is premise evidence only: do not land it as is.
+
+#### 1. Plan files (one commit per repo)
+
+The grammar is `agent-chat:apps/work-map/reader.ts` at d7efd7d. pi-config holds the feature, the item and its landings.
+
+**pi-config:**
+- `plan/features/no-real-timers.md`: `title`.
+- `plan/items/no-real-timers.md`:
+  - `features: [pi-config:no-real-timers]`.
+  - `stages: [lifecycle, worktree-locks, wait-wake, wait-wake-row3, background-jobs, heavy-slots, clusters]`.
+  - `needs`:
+    - `{stage: background-jobs, question: 'pi-config:docs/reviews/tooling.md#TL15'}`
+    - `{stage: background-jobs, question: 'pi-config:docs/reviews/tooling.md#TL16'}`
+  - The body links `work-orders/WO-no-real-timers-in-tests.md`. In prose, it notes that heavy-slots waits on #96, heavy yield and #97. Those get no graph edge.
+- `plan/landed-before-trailers.md`, with full ids:
+  - `lifecycle`: e0934b555e4ee102a68bb90627bec12f1f69cd22
+  - `worktree-locks`: 3b09a3765f12019ed266546438d136d121eadfee
+  - `wait-wake`: f6e3d5a1a71f336217b32e0bd5012478122fc7d7
+
+**agent-chat:**
+- `plan/items/no-real-timers.md`:
+  - `features: [pi-config:no-real-timers]`.
+  - `stages: [s1, s2a, s2b, s2c, s2e, s2f, s2g-slice, send-ts, observer, waitended-seam, helper-deletion-guard]`.
+  - `needs: [{stage: send-ts, question: 'pi-config:docs/reviews/tooling.md#TL14'}]`.
+  - The body names three unfinished stages, each with its own wait (agent-chat `WO-no-real-timers-in-tests.md` § Reworked stages). These are source constraints with no graph target (Mira 2026-12-24).
+    - `observer`: the chatd observer and the callers parked on #52.
+    - `waitended-seam`: `waitEnded` and the rows that wait on it, which wait on the shared delivery core.
+    - `helper-deletion-guard`: waits on both.
+  - `s2g-slice` is the 2g′ landing, a slice of 2g; it does not complete 2g.
+- `plan/landed-before-trailers.md`:
+  - s1 ae4a05e6e9e9217454ac2fe4d3ae15ca96a6cd74
+  - s2a f3f55f565c626b2f2426dc095e57b0b477cf05eb
+  - s2b 2d19892164839db530c66032918798db5a21fdbe
+  - s2c b972985e49d2bbd09e14c287b3d6d3b0a4c7d046
+  - s2e edb630ca9c619ea2f656d87250616fe58374150c
+  - s2f 86b73bbdd5104e1981c33d4b28669e9d59d56a93
+  - s2g-slice 5ca24671ebfc10cadba04fc0fa939e78446d59ac
+
+**Before writing:**
+- Reconcile both timer orders and first-parent history at the selected tips.
+- Recheck each id with `git rev-list --first-parent origin/main`.
+- On any mismatch, stop with `PLAN MISMATCH`.
+
+**`purpose`** (Mira 2026-12-24): `{refactor: timer-backed test waits}` on both items. Link both timer orders in prose.
+
+#### 2. Offline acceptance command, kept out of the regular suite
+
+The check needs real sibling history and home-free inputs, so it is a one-off script and not a `*.test.ts`:
+
+```sh
+bun tests/work-map-first-feature/accept.ts \
+  --pi-config <local pi-config dir> --pi-config-open <full sha of dfee0f4> --pi-config-pin <full candidate sha> \
+  --agent-chat <local agent-chat dir> --agent-chat-pin <full candidate sha>
+```
+
+The script has no defaults and no home paths, and it never skips silently. A missing input or object exits nonzero, naming it.
+
+1. **Fixture base.** Use a temp base with a cache dir. Into it, put `git clone --no-local`-style clones of both inputs (no hardlinks back into the sources). Then:
+   - set `pi.mainline=main`;
+   - give the GitHub-form `remote.origin.url` an `insteadOf` pointing at the local input;
+   - prime `FETCH_HEAD`;
+   - link `node_modules/agent-chat` to the agent-chat clone at its pin;
+   - set the pinned ref with `git update-ref refs/remotes/origin/main <sha>`.
+
+   Reuse the pieces of `tests/helpers/registry-fixture.ts` (`primeFetch`, `git`, `tmp`) and the probe's pitfalls: a GitHub-form origin and a primed FETCH_HEAD.
+2. **argv capture.** `runPython` runs `execFile("python3")` through `PATH` (`extensions/owner-asks/pinned.ts:36`). Prepend a temp shim dir to `process.env.PATH`. Its `python3` appends argv, as JSON, to a log outside the clones, then execs the real `python3` unchanged. After each pass, assert that every `--plain`, `--all --plain` and `--detail` call carried `--ref <pass pin>`. pi-config reads with `extras:false`, so a `--status-extras` call fails the run. That makes no production change.
+3. **Room and core.**
+   - The room starts in memory, pre-filled: the fill marker in account data, no posts and no state.
+   - A fixed peer set holds the askers at the pins: rokusho, bug-triage-tools, vps-setup and the one pi session id the probe saw. Recheck that list at the pins and name it in the record.
+   - Distinct event ids. Increasing timestamps from an injected `now`.
+   - Record every call in order. Fail on any unplanned call, log, alert or mail.
+4. **Mirror.** Construct `AsksMirror` as the probe did, then:
+   1. `load()`;
+   2. awaited `pass()` at `--pi-config-open` (dfee0f4 has TL14 and TL15 open, TL16 absent);
+   3. update only the clone's ref to `--pi-config-pin`;
+   4. awaited `pass()` again.
+
+   Assert only the TL14, TL15 and TL16 events, not unrelated rows:
+   - pass 1 posts TL15 with a detail state `open`;
+   - pass 2 gives TL15 detail `answered`, keeping the post id from pass 1, and edits that post closed;
+   - TL16 and TL14 are open with a post at the pin.
+5. **Plan and render.**
+   - Run `readPlan` with the trees `[{repo: "pi-config", …}, {repo: "agent-chat", …}]` at their pins. Real discovery supplies question origins only.
+   - Build the store with `createStore` and `setState` from the room's recorded `dev.pi.ask_detail` events, verbatim.
+   - Boot `bootPreview(root, geometry)` under `tests/map-preview/host.ts` `host()`, then `map.update(snapshot, store)`. That is the existing host, with no second renderer, and the sample stays unchanged.
+6. **Assertions**, on `projectMap` and on the rendered DOM:
+   - both items show;
+   - each landed stage reads done;
+   - `send-ts` is blocked by TL14;
+   - `background-jobs` is blocked by TL16 and not by TL15;
+   - `wait-wake-row3` is unfinished;
+   - in the DOM, the question labels are on the right cards, and clicking TL16 opens its sheet with title and state.
+7. **Output.** Print the read SHAs, the argv summary, the event list and the assertion results.
+
+#### 3. Red controls
+
+Run each control once by hand, and record the command and the failing assertion text:
+- **(a)** Keep the final pinned events, but replace TL15's answered detail with its pass-1 open detail for the same post. TL15 then joins background-jobs' blockers. Skipping the ref advance instead would lose TL16 and trip the missing-detail guard.
+- **(b)** Make the shim pass a different `--ref`. The argv assertion fails.
+- **(c)** Remove one landed entry in a scratch commit. That stage is not done.
+- **(d)** Drop the TL16 need. Background-jobs is unblocked.
+
+#### 4. Record
+
+Add these to pi-config `WO-work-map-first-feature.md` § Record:
+- both pins;
+- the exact command;
+- the observed output;
+- the peer set;
+- red controls (a) to (d).
+
+Commits:
+1. pi-config: plan files.
+2. agent-chat: plan files and `tests/work-map-first-feature/accept.ts`.
+3. pi-config: the record, a later commit.
+
+The tested plan-data pair is the prepared no-ff merges of commits 1 and 2. Their shas are the pins. Run the check on that pair before either push, and record that run. Commit 3 lands after the pair and cites its pins; it is not itself a pin, because a commit cannot contain its own sha. Wider question replay and the feed stay in their own orders.
+
+Return the worktree paths, shas and command output. Push nothing; Mira gates.
