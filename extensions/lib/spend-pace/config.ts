@@ -4,6 +4,8 @@
  * percentages). The gate works in the usage page's percent: a window is 100.
  */
 
+import { join } from "node:path";
+
 /** The status-line key of the pace, written by the refresh. */
 export const STATUS_KEY = "spend-pace";
 
@@ -33,6 +35,9 @@ export const WINDOW_PERCENT = 100;
 export const CAP_MISS_UNDER = 90;
 
 export type WindowName = "rolling" | "weekly" | "monthly";
+
+/** The period window that drives a plan's daily pace allowance. */
+export type PaceWindowName = "monthly" | "weekly";
 
 /** Where a metered plan's footer row gets its percents. */
 export type PlanRowSource = "anchor" | "estimate";
@@ -81,6 +86,15 @@ export const METERED_PLANS = {
 export type PlanName = keyof typeof METERED_PLANS;
 export interface Plan extends MeteredPlan {
 	name: PlanName;
+}
+
+/**
+ * The state directory for `plan` under `dir`: `opencode-go` keeps the root directory
+ * for compatibility with existing anchors, day-open files and episodes; every other
+ * plan lives in `plans/<plan>`.
+ */
+export function planStateDir(dir: string, plan: string): string {
+	return plan === "opencode-go" ? dir : join(dir, "plans", plan);
 }
 
 /**

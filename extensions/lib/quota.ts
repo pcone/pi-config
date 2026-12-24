@@ -365,6 +365,13 @@ function tokenWindowDescriptor(
 // OpenCode Go shape: three plan windows, %-through on weekly and monthly
 // ---------------------------------------------------------------------------
 
+export type UsageWindow = { percent: number; resetsAtMs?: number };
+export type PlanUsage = {
+	rolling?: UsageWindow;
+	weekly?: UsageWindow;
+	monthly?: UsageWindow;
+};
+
 export type GoUsageWindow = { percent: number; resetsAtMs: number };
 export type GoUsage = {
 	rolling?: GoUsageWindow;
