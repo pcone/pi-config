@@ -26,6 +26,7 @@ Owner questions on pi-config's timers and tools. The item table is the list; eac
 | TL16 | soon | When a background job's exit file is written but the rename fails, should the reader report an error, should the wrapper write the file in place instead, or may the job read as running? (recommended: the reader reports an error) | open | not-started | — | — | rokusho | — |
 | TL17 | — | May work-map item files declare stages as the work-scheduling draft proposes: a `stages` list on the item, and an optional `stage` on a need naming which stage waits? (recommended: yes, as written) (ruled: yes, as written) | answered | not-started | 2026-12-24 | — | rokusho | — |
 | TL18 | — | How does the work map learn about stages that landed before landing commits carried an `Item:` line? (recommended: one frozen per-repo file mapping each stage to its commit, checked against the mainline) (ruled: one frozen per-repo file) | answered | not-started | 2026-12-24 | — | rokusho | — |
+| TL19 | — | May the work-map reader's tests change so a repo with no question registry can supply plan files under the name the caller gives, while a question with no registry origin stays rejected? (recommended: yes) (ruled: yes) | answered | not-started | 2026-12-25 | — | rokusho | — |
 
 ## TL1 — How a timer posts
 
@@ -423,3 +424,18 @@ The map counts a stage as done when its landing commit carries an `Item: <repo>:
 - **Something else**
 
 Carrier: rokusho, `WO-work-map-first-feature` stage 2.
+
+## TL19 — Plan files from a repo with no question registry
+
+**Now holds**: the caller names each plan tree (`{repo, dir, tip}`). Rows R9 and R12 change: an origin-less checkout and an unregistered tree supply plan files under their given names. A question need naming a repo with no registry origin stays rejected (R4i).
+
+**Ruling** (owner 2026-12-25, chat `$m4NpVNcH3Ek4CMq6jSNslcccG0FCPqyRioGeX7S8WDs`): "Yeah agree". He was answering rokusho's DM of the same day, which recommended changing R9 and R12 and keeping the question-origin rejection.
+
+**May the work-map reader's tests change so a repo with no question registry can supply plan files, read under the name the caller gives it?**
+
+The registry lists repos that carry `scripts/reviews_status.py` and gives their questions an origin. agent-chat `e33e32d` and `9899c8e` made the registry name each plan tree too, so agent-chat, which has no such script, cannot supply plan files. The 2026-11-05 rule makes a change to an existing test row an owner question.
+
+- **Change R9 and R12; keep the question-origin rejection** (recommended): plan ownership and question origins are separate facts, and only the second needs the registry. R4i pins the rejection; triage's R12b (agent-chat `f1188f1`) covers a plan repo without a script.
+- **Keep R9 and R12**: plan files stay limited to registry repos, and `WO-work-map-first-feature` stage 2 stays blocked.
+
+Carrier: agent-chat `work-orders/WO-work-map-plan-trees.md` (#70).
