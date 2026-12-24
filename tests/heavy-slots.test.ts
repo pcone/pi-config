@@ -108,7 +108,9 @@ const usageFiles = () =>
 				.sort()
 				.reverse()
 		: [];
-const jobFiles = () => (existsSync(jobsDir()) ? readdirSync(jobsDir()).filter((f) => f.endsWith(".lock")) : []);
+/** Published job records only; `.tmp-job-<pid>.lock` is the in-flight staging name. */
+const jobFiles = () =>
+	existsSync(jobsDir()) ? readdirSync(jobsDir()).filter((f) => /^job-\d+\.lock$/.test(f)) : [];
 /** The info of the first job file that has one. */
 const jobInfo = (): { pid: number; cgroup: string | null; kind: string; command: string[]; entered: number; start: number } =>
 	JSON.parse(readFileSync(join(jobsDir(), jobFiles()[0]), "utf8"));
@@ -226,6 +228,15 @@ class Driver {
 }
 
 describe("bin/heavy", () => {
+	it("the job fixtures ignore an unpublished .tmp-job staging record", () => {
+		mkdirSync(jobsDir(), { recursive: true });
+		writeFileSync(join(jobsDir(), ".tmp-job-999998.lock"), '{"pid":999998}');
+		expect(jobInfoWritten()).toBe(false);
+		writeFileSync(join(jobsDir(), "job-999999.lock"), '{"pid":999999}');
+		expect(jobInfoWritten()).toBe(true);
+		expect(jobInfo().pid).toBe(999999);
+	});
+
 	it(
 		"row 1: one core serialises two runs, and the second names the holder",
 		async () => {
