@@ -1,6 +1,6 @@
 # WO: every provider gets the same tiered hold, from its own remaining use
 
-Slug-only until dispatch (`rules/work-order-numbering.md`). Status: **implemented (pending Mira gate)**, 2026-12-23. Owner points settled 2026-12-22 and 2026-12-23. Carrier: tfd-agy, at the owner's request (2026-12-22, `$nAOtGj9ynL-FYgfU0pLZ54Rtn4XndID-uZuyYgYkMMY`); Mira gates. Earlier carriers: charlie, then rokusho (`$hC7sHdAmxztwhXTkdTeVKMaE6y2833evNJoyYCvCwbE`). Design home: `docs/design/spend-pace.md`.
+Slug-only until dispatch (`rules/work-order-numbering.md`). Status: **in progress (review branch; Q1 and Q2 open)**, 2026-12-24. Owner points settled 2026-12-22 and 2026-12-23; Q1 and Q2 open pending Opus explain pass and owner relay. Carrier: tfd-agy, at the owner's request (2026-12-22, `$nAOtGj9ynL-FYgfU0pLZ54Rtn4XndID-uZuyYgYkMMY`); Mira gates. Earlier carriers: charlie, then rokusho (`$hC7sHdAmxztwhXTkdTeVKMaE6y2833evNJoyYCvCwbE`). Design home: `docs/design/spend-pace.md`.
 
 ## Ruling
 
@@ -60,11 +60,36 @@ tfd's review sweep sends each group of landings to GPT, Claude or Gemini, whiche
   Each reply names Claude and says "this doesn't affect other providers". The `claude workers paused` prompt-line clause goes; the hook is its one source.
 - **Lean:** the routing hint (`pace lean: …`) stays advisory, and reads the same per-plan pace.
 
-## Implementation notes (2026-12-23)
+## Implementation notes (`pi-config` review branch, 2026-12-24)
 
-- **Single table & state layout:** `METERED_PLANS` holds `opencode-go`, `openai`, `claude`, `gemini` (plus `capErrors` preserved for `openai`, SL14/SL17). `SWEEP_PLAN_NAMES` and `readSweepReadings` derive from `METERED_PLANS[*].sweepLabel`. `agy-3p` lives separately under `plans/agy-3p` (`AGY_3P_STATE_NAME`) and is never admitted to shared pools.
-- **Per-plan history & episodes:** `planStateDir(dir, plan)` isolates anchors, history, day-open files and episodes (`opencode-go` at root `dir`; others under `plans/<plan>`). Non-peek Claude reads persist history so Claude daily pace opens from pre-day history; `latestEpisodeAcrossPlans` lets `idle-lanes` see holds on any metered plan.
-- **Claude Code hooks (`agent-chat`):** `UserPromptSubmit` peeks `pending` read-only before checking holds (preserving queued mail, `notified`, and typing) and shares `pi-config`'s `classOf`; `PreToolUse` on `Agent` fails closed on corrupt `rate-limits.json` (SL11). Live `~/.claude/settings.json` (`PreToolUse` matcher `"Bash|Agent"`), `~/.claude/CLAUDE.md`, and `chatd.service` restart apply on landing.
+- **Single table & state layout:** `METERED_PLANS` holds `opencode-go`, `openai`, `claude`, `gemini` (plus `capErrors` preserved for `openai`, SL14/SL17). `SWEEP_PLAN_NAMES` and `readSweepReadings` derive from `METERED_PLANS[*].sweepLabel`; `METERED_PLAN_NAMES` derives from `METERED_PLANS`. `agy-3p` lives separately under `plans/agy-3p` (`AGY_3P_STATE_NAME`) and is never admitted to shared pools.
+- **Gemini scope:** `METERED_PLANS.gemini.providers` is `[]`; this branch provides only the Dec 22 sweep reading and Dec 23 7d daily pace / `status` / `refresh` display, with no mechanical Gemini hold.
+- **Per-plan history, episodes & SL11:** `planStateDir(dir, plan)` isolates anchors, history, day-open files and episodes (`opencode-go` at root `dir`; others under `plans/<plan>`). Non-peek Claude reads persist history so Claude daily pace opens from pre-day history; `latestEpisodeAcrossPlans` lets `idle-lanes` see holds on any metered plan. SL11 (owner 2026-12-11) is scoped strictly to surfacing corrupt/malformed `rate-limits.json` readings in `readClaudeLimits` / `status` / `lean` (throwing naming the file); it does not authorize any new hook failure policy.
+
+## Open owner questions (not settled; pending Opus explain pass & owner relay)
+
+### Q1 — `PLAN MISMATCH`: Claude Code seat hold admission (`chat watch` vs `UserPromptSubmit`)
+
+- **Mismatch:** The Mechanism above names `UserPromptSubmit` for Claude seat holds. Under `WO-watch-leaves-mail` (owner 2026-12-10, `$S9eOVpQMQE1kAu-vNrcPKFyx-m0jVH0jIjAoLtYLwNw`), `chat watch` exits without acking mail and relies on the wake turn to print/ack mail and restart `chat watch`; blocking that turn in `UserPromptSubmit` aborts it after `chat watch` exited, leaving the Claude seat deaf with no auto-reply. Independently, `WO-chat-questions` Premise A forbids prompt-text heuristics (`source` awaits live owner Probe P1).
+- **Option A (Recommended) — admit peer-mail wakes in `chat watch` before exiting:**
+  - *Peer-only hold (`seat`, 90% 5h/7d or 1.25× day):* `chat watch` stays alive without exiting, acks nothing, sends one deduplicated mechanical auto-reply per episode/sender naming `claude` + `"this doesn't affect other providers"` (no repeated reply across reconnect), and wakes once the hold clears without needing new mail.
+  - *Owner wake (trusted identity):* uses `chatd`'s trusted owner identity (`CHATD_OWNER` / `sender === "owner"` resolved from Matrix user ID, decision `agent-chat:015` rule 2 — never display name or room membership). Trusted owner mail wakes up to `owner` tier (97% / 1.5× day) even when peer mail is pending; at 97%, `chat watch` holds and auto-replies to owner mail too.
+  - *Effect on prompt-hook contract when owner mail wakes with peer mail pending:*
+    - *Recommended (drain all visible mail on the admitted owner turn):* `chat watch` gates only whether to wake; once owner mail admits the wake, the existing `UserPromptSubmit` contract (`pending { prompt: true }` + `ackAll`) runs unchanged and drains all visible queued mail (owner + peer together), requiring zero sender-filtered `pending`/`ack` changes in `chatd`.
+    - *Alternative (leave peer mail queued until hold clears):* keeps held peer mail hidden during the owner turn, which changes `chatd`'s `pending`/`ack` protocol to add sender-scoped filtering and partial acks.
+  - *Explicit worker path:* `PreToolUse` on `Agent` refuses Claude worker spawns at `subagent` tier (80% / 1.0× day). Corrupt `rate-limits.json` hook policy (fail-closed refusal on `Agent` vs fail-open with a visible notice) is an open sub-choice here — SL11 authorizes surfacing corrupt readings, not a new hook failure policy by itself.
+  - *Explicit typed-owner path:* `UserPromptSubmit` blocks typed owner prompts only at `owner` tier (97% / 1.5× day; gated on `source === "user"` once `WO-chat-questions` Probe P1 lands).
+  - *Proposed acceptance rows (each red under mutation):* peer-only hold; owner wake with peer mail pending (pinning the chosen drain-vs-queue behavior); no ack/loss or repeated reply across reconnect; release without new mail; explicit worker `PreToolUse` refusal; explicit typed-owner `UserPromptSubmit` hold.
+- **Option B — stay in `UserPromptSubmit`:** wait on `WO-chat-questions` Probe P1 (`source`) and add a separate watch-restart and auto-reply path for blocked wake turns.
+
+### Q2 — `pace lean` scope (two-plan Go/Claude vs adding GPT)
+
+- **Question:** The Mechanism above states `pace lean: …` "reads the same per-plan pace"; `leanNow` today compares stored `opencode-go` vs `claude` (`decisions/settings/010`, owner 2026-12-05/07).
+- **Option A (Recommended) — keep the two-plan Go/Claude advisory hint:** narrow that bullet so `pace lean` stays on `opencode-go` vs `claude`, while GPT holds and multi-provider `sweep-due` use GPT's real Codex reading independently. Avoids inventing a combination rule or hiding which pi plan is free.
+- **Option B — combine Go and GPT via `piRatio = min(goRatio, gptRatio)` ("most-headroom armed pi plan"):** `lean` reflects whether *any* armed pi plan has more headroom than Claude rather than averaging an exhausted plan with a free one.
+  - *Worked disagreement example:* at 50% of the week and 50% of the pace day, `claude` is at 45% of 7d (`claudeRatio = 0.90`, `opus allowed`), `opencode-go` is at 60% of today's allowance (`goRatio = 1.20`), and `openai` (GPT) is at 10% of today's allowance (`gptRatio = 0.20`).
+    - Under **Option A** (`goRatio = 1.20`): `0.90 <= 1.20 - 0.15` → `pace lean: claude` (steers work to Claude because Go is tight, ignoring GPT's open headroom).
+    - Under **Option B** (`min(1.20, 0.20) = 0.20`): `0.90` is well above `0.20` → `pace lean: even` (or `pi` once Claude ≥ 1.15), reflecting GPT's headroom — though `pace lean` today says only `pi` and would need a second field to name *which* pi plan (`opencode-go` vs `openai`) to route to.
 
 ## Preparatory refactor
 
