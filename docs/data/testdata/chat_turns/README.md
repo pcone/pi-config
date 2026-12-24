@@ -1,7 +1,7 @@
 # chat_turns selftest fixtures
 
 `python3 docs/data/chat_turns.py --selftest` runs `build()` over these directories and
-checks rows R6 to R22 (R11b is a corrupt line; R12 to R15, R18, R19 to R21 and R22 use their own fixture dirs; R16 and R17 read `sessions/`). `bun test tests/session-log.test.ts` runs the selftest. No network.
+checks the rows below (R11b is a corrupt line; most rows use their own fixture dirs; R16 and R17 read `sessions/`). `bun test tests/session-log.test.ts` runs the selftest. No network.
 
 | dir | row | pins |
 |---|---|---|
@@ -18,6 +18,8 @@ checks rows R6 to R22 (R11b is a corrupt line; R12 to R15, R18, R19 to R21 and R
 | `unclaimed/` | R15 | One entry no user message claims is counted under `errors.unclaimed.direct`, and the run exits 0. |
 | `multi/` | R18 | One `room` entry with three events (scout in general, lark in c-ops, scout in c-ops) and one reply. The turn's `from` is `[lark, scout]` and its `room` is `[c-ops, general]`. Each key counts the turn once, so scout counts once although two events name it. |
 | `thread-ref/` | R24 | Two pending `room` entries, `ev-r1` (a reply labelled `thread ev-r2`) and `ev-r2` (the root). Each user message claims only its own entry; the `thread ev-r2` reference in the first label does not claim the root entry. |
+| `labels/` | R25 | Four pending entries: owner `#peers` reply and root labels with thread and plural broadcast fields, a peer direct label `[peer:scout, ev-v3]`, and a peer room label. The first message's body mentions pending `ev-v4` in prose; each message claims only its own entry. |
+| `split/` | R26 | One entry with two event ids (`ev-s1`, `ev-s2`); a message carrying only `ev-s1`'s label is a DataError naming the file and missing `ev-s2`. |
 
 `sessions/`:
 

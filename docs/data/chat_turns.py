@@ -58,10 +58,14 @@ Fixtures under `testdata/chat_turns/`: `sessions/` (the selftest window is
 `corrupt/` (one unparseable line inside a turn), `lost/` (bad lines before a
 file's first turn, inside a turn in the window, and inside a turn before it),
 `lost-inner/` (two bad lines in one turn, and a non-object line in another),
-`queued/` (two queued entries), `interleaved/` (a human prompt between an entry and its user message), `ambiguous/` (one user
-message holding two entries' ids), `unclaimed/` (one entry no
-message claims), `multi/` (one entry with three events from two senders and
-two rooms), and `golden.json` (`build` over `sessions/` in that window).
+`lost-between/` (a lost injection between turns), `queued/` (two queued entries),
+`interleaved/` (a human prompt between an entry and its user message),
+`ambiguous/` (one user message holding two entries' ids), `unclaimed/` (one
+entry no message claims), `multi/` (one entry with three events from two senders
+and two rooms), `thread-ref/` (a reply's `thread $root` matches a pending root),
+`labels/` (owner room, thread and broadcast labels, a peer direct label and a
+body mention), `split/` (part of one entry's ids), and `golden.json` (`build`
+over `sessions/` in that window).
 """
 import argparse
 import contextlib
@@ -665,6 +669,35 @@ def selftest():
         assert doc["errors"]["unclaimed"] == {"direct": 0, "thread": 0, "room": 0}, doc["errors"]["unclaimed"]
 
     case("R24 a thread label's root reference does not claim the pending root entry; each message claims its own", r24)
+
+    def r25():
+        # Owner room/thread/broadcast labels, a peer direct label, plural broadcast counts, and a
+        # pending event id mentioned only in the body prose each claim only their own entry.
+        doc = build(os.path.join(FIXTURES, "labels"))
+        got = [(t["kind"], t["start"], t["from"], t["room"], t["outcome"]) for t in doc["turns"]]
+        want = [
+            ("thread", "2026-05-01T15:01:00.000Z", ["owner"], ["#peers"], "no_action"),
+            ("room", "2026-05-01T15:01:01.000Z", ["owner"], ["#peers"], "no_action"),
+            ("direct", "2026-05-01T15:01:02.000Z", ["scout"], ["direct"], "no_action"),
+            ("room", "2026-05-01T15:01:03.000Z", ["scout"], ["#c-ops"], "posted"),
+        ]
+        assert got == want, f"turns {got}, want {want}"
+        assert doc["errors"]["unclaimed"] == {"direct": 0, "thread": 0, "room": 0}, doc["errors"]["unclaimed"]
+
+    case("R25 owner room/thread/broadcast and peer direct labels claim their own entries; a body mention does not", r25)
+
+    def r26():
+        # One entry with two event ids, claimed by a message holding only the first label.
+        try:
+            build(os.path.join(FIXTURES, "split"))
+        except DataError as exc:
+            msg = str(exc)
+            assert "c0s00001" in msg, msg
+            assert "ev-s2" in msg, msg
+            return
+        raise AssertionError("a user message holding part of one entry's event ids was read without error")
+
+    case("R26 an entry's own ids split across user messages is a DataError naming the file and the missing id", r26)
     if failures:
         print(f"SELFTEST FAILED: {len(failures)} of {len(rows)} rows")
         return 1
