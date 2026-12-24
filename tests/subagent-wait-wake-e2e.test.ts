@@ -49,13 +49,14 @@
  * Slow (three processes, ~4-8 s per arm) but off-network and scripted
  * throughout, so it is deterministic apart from machine load.
  */
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { spawn } from "node:child_process";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
+import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { removeSpawnArtifacts } from "./helpers/subagent-lifecycle.ts";
+import { EventBox } from "./helpers/waits.ts";
 import { childEnv, scrubSubagentEnv } from "./helpers/subagent-env.ts";
 
 const REPO = join(import.meta.dir, "..");
@@ -99,6 +100,16 @@ beforeAll(() => {
 afterAll(() => {
 	restoreEnv();
 });
+
+/** Teardowns of chains still running. A row that times out never reaches its own teardown, so this reaps it. */
+const live = new Set<() => Promise<void>>();
+
+/** Tears down every chain still in `live`: the `afterEach` hook. */
+async function reapLive(): Promise<void> {
+	for (const teardown of [...live]) await teardown();
+}
+
+afterEach(reapLive);
 
 interface ChainResult {
 	/** The mid ran the turn its wake-up produces. */
@@ -147,6 +158,29 @@ function metaFiles(): Set<string> {
 
 /** Sid from `/tmp/pi-subagent-<sid>.meta.json`. */
 const sidOf = (metaName: string) => metaName.slice("pi-subagent-".length, -".meta.json".length);
+
+/**
+ * Sids of the metas a chain under `root` wrote: the registry is the host's shared `/tmp` (its writer takes no
+ * override), so a chain removes only metas whose session ran in its own tree, never a live worker's or another row's.
+ */
+function chainSids(root: string): string[] {
+	const sids: string[] = [];
+	for (const name of metaFiles()) {
+		let cwd: unknown;
+		try { cwd = JSON.parse(readFileSync(join("/tmp", name), "utf8")).cwd; } catch { continue; /* removed or mid-write: not ours to judge */ }
+		if (typeof cwd === "string" && (cwd === root || cwd.startsWith(root + "/"))) sids.push(sidOf(name));
+	}
+	return sids;
+}
+
+/** Live pids in process group `pgid`. */
+function groupPids(pgid: number): number[] {
+	return execFileSync("ps", ["-e", "-o", "pid=,pgid="], { encoding: "utf8", env: childEnv() })
+		.split("\n")
+		.map((line) => line.trim().split(/\s+/).map(Number))
+		.filter(([pid, group]) => group === pgid && pid !== undefined)
+		.map(([pid]) => pid!);
+}
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -244,8 +278,8 @@ function assertArmShape(arm: Arm, extensionsPath: string): void {
 }
 
 /**
- * Run the nested chain with `agentDir` spelled as given. Polls for the markers
- * rather than sleeping a fixed interval, so a slow machine costs a longer poll
+ * Run the nested chain with `agentDir` spelled as given. The watch ends on the
+ * subject's wake or the outer pi's exit, so a slow machine costs a longer run
  * and not a flipped verdict.
  */
 interface ChainOptions {
@@ -255,15 +289,27 @@ interface ChainOptions {
 	/** How long to keep watching after the subject woke, to catch a timer that
 	 *  was never cancelled firing late. */
 	tailMs?: number;
-	deadlineMs?: number;
+	/** The outer pi binary; a missing one pins the failed-launch path. */
+	bin?: string;
 }
 
-async function runChain(opts: ChainOptions): Promise<ChainResult> {
-	const { arm, waitSeconds, tailMs = 0 } = opts;
-	const deadlineMs = opts.deadlineMs ?? 30_000;
+type ChainEvent = "dispatched" | "subject-woke" | "exited";
+
+interface Chain {
+	child: ReturnType<typeof spawn>;
+	events: EventBox<ChainEvent>;
+	fauxLog: string;
+	root: string;
+	delivered: string[];
+	stderr: string[];
+	/** Kills the chain's process group, waits for the outer pi's exit, and removes what the chain wrote. */
+	teardown: () => Promise<void>;
+}
+
+/** Starts the chain. Its teardown is registered in `live` until it runs. */
+function startChain(opts: ChainOptions): Chain {
+	const { arm, waitSeconds } = opts;
 	const { root, agentDir, cwd, fauxLog } = buildTree(arm);
-	const metaBefore = metaFiles();
-	const started = Date.now();
 
 	const overrides: Record<string, string> = {
 		PI_FAUX_LOG: fauxLog,
@@ -287,7 +333,7 @@ async function runChain(opts: ChainOptions): Promise<ChainResult> {
 	// `detached`: own process group, so the chain's grandchildren — in no other
 	// group we can reach — die with it, and a leaked `pi` per arm does not
 	// follow the suite around.
-	const child = spawn(PI_BIN, args, { env: childEnv(overrides), cwd, stdio: ["pipe", "pipe", "pipe"], detached: true });
+	const child = spawn(opts.bin ?? PI_BIN, args, { env: childEnv(overrides), cwd, stdio: ["pipe", "pipe", "pipe"], detached: true });
 
 	const stderr: string[] = [];
 	child.stderr!.on("data", (chunk: Buffer) => {
@@ -296,6 +342,16 @@ async function runChain(opts: ChainOptions): Promise<ChainResult> {
 	});
 
 	const delivered: string[] = [];
+	// The subject's final turn, or the outer pi's exit, ends the watch. The row's budget bounds a chain that never
+	// wakes (#105: an internal wall deadline failed slow but correct chains under load); `live` reaps it then.
+	const events = new EventBox<ChainEvent>();
+	// `close`, not `exit`: a launch that fails emits `error` then `close`, never `exit`.
+	let closed = false;
+	child.once("close", () => {
+		closed = true;
+		events.add("exited");
+	});
+	child.on("error", (err) => stderr.push(`spawn: ${err.message}\n`));
 	let stream = "";
 	child.stdout!.on("data", (chunk: Buffer) => {
 		stream += chunk.toString();
@@ -306,19 +362,36 @@ async function runChain(opts: ChainOptions): Promise<ChainResult> {
 			if (!line.trim()) continue;
 			let event: any;
 			try { event = JSON.parse(line); } catch { continue; }
-			if (event.type !== "message_end" || event.message?.role !== "user") continue;
-			const text = Array.isArray(event.message.content)
+			if (event.type !== "message_end") continue;
+			const text = Array.isArray(event.message?.content)
 				? event.message.content.filter((part: any) => part?.type === "text").map((part: any) => part.text).join("\n")
-				: String(event.message.content ?? "");
-			delivered.push(text);
+				: String(event.message?.content ?? "");
+			if (event.message?.role === "user") delivered.push(text);
+			else if (event.message?.role === "toolResult" && event.message?.toolName === "subagent") events.add("dispatched");
+			else if (event.message?.role === "assistant" && text.includes("SUBJECT-WOKE")) events.add("subject-woke");
 		}
 	});
 
-	child.stdin!.write(JSON.stringify({ id: "p1", type: "prompt", message: "dispatch then wait" }) + "\n");
+	// After `spawn`: a failed launch has no process to write to.
+	child.once("spawn", () => child.stdin!.write(JSON.stringify({ id: "p1", type: "prompt", message: "dispatch then wait" }) + "\n"));
 
-	// Poll on the markers themselves: a fixed sleep would flip the verdict on a
-	// loaded machine.
-	const deadline = started + deadlineMs;
+	const teardown = async (): Promise<void> => {
+		live.delete(teardown);
+		// `child.killed` only says a signal was sent; `close` says the outer pi is gone. A failed launch has no pid.
+		if (child.pid !== undefined) try { process.kill(-child.pid, "SIGKILL"); } catch { /* already gone */ }
+		if (!closed) await events.next((e) => e === "exited");
+		for (const sid of chainSids(root)) removeSpawnArtifacts(sid);
+		rmSync(root, { recursive: true, force: true });
+	};
+	live.add(teardown);
+	return { child, events, fauxLog, root, delivered, stderr, teardown };
+}
+
+async function runChain(opts: ChainOptions): Promise<ChainResult> {
+	const { tailMs = 0 } = opts;
+	const started = Date.now();
+	const { events, fauxLog, delivered, stderr, teardown } = startChain(opts);
+	await events.next((e) => e !== "dispatched");
 	const woke = () => {
 		const calls = readFauxLog(fauxLog);
 		return {
@@ -326,11 +399,6 @@ async function runChain(opts: ChainOptions): Promise<ChainResult> {
 			subjectWoke: calls.some((c) => c.depth === "0" && c.text.includes("SUBJECT-WOKE")),
 		};
 	};
-	while (Date.now() < deadline) {
-		const { midWoke, subjectWoke } = woke();
-		if (midWoke && subjectWoke) break;
-		await wait(250);
-	}
 	const elapsedMs = Date.now() - started;
 	const { midWoke, subjectWoke } = woke();
 	const subjectCalls = readFauxLog(fauxLog).filter((c) => c.depth === "0").length;
@@ -339,19 +407,7 @@ async function runChain(opts: ChainOptions): Promise<ChainResult> {
 	// handler failed to cancel fires its own steer on top of the completion.
 	if (tailMs > 0) await wait(tailMs);
 
-	// Kill the tree, then verify the kill landed: `child.killed` only says a
-	// signal was sent, so a `!child.killed` guard never escalates.
-	try { process.kill(-child.pid!, "SIGKILL"); } catch { /* already gone */ }
-	const exited = await Promise.race([
-		new Promise<boolean>((resolve) => child.once("exit", () => resolve(true))),
-		wait(5_000).then(() => false),
-	]);
-	if (!exited) try { child.kill("SIGKILL"); } catch { /* already gone */ }
-
-	// Everything this run left in the shared registry dir, by sid. Transcripts
-	// live under the temp agentDir and go with the root.
-	for (const meta of metaFiles()) if (!metaBefore.has(meta)) removeSpawnArtifacts(sidOf(meta));
-	rmSync(root, { recursive: true, force: true });
+	await teardown();
 
 	return { midWoke, subjectWoke, subjectCalls, delivered, elapsedMs, stderr: stderr.join("").slice(-800) };
 }
@@ -369,6 +425,36 @@ describe("a parked wait wakes when its child completes", () => {
 		const why = `after ${result.elapsedMs}ms\n${result.stderr}`;
 		expect(result.midWoke, `the mid's wait never woke. ${why}`).toBe(true);
 		expect(result.subjectWoke, `the subject's wait never woke. ${why}`).toBe(true);
+	}, 90_000);
+
+	it("4: a chain stopped before the subject wakes leaves no process of its group", async () => {
+		// The `afterEach` reaper's path: a row that times out leaves its chain in `live` before the subject wakes.
+		const chain = startChain({ arm: "control" });
+		await chain.events.next((e) => e === "dispatched");
+		const group = groupPids(chain.child.pid!);
+		expect(group.length, `the outer pi and the mid it dispatched: ${group}`).toBeGreaterThanOrEqual(2);
+		expect(chainSids(chain.root).length, "the mid's meta names the chain's tree").toBeGreaterThanOrEqual(1);
+		// Another session's meta, written while the chain runs, outlives the chain's teardown.
+		const foreign = `/tmp/pi-subagent-${randomUUID()}.meta.json`;
+		writeFileSync(foreign, JSON.stringify({ cwd: "/nonexistent/other-session" }));
+		try {
+			await reapLive();
+			expect(live.size, "chains left in the reaper's set").toBe(0);
+			expect(groupPids(chain.child.pid!), "processes left in the chain's group").toEqual([]);
+			expect(chainSids(chain.root), "the chain's metas").toEqual([]);
+			expect(existsSync(foreign), "a meta from outside the chain's tree").toBe(true);
+		} finally {
+			rmSync(foreign, { force: true });
+		}
+	}, 90_000);
+
+	it("5: a launch that fails is reaped", async () => {
+		const chain = startChain({ arm: "control", bin: join(tmpdir(), `no-such-pi-${randomUUID()}`) });
+		await chain.events.next((e) => e === "exited");
+		expect(chain.stderr.join(""), "the launch error").toContain("spawn: ");
+		await reapLive();
+		expect(live.size, "chains left in the reaper's set").toBe(0);
+		expect(existsSync(chain.root), "the chain's tree").toBe(false);
 	}, 90_000);
 
 	it("3: one completion is one delivery", async () => {
