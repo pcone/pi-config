@@ -56,6 +56,7 @@ import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, re
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { removeSpawnArtifacts } from "./helpers/subagent-lifecycle.ts";
+import { EventBox } from "./helpers/waits.ts";
 import { childEnv, scrubSubagentEnv } from "./helpers/subagent-env.ts";
 
 const REPO = join(import.meta.dir, "..");
@@ -255,12 +256,10 @@ interface ChainOptions {
 	/** How long to keep watching after the subject woke, to catch a timer that
 	 *  was never cancelled firing late. */
 	tailMs?: number;
-	deadlineMs?: number;
 }
 
 async function runChain(opts: ChainOptions): Promise<ChainResult> {
 	const { arm, waitSeconds, tailMs = 0 } = opts;
-	const deadlineMs = opts.deadlineMs ?? 30_000;
 	const { root, agentDir, cwd, fauxLog } = buildTree(arm);
 	const metaBefore = metaFiles();
 	const started = Date.now();
@@ -296,6 +295,10 @@ async function runChain(opts: ChainOptions): Promise<ChainResult> {
 	});
 
 	const delivered: string[] = [];
+	// The subject's final turn, or the outer pi's exit, ends the watch. The row's budget bounds a chain that never
+	// wakes (#105: an internal wall deadline failed slow but correct chains under load).
+	const outcome = new EventBox<"subject-woke" | "exited">();
+	child.once("exit", () => outcome.add("exited"));
 	let stream = "";
 	child.stdout!.on("data", (chunk: Buffer) => {
 		stream += chunk.toString();
@@ -306,19 +309,18 @@ async function runChain(opts: ChainOptions): Promise<ChainResult> {
 			if (!line.trim()) continue;
 			let event: any;
 			try { event = JSON.parse(line); } catch { continue; }
-			if (event.type !== "message_end" || event.message?.role !== "user") continue;
-			const text = Array.isArray(event.message.content)
+			if (event.type !== "message_end") continue;
+			const text = Array.isArray(event.message?.content)
 				? event.message.content.filter((part: any) => part?.type === "text").map((part: any) => part.text).join("\n")
-				: String(event.message.content ?? "");
-			delivered.push(text);
+				: String(event.message?.content ?? "");
+			if (event.message?.role === "user") delivered.push(text);
+			else if (event.message?.role === "assistant" && text.includes("SUBJECT-WOKE")) outcome.add("subject-woke");
 		}
 	});
 
 	child.stdin!.write(JSON.stringify({ id: "p1", type: "prompt", message: "dispatch then wait" }) + "\n");
 
-	// Poll on the markers themselves: a fixed sleep would flip the verdict on a
-	// loaded machine.
-	const deadline = started + deadlineMs;
+	await outcome.next(() => true);
 	const woke = () => {
 		const calls = readFauxLog(fauxLog);
 		return {
@@ -326,11 +328,6 @@ async function runChain(opts: ChainOptions): Promise<ChainResult> {
 			subjectWoke: calls.some((c) => c.depth === "0" && c.text.includes("SUBJECT-WOKE")),
 		};
 	};
-	while (Date.now() < deadline) {
-		const { midWoke, subjectWoke } = woke();
-		if (midWoke && subjectWoke) break;
-		await wait(250);
-	}
 	const elapsedMs = Date.now() - started;
 	const { midWoke, subjectWoke } = woke();
 	const subjectCalls = readFauxLog(fauxLog).filter((c) => c.depth === "0").length;
