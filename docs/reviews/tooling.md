@@ -23,6 +23,7 @@ Owner questions on pi-config's timers and tools. The item table is the list; eac
 | TL13 | — | May a chat test wait for the clock to reach its next millisecond (at most 1 ms, no timer), so two messages get different server timestamps? (recommended: yes, as one named allowlist entry) (ruled: no; make the time source injectable and fake it in tests) | answered | not-started | 2026-12-23 | — | rokusho | — |
 | TL14 | soon | Should real chatd keep the Matrix server's timestamps, with only tests injecting a fake, or stamp every message from chatd's own clock? (recommended: keep the server's in production; inject only in tests) | open | not-started | — | — | rokusho | — |
 | TL15 | — | May a background job write its exit file to a temporary name and rename it into place, instead of writing it where it lives? (recommended: yes) (ruled: yes) | answered | not-started | 2026-12-23 | — | rokusho | — |
+| TL16 | soon | When a background job's exit file is written but the rename fails, should the reader report an error, should the wrapper write the file in place instead, or may the job read as running? (recommended: the reader reports an error) | open | not-started | — | — | rokusho | — |
 | TL17 | — | May work-map item files declare stages as the work-scheduling draft proposes: a `stages` list on the item, and an optional `stage` on a need naming which stage waits? (recommended: yes, as written) (ruled: yes, as written) | answered | not-started | 2026-12-24 | — | rokusho | — |
 | TL18 | — | How does the work map learn about stages that landed before landing commits carried an `Item:` line? (recommended: one frozen per-repo file mapping each stage to its commit, checked against the mainline) (ruled: one frozen per-repo file) | answered | not-started | 2026-12-24 | — | rokusho | — |
 
@@ -375,6 +376,21 @@ When a background job ends, its wrapper writes the exit code to a file named `ex
 - **Something else**
 
 Carrier: rokusho, pi-config `work-orders/WO-no-real-timers-in-tests.md` stage 2, background-jobs part (branch `timers/stage2`). The worktree-lock part lands without it.
+
+## TL16 — A background job whose exit-file rename fails
+
+**When a background job's exit file is written but the rename fails, should the reader report an error, should the wrapper write the file in place instead, or may the job read as running?**
+
+TL15 has the wrapper write the exit code to `.exit.tmp` and rename it to `exit`. The rename is a separate program, `mv`; the old in-place write used only the shell. If `mv` cannot start (missing from `PATH`, or no process slot left), the code sits in `.exit.tmp`, no `exit` appears, and the job reads as running for good. Mira showed this with a `PATH` holding only `sh`: the old wrapper reports `exit=7`, the new one reads as running. The old wrapper had no such case.
+
+- **The reader reports an error** (recommended): when `exit` is missing, `.exit.tmp` exists and the wrapper's process (its pid is in `pid`) is gone, `readJob` throws, naming the job. A wrapper killed after its write also lands here, where today it reads as running. Why: a failed publication becomes visible, with one write path and no in-progress read. Order: after seeing the wrapper gone, `readJob` reads `exit` again, so a rename that lands between the checks reads as exited, and a row pins that interleaving. Cost: `readJob` checks the wrapper's pid, a new check. A reused pid looks alive, so that job reads as running, as today: detection misses it, and nothing is misreported.
+- **Write it in place when the rename fails**: `mv … || printf … > exit`. Probed: with no `mv`, `exit` holds 7. Cost: a second write path, and in that case a reader can again catch the file mid-write, the gap TL15 closed.
+- **Accept it**: document that a failed rename reads as running. Cost: a finished job can look alive forever with no error anywhere.
+- **Something else**
+
+A check that `mv` exists before a job starts catches a missing program, but not `mv` failing when the job ends, so it does not replace any option.
+
+Carrier: rokusho, pi-config `work-orders/WO-no-real-timers-in-tests.md` stage 2, background-jobs part (branch `timers/stage2-jobs`).
 
 ## TL17 — Declaring stages in work-map item files
 
