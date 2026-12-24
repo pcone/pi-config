@@ -17,6 +17,7 @@ checks rows R6 to R22 (R11b is a corrupt line; R12 to R15, R18, R19 to R21 and R
 | `ambiguous/` | R14 | A user message holding the event ids of two entries is a DataError naming the file and the ids. |
 | `unclaimed/` | R15 | One entry no user message claims is counted under `errors.unclaimed.direct`, and the run exits 0. |
 | `multi/` | R18 | One `room` entry with three events (scout in general, lark in c-ops, scout in c-ops) and one reply. The turn's `from` is `[lark, scout]` and its `room` is `[c-ops, general]`. Each key counts the turn once, so scout counts once although two events name it. |
+| `thread-ref/` | R24 | Two pending `room` entries, `ev-r1` (a reply labelled `thread ev-r2`) and `ev-r2` (the root). Each user message claims only its own entry; the `thread ev-r2` reference in the first label does not claim the root entry. |
 
 `sessions/`:
 

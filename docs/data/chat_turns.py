@@ -637,6 +637,18 @@ def selftest():
         assert doc["by_kind"]["none"]["turns"] == 0, doc["by_kind"]["none"]
 
     case("R23 a bad line between turns marks the next turn, so a lost injection never counts as kind none", r23)
+
+    def r24():
+        # A thread reply's label names its root after `thread`; that reference must not claim another
+        # pending entry whose own event id is the root's id (the real Dec 20 broadcast pair).
+        doc = build(os.path.join(FIXTURES, "thread-ref"))
+        got = [(t["kind"], t["start"], t["from"], t["room"]) for t in doc["turns"]]
+        want = [("room", "2026-05-01T14:01:00.000Z", ["scout"], ["c-ops"]),
+                ("room", "2026-05-01T14:01:01.000Z", ["scout"], ["c-ops"])]
+        assert got == want, f"turns {got}, want {want}"
+        assert doc["errors"]["unclaimed"] == {"direct": 0, "thread": 0, "room": 0}, doc["errors"]["unclaimed"]
+
+    case("R24 a thread label's root reference does not claim the pending root entry; each message claims its own", r24)
     if failures:
         print(f"SELFTEST FAILED: {len(failures)} of {len(rows)} rows")
         return 1
