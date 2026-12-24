@@ -1609,3 +1609,9 @@ strike.
 **Growth.** At `68b1062`, `bin/heavy_slot.py` grew 938 → 1,071 lines; `tests/heavy-slots.test.ts` grew 1,591 → 2,287. Flag the lock lifecycle fixtures for extraction: waiter registration, process barriers and lock probes can move together before adding more lifecycle rows.
 
 **Unification.** `git grep -n '_probe_lock(' 68b1062 -- bin/heavy_slot.py` gives one definition and three callers: live jobs, staging files and waiters. `_flock_dead` has no matches in that file at the landed tip. `git grep -n 'with _waiter_order_lock()' 68b1062 -- bin/heavy_slot.py` gives three callers: waiter registration, widening and extra start tokens.
+
+## Snapshot 2026-12-24 — wait-wake fixture (#105, #106)
+
+**Growth.** From `cb77b57` to `f6679b1`, `tests/subagent-wait-wake-e2e.test.ts` grows 399 → 485 lines; the synthetic registry regression adds 117. Keep the registry seam with the regression rather than growing the real-Pi fixture. No strike.
+
+**Unification.** `rg -n 'kill\(-child\.pid|for .*chainSids\(|live\.add\(|afterEach\(reapLive\)' tests/subagent-wait-wake-e2e.test.ts` gives four lines: the kill and scoped sweep in the registered teardown, its registration, and the hook that invokes the reaper.
