@@ -230,8 +230,11 @@ class Driver {
 describe("bin/heavy", () => {
 	it("the job fixtures ignore an unpublished .tmp-job staging record", () => {
 		mkdirSync(jobsDir(), { recursive: true });
-		writeFileSync(join(jobsDir(), ".tmp-job-999999.lock"), '{"pid":999999}');
+		writeFileSync(join(jobsDir(), ".tmp-job-999998.lock"), '{"pid":999998}');
 		expect(jobInfoWritten()).toBe(false);
+		writeFileSync(join(jobsDir(), "job-999999.lock"), '{"pid":999999}');
+		expect(jobInfoWritten()).toBe(true);
+		expect(jobInfo().pid).toBe(999999);
 	});
 
 	it(
