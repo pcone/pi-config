@@ -30,4 +30,4 @@ The `explain` clause of § Who rules is in that order's deletion census, so this
 - Eligibility is the seat's role, as Dec 21 also rules: "essentially any integrator seat". Sol, Opus and Neon are the owner's examples, not a closed list.
 - rokusho's acknowledgement to the owner (`$ZXN7Sw0GOIHlpVSoeBqnf-NT7uUbGZowR8QHbnbyM8Y`) said "the same explain guidance". That was a gloss, and this record replaces it.
 
-**Change made.** § Who rules drops "by an Opus model (owner 2026-12-11)" and cites this record. It adds no guidance. The rest of the sentence waits for WO-2026-127's deletions.
+**Change made.** § Who rules drops "to the `explain` skill by an Opus model (owner 2026-12-11)". In its place it names the integrator seat, citing this record, and points at WO-2026-127 § The guidance, the Dec 21 guidance's existing home. No other WO-2026-127 deletion lands here.
