@@ -1,6 +1,6 @@
 # WO-2026-118: the first real feature on the work map
 
-Numbered WO-2026-118 at stage 2 dispatch, 2026-12-25 (`rules/work-order-numbering.md`). Status: **stage 2 stopped at the review cap**, 2026-12-25 (§ Stage 2 stop). The reader correction landed (agent-chat WO-2026-129, `0715b98`). Carrier: rokusho dispatches through Claude; Mira gates. Ask: owner 2026-12-24 (`$vOFGTiq8NdGEBrYiBwEdvkaXf0D9S4F6lAsS2KkFvDM`): "Start the work order conversion work please."
+Numbered WO-2026-118 at stage 2 dispatch, 2026-12-25 (`rules/work-order-numbering.md`). Status: **stage 2 landed offline**, 2026-12-25: pi-config `05befde` and agent-chat `612dcf8` (§ Record). Publication is separate. The reader correction landed (agent-chat WO-2026-129, `0715b98`). Carrier: rokusho dispatches through Claude; Mira gates. Ask: owner 2026-12-24 (`$vOFGTiq8NdGEBrYiBwEdvkaXf0D9S4F6lAsS2KkFvDM`): "Start the work order conversion work please."
 
 ## Rulings this order applies
 
@@ -25,6 +25,7 @@ Before writing the files, reconcile this inventory against both timer orders and
    - **Stopped before dispatch, 2026-12-24 (Mira): PREMISE FALSIFIED.** `readPlan` names trees from registry discovery, which lists only checkouts with `scripts/reviews_status.py`, so agent-chat's plan files cannot be read. Agent-chat `work-orders/WO-2026-129-work-map-plan-trees.md` (#70) restores explicit `{repo, dir, tip}` trees. Its changes to rows R9 and R12 are ruled (TL19, owner 2026-12-25).
    - **Resumed, 2026-12-25.** WO-2026-129 landed at agent-chat `0715b98` (full suite 2,169 / 7 / 0). `readPlan` takes `{repo, dir, tip}` trees: the caller names each repo, and discovery resolves question origins only. Stage 2 runs as written above, with that tree shape, by the brief in § Stage 2 brief. Before dispatch, its brief reconciles the inventory against both timer orders and the first-parent line at the selected tips. Registering agent-chat as a question repo (WO-2026-130) is separate, and stage 2 does not wait on it.
    - **Stopped at the review cap, 2026-12-25 (Mira).** See § Stage 2 stop. A replacement brief, not a fourth round, carries the stage.
+   - **Landed offline, 2026-12-25.** See § Record for the replacement pair and validation.
 
 Publishing the feature on the signed-in page is the next order, after the publication plan (`work-scheduling.md` § Publication plan).
 
@@ -246,3 +247,169 @@ Update § Record in pi-config with:
 - the reverts.
 
 Report under 300 words. Mira gates it.
+
+## Record
+
+Stage 2 offline validation, 2026-12-25. Both full suites passed on the exact pair before the push: pi-config 2,786 passed, 15 skipped; agent-chat 2,169 passed, 7 skipped.
+
+**Pins**, branch `wm-stage2-pin4`:
+- pi-config `05befde5b70b3fab856ca60e3d792ef93b33d805`: no-ff merge of `2d8c4f8` (plan files) on `5dc6c90`.
+- agent-chat `612dcf813aad05b29c9a7b289b59e2f27c4061d8`: no-ff merge of the agent-chat `wm-stage2` tip (`d6e3101` plan files, `c6e7735` probe, `18312cc` spawn env) on `3e79fec`.
+- Open pin: pi-config `dfee0f446acbc131c48a9005f06b5f87806086be`.
+
+Superseded, refs kept: `66dca65` and `194e595` (pin2), `ef00fa9` and `bb366c2` (pin3), `cbf371e` and `f5c7959` (`wm-stage2-pin`).
+
+**Hermeticity**, from the agent-chat worktree: `env -u LIVE_MODEL_TESTS CHATD_SOCKET=/nonexistent/x.sock bun test tests/hermeticity.test.ts`.
+- At `bb366c2`: 1 fail, `every child spawn under tests/ passes an explicit env`, naming `tests/work-map-first-feature/inputs.ts:32` and `accept.ts:104` (options omit `env`).
+- At pin4: 6 pass, 0 fail. The fix passes `env: process.env` at both spawns.
+
+**Acceptance**, from the agent-chat worktree:
+
+```sh
+cd /home/agent/Developer/wt/agent-chat-wm-stage2 && CHATD_SOCKET=/nonexistent/x.sock env -u LIVE_MODEL_TESTS bun tests/work-map-first-feature/accept.ts --pi-config /home/agent/Developer/wt/pi-config-wm-stage2 --pi-config-open dfee0f446acbc131c48a9005f06b5f87806086be --pi-config-pin 05befde5b70b3fab856ca60e3d792ef93b33d805 --agent-chat /home/agent/Developer/wt/agent-chat-wm-stage2 --agent-chat-pin 612dcf813aad05b29c9a7b289b59e2f27c4061d8
+```
+
+Output: `45/45 checks passed`, exit 0.
+
+**Observed**, from the pin4 acceptance output:
+- One ordered call log: `load()` first (room state, history and fill marker, once), then both passes. The room is pre-filled, so no fill write. Every state event the mirror wrote is `dev.pi.ask_detail`.
+- Pass 1 at the open pin made `--plain`, `--all --plain` and `--detail` once each, all with that `--ref`, and posted TL14 and TL15 open (`$ev1`, `$ev3`). It made no `--status-extras` call.
+- Pass 2 at the pin made the same three calls with the pin's `--ref`. It wrote TL15 detail `answered` on post `$ev3`, the post pass 1 posted, edited that post closed (`answered 2026-12-23`), left TL14 open on `$ev1`, and posted TL16 open (`$ev19`).
+- The run logged no line, alert or mail and made no unplanned homeserver call.
+- The reader returned 1 feature, 2 items and 10 landings. Every landed stage reads done in the projection and the map. `send-ts` is blocked by TL14; `background-jobs` by TL16 and not TL15; `helper-deletion-guard` waits on `observer` and `waitended-seam`. `wait-wake-row3` is unfinished and not blocked. Clicking TL16 opens its sheet with title and state.
+
+**Peer set**, the set the run seeds and the registry names at both pins: `bug-triage-tools`, `rokusho`, `vps-setup`, `pi-01a18bfd-6d15-71e2-8aca-ce95f67d87ae`.
+
+**Red controls**, from the agent-chat worktree with the same five flags:
+
+```sh
+cd /home/agent/Developer/wt/agent-chat-wm-stage2 && bash tests/work-map-first-feature/red-controls.sh --pi-config /home/agent/Developer/wt/pi-config-wm-stage2 --pi-config-open dfee0f446acbc131c48a9005f06b5f87806086be --pi-config-pin 05befde5b70b3fab856ca60e3d792ef93b33d805 --agent-chat /home/agent/Developer/wt/agent-chat-wm-stage2 --agent-chat-pin 612dcf813aad05b29c9a7b289b59e2f27c4061d8
+```
+
+Output: baseline green (45/45); the driver exits 0. Each control exits 1 with its line:
+- (a) `FAIL pi-config: background-jobs is blocked by TL16 and not by TL15`
+- (b) `FAIL pass 2: every --plain, --all --plain and --detail call carried --ref 05befde`
+- (c) `FAIL agent-chat: s1, s2a, s2b, s2c, s2e, s2f and s2g-slice read done`
+- (d) `FAIL pi-config: background-jobs is blocked by TL16 and not by TL15`
+- (e) `FAIL every state event the mirror wrote is a dev.pi.ask_detail`
+
+**Input probe**, same five flags:
+
+```sh
+cd /home/agent/Developer/wt/agent-chat-wm-stage2 && bash tests/work-map-first-feature/input-probe.sh --pi-config /home/agent/Developer/wt/pi-config-wm-stage2 --pi-config-open dfee0f446acbc131c48a9005f06b5f87806086be --pi-config-pin 05befde5b70b3fab856ca60e3d792ef93b33d805 --agent-chat /home/agent/Developer/wt/agent-chat-wm-stage2 --agent-chat-pin 612dcf813aad05b29c9a7b289b59e2f27c4061d8
+```
+
+Output: all 7 rows PASS, exit 0. Driver counts: registry descendant 72, fixture 100. Direct counts: registry descendant 12, fixture 25.
+
+**Reverts**, each run alone with the probe command above, then `git -C /home/agent/Developer/wt/agent-chat-wm-stage2 checkout -- tests/work-map-first-feature` before the next. Each one is red:
+- R1, inputs checked one at a time: `FAIL driver rejects a URL in --agent-chat, no Git call: … git calls: -C …/pi-config-wm-stage2 rev-parse --git-dir`. Edit `tests/work-map-first-feature/inputs.ts`: move `shapeCheck` into the per-input loop before `realpathSync`.
+- R2, file-only import dropped: `sed -i '\#^import "\./file-only-git\.ts";$#d' tests/work-map-first-feature/accept.ts`. Line: `FAIL accept.ts rejects a URL in --pi-config, no Git call: … accept: GIT_ENV.GIT_ALLOW_PROTOCOL is not file: file-only-git.ts must be the first import`.
+- R3, import moved after `registry-fixture.ts`: same line as R2.
+- R4, driver export dropped: `sed -i '/^export GIT_ALLOW_PROTOCOL=file$/d' tests/work-map-first-feature/red-controls.sh`. Line: `FAIL driver: exit 0, every Git call carries file … calls not file: 61`.
+
+**R5, the registry-descendant evidence is red when its records are absent.** The harness below is the record's block as written. It copies the five acceptance scripts from the pin through `git show`, links the input's tree beside them, and edits only the copy of `input-probe.sh`. The wrapper still runs real Git but logs nothing for a registry-descendant call. It asserts that both rows fail with `calls not file: 0; registry descendant calls: 0`. It removes its temp dir and compares `git status --porcelain` and `for-each-ref` in both worktrees before and after.
+
+```sh
+bash <<'SH'
+set -u
+AC=/home/agent/Developer/wt/agent-chat-wm-stage2
+PI=/home/agent/Developer/wt/pi-config-wm-stage2
+AP=612dcf813aad05b29c9a7b289b59e2f27c4061d8
+S="$(mktemp -d)" || exit 2
+trap 'rm -rf "$S"' EXIT
+snap() {
+	git -C "$AC" --no-optional-locks status --porcelain
+	git -C "$AC" for-each-ref --format='%(refname) %(objectname)'
+	git -C "$PI" --no-optional-locks status --porcelain
+	git -C "$PI" for-each-ref --format='%(refname) %(objectname)'
+}
+# verdict <probe exit> <probe output> <refs before> <refs after>: succeeds only if the probe exits 1, each named red
+# line appears once, and the git snapshots match.
+verdict() {
+	local rc="$1" out="$2" before="$3" after="$4" n
+	[ "$rc" -eq 1 ] || { echo "R5 FAIL: probe exit $rc, wanted 1"; return 1; }
+	n="$(grep -c '^FAIL driver: exit 0, .*calls not file: 0; registry descendant calls: 0' "$out")"
+	[ "$n" -eq 1 ] || { echo "R5 FAIL: driver red line missing"; return 1; }
+	n="$(grep -c '^FAIL accept\.ts: exit 0, .*calls not file: 0; registry descendant calls: 0' "$out")"
+	[ "$n" -eq 1 ] || { echo "R5 FAIL: direct red line missing"; return 1; }
+	cmp -s "$before" "$after" || { echo "R5 FAIL: git status or for-each-ref differs"; return 1; }
+	echo "R5 red: driver and direct rows fail with calls not file: 0; registry descendant calls: 0"
+}
+snap > "$S/refs-before.txt"
+mkdir -p "$S/tests/work-map-first-feature" || exit 2
+for f in accept.ts red-controls.sh input-probe.sh inputs.ts file-only-git.ts; do
+	git -C "$AC" show "$AP:tests/work-map-first-feature/$f" > "$S/tests/work-map-first-feature/$f" || { echo "git show $f failed"; exit 2; }
+done
+for d in node_modules apps extensions tests/helpers tests/map-preview; do
+	mkdir -p "$S/$(dirname "$d")" && ln -s "$AC/$d" "$S/$d" || exit 2
+done
+python3 - "$S/tests/work-map-first-feature/input-probe.sh" <<'PY' || exit 2
+import pathlib, sys
+p = pathlib.Path(sys.argv[1]); s = p.read_text()
+anchor = r"printf '%s\t%s\t%s\t%s\n'"
+assert s.count(anchor) == 1, s.count(anchor)
+edit = 'case "$pcmd" in *registry/cli.ts*reviews_status*) exec "$PROBE_REAL_GIT" "$@" ;; esac\n'
+p.write_text(s.replace(anchor, edit + anchor))
+PY
+bash "$S/tests/work-map-first-feature/input-probe.sh" --pi-config "$PI" --pi-config-open dfee0f446acbc131c48a9005f06b5f87806086be --pi-config-pin 05befde5b70b3fab856ca60e3d792ef93b33d805 --agent-chat "$AC" --agent-chat-pin "$AP" > "$S/probe.out" 2>&1
+rc=$?
+echo "probe exit $rc"
+grep -E '^(FAIL|driver counts|direct counts|input-probe)' "$S/probe.out" | cut -c1-260
+snap > "$S/refs-after.txt"
+verdict "$rc" "$S/probe.out" "$S/refs-before.txt" "$S/refs-after.txt" || exit 1
+SH
+```
+
+Output of the final run, with exit 0 from the block:
+
+```
+probe exit 1
+FAIL driver: exit 0, every Git call carries file, registry descendant present: exit 0; calls not file: 0; registry descendant calls: 0; fixture calls (parent accept.ts): 100; clones: 24; checkouts: 12; output tail: == e red (exit 1): FAIL every state event the
+driver counts: registry descendant 0, fixture 100
+FAIL accept.ts: exit 0, fixture sees file, every Git call carries file, registry descendant present: exit 0; calls not file: 0; registry descendant calls: 0; fixture calls (parent accept.ts): 25; clones: 2; output tail:
+direct counts: registry descendant 0, fixture 25
+input-probe: FAILED
+R5 red: driver and direct rows fail with calls not file: 0; registry descendant calls: 0
+```
+
+**Failure paths**, run against captured output with the block's `verdict` function, taken from this record. Each failure path returns 1. The success path returns 0.
+
+```sh
+bash <<'SH'
+set -u
+R=/home/agent/Developer/wt/pi-config-wm-stage2/work-orders/WO-2026-118-work-map-first-feature.md
+T="$(mktemp -d)" || exit 2
+trap 'rm -rf "$T"' EXIT
+awk '/^verdict\(\) \{/{f=1} f{print} f&&/^\}$/{exit}' "$R" > "$T/verdict.sh"
+. "$T/verdict.sh"
+printf '%s\n' 'FAIL driver: exit 0, every Git call carries file, registry descendant present: exit 0; calls not file: 0; registry descendant calls: 0; fixture calls (parent accept.ts): 100' 'FAIL accept.ts: exit 0, fixture sees file, every Git call carries file, registry descendant present: exit 0; calls not file: 0; registry descendant calls: 0; fixture calls (parent accept.ts): 25' > "$T/ok.out"
+sed 's/calls not file: 0; registry descendant calls: 0; fixture calls (parent accept.ts): 100/calls not file: 0; registry descendant calls: 3; fixture calls (parent accept.ts): 100/' "$T/ok.out" > "$T/wrong-driver.out"
+sed 's/^FAIL accept\.ts: exit 0, \(.*\)calls not file: 0; registry descendant calls: 0/FAIL accept.ts: exit 0, \1calls not file: 1; registry descendant calls: 0/' "$T/ok.out" > "$T/wrong-direct.out"
+printf 'snap\n' > "$T/before"; printf 'snap\n' > "$T/after"; printf 'snap extra\n' > "$T/changed"
+echo "success path:"; verdict 1 "$T/ok.out" "$T/before" "$T/after"; echo "  returned $?"
+echo "probe exit 0:"; verdict 0 "$T/ok.out" "$T/before" "$T/after"; echo "  returned $?"
+echo "driver line with registry count 3:"; verdict 1 "$T/wrong-driver.out" "$T/before" "$T/after"; echo "  returned $?"
+echo "direct line with calls not file 1:"; verdict 1 "$T/wrong-direct.out" "$T/before" "$T/after"; echo "  returned $?"
+echo "snapshots differ:"; verdict 1 "$T/ok.out" "$T/before" "$T/changed"; echo "  returned $?"
+SH
+```
+
+Output, with exit 0 from the block:
+
+```
+success path:
+R5 red: driver and direct rows fail with calls not file: 0; registry descendant calls: 0
+  returned 0
+probe exit 0:
+R5 FAIL: probe exit 0, wanted 1
+  returned 1
+driver line with registry count 3:
+R5 FAIL: driver red line missing
+  returned 1
+direct line with calls not file 1:
+R5 FAIL: direct red line missing
+  returned 1
+snapshots differ:
+R5 FAIL: git status or for-each-ref differs
+  returned 1
+```
