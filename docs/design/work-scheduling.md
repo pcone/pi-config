@@ -160,7 +160,9 @@ Planning milestones in pi-config:
 
 **Stage replay done (agent-chat `2713f17`).** The synthetic replay models the [call-marks example](work-backlog-draft.md#call-marks-source-check). B needs both A and an answer. Either can arrive first. A does not wait for that answer. Reuse the graph in agent-chat `docs/design/work-map.md` § Landing graph.
 
-**Pinned plan reader landed (agent-chat `d7efd7d`).** The reader handles file grammar and first-parent landing evidence; the projection checks the graph. The [first feature order](../../work-orders/WO-2026-118-work-map-first-feature.md) carries the two-repo timer inventory and its offline preview. Neither step publishes the feature.
+**Pinned plan reader landed (agent-chat `d7efd7d`).** The reader handles file grammar and first-parent landing evidence; the projection checks the graph.
+
+**First feature validated offline (pi-config `05befde`, agent-chat `612dcf8`).** The [first feature order](../../work-orders/WO-2026-118-work-map-first-feature.md#record) records the pinned timer inventory, landing evidence and replay. Publication on the signed-in page is separate (§ Publication plan).
 
 **Question checks planned (agent-chat `5e4946e`).** The [linked replay](work-backlog-draft.md#linked-question-replay-proposal) uses local registry inputs through the mirror and mounted map. Its fixtures come before the [controlled recovery probe](work-backlog-draft.md#questions-and-the-asks-page). Neither check has run. Neither needs sign-out or a live feed.
 
