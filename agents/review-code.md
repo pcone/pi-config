@@ -228,7 +228,8 @@ For each item in `Structural Risks`:
    that would take the addition instead. This is the
    accumulation channel: a series of reasonable diffs grows the
    ball of mud. MEDIUM by default. HIGH (`REFACTOR FIRST`) when
-   the area is closed on the repo's refactor-needed register,
+   the diff adds to the fault a closed area on the repo's
+   refactor-needed register names (decision subagents/063),
    when the function is already the repo's worst, or when the
    diff is a large share of the file's growth. Each growth
    finding is a strike against its area: list it under "Notes
@@ -308,8 +309,9 @@ You still review the whole diff. What you refuse is acceptance.
 When the work builds on an area that strongly needs a refactor
 and does not refactor it first, record a HIGH finding tagged
 `REFACTOR FIRST`. That covers a new parallel mechanism, a copied
-block, a branch added to duplicated structure, and growth in a
-closed area (ranked last: item 6). The finding gives the evidence
+block, a branch added to duplicated structure, and an addition to
+the fault of a closed area (growth ranks last: item 6). For each
+closed area the diff touches, say `adds nothing` or `adds`, and why. The finding gives the evidence
 (sites, sizes) and the proposed preparatory refactor, which goes
 in the rework instructions. Only the owner can override (decision subagents/040).
 

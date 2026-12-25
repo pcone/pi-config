@@ -110,9 +110,10 @@ against; flag sugar opportunities the project policy names.
     `none` reason fails against the code (count the producers of every
     structure the change joins, and every default on reading it), when
     the change would rely on a fallback without closing it first, or
-    when the plan touches an
-    area closed on the repo's refactor-needed register without
-    refactoring it first. A second implementation of an existing
+    when the plan adds to the
+    fault that a closed area on the repo's refactor-needed register
+    names. For each closed area it touches, say `adds nothing` or
+    `adds`, and why (decision subagents/063). A second implementation of an existing
     mechanism is blocking (`REFACTOR FIRST`). There is no size gate.
     Give the evidence and the preparatory refactor, which becomes the
     order's refactor commit or, if it belongs to another chunk, its own

@@ -50,7 +50,7 @@ of:
   not only the name it adds (APPEND_SYSTEM § Make a rule complete by structure).
 
 Before writing `none`, check the repo's refactor-needed register (`docs/investigations/structure-trend.md`);
-a closed area needs its refactor scheduled first, as this commit or as an earlier order. See APPEND_SYSTEM § Landing work.
+for each closed area the change touches, state why it adds nothing to the fault the area was closed for. A change that adds to it needs the area's refactor first, as this commit or as an earlier order. See APPEND_SYSTEM § Landing work.
 
 ### Rulings
 

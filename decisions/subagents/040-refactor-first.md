@@ -29,9 +29,11 @@ development plan for every work order, and work lands right the first time:
 5. **Refactor-needed register, two strikes.** Each repo keeps a register in its
    structure-trend doc. An area flagged by two landings, or named in one `REFACTOR FIRST`
    refusal, is **closed** to feature work until its refactor lands.
+   *Superseded (owner 2026-12-25, [063](063-closed-area-protects-its-fault.md)): a closed area refuses only a landing that adds to its fault.*
 
 **Override:** owner only. No orchestrator, reviewer or dispatcher can accept work past a
 `REFACTOR FIRST` or into a closed area.
+*Superseded for closed areas (owner 2026-12-25, [063](063-closed-area-protects-its-fault.md)): a reviewer says whether a landing adds to the fault.*
 
 **Scope:** all repos. The changes are in APPEND_SYSTEM.md (Landing work), the `orchestrator`,
 `implement`, `review-code` and `review-plan` agents, and the `work-order-template` skill.
