@@ -180,7 +180,7 @@ To answer a stop-report inside the stage, first compare the dates of the rulings
 
 Give the evidence (sites and sizes) and propose the preparatory refactor. A refusal is a successful outcome, not a failure to deliver. Only the owner can override one.
 
-An area flagged by two landings, or by one `REFACTOR FIRST` refusal, goes on the repo's refactor-needed register (`docs/investigations/structure-trend.md`) as **closed**. No feature work lands there until its refactor does. The orchestrator schedules that refactor next.
+An area flagged by two landings, or by one `REFACTOR FIRST` refusal, is **closed** on the repo's register (`docs/investigations/structure-trend.md`). It refuses only what adds to its fault; the reviewer says which, at planning and at landing. Its refactor goes ahead of features after two weeks. Ask the owner before passing either (`subagents/063`).
 
 ## PDFs
 

@@ -68,3 +68,4 @@ date: 2026-07-14
 | 060 | A review brief carries the spec and its recorded changes (order at tip, later rulings by pointer, the whole diff), never the implementer's or orchestrator's account of the work (owner 2026-12-12) | active |
 | 061 | Freeze test semantics, keep failing examples, and state rules in one sentence (owner 2026-12-17) | active |
 | 062 | Only the session that wrote a plan has it reviewed; never review a received plan (owner 2026-12-18) | active |
+| 063 | A closed area refuses only what adds to its fault; its refactor goes first after two weeks (owner 2026-12-25) | active |

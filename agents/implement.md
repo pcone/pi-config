@@ -467,8 +467,9 @@ behavior — the fix is your job.
   mismatch.
 - Do not build on top of an area that strongly needs a refactor the
   work order does not schedule: a mechanism you would have to copy, a
-  branch on duplicated structure, or a closed area on the repo's
-  refactor-needed register. Stop before writing the change and return
+  branch on duplicated structure, or an addition to the fault that
+  a closed area on the repo's refactor-needed register names
+  (decision subagents/063). Stop before writing the change and return
   `status: blocked` with **REFACTOR FIRST**: the evidence (sites,
   sizes) and the preparatory refactor you propose. This is a
   successful outcome. Only the owner can override it (decision
