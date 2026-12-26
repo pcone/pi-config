@@ -56,7 +56,7 @@ for each closed area the change touches, state why it adds nothing to the fault 
 
 Each owner ruling the order rests on, by its record (registry anchor or `(owner)` decision) and
 date, quoted. A choice the order's author made is labelled as the author's, never as the owner's.
-An open registry row is a question: an order resting on one waits for the answer.
+An open registry row is a question: work resting on one waits for the answer; writing the order does not.
 - <e.g., "[MM45](docs/reviews/memory-model.md#MM45) (owner 2026-10-31): \"exact fit first, then the most recent\"">
 - <e.g., "Author's choice: visitor pattern rather than match-based traversal">
 

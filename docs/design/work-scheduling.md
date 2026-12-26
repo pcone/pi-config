@@ -162,7 +162,7 @@ Planning milestones in pi-config:
 
 **Pinned plan reader landed (agent-chat `d7efd7d`).** The reader handles file grammar and first-parent landing evidence; the projection checks the graph.
 
-**First feature validated offline (pi-config `05befde`, agent-chat `612dcf8`).** The [first feature order](../../work-orders/WO-2026-118-work-map-first-feature.md#record) records the pinned timer inventory, landing evidence and replay. Publication on the signed-in page is separate (§ Publication plan).
+**First feature validated offline (pi-config `05befde`, agent-chat `612dcf8`).** The [first feature order](../../work-orders/WO-2026-118-work-map-first-feature.md#record) records the pinned timer inventory, landing evidence and replay. Publication on the signed-in page is the next order; rokusho writes it (§ Publication plan).
 
 **Question checks planned (agent-chat `5e4946e`).** The [linked replay](work-backlog-draft.md#linked-question-replay-proposal) uses local registry inputs through the mirror and mounted map. Its fixtures come before the [controlled recovery probe](work-backlog-draft.md#questions-and-the-asks-page). Neither check has run. Neither needs sign-out or a live feed.
 

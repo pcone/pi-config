@@ -27,7 +27,7 @@ Before writing the files, reconcile this inventory against both timer orders and
    - **Stopped at the review cap, 2026-12-25 (Mira).** See § Stage 2 stop. A replacement brief, not a fourth round, carries the stage.
    - **Landed offline, 2026-12-25.** See § Record for the replacement pair and validation.
 
-Publishing the feature on the signed-in page is the next order, after the publication plan (`work-scheduling.md` § Publication plan).
+Publishing the feature on the signed-in page is the next order. Rokusho writes it (`work-scheduling.md` § Publication plan), on the owner's go-ahead (2026-12-26, `$Fhq4aPla2Y_ov5wvIl5BnjgIPgSEMmbjSK422ZC3KLc`: "Yeah go ahead").
 
 ## Preparatory refactor
 
