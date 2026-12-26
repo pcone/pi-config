@@ -166,6 +166,8 @@ Planning milestones in pi-config:
 
 **First feature validated offline (pi-config `05befde`, agent-chat `612dcf8`).** The [first feature order](../../work-orders/WO-2026-118-work-map-first-feature.md#record) records the pinned timer inventory, landing evidence and replay. Agent-chat `work-orders/WO-2026-132-work-map-publish.md` carries publication on the signed-in page. Its replacement plan landed at `1553a9b`. The plan is not a release.
 
+**Plan dependencies recorded (stage 1R).** Both repos have the three timer-stage needs and their target items. [The offline acceptance pins](#stage-1r-pins) feed the snapshot writer in 2R and the real-data replay in stage 4. Stage 2R migrates both the reader and question-replay fixtures before 3R connects the page.
+
 **Linked question replay done (agent-chat `cab3616`).** The [local replay](work-backlog-draft.md#linked-question-replay) runs the registry, mirror and mounted map together. Publication stages 2R and 3R build on its fixture contract. The separate [lost-response probe](work-backlog-draft.md#room-and-completion-checks) can reuse the fixtures but has not run.
 
 1. **Settle the file contract.** Use the [chat and scheduling sample](work-backlog-draft.md). [With Charlie and Jerry](../../decisions/sessions/011-tooling-operations.md#work-map-inventory), reconcile tfd drafts and plan sections with bug intake and the refactor register. Replay the [purpose cases](#what-does-a-purpose-identify). Keep the author’s feature assignments separate from inherited urgency. Verify the question migration against file-qualified references.
@@ -173,6 +175,31 @@ Planning milestones in pi-config:
 3. **Carry the graph through asks.** Extend agent-chat’s `AsksMirror` and its restart reconstruction, rather than creating another writer. Prove an unchanged pass writes nothing, a failed pass cannot expose an incomplete graph, and a reader can distinguish an empty graph from a missing feed. Check question links after a lost response or row change. A reopened question must not point to the closed thread. The map needs stable question links, not confidence sorting or a notification digest.
 4. **Connect the same view to the authenticated feed.** Use the existing asks page’s room state, thread summaries and single sync loop. Trace a real dependency chain and its question from pinned sources through a local replay to the right post. Verify that a changed detail and a subsequent reply both reach the view.
 5. **Cut over when usable with the full data** ([owner 2026-12-18](../../decisions/sessions/011-tooling-operations.md)). Keep the private prototype until then. Verify the real backlog and feed, get approval before restarting chatd, then pin the tested agent-chat commit in infra’s asks deployment. Check signed-out isolation and signed-in use on phone and desktop. Keep the previous deploy pin for rollback. Ask rokusho to remove the artifact only after verification, then check the old link.
+
+### Stage 1R pins
+
+Use these first-parent merges for agent-chat WO-2026-132:
+
+| Repo | Pin |
+|---|---|
+| pi-config | `8f052905110bdf7711a512a944a6965cb7f9b6af` |
+| agent-chat | `5a57f89a3213c7e12f18647d53345b6edd9650ea` |
+
+From an agent-chat checkout at its pin, with dependencies installed and both pins reachable from local branches, run:
+
+```sh
+export CHATD_SOCKET=/nonexistent/x.sock GIT_ALLOW_PROTOCOL=file
+unset LIVE_MODEL_TESTS
+set -- --pi-config "$HOME/Developer/pi-config" \
+  --pi-config-open dfee0f446acbc131c48a9005f06b5f87806086be \
+  --pi-config-pin 8f052905110bdf7711a512a944a6965cb7f9b6af \
+  --agent-chat "$HOME/Developer/agent-chat" \
+  --agent-chat-pin 5a57f89a3213c7e12f18647d53345b6edd9650ea
+bun tests/work-map-first-feature/accept.ts "$@"
+bash tests/work-map-first-feature/red-controls.sh "$@"
+```
+
+The acceptance passed 50 of 50: three features, five items and ten landings. Controls (a)–(g) each failed on their named check. Adding `pi-config:no-real-timers` to `heavy-slots` made R3 fail. Deleting the guard's need on `waitended-seam` made the narrowed Q7 assertion fail. The P15 literals live in `accept.ts`; conversion is recorded there, not asserted by 1R.
 
 ## Trace
 
