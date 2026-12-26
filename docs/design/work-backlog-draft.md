@@ -58,7 +58,7 @@ Sources: [delivery plan](work-scheduling.md#work-map-delivery-plan-draft), [sche
 | A:work-map-feed | feature | Map | P:work-state, ? | Extend `AsksMirror`. Check the [recovery cases](#room-and-completion-checks) before relying on its index. Prove that a failed update leaves a complete view and restart does not repost. |
 | A:work-map-view | feature | Map | [] | Landed in agent-chat `8e547ec` (WO-123). Synthetic facts only. |
 | A:map-stages | feature | Map | A:work-map-view | Landed in agent-chat `2713f17` (WO-124). Replay stage waits with fictional events. |
-| A:map-question-replay | ops | Map, Questions | A:map-stages | [Replay a committed question](#linked-question-replay-proposal) locally. No hosting or feed. |
+| A:map-question-replay | ops | Map, Questions | A:map-stages | [Local replay landed](#linked-question-replay) in agent-chat `cab3616`. No hosting or feed. |
 | A:work-map-host | feature | Map | A:map-stages, A:asks-signout | Landed in agent-chat `1a65e47`. See [rollout status](work-scheduling.md#work-map-delivery-plan-draft). |
 | A:work-map-integration | feature | Map | A:work-map-host, A:work-map-feed, ? | Replace the sample with authenticated updates. Verify a detail change advances sync before relying on live question links. |
 | A:work-map-cutover | ops | Map | A:work-map-integration, P:backlog-files, ? | All repos' data, restart approval, tested infra pin and authenticated access checks before retiring the artifact. |
@@ -173,7 +173,7 @@ At the same tips, compare the [Mira backlog](../seats/mira.md#backlog) with [rok
 - **Keep waits on the consuming step.** For [agent-chat #23](https://github.com/pcone/agent-chat/issues/23), the redraw work needs both `{question: 'pi-config:docs/reviews/bug-triage.md#BT7'}` and `{question: 'pi-config:docs/reviews/bug-triage.md#BT8'}`. Answering one leaves the other open. Neither gates the fixture deadline. The other three open rows ([MR1 and MR2](../reviews/model-routes.md), [SL8](../reviews/spend-and-lanes.md#sl8)) explicitly block no code.
 - **Separate answers from completion.** [SL13](../reviews/spend-and-lanes.md#sl13) is answered, but [stage 6](../../work-orders/WO-idle-lanes.md#stages) still carries child adoption.
 - **Retire duplicate state.** Replace seat status cells and order-status scraping (`agent-chat:apps/chat-review/collect.ts`) with the shared derivation. Test a rejected branch, a partially landed issue and an answered question that still needs an external approval. No branch tip, issue label or answered row alone proves completion.
-- **Replay a wait owned by a stage.** Use tfd `docs/plans/work-map-draft.md` § Offline fixture: call marks at `a9b59814d`. Check both event orders: answer first and land A first. Neither alone releases B. Clearing both waits does not land the order. The synthetic replay covers both orders. The [linked replay](#linked-question-replay-proposal) must preserve the consumer from the plan and read the answer from the registry.
+- **Replay a wait owned by a stage.** Use tfd `docs/plans/work-map-draft.md` § Offline fixture: call marks at `a9b59814d`. Check both event orders: answer first and land A first. Neither alone releases B. Clearing both waits does not land the order. The synthetic replay covers both orders. The [linked replay](#linked-question-replay) reads the wait from the plan and the answer from the registry.
 
 Before cutover, confirm the remaining project backlogs with their authors.
 
@@ -193,12 +193,10 @@ bun node_modules/agent-chat/registry/cli.ts ask-list --root ../tfd-charlie --ref
   jq -e '."docs/reviews/owner-review-wo-2026-594.md#W594-Q4" | [.title, .unblocks, (.options | length)]'
 ```
 
-### Linked question replay (proposal)
+### Linked question replay
 
-Keep the [source check](#call-marks-source-check) local. Use the traced edges as inputs. Don't parse Unblocks prose into edges. Use synthetic posts and replies, not room history. Simulate stage landings and changes to the registry in isolated fixtures.
+Agent-chat `work-orders/WO-2026-131-map-question-replay.md` landed at `cab3616`. Its `tests/asks-map-question-replay.test.ts` runs committed registry changes through the mirror, asks store and mounted map with local branches and simulated room events. It pins remote-tip reads, both wait orders, retitled and reopened links, and missing detail. The link follows the row by origin, file and id; replies follow the current post.
 
-Agent-chat `work-orders/WO-map-question-replay.md` specifies the local check (draft, `5e4946e`). Use the real registry reader, mirror, asks store and mounted view. Check the pinned commit against a divergent local branch and dirty checkout. Follow the row by origin, file and id, but count replies by the current post. Neither sign-out nor a live feed is a prerequisite.
-
-This covers successful writes. [Recovery evidence](#questions-and-the-asks-page) must distinguish the loss of a post response from the loss of reply delivery. Share fixture operations, not assumptions about delivery.
+A:question-evidence can reuse those fixtures to compare writes with delivery. The replay does not test lost responses or repair delivery.
 
 **Feed gate.** An answered registry row can lack a post (agent-chat `docs/design/chat.md` § #owner-asks, Page). The offline map requires detail for every referenced question. A:work-map-feed must distinguish an answer without a post from an incomplete sync. Never infer an answer from missing detail.
