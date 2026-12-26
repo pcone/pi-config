@@ -64,3 +64,7 @@ Mira asked “Should I take the whole operations role, including infra and backu
 **Owner 2026-12-22** (DM to Mira `$8uzedapL46ZKfV74Y9I1iGTYuWAMfr8pekgWzX2iSgM`): “feel free to do a chunked approach - I think as long as you land a whole feature worth of items at a time it's fine for the page to show partial data”.
 
 **Recorder’s reading.** A validated feature can join the page before the whole backlog is converted. This changes when real data can appear, not the full-data condition for retiring the private artifact.
+
+**Superseded in part (owner 2026-12-26, chat to rokusho `$lqHks6VP8lgf3Z6KejeUOz5nwnsrSmeWNEyhdvhcFbE`):** "We can just create the features they belong to without converting all the work items yet". He was answering agent-chat `work-orders/WO-2026-132-work-map-publish.md` question 5, on where a blocker in an unconverted feature sits.
+
+**Recorder's reading** (rokusho). A feature the map publishes still includes all its confirmed items. A feature the map reaches only through a published item's need may appear partly converted. It holds only the needed items, is marked not fully converted, and claims no progress.
