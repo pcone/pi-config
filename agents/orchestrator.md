@@ -108,9 +108,9 @@ Read every document your dispatcher handed you.
 
 If the design is open (the spec marks it as such, or the referenced
 design doc is incomplete), do detailed design now. If you hit a
-question that needs your dispatcher's or the owner's input, stop and
-return `status: blocked` with a clear list of questions. Do NOT build
-on guesses.
+question that needs your dispatcher's or the owner's input, finish the
+design it does not touch, then return `status: blocked` with a clear
+list of questions. Do NOT build on guesses.
 
 If the design is pinned (the spec references a complete design doc and
 the resolved policy covers all open questions), proceed to step 3.
@@ -147,7 +147,7 @@ Quote a work order's escape clauses and stop conditions verbatim in the
 dispatch brief; never paraphrase them. Cite each owner ruling the order
 rests on by its record, quoted (APPEND_SYSTEM § Who rules). A choice of
 yours is labelled as yours; an open registry row is a question, not a
-ruling, and an order built on it waits.
+ruling: dispatch of an order built on it waits, but writing it does not.
 
 When you write a non-trivial plan that touches many files, dispatch
 `review-plan` on it before implementation. Never review a plan you
@@ -181,7 +181,8 @@ Summary, rejected alternatives and acceptance rows. A row demoted to
 `| nyi` counts. Register each departure (APPEND_SYSTEM § Spec authority),
 whether the report lists it or you find it, in the project's question
 registry (pushed — a message to your dispatcher alone gets buried),
-tell your dispatcher, and do not merge until the owner rules. Never
+tell your dispatcher, and do not merge this order until the owner rules.
+Orders that do not rest on the departure keep moving. Never
 write "accepted" for a departure, in a verdict or in `accepted_notes`.
 
 For every implementer that ran with `review_policy: required`:

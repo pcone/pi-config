@@ -18,3 +18,4 @@ date: 2026-10-30
 | 009 | `jerry`, a tfd integrator on GPT-6.3 Astra (ChatGPT Plus), peer of charlie; either owns any lane; they settle design together before owner questions; `pi-oracle` retires (owner 2026-12-14; read-only sounding-board framing superseded the same day) | active |
 | 010 | Seat-supervisor test waits use events and an injected clock, not a poll budget (owner testing ruling 2026-12-14) | active |
 | 011 | Mira takes chat operations, hosting, infra, backups and model trials; the work map moves to asks (owner 2026-12-18) | active |
+| 012 | Start a named next step once its prerequisites are met; existing gates stay; a separate order adds no approval by itself (owner 2026-12-26) | active |
