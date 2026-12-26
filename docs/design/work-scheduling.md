@@ -48,6 +48,8 @@ The header requires all four fields. For a staged item, add [the landing ids](#s
 
 The purpose classifies **one item**, not everything its order touches. Split independently landable outcomes. Keep a bug fix that needs a preparatory refactor under `bug`. Conversely, when a planned feature removes a bug, tfd records the bug against the feature instead of scheduling a second fix (owner 2026-12-17, tfd `docs/seats/tfd.md` § Bug schedule).
 
+**A wait on other work is that work's own item** (owner 2026-12-26, `$I8lXmlYG2IIPOQR0u96P0p1kDOlx-UYheWUjDXLXnMc`: "those things all sound like they should be bugs/work items on their own, registered as a dependency of the item they block"). Record a blocking bug or refactor as its own item in the blocked item's `needs`, never as prose. The first feature's three such items use `<repo>#<n>` for a bug and the register row's anchor for a refactor (agent-chat `work-orders/WO-work-map-publish.md` question 1). The rest of the reference grammar stays open (§ Decisions still needed).
+
 **Cases for the file contract, not a proposed encoding.** Pins: pi-config `1ffc978`, agent-chat `d8c1705`, tfd `1e2d6cf57`.
 
 | Distinguish | Check |
